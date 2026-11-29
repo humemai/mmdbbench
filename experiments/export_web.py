@@ -1304,6 +1304,17 @@ OLD_REPO = "https://github.com/humemai/arcadedb-embedded-python/blob/main"
 def _source_url(path):
     return f"{OLD_REPO if path.startswith('benchmarks/python-bindings/') else REPO}/{path}"
 
+
+def _source_paths(table):
+    """The files a table's rows come from, in the order the page prints them: its entry in SOURCES, then the overlay directory a builder
+    attached to it (the sparse second pass, folded into l3s by _restructure_tables), then the served client where a row used it."""
+    rel = SOURCES.get(table["id"])
+    paths = [rel] if isinstance(rel, str) else list(rel or [])
+    paths += [p for p in table.get("source_paths") or [] if p.endswith("_<pin>") and p not in paths]
+    if _served_client_table(table) and _SERVED_CLIENT_SOURCE not in paths:
+        paths.append(_SERVED_CLIENT_SOURCE)
+    return paths
+
 # Where each table's numbers physically come from. Published per table so a
 # reader can open the rows rather than take the page's word for them, which is
 # the whole point of generating these from data in the first place.
@@ -1317,7 +1328,8 @@ SOURCES = {
     "l1tpc": f"experiments/results/{FROZEN_NAME}",
     "e2": f"experiments/results/{FROZEN_NAME}",
     "l4": f"experiments/results/{FROZEN_NAME}",
-    "e4": "experiments/results/e4decomp_" + (os.environ.get("BENCH_ENGINE_COMMIT", "").strip() or "UNPINNED"),
+    # An overlay directory is not in the repository: it is named with `<pin>`, which the site prints as text and does not link (humemai/mmdbbench#124).
+    "e4": "experiments/results/e4decomp_<pin>",   # resolved in E4_DIR
     "l2olap": f"experiments/results/{FROZEN_NAME}",
     "e2atom": f"experiments/results/{FROZEN_NAME}",
     "lifecycle": f"experiments/results/{FROZEN_NAME}",
@@ -8898,10 +8910,7 @@ def main() -> int:
     # add its source here, and a list makes that the obvious thing to do rather
     # than a choice between two paths that only fits one.
     for table in tables:
-        rel = SOURCES.get(table["id"])
-        paths = [rel] if isinstance(rel, str) else list(rel or [])
-        if _served_client_table(table) and _SERVED_CLIENT_SOURCE not in paths:
-            paths.append(_SERVED_CLIENT_SOURCE)
+        paths = _source_paths(table)
         table["source_paths"] = paths
         table["source_urls"] = [_source_url(p) for p in paths]
         # Kept so an older page build still renders something true: the first

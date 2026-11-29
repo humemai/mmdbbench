@@ -88,6 +88,14 @@ def test_the_payload_names_its_instrument_and_its_freeze(published):
     assert {t["instrument"] for t in p["tables"]} == {"2026-11"}
 
 
+def test_every_exported_table_names_its_source_and_links_it(published):
+    # The page prints one source line per table from `source_paths`; a table with no entry in export_web.SOURCES printed none (the
+    # durability table, humemai/mmdbbench#124).
+    bare = [t["id"] for t in published["payload"]["tables"]
+            if not (t.get("source_paths") and t.get("source_urls") and t.get("source_path") and t.get("source_url"))]
+    assert not bare, bare
+
+
 def test_the_payload_has_the_page_tables(published):
     ids = {t["id"] for t in published["payload"]["tables"]}
     assert {"l3s", "l3d", "l2", "e2", "e2atom", "l4", "lifecycle", "durability", "e4", "docs_oltp", "docs_olap",

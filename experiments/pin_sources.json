@@ -55,7 +55,12 @@
       "version": "RELEASE.2024-12-18T13-15-44Z",
       "source": "dockerhub",
       "repository": "milvusdb/minio",
-      "stable": "^(?P<v>RELEASE\\.\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\dZ)$"
+      "stable": "^(?P<v>RELEASE\\.\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\dZ)$",
+      "compatible": {
+        "tags": "^RELEASE\\.2024-12-18T13-15-44Z$",
+        "because": "the compose file of the pinned Milvus server names this release",
+        "constraint": "etcd and MinIO of the Milvus standalone compose"
+      }
     },
     "mongo": {
       "digest": "e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d",
@@ -118,7 +123,12 @@
       "version": "v3.5.25",
       "source": "github",
       "repository": "etcd-io/etcd",
-      "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$"
+      "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$",
+      "compatible": {
+        "tags": "^v3\\.5\\.25$",
+        "because": "the compose file of the pinned Milvus server names this release",
+        "constraint": "etcd and MinIO of the Milvus standalone compose"
+      }
     },
     "questdb/questdb": {
       "digest": "931af4156771ee2948ec2431988c3a93b257487d993f1b74771545c8dce5c23d",

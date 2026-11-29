@@ -118,7 +118,8 @@ def _case(tmp_path):
         "apt": {"postgresql-18-ext": {"source": "apt", "url": "https://apt.example/Packages.gz"}},
         "floating": {}}
     constraints = {"constraints": [{"component": "ext"}],
-                   "exceptions": [{"backend": "Kept", "pinned": "1.0", "reason": "a major", "date": "2026-01-01", "decided_by": "someone"}]}
+                   "exceptions": [{"backend": "Kept", "pinned": "1.0", "latest_release": "v2.0 (2026-01-01)", "reason": "a major",
+                                   "date": "2026-01-01", "decided_by": "someone"}]}
     packages = "Package: other\nVersion: 9\n\nPackage: postgresql-18-ext\nVersion: 1.0.0~rc0-1\n\nPackage: postgresql-18-ext\nVersion: 1.0.0-1\n"
     answers = {
         "/newest/": _pypi("1.0", "2.0", "3.0rc1", "2.5", yanked=("2.5",)),
@@ -150,6 +151,44 @@ def test_each_status_says_what_it_is_and_the_report_carries_the_date_and_the_sou
     text = P.markdown(result)
     assert "2026-02-03" in text and "https://pypi.org/project/stale/" in text and "https://hub.docker.com/_/db/tags" in text
     assert {p.name: p.read_bytes() for p in root.iterdir()} == before     # a report never changes a pin
+
+
+def test_the_report_lists_the_releases_newer_than_each_pin(tmp_path):
+    root, sources, constraints, answers = _case(tmp_path)
+    result = P.report(fetch=_fetcher(answers), root=root, sources=sources, constraints=constraints, today="2026-02-03")
+    rows = {r["name"]: r for r in result["pins"]}
+    assert rows["stale"]["newer"] == ["1.2", "1.10"]                      # oldest first, by their numbers
+    assert rows["db"]["newer"] == ["19.0"]                                # a blocked pin has notes to read too
+    assert rows["newest"]["newer"] == rows["gone"]["newer"] == []
+    assert rows["kept"]["unnamed_by_hold"] is None                        # the line names v2.0
+    text = P.markdown(result)
+    assert "- `stale` 1.0 (behind): 1.2, 1.10. https://pypi.org/project/stale/" in text
+    assert "does not name the latest release" not in text
+
+
+def test_a_hold_is_listed_when_a_release_came_out_that_its_line_does_not_name(tmp_path):
+    root, sources, constraints, answers = _case(tmp_path)
+    answers["/kept/"] = _pypi("1.0", "2.0", "2.0.1")
+    result = P.report(fetch=_fetcher(answers), root=root, sources=sources, constraints=constraints, today="2026-02-03")
+    row = next(r for r in result["pins"] if r["name"] == "kept")
+    assert (row["status"], row["unnamed_by_hold"]) == ("held", "2.0.1")   # still a hold, and no longer unnoticed
+    assert "- `kept` 1.0: 2.0.1 is out and the line does not name it" in P.markdown(result)
+
+
+def test_a_line_names_a_release_only_as_a_whole_version():
+    assert P.names_version("v4.0.1 (2026-11-09); v3.3.5", "4.0.1") and P.names_version("2.5.4, 3.1.1", "v2.5.4")
+    for text, version in (("2.0.1", "2.0"), ("12.0", "2.0"), ("2.50", "2.5"), ("1.2.0", "2.0")):
+        assert not P.names_version(text, version), (text, version)
+
+
+def test_the_milvus_services_are_held_to_the_compose_of_the_pinned_server():
+    server = SOURCES["images"]["milvusdb/milvus"]["version"]
+    for name in ("quay.io/coreos/etcd", "milvusdb/minio"):
+        spec = SOURCES["images"][name]
+        row = next(c for c in CONSTRAINTS["constraints"] if c["component"] == spec["compatible"]["constraint"])
+        assert re.search(spec["compatible"]["tags"], spec["version"]), (name, "the rule does not allow the pinned release")
+        assert f"{name}:{spec['version']}" in row["supported_versions"], name
+        assert f"/blob/{server}/" in row["source_url"], "the Milvus pin moved: read its compose file again"
 
 
 def test_the_exit_status_is_behind_before_unread_before_clean():

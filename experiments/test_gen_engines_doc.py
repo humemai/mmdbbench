@@ -262,15 +262,16 @@ def test_names_and_lane_order_come_from_the_exporter():
     assert names["display_name"]("ghost_graph") == "ghost graph"
     assert "postgres_tuned" in names["OFF_PAGE_ARMS"]
     order, page_of = G.lane_codes_in_page_order()
-    seq = ["l1tpc", "l2", "l3d", "l3s", "l4", "e2", "lifecycle"]
+    # every lane of the final small-size pass, restart and e4 included: lanes.ts is not on disk in CI, so this list is what CI holds
+    seq = ["l1tpc", "l2", "l3d", "l3s", "l4", "e2", "lifecycle", "e4", "restart"]
     assert [c for c in order if c in seq] == seq
-    assert [page_of[c] for c in seq] == ["tables", "graphs", "vectors", "vectors", "time-series", "cross-model", "lifecycle"]
+    assert [page_of[c] for c in seq] == ["tables", "graphs", "vectors", "vectors", "time-series", "cross-model", "lifecycle", "lifecycle", "lifecycle"]
 
 
 def test_a_lane_code_in_the_rows_that_no_page_lane_shows_is_a_gap():
-    clean = [row(lane="restart", scale="sf1", backend="neo4j_graph")]
+    clean = [row(lane="l9", scale="sf1", backend="neo4j_graph")]
     text = G.render(clean, [], {}, DATE)
-    assert "Lane codes in the rows that no page lane shows:" in text and "`restart`" in text
+    assert "Lane codes in the rows that no page lane shows:" in text and "`l9`" in text
 
 
 @pytest.mark.skipif(not LANES_TS.exists(), reason="humem.ai checkout not on this machine")

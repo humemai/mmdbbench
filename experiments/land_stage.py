@@ -945,15 +945,26 @@ def pull_sparse_overlays(pin, large_pin, results=None, scp=None, comparator_pins
                   else f"  comparators' sparse files at {cp}: none on {HOST}:sparse_mp_{cp}; the check before the merge names what is then missing")
 
 
-def main():
-    # RUN UNDER THE REPOSITORY'S ENVIRONMENT, whatever interpreter started us.
+def under_repo_python():
+    """True when PY exists and this process runs under it: the interpreter every step uses."""
+    return Path(PY).exists() and Path(sys.prefix).resolve() == Path(PY).parent.parent.resolve()
+
+
+def _entry():
+    # RUN UNDER THE REPOSITORY'S ENVIRONMENT, whatever interpreter started the script.
     # Every step this script shells out to already uses PY; the one piece that
     # runs in-process, _published_lanes' import of export_web, needs that
     # environment's packages too (numpy, through e2_hybrid). Started with the
     # system python3 it silently lost the published lanes.
-    if Path(PY).exists() and Path(sys.prefix).resolve() != Path(PY).parent.parent.resolve():
+    # HERE AND NOT IN main(), as make_2611_stages does it: an exec inside main() replaced any process that called it. On a checkout with a
+    # .venv, a test session on another interpreter became `land_stage.py <that test's argv>` with every stub gone: exit 1 and no summary.
+    if Path(PY).exists() and not under_repo_python():
         print(f"(re-running under {PY})", flush=True)
         os.execv(PY, [PY, str(Path(__file__).resolve())] + sys.argv[1:])
+    return main()
+
+
+def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pin", default=os.environ.get("BENCH_ENGINE_COMMIT"),
                     help="engine commit whose rows are pulled (default: BENCH_ENGINE_COMMIT; there is no other default: the one commit the "
@@ -1029,8 +1040,9 @@ def main():
     args = ap.parse_args()
     # THE LIBRARIES OF STEP 4 ARE THERE, OR THE LANDING REFUSES HERE, BEFORE THE MERGE. A plain `uv sync` installs neither: the exporter's import ended
     # the run before the pull, and matplotlib was missed only by make_paper_figures.py, after the rows were already in the store.
-    # Only the checkout's own environment is asked: BENCH_LAND_PY names a rehearsal's interpreter, and a test stands one in.
-    if PY == DEFAULT_PY and Path(PY).exists():
+    # Only the checkout's own environment is asked, by the process that runs in it (_entry moved it there): BENCH_LAND_PY names a
+    # rehearsal's interpreter, and a test calls main() under its own.
+    if PY == DEFAULT_PY and under_repo_python():
         _missing = missing_publish_packages()
         if _missing:
             sys.exit(f"REFUSING: {PY} lacks {', '.join(_missing)}, which the publish steps import. Run `uv sync --group publish` in {REPO} and run again. "
@@ -1426,4 +1438,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_entry())

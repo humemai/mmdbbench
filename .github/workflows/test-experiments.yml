@@ -55,8 +55,12 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           uv --version
 
-      # Latest releases of the five libraries the harness imports (no pins: the tests hold no number from them). The suite took about
+      # The figure step of a landing runs two programs, and the full-chain landing tests run that step (test_land_stage_2611.py).
+      - name: Install pdftotext and Ghostscript
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils ghostscript
+
+      # Latest releases of the six libraries the harness imports (no pins: the tests hold no number from them). The suite took about
       # 75 s in its previous repository; nothing in it needs the wheel or a JVM. `python -m pytest`, so a missing package fails instead of skipping.
       - name: Run the harness tests
         working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests python -m pytest -q -rs -p no:cacheprovider .
+        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib python -m pytest -q -rs -p no:cacheprovider .

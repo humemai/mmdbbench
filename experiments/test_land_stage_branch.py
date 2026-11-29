@@ -89,3 +89,57 @@ def test_publish_pushes_the_branch_of_both_repos_and_never_main():
             assert _git(origin, "rev-parse", "land-rows-test") != main_before[origin], f"the {name} repo has no commit on the branch"
             assert _git(origin, "show", f"land-rows-test:{path}"), f"the {name} branch lacks {path}"
         assert "land-rows-test" in out.getvalue() and "pull request" in out.getvalue()
+
+
+def test_the_landing_commits_the_page_status_it_was_run_with():
+    # the landing day edits page_status.json before the run; left out of the commit, the pushed rows named the old release (mmland rehearsal of 2026-11-29)
+    assert "experiments/page_status.json" in L.tracked_artifacts()
+
+
+def _publish(root, build_rc=0, site_hook=False):
+    """publish_branch over two scratch repos; (rc, output, repo, repo_origin, site, site_origin, calls of restore)."""
+    real_sh = L.sh
+
+    def sh(cmd, **kw):
+        if list(cmd[:2]) == ["npm", "run"]:
+            if build_rc:
+                raise subprocess.CalledProcessError(build_rc, cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+        return real_sh(cmd, **kw)
+
+    repo, repo_origin = _repo_with_origin(root, "repo")
+    site, site_origin = _repo_with_origin(root, "site")
+    if site_hook:                                                 # a pre-commit hook that refuses every commit
+        hooks = root / "hooks"
+        hooks.mkdir()
+        (hooks / "pre-commit").write_text("#!/bin/sh\nexit 1\n")
+        (hooks / "pre-commit").chmod(0o755)
+        _git(site, "config", "core.hooksPath", str(hooks))
+    (site / "payload.json").write_text("{}\n")
+    (repo / "frozen.csv").write_text("a,b\n")
+    restored = []
+    out = io.StringIO()
+    with mock.patch.object(L, "REPO", repo), mock.patch.object(L, "SITE", site), mock.patch.object(L, "sh", sh), \
+            contextlib.redirect_stdout(out):
+        rc = L.publish_branch("land-rows-test", "rows test", ["payload.json"], ["frozen.csv"], restore=lambda: restored.append(True))
+    return rc, out.getvalue(), repo, repo_origin, site, site_origin, restored
+
+
+def _has_branch(repo, branch="land-rows-test"):
+    return bool(_git(repo, "branch", "--list", branch))
+
+
+def test_a_site_commit_that_does_not_land_pushes_nothing_in_either_repo():
+    with tempfile.TemporaryDirectory() as d:
+        rc, out, _repo, repo_origin, _site, site_origin, _restored = _publish(Path(d), site_hook=True)
+        assert rc == 1, out
+        assert "REFUSED: the commit in the site did not land" in out and "PUSHED" not in out
+        assert not _has_branch(site_origin) and not _has_branch(repo_origin)
+
+
+def test_a_failed_site_build_puts_the_run_back_and_creates_no_branch():
+    with tempfile.TemporaryDirectory() as d:
+        rc, out, repo, repo_origin, site, site_origin, restored = _publish(Path(d), build_rc=1)
+        assert rc == 1 and restored == [True], out
+        assert "REFUSED: the site build did not finish" in out
+        assert not any(_has_branch(r) for r in (repo, repo_origin, site, site_origin))

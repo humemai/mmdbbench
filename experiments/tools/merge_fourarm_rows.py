@@ -18,7 +18,8 @@ then land with `BENCH_LAND_PULLED_FILE=FILE python land_stage.py ...` (PUBLISHIN
 Environment, all optional:
     BENCH_LAND_HOST         the host the files are pulled from (default mini, the same variable land_stage.py reads)
     BENCH_FOURARM_PULL      the four remote directories, separated by colons (default ~/fourarm-wt/jvm:~/fourarm-wt/native:~/fourarm-catchup-wt/jvm:~/fourarm-catchup-wt/native)
-    BENCH_FOURARM_RESULTS   the results directory below each of them (default benchmarks/experiments/results, the layout of the checkout the host runs from)
+    BENCH_FOURARM_RESULTS   the results directory below each of them (default experiments/results, this repository's layout; the four-arm worktrees of 2026-11-14
+                            were checkouts of the old repository, where it is benchmarks/experiments/results)
 """
 import argparse
 import json
@@ -31,7 +32,7 @@ import tempfile
 PULL = os.environ.get("BENCH_FOURARM_PULL",
                       "~/fourarm-wt/jvm:~/fourarm-wt/native:~/fourarm-catchup-wt/jvm:~/fourarm-catchup-wt/native").split(":")
 HOST = os.environ.get("BENCH_LAND_HOST", "mini")
-RESULTS = os.environ.get("BENCH_FOURARM_RESULTS", "benchmarks/experiments/results")
+RESULTS = os.environ.get("BENCH_FOURARM_RESULTS", "experiments/results")
 
 
 def pull_targets(pin, rows_name="runs_page_{pin}_2611.jsonl", worktrees=""):

@@ -79,7 +79,7 @@ PAGE_LANES = (
     ("vectors", "Vectors", ("l3d", "l3s")),
     ("time-series", "Time series", ("l4",)),
     ("cross-model", "Cross-model", ("e2", "e2atom", "multimodel")),
-    ("lifecycle", "Lifecycle", ("lifecycle", "e4", "durability")),
+    ("lifecycle", "Lifecycle", ("lifecycle", "e4", "restart", "durability")),
 )
 
 # Row fields that carry a setting the run had, in the order the page prints them.

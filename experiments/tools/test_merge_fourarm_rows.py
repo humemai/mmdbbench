@@ -49,7 +49,7 @@ def test_the_jvm_and_the_native_chain_share_run_ids_and_both_stay(tmp_path):
 def fake_scp_factory(src_dir, fail_on=None):
     def fake(cmd, *a, **k):
         remote, dst = cmd[-2], cmd[-1]
-        base = remote.split(":", 1)[1].split("/benchmarks/")[0]
+        base = remote.split(":", 1)[1].split(f"/{m.RESULTS}/")[0]
         if fail_on and fail_on in base:
             return subprocess.CompletedProcess(cmd, 1)
         src = os.path.join(src_dir, os.path.basename(base) if "catchup" not in base else "catchup-" + os.path.basename(base))
@@ -83,7 +83,7 @@ def test_pull_leaves_no_temporary_directory_behind(tmp_path, monkeypatch, fail_o
 
 def test_the_defaults_name_the_four_remote_directories_and_the_host():
     assert len(m.PULL) == 4 and sum("catchup" in p for p in m.PULL) == 2
-    assert m.HOST == "mini" and m.RESULTS == "benchmarks/experiments/results"
+    assert m.HOST == "mini" and m.RESULTS == "experiments/results"
 
 
 # --rows-name and --worktrees (humemai/mmdbbench#29): the post2 rows live in two worktrees under another file name.

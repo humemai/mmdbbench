@@ -443,14 +443,15 @@ def format_overlay_gaps(gaps):
 
 
 def tracked_artifacts(_pycost=None):   # named as in main(): test_land_stage_pycost.py pins the source text of the expression below
-    """The paths step 6 commits: what this publish wrote (the freeze, the payload, the generated tables, PAGE-SPEC.md) and `engine_commit_equiv.json`, the registry
-    of the native server image's commit, so an entry added for the release being landed is committed with the rows that need it (humemai/mmdbbench#160). The cost
-    file of the pull, when there is one, comes first."""
+    """The paths step 6 commits: what this publish wrote (the freeze, the payload, the generated tables, PAGE-SPEC.md), `engine_commit_equiv.json`, the registry
+    of the native server image's commit, so an entry added for the release being landed is committed with the rows that need it (humemai/mmdbbench#160), and
+    `page_status.json`, which the landing day edits to say what the page now holds. The cost file of the pull, when there is one, comes first."""
     return ([str(_pycost.relative_to(REPO))] if _pycost else []) + [
         "experiments/results/runs_paper.csv",
         "experiments/results/web_benchmarks.json",
         "experiments/results/generated",
         "experiments/engine_commit_equiv.json",
+        "experiments/page_status.json",
         "experiments/PAGE-SPEC.md"]
 
 
@@ -705,53 +706,69 @@ def replaced_by_repair(row, u):
             and str(row.get("workload")) == workload and str(row.get(field)) != value)
 
 
-def publish_branch(branch, message, site_files, tracked):
+def _head(repo):
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, text=True, capture_output=True).stdout.strip()
+
+
+def _commit(repo, paths, subject, name):
+    """Add and commit `paths` in `repo` and return True when no change of them is left uncommitted.
+
+    THE COMMIT IS VERIFIED, NOT ASSUMED (BUGS F56), in both repos: a pre-commit hook rewrote a staged JSON file, git aborted the
+    commit, this script printed LANDED and pushed nothing, and the frozen rows sat staged and uncommitted while the site had already
+    moved. A hook that rewrites a file aborts the commit; the fix is to re-add and commit once more, and to refuse unless HEAD
+    moved or there was nothing to commit."""
+    before = _head(repo)
+    for attempt in (1, 2):
+        sh(["git", "add"] + paths, cwd=repo)
+        rc = sh(["git", "commit", "-q", "-m", subject], cwd=repo, check=False).returncode
+        if _head(repo) != before:
+            return True
+        dirty = subprocess.run(["git", "status", "--short", "--"] + paths, cwd=repo, text=True,
+                               capture_output=True).stdout.strip()
+        if not dirty:
+            print(f"  nothing to commit in {name} (unchanged)")
+            return True
+        print(f"  commit attempt {attempt} in {name} did not move HEAD (rc={rc}); a hook rewrote a staged file, retrying")
+    return False
+
+
+def publish_branch(branch, message, site_files, tracked, restore=None):
     """Step 6: build the site, commit `site_files` in the site repo and `tracked` in the bindings repo, each on the NEW branch `branch`,
     and push that branch of both. Never pushes `main`. Returns the exit code.
 
-    Both repos are switched to the branch BEFORE anything is pushed, so a branch that already exists fails here, not after the site push."""
-    sh(["npm", "run", "build"], cwd=SITE, env=dict(os.environ, NEXT_DIST_DIR=".next-gate"))
+    A failed site build ends here, before any branch, commit or push, and `restore` puts back what this run regenerated: left in the
+    tree, the new payload was what the next run read as "the published page", so its step 5 compared the new page with itself.
+    Both repos are switched to the branch and committed BEFORE anything is pushed, so a branch that already exists or a commit that
+    does not land fails with nothing on either remote."""
     # The gate build writes to its own dist directory (next.config.ts distDir),
     # so it never replaces what a running dev server in the checkout serves from.
+    try:
+        sh(["npm", "run", "build"], cwd=SITE, env=dict(os.environ, NEXT_DIST_DIR=".next-gate"))
+    except (subprocess.CalledProcessError, OSError, KeyboardInterrupt) as exc:
+        if restore:
+            restore()
+        print(f"\nREFUSED: the site build did not finish ({type(exc).__name__}: {exc}). Nothing was committed or pushed; the merge "
+              "stands and the regenerated files are put back. Run the same command again.")
+        return 1
     sh(["git", "switch", "-c", branch], cwd=SITE)
     sh(["git", "switch", "-c", branch], cwd=REPO)
-    sh(["git", "add"] + site_files, cwd=SITE)
-    sh(["git", "commit", "-q", "-m", f"dbbench: {message}"], cwd=SITE, check=False)
-    sh(["git", "push", "-q", "-u", "origin", branch], cwd=SITE)
-    # THE COMMIT MUST BE VERIFIED, NOT ASSUMED (BUGS F56): the
-    # pre-commit hook rewrote a staged JSON file, git aborted the commit, this
-    # script printed LANDED and pushed nothing, and the frozen rows sat staged
-    # and uncommitted while the site had already moved. A hook that rewrites a
-    # file aborts the commit; the fix is to re-add and commit once more, and
-    # to refuse the PUSHED line unless HEAD actually moved.
-    before_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, text=True,
-                                 capture_output=True).stdout.strip()
-    for attempt in (1, 2):
-        sh(["git", "add"] + tracked, cwd=REPO)
-        rc = sh(["git", "commit", "-q", "-m", f"results: {message}"],
-                cwd=REPO, check=False).returncode
-        after_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, text=True,
-                                    capture_output=True).stdout.strip()
-        if after_head != before_head:
-            break
-        dirty = subprocess.run(["git", "status", "--short"] + tracked, cwd=REPO, text=True,
-                               capture_output=True).stdout.strip()
-        if not dirty:
-            print("  nothing to commit in the bindings repo (rows unchanged)")
-            break
-        print(f"  commit attempt {attempt} did not move HEAD (rc={rc}); a hook rewrote a staged file, retrying")
-    else:
-        print(f"\nREFUSED: the bindings commit did not land after two attempts; the site branch {branch} is pushed "
-              "but the frozen rows are not. Commit them by hand on the same branch before anything else.")
-        return 1
-    sh(["git", "push", "-q", "-u", "origin", branch], cwd=REPO)
-    pushed = subprocess.run(["git", "rev-parse", f"origin/{branch}"], cwd=REPO, text=True,
-                            capture_output=True).stdout.strip()
-    if pushed != after_head:
-        print(f"\nREFUSED: push did not land (origin/{branch} {pushed[:10]} != HEAD {after_head[:10]}).")
-        return 1
-    print(f"\nPUSHED branch {branch} in the bindings repo ({after_head[:10]}) and in the site. Open one pull request per repo "
-          f"from `{branch}` (`Closes #N`) and merge on green; nothing is on main yet.")
+    repos = ((SITE, site_files, f"dbbench: {message}", "the site"),
+             (REPO, tracked, f"results: {message}", "the bindings repo"))
+    for repo, paths, subject, name in repos:
+        if not _commit(repo, paths, subject, name):
+            print(f"\nREFUSED: the commit in {name} did not land after two attempts; nothing was pushed. Commit {repo} by hand on "
+                  f"{branch}, then push that branch in both repos.")
+            return 1
+    for repo, _paths, _subject, name in repos:
+        rc = sh(["git", "push", "-q", "-u", "origin", branch], cwd=repo, check=False).returncode
+        pushed = subprocess.run(["git", "rev-parse", f"origin/{branch}"], cwd=repo, text=True,
+                                capture_output=True).stdout.strip()
+        if rc != 0 or pushed != _head(repo):
+            print(f"\nREFUSED: push did not land in {name} (rc={rc}, origin/{branch} {pushed[:10]} != HEAD {_head(repo)[:10]}). "
+                  f"Both commits are on {branch}; push it by hand in each repo that lacks it.")
+            return 1
+    print(f"\nPUSHED branch {branch} in the bindings repo ({_head(REPO)[:10]}) and in the site ({_head(SITE)[:10]}). Open one pull "
+          f"request per repo from `{branch}` (`Closes #N`) and merge on green; nothing is on main yet.")
     return 0
 
 
@@ -1404,7 +1421,8 @@ def main():
     # allowlist an unnamed path is ignored and `git add` on it commits NOTHING,
     # silently.
     tracked = tracked_artifacts(_pycost)
-    return publish_branch(args.branch, args.message, site_files, tracked)
+    return publish_branch(args.branch, args.message, site_files, tracked,
+                          restore=lambda: _restore_this_runs_writes(_dirty_before, site_files, _site_new))
 
 
 if __name__ == "__main__":

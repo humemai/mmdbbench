@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import land_stage as LS  # noqa: E402
@@ -61,3 +63,34 @@ def test_a_large_arcadedb_row_is_still_read_at_the_large_pin(monkeypatch):
     monkeypatch.setenv(SC.LARGE_PIN_VAR, OLD)
     row = {"lane": "l3d", "scale": "deep10m", "backend": "arcadedb_dense_server", "engine_commit": OLD}
     assert SC.row_at_pin(row, landing=NEW, comparator_pins=[COMPARATORS])
+
+
+# ---------------------------------------------------------------- the switch to the repository's interpreter is the script's, never the function's
+def _other_venv(tmp_path):
+    """A PY that exists and is not the running interpreter, as a checkout with a .venv has it under a test session started elsewhere."""
+    other = tmp_path / "venv" / "bin" / "python"
+    other.parent.mkdir(parents=True)
+    other.write_text("")
+    return str(other)
+
+
+def test_main_never_replaces_the_process_that_calls_it(monkeypatch, tmp_path):
+    def exec_called(*a):
+        raise AssertionError(f"main() replaced the calling process: {a}")
+
+    monkeypatch.setattr(LS, "PY", _other_venv(tmp_path))
+    monkeypatch.setattr(LS.os, "execv", exec_called)
+    monkeypatch.setattr(sys, "argv", ["land_stage.py", "--pin", NEW, "--apply", "--message", "m"])
+    with pytest.raises(SystemExit, match="--apply needs --branch"):
+        LS.main()
+
+
+def test_the_script_entry_switches_to_the_repository_interpreter_before_main(monkeypatch, tmp_path):
+    seen = []
+    other = _other_venv(tmp_path)
+    monkeypatch.setattr(LS, "PY", other)
+    monkeypatch.setattr(LS.os, "execv", lambda path, argv: seen.append((path, argv[2:])))
+    monkeypatch.setattr(LS, "main", lambda: seen.append("main") or 0)
+    monkeypatch.setattr(sys, "argv", ["land_stage.py", "--dry-run"])
+    assert LS._entry() == 0
+    assert seen == [(other, ["--dry-run"]), "main"]          # a real execv does not return, so main() runs in the new process only

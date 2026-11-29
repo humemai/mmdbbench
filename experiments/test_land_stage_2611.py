@@ -121,6 +121,11 @@ def landing(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "REMOTE", str(host.root))
     monkeypatch.setattr(L, "PY", sys.executable)
     monkeypatch.setattr(L.os, "execv", lambda *a, **k: None)   # already running under the interpreter the steps use
+    # THE FIXTURE IS NOT A MEASUREMENT OF A HOST, so that host's incident windows (excluded_windows.json) do not apply to it. Its quantized
+    # rows carry 2026-11-01 stamps, inside one of those windows: step 2 left them out, their deep10m overlay files then had no campaign row
+    # to take the served memory envelope and the override stamps from, and fairness_check refused the chain.
+    real_windows = L.load_windows
+    monkeypatch.setattr(L, "load_windows", lambda path=tmp_path / "no_windows.json": real_windows(path))
     real_sh = L.sh
 
     def fake_sh(cmd, cwd=None, check=True, capture=False, env=None, quiet=False):
@@ -415,13 +420,33 @@ def _chain_available():
     return None
 
 
-needs_chain = pytest.mark.skipif(_chain_available() is not None, reason=_chain_available() or "")
+# CI installs what the chain needs (.github/workflows/test-experiments.yml), so there a missing piece FAILS instead of skipping: the three
+# tests below were red on main while every CI run skipped them.
+needs_chain = pytest.mark.skipif(_chain_available() is not None and not os.environ.get("GITHUB_ACTIONS"), reason=_chain_available() or "")
+
+
+# Step 4 as the landing runs it, without the roster gate (landing_gates, humemai/mmdbbench#78): it asks for every staged cell of the whole
+# pass, and the fixture is a few rows per lane. test_landing_gates*.py hold that gate. The other gates run as they do in a landing.
+_REFRESH_WITHOUT_ROSTER_GATE = ("import sys; sys.path.insert(0, {here!r}); import refresh_web_page as R; R.GATES.remove('landing_gates'); "
+                                "sys.argv[0] = R.__file__; sys.exit(R.main())")
+
+
+def _without_roster_gate(monkeypatch):
+    real_run = subprocess.run
+
+    def run(cmd, *a, **k):
+        if isinstance(cmd, list) and len(cmd) > 1 and str(cmd[1]).endswith("refresh_web_page.py"):
+            cmd = [cmd[0], "-c", _REFRESH_WITHOUT_ROSTER_GATE.format(here=str(HERE)), *cmd[2:]]
+        return real_run(cmd, *a, **k)
+
+    monkeypatch.setattr(L.subprocess, "run", run)
 
 
 @pytest.fixture
 def landed_twice(landing, capfd):
     """The fixture pulled from the fake host and landed (a rehearsal: no --apply) twice into an empty store and an empty site."""
     landing["host"].put_rows(_fixture_rows())
+    _without_roster_gate(landing["mp"])
     seen = []
     real_restore = L._restore_this_runs_writes
 

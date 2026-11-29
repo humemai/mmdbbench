@@ -29,8 +29,13 @@ OLD_SIZE = "SF1FULL (10k people, 181k friendships)"
 NATIVE_SERVER = "ArcadeDB (server, fp32, native build)"
 
 
+# The status before the rerun, which these tests change line by line. The committed file moves with the page (running on the rerun day, landed
+# with the 26.12.1 rows), so only the checks of the committed file and payload read it.
+BASE = HERE / "fixtures" / "publish_2611" / "results" / "page_status.json"
+
+
 def _status(**more):
-    return {**json.loads(PS.STATUS_FILE.read_text(encoding="utf-8")), **more}
+    return {**json.loads(BASE.read_text(encoding="utf-8")), **more}
 
 
 def _entry(backend, key, scale, label, version=OLD, **more):
@@ -66,7 +71,8 @@ def _numbers(payload):
 
 
 def test_the_file_is_checked_on_load():
-    assert PS.load()["final_release"] == EW.FINAL_SMALL_RELEASE and PS.load()["large_run_year"] == EW.LARGE_RUN_YEAR
+    committed = PS.load(PS.STATUS_FILE)
+    assert committed["final_release"] == EW.FINAL_SMALL_RELEASE and committed["large_run_year"] == EW.LARGE_RUN_YEAR
     tmp = Path(tempfile.mkdtemp(prefix="page-status-file-"))
     for name, more, why in (("state", {"rerun_state": "done"}, "rerun_state"), ("release", {"large_release": "v26.11"}, "large_release"),
                             ("date", {"rerun_start": "3 December"}, "rerun_start"), ("agree", {"rerun_state": "landed"}, "disagree"),
@@ -112,6 +118,15 @@ def test_the_status_is_held_to_the_rows():
     assert PS.problems({"tables": []}, _status()) == ["the payload has no status block"]
 
 
+def test_a_named_results_directory_brings_its_own_status(monkeypatch, tmp_path):
+    monkeypatch.delenv("BENCH_RESULTS_DIR", raising=False)
+    assert PS.status_file() == PS.STATUS_FILE                                     # a publish names no directory
+    monkeypatch.setenv("BENCH_RESULTS_DIR", str(tmp_path))
+    assert PS.status_file() == PS.STATUS_FILE                                     # a directory without the file changes nothing
+    (tmp_path / "page_status.json").write_text(json.dumps(_status(rerun_state="running")))
+    assert PS.status_file() == tmp_path / "page_status.json" and PS.load()["rerun_state"] == "running"
+
+
 def test_restate_applies_the_exporters_statements_and_touches_no_number():
     before = _stale()
     after, changes = RW.restate(before, DAY)
@@ -152,7 +167,8 @@ def test_a_payload_the_exporter_wrote_gets_only_its_status_refreshed():
 
 def test_the_published_payload_carries_the_status_the_file_gives():
     payload = json.loads((HERE / "results" / "web_benchmarks.json").read_text(encoding="utf-8"))
-    assert PS.problems(payload) == [], PS.problems(payload)
+    committed = PS.load(PS.STATUS_FILE)
+    assert PS.problems(payload, committed) == [], PS.problems(payload, committed)
     # every row of every table with a corpus size says small, large or extra, and Graph OLAP says what its large size is
     graph = next(t for t in payload["tables"] if t["id"] == "l2olap")
     assert [s["class"] for s in graph["sizes"]] == ["small", "large"] and graph["sizes"][1]["rows"] == 0, graph["sizes"]

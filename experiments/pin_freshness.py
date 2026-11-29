@@ -22,6 +22,9 @@ THE RULE: the latest release that every lane of a backend works with. Per pin:
     floating  a base image named by tag, so there is no pin to compare
     own       ArcadeDB and its client layer, which are what is measured; listed, not judged
 
+Two lists say what to read before a pass. The releases newer than each pin are the ones whose notes matter. A hold whose exception line does
+not name the latest release was decided before that release (or without it), so it is listed for a second look; its status stays `held`.
+
 Exit status: 1 when a pin is behind, else 2 when a source is unread, else 0.
 """
 from __future__ import annotations
@@ -174,9 +177,14 @@ def releases(spec: dict, name: str, fetch) -> list:
     return [(m["v"], t) for t in tags for m in [stable.match(t)] if m]
 
 
-def _row(pin, status, pinned=None, latest=None, compatible=None, note="", url=""):
+def _row(pin, status, pinned=None, latest=None, compatible=None, note="", url="", newer=(), unnamed=None):
     return {"name": pin.name, "kind": pin.kind, "files": list(pin.files), "pinned": pinned or pin.version, "latest_stable": latest,
-            "latest_compatible": compatible, "status": status, "note": note, "source": url}
+            "latest_compatible": compatible, "status": status, "note": note, "source": url, "newer": list(newer), "unnamed_by_hold": unnamed}
+
+
+def names_version(text: str, version: str) -> bool:
+    """Does free text name this release? "v4.0.1" names 4.0.1; "2.0.1" does not name 2.0, and "12.0" does not name 2.0."""
+    return bool(re.search(rf"(?<![\d.]){re.escape(version.lstrip('v'))}(?!\.?\d)", text))
 
 
 def _exception(constraints: dict, wanted: str | None):
@@ -226,14 +234,18 @@ def judge(pin: Pin, sources: dict, constraints: dict, fetch, cache: dict) -> dic
     line = _exception(constraints, spec.get("exception"))
     blocker = (f"{rule['because']} (comparator_constraints.json: {rule['constraint']})"
                if rule and version_key(compatible) < version_key(latest) else "")
+    newer = sorted({v for v, _ in listed if version_key(v) > mine}, key=version_key)
+    unnamed = None
     if mine < version_key(compatible):
         status = "held" if line else "behind"
+        if line and not names_version(line["latest_release"], latest):
+            unnamed = latest
         note = _exception_note(line) if line else "no exception line"
     elif blocker:
         status, note = "blocked", blocker
     else:
         status, note = "current", ""
-    return _row(pin, status, pinned=pinned, latest=latest, compatible=compatible, note=note, url=url)
+    return _row(pin, status, pinned=pinned, latest=latest, compatible=compatible, note=note, url=url, newer=newer, unnamed=unnamed)
 
 
 def report(fetch=http_fetch, root: Path = HERE, sources: dict | None = None, constraints: dict | None = None, today: str | None = None) -> dict:
@@ -260,6 +272,15 @@ def markdown(result: dict) -> str:
         if hit:
             out += [f"## {title}", ""] + [f"- `{r['name']}` {cell(r['pinned'])} (latest compatible {cell(r['latest_compatible'])}): {r['note']}"
                                           for r in hit] + [""]
+    stale = [r for r in rows if r.get("unnamed_by_hold")]
+    if stale:
+        out += ["## Holds whose exception line does not name the latest release", ""]
+        out += [f"- `{r['name']}` {cell(r['pinned'])}: {r['unnamed_by_hold']} is out and the line does not name it" for r in stale] + [""]
+    moved = [r for r in rows if r.get("newer")]
+    if moved:
+        out += ["## Releases newer than the pin (read their notes before a pass)", ""]
+        out += [f"- `{r['name']}` {cell(r['pinned'])} ({r['status']}): {', '.join(r['newer'])}. {r['source']}"
+                for r in sorted(moved, key=lambda r: (r["status"], r["name"]))] + [""]
     out += ["## Every pin", "", "| Pin | Pinned | Latest stable | Latest compatible | Status | Blocker, exception, or note | Source |",
             "|---|---|---|---|---|---|---|"]
     order = ("behind", "unread", "held", "blocked", "current", "floating", "own")

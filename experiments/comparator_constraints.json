@@ -3,6 +3,14 @@
   "started": "2026-11-25",
   "constraints": [
     {
+      "backend": "Milvus",
+      "component": "etcd and MinIO of the Milvus standalone compose",
+      "supported_versions": "the compose files of v3.0.3 and v3.0.6 both name quay.io/coreos/etcd:v3.5.25 and milvusdb/minio:RELEASE.2024-12-18T13-15-44Z; a supported range beyond the named releases was not looked for",
+      "source_url": "https://github.com/milvus-io/milvus/blob/v3.0.3/deployments/docker/standalone/docker-compose.yml",
+      "date_read": "2026-11-30",
+      "lanes": "the Milvus arms (not run in the 26.12.1 small pass)"
+    },
+    {
       "backend": "PostgreSQL",
       "component": "Apache AGE (graph arm, cross-model arm)",
       "supported_versions": "PostgreSQL 11 to 17 and 18; no PostgreSQL 19 release (a PG19/v1.8.0-rc0 tag exists in the repository, no release); a PGDG postgresql-19-age package was not found",

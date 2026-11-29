@@ -1332,6 +1332,7 @@ SOURCES = {
     "e4": "experiments/results/e4decomp_<pin>",   # resolved in E4_DIR
     "l2olap": f"experiments/results/{FROZEN_NAME}",
     "e2atom": f"experiments/results/{FROZEN_NAME}",
+    "durability": f"experiments/results/{FROZEN_NAME}",
     "lifecycle": f"experiments/results/{FROZEN_NAME}",
     "restart": f"experiments/results/{FROZEN_NAME}",
     "docs_oltp": f"experiments/results/{FROZEN_NAME}",

@@ -8,10 +8,15 @@ line of the JSON (`rerun_state`, then `small_release` when the 26.12.1 small row
 What the file says about the rows is checked against the rows: the releases of the ArcadeDB rows of each size class in the payload must be the ones
 `small_release` and `large_release` name (`problems`, run by the exporter, the restate step and page_check). A status that claims 26.12.1 over rows
 of 26.11.1, or the other way, is refused, so the one-line change cannot get ahead of the landing or fall behind it.
+
+A run that names its own results directory (`BENCH_RESULTS_DIR`: the tests, never a publish) reads the `page_status.json` of that directory
+when it holds one. The fixture rows stay at one release while the committed file moves with the page, and a landing's own pull request would
+otherwise fail every test that publishes the fixture.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 
@@ -24,9 +29,16 @@ _RELEASE = re.compile(r"^\d{2}\.\d{1,2}\.\d+$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+def status_file() -> Path:
+    """The committed file, or the one in the results directory that BENCH_RESULTS_DIR names, when it holds one."""
+    override = os.environ.get("BENCH_RESULTS_DIR", "").strip()
+    own = Path(override) / STATUS_FILE.name if override else None
+    return own if own and own.is_file() else STATUS_FILE
+
+
 def load(path: Path | str | None = None) -> dict:
     """The status file, validated: every field there and no other, releases and dates in their shapes, a state that agrees with the releases."""
-    path = Path(path) if path else STATUS_FILE
+    path = Path(path) if path else status_file()
     data = json.loads(path.read_text(encoding="utf-8"))
     extra, missing = sorted(set(data) - set(FIELDS)), [f for f in FIELDS if not data.get(f)]
     if extra or missing:

@@ -3,7 +3,7 @@
 This is a study beside the lanes, not a lane. It asks how natural a multi-model database is for someone who already knows PostgreSQL, and how that can be measured instead of argued. The first subject is ArcadeDB; HumemAI contributes to ArcadeDB, which is one reason the scoring is written down here, with the reference answers coming from PostgreSQL 18 and not from the engine under test.
 
 !!! note "Status"
-    The first evidence exists: two small experiments, with their harness and pre-registered rules, are described in [ArcadeDB discussion 11292](https://github.com/ArcadeData/arcadedb/discussions/11292). The corpus described below extends them and is tracked in [humemai/mmdbbench#18](https://github.com/humemai/mmdbbench/issues/18). A first version of the corpus (20 cases, psycopg only) and its first smoke run are in [`experiments/sql-corpus`](https://github.com/humemai/mmdbbench/tree/main/experiments/sql-corpus). The full corpus and the client matrix have not been measured yet, so the targets below are targets, not results, and no date is promised.
+    The first evidence exists: two small experiments, with their harness and pre-registered rules, are described in [ArcadeDB discussion 11292](https://github.com/ArcadeData/arcadedb/discussions/11292). The corpus described below extends them. Its first version was tracked in [humemai/mmdbbench#18](https://github.com/humemai/mmdbbench/issues/18), closed on 2026-11-11 after its first run. A first version of the corpus (20 cases, psycopg only) and its first smoke run are in [`experiments/sql-corpus`](https://github.com/humemai/mmdbbench/tree/main/experiments/sql-corpus). The full corpus and the client matrix have not been measured yet, so the targets below are targets, not results, and no date is promised.
 
 ## Why PostgreSQL
 
@@ -45,4 +45,4 @@ Not promised: full PostgreSQL compatibility, which means `PL/pgSQL`, triggers, `
 
 ## Follow the work
 
-The design discussion is [ArcadeDB discussion 11292](https://github.com/ArcadeData/arcadedb/discussions/11292), and the corpus and its results are tracked in [humemai/mmdbbench#18](https://github.com/humemai/mmdbbench/issues/18). If a client, a statement, or a case is missing, say so there.
+The design discussion is [ArcadeDB discussion 11292](https://github.com/ArcadeData/arcadedb/discussions/11292), and the first version of the corpus and its results were tracked in [humemai/mmdbbench#18](https://github.com/humemai/mmdbbench/issues/18), which is closed. If a client, a statement, or a case is missing, say so in a [new issue](https://github.com/humemai/mmdbbench/issues/new/choose).

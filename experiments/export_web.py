@@ -2414,13 +2414,16 @@ def _disclose_server_builds(tables):
     wheel = next((r.get("cpu_baseline") for r in _FROZEN_ROWS if _AI.in_process(r) and _AI.build_of(r) == "native" and r.get("cpu_baseline")), None)
     if not nat:
         return
-    wheel_part = f" and the native wheel (the embedded arm) as {wheel}" if wheel else ""
+    # The stamp on a row starts with its own label ("native wheel: -march=..."), which the sentence already says: only what follows it is
+    # inserted (humemai/mmdbbench#226).
+    flags = [s.partition(": ")[2] or s for s in (nat, wheel) if s]
+    wheel_part = f" and the native wheel (the embedded arm) with {flags[1]}" if wheel else ""
     for t in tables:
         if not any(e.get("build") == "native" and "server" in str(e.get("backend")) for e in t.get("entries", [])):
             continue
         note = _gen(f"Both server arms are the official ArcadeDB server images, one built for the JVM and one compiled to a native executable, "
                     f"started with the same server settings, which each server reports back when it starts. The CPU baselines differ: "
-                    f"the native server image is {nat}{wheel_part}, and the JVM server compiles for the CPU it runs on.", nat, *([wheel] if wheel else []))
+                    f"the native server image is compiled with {flags[0]}{wheel_part}, and the JVM server compiles for the CPU it runs on.", *flags)
         t.setdefault("conditions", [])
         if note not in t["conditions"]:
             t["conditions"].append(note)
@@ -5185,12 +5188,20 @@ def _memory_workload(e, lane, wl):
     return wl
 
 
+def _runs_no_jvm(e):
+    """True for a table entry of a native ArcadeDB build: the native server image and the native wheel are compiled native executables
+    and run no JVM, whatever heap their rows record, so no sentence about the JVM arms may name one (humemai/mmdbbench#226)."""
+    return (e.get("build") or _AI.build_in_label(e.get("backend"))) == "native"
+
+
 def _heap_not_pinned(e, lane, wl):
     """True when this table entry's JVM started with far less heap than it may take: embedded ArcadeDB
     (no -Xms in this instrument), or an entry whose every row records `server_jvm_initial_heap_bytes`
     below half of `server_jvm_max_heap_bytes` (no -Xms: the served ArcadeDB arms, which pass -Xmx only
     since DECISIONS #200, and the image-defaults arm, CAMPAIGN 7 row 69). The served case is read from the JVM's own report, never from the arm's name; an entry whose
-    rows recorded neither field is not this and gets the fixed-heap sentence."""
+    rows recorded neither field is not this and gets the fixed-heap sentence. A native build has no JVM and is never this."""
+    if _runs_no_jvm(e):
+        return False
     # EMBEDDED ARCADEDB LEAVES -Xms UNSET in this instrument (PROTOCOL, "JVM initial heap"): only -Xmx is
     # passed, from the cell's memory budget, so its JVM starts with no initial heap of its own.
     if e.get("is_arcadedb") and e.get("deployment") == "embedded":
@@ -5281,7 +5292,8 @@ def _jvm_memory_note_fixed_heap(table):
             continue
         # AN ARM THAT STARTED WITH NO HEAP is not "close to the heap it was given" (CAMPAIGN 7
         # row 69): _jvm_memory_note says what its column follows, from the JVM's own report.
-        if _heap_not_pinned(e, lane, wl):
+        # A NATIVE BUILD RECORDS A HEAP AND RUNS NO JVM (humemai/mmdbbench#226).
+        if _runs_no_jvm(e) or _heap_not_pinned(e, lane, wl):
             continue
         heaps = _entry_heaps(e, lane, wl)
         if not heaps:

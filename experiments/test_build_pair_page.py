@@ -7,6 +7,7 @@ import csv
 import gzip
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -274,10 +275,19 @@ def test_the_server_tables_disclose_the_cpu_baselines_read_from_the_rows(pages):
     both = pages[1]
     t = _t(both, "docs_oltp")
     note = [c for c in t["conditions"] if "official ArcadeDB server images" in c]
-    assert len(note) == 1 and "native server image: -march=x86-64-v3" in note[0] and "native wheel: -march=compatibility" in note[0]
+    assert len(note) == 1 and "native server image is compiled with -march=x86-64-v3" in note[0] and "with -march=compatibility" in note[0]
+    assert note[0].count("native server image") == 1 and note[0].count("native wheel") == 1     # each baseline once (humemai/mmdbbench#226)
     assert "launcher" not in note[0] and "\u2014" not in note[0]
     old = _t(pages[0], "docs_oltp")
     assert not [c for c in old.get("conditions", []) if "official ArcadeDB server images" in c]     # a freeze of old rows says nothing new
+
+
+def test_no_table_says_a_native_build_runs_on_a_jvm(pages):
+    """The native server image and the native wheel run no JVM: no sentence about the JVM arms names or quotes one (humemai/mmdbbench#226)."""
+    said = [(t["id"], s) for t in pages[1]["tables"] for c in t.get("conditions", []) for s in re.split(r"(?<=\.) ", c)
+            if re.search(r" runs? on a JVM", s)]
+    assert said and any("JVM build" in s for _tid, s in said)
+    assert not [(tid, s) for tid, s in said if "native build" in s]
 
 
 def test_a_stamped_overlay_stands_per_build_and_the_gate_passes_the_dense_table(pages):

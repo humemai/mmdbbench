@@ -116,47 +116,27 @@ def canonicalise(rows):
     return best
 
 
-def version_of(r):
-    """The version a cell ran, with the build when it is not the JVM one ("26.11.1 native"): a release measured on both builds is two arms."""
-    v = str(r.get("engine_version") or r.get("wheel_version") or "?")
-    b = _AI.build_of(r)
-    return f"{v} {b}" if b == "native" else v
-
-
-# The (lane, scale) pairs the paper actually prints. Everything else is an
-# exploration tier whose version nobody reads, and reporting it alongside makes
-# a clean re-pin look dirty: l2 keeps dev-era rows at micro/tiny/small/medium
-# forever, because T3 prints sf1 and sf10 and those tiers are never re-run.
-PUBLISHED = {("l1", "medium"), ("l1tpc", "tpch1"), ("l1tpc", "tpch10"),
-             ("l2", "sf1"), ("l2", "sf10"), ("e2", "e2")}
-
-# l3s and l3d are deliberately absent. Their released measurements live in
-# results/sparse_2681/ and results/dense_mp_2681/, which make_paper_tables reads
-# directly and which never enter runs.jsonl. Their rows here are dead weight,
-# and reporting them as "still on dev" would be true and misleading at once.
-OUT_OF_STORE = {"l3s", "l3d"}
+def arcadedb_commits(cells):
+    """{(lane, scale): the ArcadeDB engine commits of its cells} over canonical cells (`canonicalise`). The row's own fields are read, never
+    positions of the key (humemai/mmdbbench#227). A row that names no commit counts as "no commit", so it is not hidden."""
+    got = {}
+    for r in cells.values():
+        if _AI.is_arcadedb(r):
+            got.setdefault((str(r.get("lane")), str(r.get("scale"))), set()).add(str(r.get("engine_commit") or "")[:9] or "no commit")
+    return got
 
 
 def report(before, after):
-    lanes = sorted({k[0] for k in after if k[0]})
-    print("  %-7s %-30s %s" % ("lane", "arcadedb version BEFORE", "AFTER"))
-    for lane in lanes:
-        if lane in OUT_OF_STORE:
-            print("  %-7s %s" % (lane, "(not in this store; reads "
-                                       "results/{sparse,dense_mp}_2681)"))
-            continue
-        def vers(d):
-            return sorted({version_of(r) for k, r in d.items()
-                           if k[0] == lane and (k[0], k[2]) in PUBLISHED
-                           and "arcade" in str(k[1]).lower()})
-        b, a = vers(before), vers(after)
-        if not b and not a:
-            continue
+    """Every lane and size that holds an ArcadeDB cell, with the engine commit(s) of those cells before and after the merge."""
+    was, now = arcadedb_commits(before), arcadedb_commits(after)
+    if not was and not now:
+        print("  (no ArcadeDB cell in the store, before or after)")
+        return
+    print("  %-10s %-9s %-30s %s" % ("lane", "size", "arcadedb commit BEFORE", "AFTER"))
+    for lane, scale in sorted(set(was) | set(now)):
+        b, a = (", ".join(sorted(d.get((lane, scale), ()))) or "-" for d in (was, now))
         mark = "" if b == a else "   <-- moved"
-        print("  %-7s %-30s %s%s" % (lane, ", ".join(b)[:30] or "-",
-                                     ", ".join(a)[:36] or "-", mark))
-    print("  (published tiers only: %s)" % ", ".join(
-        sorted(f"{l}/{s}" for l, s in PUBLISHED)))
+        print("  %-10s %-9s %-30s %s%s" % (lane, scale, b, a, mark))
 
 
 # The campaign file on --host: in the results directory of the checkout the host runs its stages from, which is a checkout of this

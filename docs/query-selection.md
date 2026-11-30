@@ -614,6 +614,8 @@ Open decisions, each with a recommendation. All of them are the owner's to make.
 | 9 | outside review | the LDBC SNB task force and the Fair Benchmarking authors first |
 | 10 | neutral thresholds (cap rule, e2 recall target) | fixed numbers or all engines' medians in the next instrument; no change to `2026-11` |
 
+The draft that applies decisions 1, 7, and 10 for review is [Pre-registration of the next instrument](preregistration-draft.md).
+
 ## Credibility flags
 
 | Source | Flag | What rests on it |

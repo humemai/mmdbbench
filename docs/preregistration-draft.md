@@ -38,7 +38,7 @@ Sizes in the table are *proposed* where the suite does not fix them (TPC-C, YCSB
 2. **Whole suites.** Every query a suite lists is run, on every engine, at both sizes. A query no engine finishes stays as a censored column. Nothing is removed after results are seen (N2).
 3. **Parameters** come from the suite's own generator or published files, with the seed stated here. Each query runs with the same K parameter bindings on every engine (*proposed*: K = 30, LDBC BI's own count per variant, for every suite that does not fix one).
 4. **Scheduling.** MMDBBench runs one client, serially, per cell (as the 2026 instrument). Where a suite defines a driver, a mix, keying and think times, or a measurement window (TPC-C, LDBC Interactive, BI's throughput test), we run its operations and parameters but not its schedule, and say so on every table. This is the main deviation from each suite, and the reason no result is a TPC or LDBC result (see [Licences and fair use](#licences-and-fair-use)).
-5. **Outcomes.** Each (engine, query) pair is one of answered, rewrite, cannot express, error, wrong, over cap, or not run, with the display and ranking rules of [the method](query-selection.md#outcomes-per-engine-query). Coverage per engine is printed beside every table. No summary score and no count of wins.
+5. **Outcomes.** Each (engine, query) pair is one of answered, rewrite, cannot express, error, wrong, over cap, or not run, with the display and ranking rules of [the method](query-selection.md#outcomes-per-engine-query). Coverage per engine is printed beside every table. No summary score and no count of wins. No cell is left blank: an engine that lacks a feature gets a row of `n/e` cells with what was tried, never a missing row or an empty cell.
 6. **One arm per engine** in anything that ranks or bolds (N6). Other deployments of the same engine are context.
 7. **Answer sets are published before the runs**, in the tagged release that freezes this document (decision 7 of the method: a tagged release with a Zenodo DOI).
 
@@ -146,7 +146,7 @@ No suite exists. Memory benchmarks (LoCoMo, LongMemEval, MemoryAgentBench) score
 - **S6. Order.** By the number of frameworks (descending), then call sites (descending), then the class id. A smaller budget takes a prefix.
 - **S7. Parameters** from the frameworks' own defaults, read in the code (below), taking the median where several set one.
 
-The threshold of S4 and S5 was set after the earlier reading for [Choosing representative queries](query-selection.md#agent-memory) had shown that only Graphiti and Cognee expand a graph, so it is not blind. At three of five, `graph_expand`, `scan`, and every graph pair drop out (the script prints that list with `--min-frameworks 3`). The reviewers should set it.
+The threshold of S4 and S5 was set after the earlier reading for [Choosing representative queries](query-selection.md#agent-memory) had shown that only Graphiti and Cognee expand a graph, so it is not blind. At three of five, `graph_expand`, `scan`, and every graph pair drop out (the script prints that list with `--min-frameworks 3`). Decided on 2026-11-30: the threshold stays at two of five.
 
 ### The count
 
@@ -235,7 +235,7 @@ Each candidate becomes one query specification in LDBC's style (prose definition
 
 Fusion and reranking run in the framework, so X2 times the two store reads and leaves the fusion to the client, the same for every engine. An engine that can fuse in one call may do so under rewrite R7.
 
-**Data.** *Open.* The candidates need conversation records with vectors, tenants, and a graph. *Proposed*: LongMemEval's `S` histories (MIT; [LongMemEval](https://github.com/xiaowu0162/LongMemEval)), one tenant per history, one record per turn, vectors computed once with a pinned open embedding model and published with their checksum, and a graph from the conversation's own structure (session to turn, and next-turn edges, as Graphiti's `HAS_EPISODE` and `NEXT_EPISODE` edges). Entity extraction needs an LLM and is out of the first version. Small and large sizes: a published prefix of the tenants and all of them.
+**Data.** *Decided on 2026-11-30.* The candidates need conversation records with vectors, tenants, and a graph: LongMemEval's `S` histories (MIT; [LongMemEval](https://github.com/xiaowu0162/LongMemEval)), one tenant per history, one record per turn, vectors computed once with a pinned open embedding model and published with their checksum, and a graph from the conversation's own structure (session to turn, and next-turn edges, as Graphiti's `HAS_EPISODE` and `NEXT_EPISODE` edges). Entity extraction needs an LLM and is out of the first version. Small and large sizes: a published prefix of the tenants and all of them.
 
 **Answers.** Exact, per tenant: brute-force top-k for M1 and for the seeds of M8 and X5, set equality for M8, and BM25 through the match check of the text lane for M7.
 
@@ -293,27 +293,29 @@ A rewrite not on the list makes the cell `cannot express`, with the text tried. 
 | YCSB | Apache-2.0 | attribution |
 | LDBC SNB, BI, LSQB | code Apache-2.0, specification CC BY 4.0 (verified); no licence found for the generated data | attribution; the LDBC fair use page suggests "These are not LDBC Benchmark Results" (verified) |
 | ANN-Benchmarks | MIT (code); no dataset licence stated (verified) | attribution; flag: SIFT (INRIA TEXMEX) and Deep1B (Yandex) terms not read |
-| Big-ANN 2023 | MIT (code); YFCC CLIP and Text2Image CC BY 4.0; MS MARCO "Free NC", SPLADE CC BY-NC-SA; MS Turing "non-commercial research purposes only" (verified on the track page; the README's sparse row says CC BY 4.0 and disagrees) | the non-commercial terms need the owner's reading |
-| BEIR | code Apache-2.0; per dataset in the paper's Appendix E (for example SciFact CC BY-NC 2.0, SCIDOCS GPL-3.0, TREC-COVID a licence agreement; verified) | the owner's reading for the NC and GPL sets |
+| Big-ANN 2023 | MIT (code); YFCC CLIP and Text2Image CC BY 4.0; MS MARCO "Free NC", SPLADE CC BY-NC-SA; MS Turing "non-commercial research purposes only" (verified on the track page; the README's sparse row says CC BY 4.0 and disagrees) | attribution with the licence named; kept, downloaded from the source, never re-hosted (decided 2026-11-30, below) |
+| BEIR | code Apache-2.0; per dataset in the paper's Appendix E (for example SciFact CC BY-NC 2.0, SCIDOCS GPL-3.0, TREC-COVID a licence agreement; verified) | attribution with the licence named; the NC and GPL sets kept, downloaded from the source, never re-hosted (decided 2026-11-30, below) |
 | MS MARCO | "non-commercial research purposes only" (verified) | as above |
 | TSBS | MIT | attribution |
 | LongMemEval | MIT | attribution |
 | mem0, Graphiti, Letta, Cognee; LangMem | Apache-2.0; MIT | none: we read their code and do not redistribute it |
 
+**Non-commercial and GPL data, decided on 2026-11-30.** MS MARCO, MS Turing, SPLADE, SciFact, and SCIDOCS stay in the instrument, because MMDBBench is free public research and sells nothing. Every page that shows results on a dataset credits the dataset and names its licence, and every dataset is downloaded from its source: MMDBBench never re-hosts the data.
+
 The statement for every page that shows these results (*proposed*): "These workloads are derived from TPC-H, TPC-C, YCSB, LDBC SNB, LSQB, ANN-Benchmarks, Big-ANN, BEIR, and TSBS. They are not comparable to published TPC results, these are not LDBC Benchmark Results, and the deviations from each specification are listed on this page."
 
 ## Open decisions
 
-Each has a recommendation; all are the owner's to make.
+Decisions 1, 2, and 6 were made on 2026-11-30. Each of the others has a recommendation, and all are the owner's to make.
 
 | # | Decision | Recommendation |
 |---|---|---|
-| 1 | the threshold of S4 and S5 | two of five, as drafted; let the reviewers move it |
-| 2 | the memory lane's data | LongMemEval `S`, conversation-structure graph, no entities in the first version |
+| 1 | the threshold of S4 and S5 | **decided 2026-11-30:** two of five |
+| 2 | the memory lane's data | **decided 2026-11-30:** LongMemEval `S` (MIT), the graph from the conversation's own structure, no entity extraction in the first version |
 | 3 | the TPC-C implementation | BenchBase's generator and texts, with its version pinned |
 | 4 | the sizes marked *proposed* (TPC-C, YCSB, TSBS, BEIR split) | as drafted; fix them in the review |
 | 5 | the reference implementations where a suite names none | PostgreSQL and DuckDB |
-| 6 | the non-commercial and GPL data terms (MS MARCO, MS Turing, SPLADE, SciFact, SCIDOCS) | read them before freeze; drop a dataset rather than run it under doubt |
+| 6 | the non-commercial and GPL data terms (MS MARCO, MS Turing, SPLADE, SciFact, SCIDOCS) | **decided 2026-11-30:** kept; each dataset and its licence credited on the page, downloaded from the source, never re-hosted ([Licences and fair use](#licences-and-fair-use)) |
 | 7 | the filtered and OOD tracks, which have no small size | large size only, not a subset of our own |
 | 8 | K bindings per query | 30 everywhere a suite does not fix it |
 | 9 | the caps C1 and the fallback budget of C2 | as drafted |

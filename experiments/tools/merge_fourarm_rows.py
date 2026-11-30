@@ -96,7 +96,9 @@ def main():
         if a.pull:
             for i, (base, remote) in enumerate(pull_targets(a.pull, a.rows_name, a.worktrees)):
                 dst = os.path.join(d, local_name(i, base))
-                r = subprocess.run(["scp", "-q", f"{HOST}:{remote}", dst])
+                # -S: the host's SFTP server runs on cores 18,19 at nice 19, so a pull takes no core from a timed cell (humemai/mmdbbench#230)
+                pinned = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pinned_ssh.sh")
+                r = subprocess.run(["scp", "-q", "-S", pinned, f"{HOST}:{remote}", dst])
                 if r.returncode != 0:
                     if "catchup" in base:
                         print(f"note: no catch-up file {base} (not started yet?)", file=sys.stderr)

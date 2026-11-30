@@ -83,15 +83,20 @@ DEFAULT_PY = str(REPO / ".venv" / "bin" / "python")
 PY = os.environ.get("BENCH_LAND_PY") or DEFAULT_PY
 SCRATCH = Path(os.environ.get("BENCH_LAND_SCRATCH", "/tmp/claude-1000/land_stage"))
 PROTECTED_BRANCHES = ("main", "master")
+# Every scp this script runs reads the bench host, which may be timing a cell: the ssh program below starts the host's SFTP server on cores
+# 18,19 at nice 19 (humemai/mmdbbench#230). `sh` adds it, so a new pull cannot forget it. What is copied, and where it lands, is scp's own.
+PINNED_SSH = str(Path(__file__).resolve().parent / "tools" / "pinned_ssh.sh")
 
 
 def sh(cmd, cwd=None, check=True, capture=False, env=None, quiet=False):
-    """Run a command, echoing it so the transcript shows what was done.
+    """Run a command, echoing it so the transcript shows what was done. An `scp` is run through PINNED_SSH.
 
     `quiet` suppresses the echo for probes whose answer is the point and whose
     command is noise -- asking git whether each of three paths is tracked is
     three lines that say nothing a reader of the log wants.
     """
+    if cmd[0] == "scp":
+        cmd = ["scp", "-S", PINNED_SSH, *cmd[1:]]
     if not quiet:
         print("  $ " + " ".join(str(c) for c in cmd), flush=True)
     return subprocess.run(cmd, cwd=cwd, check=check, text=True,

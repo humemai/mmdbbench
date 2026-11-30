@@ -1,0 +1,135 @@
+# ArcadeData/arcadedb-python#344: the postings one ArcadeDB BM25 top-10 query reads, and its time, on FiQA-2018 at 10,000, 50,000 and
+# 57,638 documents (benchmarks/fulltext-postings/FtPostings.java, the engine API and the Lucene jars the engine depends on, no other
+# code). It runs on release 26.11.1 from Maven Central and on the engine built from ArcadeData/arcadedb at ARCADEDB_MAIN_SHA, each on
+# JDK 21 and 25. The corpus is downloaded from the BEIR server and checked against its md5 and sha256; it is not stored here.
+# It runs on a pull request that changes the folder or this file, and by hand. Actions are pinned to full commit SHAs (lint-workflows.yml).
+name: Full-text postings (#344)
+
+on:
+  pull_request:
+    paths:
+      - "benchmarks/fulltext-postings/**"
+      - ".github/workflows/fulltext-postings.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ARCADEDB_MAIN_SHA: a12d8ab5b7016f31d91e57d58e337e5ecc816ef4
+  FIQA_URL: https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/fiqa.zip
+  FIQA_MD5: 17918ed23cd04fb15047f73e6c3bd9d9
+  FIQA_SHA256: 32c7df99ed21252fdfb2cf3f5673502a8d245ee0c44c4a133570d92ce2b3ad02
+
+jobs:
+  fiqa:
+    name: FiQA-2018 corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download and check
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o fiqa.zip "$FIQA_URL"
+          echo "$FIQA_MD5  fiqa.zip" | md5sum -c -
+          echo "$FIQA_SHA256  fiqa.zip" | sha256sum -c -
+          unzip -q fiqa.zip
+          ls -l fiqa fiqa/qrels
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fiqa
+          path: |
+            fiqa/corpus.jsonl
+            fiqa/queries.jsonl
+            fiqa/qrels/test.tsv
+          retention-days: 3
+
+  engine-main:
+    name: Engine at main
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ArcadeData/arcadedb
+          ref: ${{ env.ARCADEDB_MAIN_SHA }}
+          path: arcadedb-src
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build the engine module
+        working-directory: arcadedb-src
+        run: ./mvnw -B -ntp install -pl engine -am -DskipTests
+      - name: Collect the engine and its dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=$(cd arcadedb-src && ./mvnw -B -ntp -q help:evaluate -Dexpression=project.version -DforceStdout)
+          echo "engine version $v"
+          cd benchmarks/fulltext-postings
+          mvn -B -ntp dependency:copy-dependencies -DoutputDirectory=lib -DincludeScope=runtime -Darcadedb.version="$v"
+          ls lib
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lib-main
+          path: benchmarks/fulltext-postings/lib
+          retention-days: 3
+
+  repro:
+    name: ${{ matrix.engine }}, JDK ${{ matrix.jdk }}
+    needs: [fiqa, engine-main]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ["26.11.1", "main"]
+        jdk: ["21", "25"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.jdk }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fiqa
+          path: fiqa
+      - name: Fetch release 26.11.1
+        if: matrix.engine == '26.11.1'
+        working-directory: benchmarks/fulltext-postings
+        run: mvn -B -ntp dependency:copy-dependencies -DoutputDirectory=lib -DincludeScope=runtime
+      - if: matrix.engine == 'main'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lib-main
+          path: benchmarks/fulltext-postings/lib
+      - name: Compile
+        working-directory: benchmarks/fulltext-postings
+        run: javac --release 21 -encoding UTF-8 -d classes -cp 'lib/*' FtPostings.java
+      - name: Run
+        working-directory: benchmarks/fulltext-postings
+        shell: bash
+        env:
+          LABEL: ${{ matrix.engine }}-jdk${{ matrix.jdk }}
+        run: |
+          set -o pipefail
+          nproc; free -h | head -2
+          java -Xmx3g --add-modules jdk.incubator.vector -cp 'classes:lib/*' FtPostings "$GITHUB_WORKSPACE/fiqa" "$LABEL" "$RUNNER_TEMP/work" \
+            2> >(grep -v 'incubator' >&2) | tee "out-$LABEL.txt"
+      - name: Upload the output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: out-${{ matrix.engine }}-jdk${{ matrix.jdk }}
+          path: |
+            benchmarks/fulltext-postings/out-*.txt
+            benchmarks/fulltext-postings/perquery-*.tsv

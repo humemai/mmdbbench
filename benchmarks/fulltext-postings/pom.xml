@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Only to fetch the engine and its dependencies (Lucene, Gson) into lib/ for FtPostings.java:
+     mvn -B -ntp dependency:copy-dependencies -DoutputDirectory=lib -DincludeScope=runtime [-Darcadedb.version=26.12.1-SNAPSHOT] -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>ai.humem.mmdbbench</groupId>
+  <artifactId>fulltext-postings</artifactId>
+  <version>1</version>
+  <packaging>pom</packaging>
+  <properties>
+    <arcadedb.version>26.11.1</arcadedb.version>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>com.arcadedb</groupId>
+      <artifactId>arcadedb-engine</artifactId>
+      <version>${arcadedb.version}</version>
+    </dependency>
+  </dependencies>
+</project>

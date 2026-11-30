@@ -6,9 +6,10 @@ A reproduction is comparable when it keeps the memory cap, the durability class 
 
 ## What you need
 
-- A Linux machine on x86-64 with `git`, `curl` and [`uv`](https://docs.astral.sh/uv/). `uv` fetches Python 3.12 (the repository pins it in `.python-version`) and every package, so you install nothing else. The graph cell also needs `zstd`, because the LDBC data is a `.tar.zst` file. The `arcadedb-jvm` wheels for macOS arm64 and Linux arm64 exist too, but the benchmark was only run on Linux x86-64.
+- A Linux machine on x86-64 with `git`, `curl` and [`uv`](https://docs.astral.sh/uv/). `uv` fetches Python 3.12 (the repository pins it in `.python-version`) and every package, so you install nothing else. The graph cell also needs `zstd`, because the LDBC data is a `.tar.zst` file, and the time-series cell needs [Go](https://go.dev/dl/) to build the TSBS data generator. The `arcadedb-jvm` wheels for macOS arm64 and Linux arm64 exist too, but the benchmark was only run on Linux x86-64.
 - No Java installation: the `arcadedb-jvm` package bundles its own runtime, and the `arcadedb` package is a native build with no JVM at all.
-- Docker only for the engines that run as servers (the served ArcadeDB arm and most comparators). The cells on this page run in one process and need no Docker.
+- Docker only for the engines that run as servers (the served ArcadeDB arm and most comparators) and for the two lanes that need a server container (`l6` and `e4`, see [their section](#l6-and-e4-the-lanes-that-need-a-server-container)). The cells on this page run in one process and need no Docker.
+- Root, only to hold the CPU idle states as the published rows did (see [CPU idle states](#cpu-idle-states)). Without it a cell runs, at the idle states of your machine.
 - Memory and time as in the table below. The published rows ran inside the memory cap in its last column; a machine with less free memory than the peak column can fail with an out-of-memory error (the `sf1full` cell runs in less with a smaller heap, see its section). The database of a cell is built in `/tmp`: about 36 MB for `e2`, 706 MB for `tpch1`, 773 MB for the SIFT1M cell, 11 MB for `sf1`, 1.6 GiB for `sf1full`. Some Linux distributions mount `/tmp` in memory, so check `df -h /tmp` first.
 
 The table is generated from the published rows (`experiments/results/runs_paper.csv`, three repetitions per cell, `rc == 0`) by `tools/small_cell_cost.py` and is never typed; a test fails when it differs from the rows. The cell time is `build_s` plus `oltp_total_s` plus the elapsed time of the five analytics queries of `l1tpc`, a lower bound because the timed reads of the other lanes are not in it. The memory is the peak of the process the cell runs in, as the runner reads it from the container (`peak_mib_sum`, page cache included). These are the numbers of the benchmark host (12 performance cores, 61 GB of memory): a slower machine takes longer.
@@ -43,6 +44,7 @@ A cell builds its database at a fixed path under `/tmp` and stops with `Database
 <!-- runnable: clean -->
 ```bash
 rm -rf /tmp/e2_arcade /tmp/e2_duck.db /tmp/tpc_arcade /tmp/tpc_sqlite.db /tmp/l3d_arcade /tmp/l3d_sqlitevec.db /tmp/l2_arcade
+rm -rf /tmp/l3_arcade /tmp/l4_arcade /tmp/l4_duck.db
 ```
 
 The packages are named on the command line, `uv run --no-project --with <package>==<version>`: nothing is installed into your system and nothing is added to the repository. The versions are the ones the published images carry (`experiments/build_images.sh`): `numpy==2.5.3`, `pandas==3.0.6`, `pyarrow==25.0.1`, `duckdb==2.0.1`, and the ArcadeDB wheel of the published rows, `arcadedb-jvm==26.11.1` (the Java engine through JPype) or `arcadedb==26.11.1` (the native build). A test fails when a version on this page differs from `build_images.sh`. A cell writes its result row next to the script, to the file you give with `--out`; delete the rows when you are done.
@@ -56,6 +58,12 @@ The packages are named on the command line, `uv run --no-project --with <package
 | `l3d` | dense vector search on SIFT1M at a matched HNSW operating point | ann-benchmarks download, 525 MB | [small](#l3d-dense-vectors-sift1m) |
 | `l2` | graph reads and writes on the LDBC persons and `KNOWS` graph | LDBC download, 211 MB | [sf1 and hop3f](#l2-graph-ldbc-sf1-and-the-filtered-3-hop-read) |
 | `l2` | graph analytics on the persons, friendships, and messages of the same network | the same LDBC download | [sf1full](#l2-analytics-the-graph-questions-on-the-full-sf1-network) |
+| `l3s` | sparse vector search on learned (SPLADE) vectors of MS MARCO passages | Big-ANN 2023 download, 70 MB | [tiny](#l3s-sparse-vectors-the-big-ann-splade-corpus) |
+| `l4` | time-series ingest and five TSBS-style queries | generated with the TSBS generator, 893 MB | [ts100](#l4-time-series-tsbs-cpu-only-100-hosts) |
+| `lifecycle` | what it costs to open and close a database, by what is in it | none, generated | [lc10k](#lifecycle-open-and-close-10000-rows) |
+| `l6`, `e4` | a server restart, and the same engine embedded, over HTTP and in a container | the source lane's data | [needs a server container](#l6-and-e4-the-lanes-that-need-a-server-container) |
+
+Every command below starts a cell by hand, without the runner, so nothing holds the CPU idle states while it runs, and setting `BENCH_CPU_DMA_LATENCY_US` does not change that. The published rows were measured with the idle-exit latency held at 10 microseconds; [CPU idle states](#cpu-idle-states) shows how to hold it the same way around any of these commands.
 
 ### e2: the smallest cell, about 10 seconds
 
@@ -237,10 +245,141 @@ In the clean-room run on a free GitHub runner (4 cores, 16 GB) with the 8 GB hea
 
 The default arm builds ArcadeDB's graph analytical view before the questions, and its row says `gav: true`. `BENCH_GAV=0` runs the second published arm, without the view; the comparison reads the rows of the arm you ran. The cell time in the table above is the load alone for this cell, and the peak memory is that of the 16g heap, page cache included. `BENCH_GRAPH_OLAP_ITER` lowers the number of runs per query for a smoke run, and such a row is not comparable with a published one.
 
+### The lanes without rows in the comparison file yet
+
+The sections below (`l3s`, `l4`, `lifecycle`) give the data, the command and a clean-room run, but no line in the cost table and no comparison: the 26.11.1 pass measured only the four lanes above, so `runs_paper.csv` has no row of these lanes, and `tools/compare_published.py` has nothing to put next to yours. Their rows, their lines in the cost table and their comparison come with the 26.12.1 results. The times in these sections are those of the clean-room run, on four efficiency cores of a laptop at the lowest priority, and not of the benchmark host.
+
+### l3s: sparse vectors, the Big-ANN SPLADE corpus
+
+The sparse lane searches learned sparse vectors: the MS MARCO passages as SPLADE encodes them, published for the sparse track of the Big-ANN 2023 challenge, with the challenge's exact top-10 ground truth. The smallest size, `tiny`, is the challenge's base of 100,000 passages, searched with the first 1,000 of its 6,980 development queries. Without `BENCH_SPARSE_SOURCE=bigann` the lane generates a synthetic corpus of the same shape, which the published rows do not use.
+
+| file | size (bytes) | SHA-256 |
+|---|---|---|
+| `base_small.csr.gz` | 67,426,902 | `49efa64ce8c20e5f7dec899c326255fff8869dc21ae3b6d2bea908d835556997` |
+| `queries.dev.csr.gz` | 1,849,192 | `ee4d3f0e828f25d807339267359bb720f6a9b37c76dc2d74d61ddd7b0a27a0ea` |
+| `base_small.dev.gt` | 558,408 | `84f707be1546806a8d6c8a68f4a2f1ec13bedf7b2494c30927f0a64ea3e7d321` |
+
+The three files are in the challenge's public bucket, <https://storage.googleapis.com/ann-challenge-sparse-vectors/csr/>:
+
+<!-- runnable: sparse-data -->
+```bash
+export BENCH_SPARSE_DATA=$HOME/bench-data/bigann
+mkdir -p "$BENCH_SPARSE_DATA" && cd "$BENCH_SPARSE_DATA"
+curl -4 -fLO -C - --retry 5 https://storage.googleapis.com/ann-challenge-sparse-vectors/csr/base_small.csr.gz
+curl -4 -fLO -C - --retry 5 https://storage.googleapis.com/ann-challenge-sparse-vectors/csr/queries.dev.csr.gz
+curl -4 -fLO -C - --retry 5 https://storage.googleapis.com/ann-challenge-sparse-vectors/csr/base_small.dev.gt
+echo "49efa64ce8c20e5f7dec899c326255fff8869dc21ae3b6d2bea908d835556997  base_small.csr.gz" | sha256sum -c -
+echo "ee4d3f0e828f25d807339267359bb720f6a9b37c76dc2d74d61ddd7b0a27a0ea  queries.dev.csr.gz" | sha256sum -c -
+echo "84f707be1546806a8d6c8a68f4a2f1ec13bedf7b2494c30927f0a64ea3e7d321  base_small.dev.gt" | sha256sum -c -
+gunzip -kf base_small.csr.gz queries.dev.csr.gz
+cd - >/dev/null
+```
+
+The cell reads `base_small.csr`, `queries.dev.csr` and `base_small.dev.gt` from `$BENCH_SPARSE_DATA`. ArcadeDB embedded, with its `LSM_SPARSE_VECTOR` index:
+
+<!-- runnable: l3s-arcadedb -->
+```bash
+export BENCH_SPARSE_SOURCE=bigann     # the Big-ANN files; without it the synthetic corpus runs
+export BENCH_SPARSE_DATA=$HOME/bench-data/bigann
+export ARCADEDB_HEAP=4g               # heap of the engine; the published cap of this cell is 8g
+export BENCH_DURABILITY=relaxed
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+  python l3_sparse.py --backend arcadedb_sparse_embedded --workload search --scale tiny --out ./l3s_tiny_arcadedb.json
+```
+
+Write `--out` with a directory (`./`): with a bare file name the cell runs and then stops before it writes the row ([#233](https://github.com/humemai/mmdbbench/issues/233)); the lifecycle cell below does the same. The cell builds the index, runs 1,000 untimed warm-up searches on queries outside the timed set, then times one pass over the 1,000 queries and reports the latency percentiles and the recall at 10 against the ground truth. In the clean-room run, with a 3 GB heap, the cell took 37 s and exited with code 0. The index build took 30 s, the median search 2.4 ms, and the recall at 10 was 1.0; the largest process peaked at 1.3 GiB, and the database in `/tmp/l3_arcade` was 170 MB.
+
+The sparse table on the results page shows this row in its cold columns. Its warm columns come from `sparse_multipass_driver.py`, which builds the same index, times one pass over 500 of the queries and then five passes over the other 500, so the first pass after the build and the passes that follow it are apart. The same arm at the same size:
+
+<!-- runnable: l3s-multipass -->
+```bash
+rm -rf /tmp/l3_arcade
+export BENCH_SPARSE_SOURCE=bigann
+export BENCH_SPARSE_DATA=$HOME/bench-data/bigann
+export ARCADEDB_HEAP=4g
+export BENCH_MP_BACKEND=arcadedb_sparse_embedded BENCH_MP_SCALE=tiny PROBE_OUT=$PWD/l3s_tiny_multipass_arcadedb.json
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+  python -u sparse_multipass_driver.py
+```
+
+In the clean-room run the driver took 41 s, exited with code 0, and its largest process peaked at 1.4 GiB. The comparators of this lane (Qdrant, Milvus, Elasticsearch and pgvector) all run as servers, so the lane has no comparator that runs by hand.
+
+### l4: time series, TSBS cpu-only, 100 hosts
+
+The time-series lane reads the `cpu-only` data of the Time Series Benchmark Suite (TSBS) in InfluxDB line protocol: 100 hosts, three days at ten-second intervals, 2,592,000 points of ten tags and ten fields each. There is no download. The TSBS generator writes the file from a fixed seed, and the same commit with the same arguments writes the same bytes, so the checksum below holds for your copy too.
+
+| | |
+|---|---|
+| Generator | `tsbs_generate_data` of <https://github.com/timescale/tsbs>, commit `8323e59c74027b108f4ad5ec5d3e498b0101a02e` |
+| File | `cpu_influx.lp`, 893,191,063 bytes |
+| SHA-256 | `2cb09e82f28b0c2a421cec9d25dd3637417045a7ca5f98c6bcbc0a6fac9c6ac0` |
+
+<!-- runnable: tsbs-data -->
+```bash
+export BENCH_TSBS_DIR=$HOME/bench-data/tsbs
+mkdir -p "$BENCH_TSBS_DIR"
+go install github.com/timescale/tsbs/cmd/tsbs_generate_data@8323e59c74027b108f4ad5ec5d3e498b0101a02e
+"$(go env GOPATH)/bin/tsbs_generate_data" --use-case=cpu-only --seed=123 --scale=100 \
+  --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z \
+  --log-interval=10s --format=influx > "$BENCH_TSBS_DIR/cpu_influx.lp"
+echo "2cb09e82f28b0c2a421cec9d25dd3637417045a7ca5f98c6bcbc0a6fac9c6ac0  $BENCH_TSBS_DIR/cpu_influx.lp" | sha256sum -c -
+```
+
+In the clean-room run, with Go 1.23.4 and an empty module cache, the build of the generator and the file took 106 s together, and the checksum matched. `gen_tsbs_corpus.sh` runs the same generator with the same arguments and also checks the point count, but it names the file `cpu_influx_s100.lp`, and the cell reads `cpu_influx.lp` at this size. ArcadeDB embedded with its time-series type:
+
+<!-- runnable: l4-arcadedb -->
+```bash
+export BENCH_TSBS_DIR=$HOME/bench-data/tsbs
+export ARCADEDB_HEAP=8g               # heap of the engine; the published cap of this cell is 16g
+export BENCH_DURABILITY=relaxed
+export BENCH_TS_SETTLE_S=90           # the wait between the ingest and the first query, outside the timers, as the published rows ran
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+  python l4_tsbs.py --backend arcadedb_ts_native --workload ingest --scale ts100 --out ts100_arcadedb.json
+```
+
+The cell times the ingest, waits, and then runs each query 100 times within 600 seconds: `q_last`, `q_range`, `q_global`, `q_groupby` and `q_high`, described at the top of `l4_tsbs.py`, and `q_orderlimit`. `--workload ingest` is the only workload: one cell reports both the ingest and the queries. `arcadedb_ts_doc` is the second ArcadeDB arm, the same data as plain documents with a `(host, ts)` index. In the clean-room run, with a 3 GB heap, the cell took 115 s, 90 of them the wait, and exited with code 0. The ingest took 2.17 s (1,192,008 points per second), the slowest query median was `q_high` at 57 ms, the largest process peaked at 1.2 GiB, and the database in `/tmp/l4_arcade` was 112 MB. DuckDB is the comparator that needs only a package:
+
+<!-- runnable: l4-duckdb -->
+```bash
+export BENCH_TSBS_DIR=$HOME/bench-data/tsbs
+export BENCH_TS_SETTLE_S=90
+uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.3 --with pyarrow==25.0.1 \
+  python l4_tsbs.py --backend duckdb --workload ingest --scale ts100 --out ts100_duckdb.json
+```
+
+It took 104 s in the clean-room run, 90 of them the wait, with 4 threads (one per core of the cell) and exited with code 0; its ingest took 1.54 s. `sqlite` and `surrealdb_ts` (SurrealDB embedded) also run in one process; the other comparators of the lane run as servers.
+
+### lifecycle: open and close, 10,000 rows
+
+The lifecycle lane (`l5_lifecycle.py`; the runner calls the lane `lifecycle`) times what it costs to open and to close a database, by what is in it. Each situation is its own cell: `empty`, `doc`, `doc_idx10` (ten indexes), `graph`, `graph_gav` (with the graph analytical view), `vector`, `sparse` and `ts`. The smallest size, `lc10k`, is 10,000 records, generated, so there is no data to fetch. A cold open (after the database's pages are evicted from the page cache) cannot be measured on `tmpfs`, where the pages are memory, or on an overlay file system, so the cell refuses to start there. Put the database on a disk with `BENCH_LC_DB`, not in `/tmp`.
+
+<!-- runnable: lc10k-arcadedb -->
+```bash
+export BENCH_LC_DB=$HOME/bench-data/lifecycle/lc   # on a disk: the cell refuses tmpfs and overlay file systems
+export ARCADEDB_HEAP=4g                            # heap of the engine; the published cap of this cell is 8g
+export BENCH_LC_ITERS=5 BENCH_LC_WARMUP=2          # the cycles of the published rows; the script's defaults are 3 and 1
+mkdir -p "$HOME/bench-data/lifecycle"
+uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
+  python l5_lifecycle.py --backend arcadedb_embedded --workload vector --scale lc10k --out ./lc10k_vector_arcadedb.json
+```
+
+`vector` (the HNSW index) is the situation whose close was the slowest in earlier releases. Each cell builds its database first and removes the earlier one. In the clean-room run, with a 3 GB heap, the `vector` cell took 8 s and exited with code 0: the first open in the process took 353 ms, and an open and a close after the pages were evicted took 3.6 and 7.0 ms. The comparator `surrealdb_lifecycle` is SurrealDB embedded and needs `--with surrealdb==2.0.0` in place of the ArcadeDB wheel.
+
+### l6 and e4: the lanes that need a server container
+
+These two lanes have no command that runs in one process, because what they measure needs a server container. `l6_restart.py` stops and starts its server's container through the Docker socket, and times the clean shutdown and the restart until the server answers the same read as before. `e4_decomp.py` runs the same query embedded, over HTTP to a server inside the same process, and over HTTP to the server container the runner starts and passes to it in `BENCH_SERVER_HOST`. Both run through `runner.py` like every served cell (next section), with Docker, the images that `build_images.sh` builds and, for ArcadeDB, a server image built from the engine commit of the wheel.
+
+| lane | smallest cell | what it loads | cap in the runner |
+|---|---|---|---|
+| `e4` | one arm (`arcadedb_e4`), scale `e2` | the probe's own 200,000 generated rows, read at limits of 1 to 100,000 rows, 15 repetitions | `12g` (the scale `e2`) |
+| `l6` | one arm per model, at the model's small size: `tpch1` (documents), `sf1` (graph), `small` (dense vectors), `ts100` (time series) | the data of the source lane at that size, from the sections above | `16g` (tpch1), `8g` (sf1), `16g` (small), `16g` (ts100) |
+
+Neither lane has published rows: the 26.11.1 pass did not measure them, and their first rows come with the 26.12.1 results. A cell of either needs the source lane's data and its memory cap, plus one server container.
+
 ## The same cell on another build or engine
 
 - **Embedded, native build.** Replace `--with arcadedb-jvm==26.11.1` by `--with arcadedb==26.11.1` in any command above. The native package has no JVM: it reads `-Xmx` and the system properties from `ARCADEDB_NATIVE_ISOLATE_ARGS`, and the harness turns `ARCADEDB_HEAP` and the durability flag into that for you. The row says `engine_backend: native`.
-- **Served ArcadeDB and the comparators that run as servers.** They run through `runner.py`, which starts the server in a container pinned by image digest, gives the server and the client container one cpuset and a split memory cap, and writes the row to `experiments/results/runs.jsonl`. All 18 images the runner pins by digest can be pulled by anyone (checked 2026-11-25). The runner needs Docker and the benchmark images that `build_images.sh` builds. For ArcadeDB it also needs a server image of the same engine commit as the wheel (`ARCADEDB_WHEEL` and `ARCADEDB_SERVER_IMAGE`, set together): the published 26.11.1 server rows ran from such a build, whose recipe `build_matched_pair.sh` needs a checkout of the Python bindings, which is not in this repository. Without it the runner uses the stock 26.8.1 server image, and the rows say so. There is no one-command path for a served cell yet; the work is tracked in the issue list of this repository and the steps are in [`experiments/CAMPAIGN.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/CAMPAIGN.md).
+- **Served ArcadeDB and the comparators that run as servers.** They run through `runner.py`, which starts the server in a container pinned by image digest, gives the server and the client container one cpuset and a split memory cap, and writes the row to `experiments/results/runs.jsonl`. All 18 images the runner pins by digest can be pulled by anyone (checked 2026-11-25). The runner needs Docker and the benchmark images that `build_images.sh` builds. For ArcadeDB it also needs a server image of the same engine commit as the wheel (`ARCADEDB_WHEEL` and `ARCADEDB_SERVER_IMAGE`, set together): the published 26.11.1 server rows ran from such a build, whose recipe `build_matched_pair.sh` needs a checkout of the Python bindings, which is not in this repository. Without it the runner uses the stock 26.8.1 server image, and the rows say so. Set `BENCH_CPU_DMA_LATENCY_US=10` for every runner command: the runner holds the CPU idle states at that target for each timed cell, and when the variable is unset it holds 0, which is another setting than the published rows (the row records it in `cpu_dma_latency_us`). There is no one-command path for a served cell yet; the work is tracked in the issue list of this repository and the steps are in [`experiments/CAMPAIGN.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/CAMPAIGN.md).
 - **Other embedded comparators** (`duckdb`, `sqlite`, `ladybug_graph`, `surrealdb_*`) name their package in `experiments/build_images.sh` (the `PKGS` table) and take the same command line with `--with <package>==<version>` in place of the ArcadeDB wheel.
 
 ## Environment variables
@@ -260,6 +399,12 @@ The cells read these, and the row records what ran.
 | `BENCH_GAV` | `1` | `0` runs graph analytics on ArcadeDB without the graph analytical view |
 | `BENCH_OLAP_ITER`, `E2_OPS` | 100, 300 | number of timed runs; lower them for a smoke run. The row records what ran (`olap_iters`), and a row with fewer runs is not comparable with a published one |
 | `BENCH_DUCKDB_THREADS` | the size of the cpuset | DuckDB's thread count; the fairness rule holds it to the cores the cell has |
+| `BENCH_SPARSE_SOURCE`, `BENCH_SPARSE_DATA` | synthetic, `/data/bigann` | `bigann` reads the Big-ANN files from `$BENCH_SPARSE_DATA` (`l3s`); unset, the lane generates a synthetic corpus |
+| `BENCH_MP_BACKEND`, `BENCH_MP_SCALE`, `PROBE_OUT` | unset, `small`, unset | the arm, the size and the output file of `sparse_multipass_driver.py` |
+| `BENCH_TSBS_DIR`, `BENCH_TSBS_LP` | `/data/tsbs`, unset | the directory with `cpu_influx.lp` (`l4`, `ts100`); `BENCH_TSBS_LP` names one file in its place |
+| `BENCH_TS_SETTLE_S`, `BENCH_QITER` | 0, 100 | seconds between the time-series ingest and the first query (the published rows ran 90), and runs per time-series query |
+| `BENCH_LC_DB`, `BENCH_LC_ITERS`, `BENCH_LC_WARMUP` | `/lcdb/lc`, 3, 1 | the lifecycle database, which must be on a disk, and the measured and warm-up cycles (the published rows ran 5 and 2) |
+| `BENCH_CPU_DMA_LATENCY_US` | 0 | `runner.py` only: the idle-exit latency in microseconds it holds for each timed cell; the published rows ran 10 ([CPU idle states](#cpu-idle-states)) |
 | `BENCH_CPUSET`, `BENCH_DATA` | `0-11`, `experiments/data` | `runner.py` only: the cores of the containers and the corpus root it mounts as `/data` |
 
 The complete list is the `bench_env` tuple in `experiments/runner.py`.
@@ -312,6 +457,19 @@ Keep these the same for every engine you compare, and the same as the published 
 - **Defaults.** Engines run at their documented defaults with a few declared exceptions; the page lists each one. Do not add a tuning flag to one engine.
 - **Data.** The same corpus (the checksums above) and the same scale. The row carries the counts of what was loaded.
 - **Repetitions.** The published rows are three repetitions of each cell, one fresh process per repetition. Run it three times and take the median; one run is a smoke test.
+- **CPU idle states.** Hold the idle-exit latency at 10 microseconds for every timed cell, as below.
+
+### CPU idle states
+
+Every published row was measured with the CPU idle-exit latency held at 10 microseconds: the runner opens `/dev/cpu_dma_latency`, writes 10 and keeps the file open for the length of the timed cell, and the row records the target and whether the hold was taken (`cpu_dma_latency_us` 10 and `cpu_dma_latency_held` true on every row of `runs_paper.csv`). The kernel then lets no core enter an idle state that takes longer than 10 microseconds to leave: on the benchmark host the shallow C1E state (2 microseconds) is allowed and C6 to C10 (170 to 230 microseconds) are not. Without a hold, a core that went to sleep between two operations takes its wake-up time into any timed read shorter than a millisecond, so the short reads measure other figures than the published ones. The target is not 0, because 0 keeps every core in a busy-wait loop: the reasons and the measurements are in [`experiments/PROTOCOL.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md).
+
+`runner.py` takes the hold for you when `BENCH_CPU_DMA_LATENCY_US=10` is set. A cell started by hand, as every command on this page is, takes none. To hold it around such a command, run this in a second terminal before you start the cell, and stop it with Ctrl-C after the cell ends (writing to the file needs root, and the hold lasts while the file is open):
+
+```bash
+sudo sh -c 'exec 3>/dev/cpu_dma_latency && printf "\012\000\000\000" >&3 && exec sleep infinity'
+```
+
+The four bytes are 10 as a 32-bit integer, the value the runner writes.
 
 ## What needs the benchmark host
 

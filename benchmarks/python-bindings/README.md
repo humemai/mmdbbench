@@ -31,8 +31,8 @@ Nothing is installed into the reader's Python. Two mechanisms are used:
 - **Hybrid workflow: throwaway uv environments.** `reproduce_hybrid.sh` runs each step with
   `uv run --no-project`, pulling `arcadedb-embedded==26.8.1` and its companions from PyPI
   into a cached, disposable environment. It does not use this repository's development
-  setup. `ARCADEDB_VERSION=26.9.1 ./benchmarks/python-bindings/reproduce_hybrid.sh` runs the
-  same workflow on another release.
+  setup. `ARCADEDB_VERSION=26.11.1 ./benchmarks/python-bindings/reproduce_hybrid.sh` runs the
+  same workflow on another release, here the current one.
 
 ## Reproduce the hybrid workflow (paper section "Documents, graph, and vectors in one process")
 

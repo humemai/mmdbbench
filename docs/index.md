@@ -28,5 +28,6 @@ Every engine is compared only in the lanes it is built for. An in-process engine
 - [Reproduce](reproduce.md): how to repeat a result on your own hardware.
 - [Result rows](results-schema.md): what one published measurement contains.
 - [Related work](related-work.md): the academic multi-model benchmarks and how MMDBBench differs.
+- [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.
 - [Contribute](contribute.md): corrections, new engines, new queries.
 - [Changelog](changelog.md): changes to the protocol.

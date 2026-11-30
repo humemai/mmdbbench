@@ -96,5 +96,6 @@ nav:
   - SQL for relational users: sql-for-relational-users.md
   - Result rows: results-schema.md
   - Related work: related-work.md
+  - Choosing representative queries: query-selection.md
   - Contribute: contribute.md
   - Changelog: changelog.md

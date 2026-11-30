@@ -87,6 +87,36 @@ def test_an_existing_target_directory_is_a_source_so_a_stale_file_collides():
         raise AssertionError("expected a refusal")
 
 
+def test_for_identical_bytes_the_manifest_keeps_the_named_source_and_not_the_directory_already_held():
+    a, b, out = _dir(), _dir(), _dir() / "o"
+    _put(a, "mp_fp32_b1.json"); _put(b, "mp_fp32_b1.json"); _put(out, "mp_fp32_b1.json"); _put(out, "mp_qdrant_b1.json", mark="held")
+    OM.merge([("existing@d1ce4d8c0", out), ("a@d1ce4d8c0", a), ("b@d1ce4d8c0", b)], out)
+    man = (out / "MANIFEST.txt").read_text()
+    assert "mp_fp32_b1.json\ta@d1ce4d8c0\t" in man                          # the first NAMED source of the same bytes
+    assert "mp_qdrant_b1.json\texisting@d1ce4d8c0\t" in man                 # a file only the held directory has stays `existing`
+    assert _marks(out) == {"mp_fp32_b1.json": "x", "mp_qdrant_b1.json": "held"}
+
+
+def test_a_dry_run_then_the_real_run_keeps_the_source_of_every_file_in_the_manifest():
+    """humemai/mmdbbench#227: the directory the dry run wrote is the first source of the real run, and the manifest then named `existing` for
+    every file."""
+    import land_stage as L
+    res, old, new = _dir(), _dir(), _dir()
+    _put(old / "dense_mp5_small_e85469273", "mp_qdrant_b1.json", mark="old")
+    _put(new / "dense_mp5_small_d1ce4d8c0_2611", "mp_fp32_b1.json", mark="new")
+    _put(new / "dense_mp5_small_d1ce4d8c0_2611", "mp_arcsrv_clientlean_b1.json", mark="lean", **_STAMPS["lean"])
+    specs = [f"old:e85469273:{old}", f"new:d1ce4d8c0:{new}"]
+    target = res / "dense_mp5_small_d1ce4d8c0"
+    L.apply_overlay_merge(specs, [], "d1ce4d8c0", results=res)
+    first, held = (target / "MANIFEST.txt").read_text(), _marks(target)
+    for _run in range(2):
+        L.apply_overlay_merge(specs, [], "d1ce4d8c0", results=res)
+        assert (target / "MANIFEST.txt").read_text() == first
+        assert _marks(target) == held
+    assert "existing" not in first
+    assert "mp_qdrant_b1.json\told@e85469273\t" in first and "mp_fp32_b1.json\tnew@d1ce4d8c0\t" in first
+
+
 def test_land_stage_builds_both_sizes_from_labelled_sources_and_refuses_a_malformed_spec():
     import land_stage as L
     res, comp, arc = _dir(), _dir(), _dir()

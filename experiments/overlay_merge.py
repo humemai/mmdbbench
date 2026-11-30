@@ -82,12 +82,21 @@ def _sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def _held(label):
+    """True for the source label of the directory a landing already holds: `existing`, or `existing@<pin>`."""
+    return str(label).split("@", 1)[0] == "existing"
+
+
 def _decide(name, cs):
     """The one rule (humemai/mmdbbench#61) for the candidates [(label, path, client, sha256)] of one plain file name. Returns (chosen, replaced, problem),
-    two of them None: identical bytes are fine (the first candidate); with one lean candidate and every other candidate naming the vendor driver or the
-    PostgreSQL wire the lean file is chosen and `replaced` says what it replaced; anything else that differs is a `problem` that names all candidates."""
+    two of them None: identical bytes are fine (the first candidate of the same file name that is a NAMED source, else the first candidate: the
+    directory a landing already holds may be the one a dry run wrote, and the manifest has to name where a file came from, humemai/mmdbbench#227);
+    with one lean candidate and every other candidate naming the vendor driver or the PostgreSQL wire the lean file is chosen and `replaced` says
+    what it replaced; anything else that differs is a `problem` that names all candidates."""
     if len({c[3] for c in cs}) == 1:
-        return cs[0], None, None
+        first = os.path.basename(str(cs[0][1]))
+        named = [c for c in cs if not _held(c[0]) and os.path.basename(str(c[1])) == first]
+        return (named or cs)[0], None, None
     lean = [c for c in cs if c[2] == LEAN]
     others = [c for c in cs if c[2] != LEAN]
     if lean and len({c[3] for c in lean}) == 1 and all(c[2] in (OFFICIAL, PGWIRE) for c in others):

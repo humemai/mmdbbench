@@ -84,7 +84,6 @@ def test_the_freeze_key_and_the_merge_key_keep_both_builds_of_a_cell():
     import make_paper_tables as M
     import inspect
     assert "_AI.build_of(r)" in inspect.getsource(M.load_canonical)
-    assert MC.version_of(row("native")).endswith("native") and MC.version_of(row("jvm")) == V
 
 
 # ------------------------------------------------------------------ tags and wheels

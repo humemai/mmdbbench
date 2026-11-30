@@ -29,5 +29,6 @@ Every engine is compared only in the lanes it is built for. An in-process engine
 - [Result rows](results-schema.md): what one published measurement contains.
 - [Related work](related-work.md): the academic multi-model benchmarks and how MMDBBench differs.
 - [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.
+- [Pre-registration (draft)](preregistration-draft.md): the exact query list, answer sets, thresholds, and rewrite rules proposed for the next version, for review before any engine runs.
 - [Contribute](contribute.md): corrections, new engines, new queries.
 - [Changelog](changelog.md): changes to the protocol.

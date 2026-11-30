@@ -97,5 +97,6 @@ nav:
   - Result rows: results-schema.md
   - Related work: related-work.md
   - Choosing representative queries: query-selection.md
+  - Pre-registration (draft): preregistration-draft.md
   - Contribute: contribute.md
   - Changelog: changelog.md

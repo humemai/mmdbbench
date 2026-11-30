@@ -77,6 +77,12 @@ declare -A PKGS=(
   # all pin here. The client and dense lines carry the OCTOBER RE-PIN of
   # 2026-09-19 (COMPARATORS.md, "The October re-pin").
   [duckdb]="duckdb==2.0.1 $HARNESS_PKGS"
+  # ladybug 0.23.1 FROM 2026-11-30 (humemai/mmdbbench#138; 0.22.3 before it). 0.23.1 fetches its `vector` extension from the v0.23.0 path
+  # (the v0.23.1 path answers 404), a different file from the v0.22.0 one, so LADYBUG_EXTENSIONS moves with the pin. Smoked untimed on the
+  # laptop on 2026-11-30, two repetitions per version: every exact answer digest of e2 (ladybug_e2 and the composed arm, both durability
+  # classes, atomicity), l2 (oltp in both classes, olap; synthetic tiny), and lifecycle (the eight situations, lc10k) is the same on 0.22.3
+  # and 0.23.1, and the HNSW recall of e2 and l3d (SIFT tiny) differs between the versions no more than between two runs of one version.
+  # The 0.23.0 notes list speed and planner-estimate changes, so every LadybugDB arm is re-measured.
   # ladybug 0.22.3 FROM 2026-11-25 (0.22.0 from 2026-10-25; 0.22.3 is the newest, PyPI 2026-11-06). The baked `vector` extension is the
   # v0.22.0 file: on Python 3.12 with a temporary HOME, 0.22.3 fetched the same file as 0.22.0 (sha256 23da57e8..., equal to the pin
   # below), so LADYBUG_EXTENSIONS is unchanged and bake_ladybug_extensions.py still refuses any other binary. The 0.22.1 notes list planner
@@ -93,14 +99,14 @@ declare -A PKGS=(
   # python-arango 8.3.6 to 8.3.7, redis 8.1.0 to 8.2.0. Each is the latest on PyPI and supports Python 3.12; the readings and every client that STAYS
   # behind its latest (with its exception line) are in COMPARATORS.md, "Client packages", and comparator_constraints.json. The image is rebuilt anyway
   # (ladybug 0.22.3), so this is the one rebuild in which they move.
-  [client]="requests==2.34.2 psycopg[binary]==3.3.9 $HARNESS_PKGS surrealdb==2.0.0 qdrant-client==1.20.0 pymilvus[bulk_writer]==3.0.2 minio==7.2.20 azure-storage-blob==12.31.0 ml-dtypes==0.6.0 elasticsearch==9.5.1 neo4j==6.4.1 ladybug==0.22.3 pymongo==4.20.1 python-arango==8.3.7 falkordb==1.7.1 redis==8.2.0 neo4j-rust-ext==6.4.1.0 pgvector==0.5.1 arcadedb-driver==0.2.0"
+  [client]="requests==2.34.2 psycopg[binary]==3.3.9 $HARNESS_PKGS surrealdb==2.0.0 qdrant-client==1.20.0 pymilvus[bulk_writer]==3.0.2 minio==7.2.20 azure-storage-blob==12.31.0 ml-dtypes==0.6.0 elasticsearch==9.5.1 neo4j==6.4.1 ladybug==0.23.1 pymongo==4.20.1 python-arango==8.3.7 falkordb==1.7.1 redis==8.2.0 neo4j-rust-ext==6.4.1.0 pgvector==0.5.1 arcadedb-driver==0.2.0"
   # arcadedb-driver==0.2.0 on the client line stays 0.2.0 ON PURPOSE (DECISIONS #259 (2)): this line is the build arg of dbbench:client, the
   # image every comparator's measured rows ran on, and any edit to it rebuilds that image under a new digest. The served ArcadeDB arms run on
   # the `client-arcadedb` layer below (ARCADEDB_DRIVER_PKGS, lean_http.OFFICIAL_PIN = 0.4.0), not on this driver.
-  # ladybug==0.22.3 is the SAME pin as the client line above, here for the composed embedded cross-model arm
+  # ladybug==0.23.1 is the SAME pin as the client line above, here for the composed embedded cross-model arm
   # (composed_embedded_sqlite_lance_ladybug, 2026-10-25): SQLite + LanceDB + LadybugDB must import in ONE process, and
   # lancedb lives in this image. No new version: the dense lane's arms import none of it.
-  [dense]="chromadb==1.5.9 lancedb==0.39.0 sqlite-vec==0.1.9 duckdb==2.0.1 ladybug==0.22.3 $HARNESS_PKGS"
+  [dense]="chromadb==1.5.9 lancedb==0.39.0 sqlite-vec==0.1.9 duckdb==2.0.1 ladybug==0.23.1 $HARNESS_PKGS"
 )
 # RUNTIME EXTENSIONS ARE PINNED BY SHA256 AND INSTALLED AT IMAGE BUILD TIME (2026-10-25). The client image's LadybugDB arms
 # (ladybug_e2, ladybug_dense, ladybug_lifecycle) used to run `INSTALL vector` in every cell, which downloads the binary from
@@ -111,8 +117,8 @@ declare -A PKGS=(
 # overwrite stops the build instead of changing the engine under a pinned pass. Format: `name=sha256` for linux_amd64 (the images
 # are amd64-only); bake_ladybug_extensions.py does the work. Moving the ladybug pin means re-reading this sha:
 #   docker run --rm dbbench:client python -c "import ladybug,glob,hashlib; c=ladybug.Connection(ladybug.Database(':memory:')); c.execute('INSTALL vector'); print(hashlib.sha256(open(glob.glob('/root/.lbdb/extension/*/linux_amd64/vector/libvector.lbug_extension')[0],'rb').read()).hexdigest())"
-# v0.22.0/linux_amd64/vector/libvector.lbug_extension, Last-Modified Sun, 25 Oct 2026 04:29:24 GMT, 1164248 bytes.
-LADYBUG_EXTENSIONS="vector=23da57e805fed208f1eacb4b011cb0c2e917ae098fa6853763e44221211e71b0"
+# v0.23.0/linux_amd64/vector/libvector.lbug_extension (the file ladybug 0.23.1 fetches), Last-Modified Wed, 25 Nov 2026 03:12:16 GMT, 1164344 bytes.
+LADYBUG_EXTENSIONS="vector=98bd6fba57c042295f41560c9a6b551db463e4287d881b7cc6f06f2311b5803b"
 # DuckDB's `INSTALL vss` and `INSTALL duckpgq FROM community` still run in the cell (it records the extension version on the
 # row); baking them the same way is the open follow-up in COMPARATORS.md, "Runtime extensions".
 # A GUARD, not a comment. The dev pin above survived because nothing checked

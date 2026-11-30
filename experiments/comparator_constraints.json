@@ -109,9 +109,9 @@
     {
       "backend": "LadybugDB",
       "component": "vector extension (baked at image build)",
-      "supported_versions": "fetched per minor from extension.ladybugdb.com/v0.22.0/...; ladybug 0.22.0 and 0.22.3 fetch the same file (sha256 23da57e805fed208f1eacb4b011cb0c2e917ae098fa6853763e44221211e71b0, equal to the baked pin); the vendor overwrote the 0.21.x file once (LadybugDB/ladybug#1390)",
+      "supported_versions": "fetched per minor from extension.ladybugdb.com/v<minor>.0/...; ladybug 0.23.1 fetches the v0.23.0 file (sha256 98bd6fba57c042295f41560c9a6b551db463e4287d881b7cc6f06f2311b5803b, the baked pin from 2026-11-30; the v0.23.1 path answers 404); 0.22.0 and 0.22.3 fetched the v0.22.0 file (sha256 23da57e805fed208f1eacb4b011cb0c2e917ae098fa6853763e44221211e71b0); the vendor overwrote the 0.21.x file once (LadybugDB/ladybug#1390)",
       "source_url": "https://github.com/LadybugDB/ladybug/releases",
-      "date_read": "2026-11-25",
+      "date_read": "2026-11-30",
       "lanes": "graph, vectors, cross-model, lifecycle"
     },
     {
@@ -255,10 +255,34 @@
     {
       "backend": "numpy, pandas, pyarrow (harness libraries)",
       "pinned": "numpy==2.5.3, pandas==3.0.6, pyarrow==25.0.1",
-      "latest_release": "2.5.4, 3.1.1, 26.0.1 (as read 2026-11-07)",
+      "latest_release": "2.5.5, 3.1.1, 26.0.1 (as read 2026-11-30; numpy 2.5.4 and 2.5.5 are both newer than the pin)",
       "reason": "the instrument shared by every arm including the ArcadeDB arms, not a comparator; build_images.sh says to move them deliberately; moving them changes how every vector and result set is converted, and pyarrow 26 is a major",
-      "date": "2026-11-25",
-      "decided_by": "decided by the 2026-11-24 latest-compatible directive (humemai/mmdbbench#175)"
+      "date": "2026-11-30",
+      "decided_by": "decided by the 2026-11-24 latest-compatible directive (humemai/mmdbbench#175); numpy 2.5.5 held on the proposal of humemai/mmdbbench#138 (2026-11-30)"
+    },
+    {
+      "backend": "jpype1 (the JVM bridge of the ArcadeDB embedded JVM arm)",
+      "pinned": "1.7.1",
+      "latest_release": "1.8.0 (2026-11-29)",
+      "reason": "part of the instrument of the embedded JVM arm, not a comparator; 1.8.0 lists memory and reference leak fixes (int and float conversion among them), which can move that arm's memory, so a move needs its own measurement and is not a release-day change",
+      "date": "2026-11-30",
+      "decided_by": "the proposal of humemai/mmdbbench#138 (2026-11-30)"
+    },
+    {
+      "backend": "pymongo (client of the MongoDB arms)",
+      "pinned": "4.20.1",
+      "latest_release": "4.20.2 (2026-11-25)",
+      "reason": "four fixes (a GridFS argument type check, a misspelled logging variable, a bounds check on truncated arrays in the C BSON decoder, OCSP handling), none on the measured path; the MongoDB comparator rows of the 26.12.1 small pass are measured with 4.20.1",
+      "date": "2026-11-30",
+      "decided_by": "the proposal of humemai/mmdbbench#138 (2026-11-30)"
+    },
+    {
+      "backend": "python-arango (client of the ArangoDB arms)",
+      "pinned": "8.3.7",
+      "latest_release": "8.3.8 (2026-11-26)",
+      "reason": "8.3.8 renews a JWT after the token expires; the harness uses the client's default basic authentication, so no measured path changes; the ArangoDB comparator rows of the 26.12.1 small pass are measured with 8.3.7",
+      "date": "2026-11-30",
+      "decided_by": "the proposal of humemai/mmdbbench#138 (2026-11-30)"
     }
   ]
 }

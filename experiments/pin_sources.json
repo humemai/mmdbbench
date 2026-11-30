@@ -202,6 +202,15 @@
     "pyarrow": {
       "exception": "numpy, pandas, pyarrow (harness libraries)"
     },
+    "jpype1": {
+      "exception": "jpype1 (the JVM bridge of the ArcadeDB embedded JVM arm)"
+    },
+    "pymongo": {
+      "exception": "pymongo (client of the MongoDB arms)"
+    },
+    "python-arango": {
+      "exception": "python-arango (client of the ArangoDB arms)"
+    },
     "httpx": {
       "own": "the official ArcadeDB driver layer of the served arms and its locked dependencies"
     },

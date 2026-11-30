@@ -16,7 +16,7 @@ import textwrap
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PIN = "0.22.3"
+PIN = "0.23.1"
 BUILD = (HERE / "build_images.sh").read_text()
 DOCKERFILE = (HERE / "Dockerfile.bench").read_text()
 BAKE = HERE / "bake_ladybug_extensions.py"

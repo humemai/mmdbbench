@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   ARCADEDB_MAIN_SHA: a12d8ab5b7016f31d91e57d58e337e5ecc816ef4
   FIQA_URL: https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/fiqa.zip
@@ -88,6 +92,7 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         engine: ["26.11.1", "main"]
         jdk: ["21", "25"]

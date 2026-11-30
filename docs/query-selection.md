@@ -446,7 +446,7 @@ HumemAI maintains the Python bindings of ArcadeDB and a fork of the ArcadeDB eng
 | 1 | The three extra document analytics were chosen so that every engine answers without a join, because ArcadeDB's SQL has no ad hoc join | [l1_tpc.py](https://github.com/humemai/mmdbbench/blob/main/experiments/l1_tpc.py) docstring | run TPC-H's 22; ArcadeDB's join queries become `n/e` or a listed rewrite (N1) |
 | 2 | LSQB Q6 and Q9 were excluded at the full SF1 network after ArcadeDB's own first touch was measured, with the remark that dropping them "brings eight engines home, including both of ours" | `TIER_EXCLUDED` in [graph_common.py](https://github.com/humemai/mmdbbench/blob/main/experiments/graph_common.py) | keep every listed query and show `>cap` (N2) |
 | 3 | The cap rule's reference includes the slowest ArcadeDB arm, "so no ArcadeDB arm is censored by the rule" | PROTOCOL.md section 2 | a cap from the median engine or a fixed number (N5) |
-| 4 | The cross-model recall target is ArcadeDB embedded's own recall; the harness argues this is the neutral choice | `RECALL_TARGETS` in [e2_hybrid.py](https://github.com/humemai/mmdbbench/blob/main/experiments/e2_hybrid.py) | a fixed target such as the dense lane's 0.95 (N5) |
+| 4 | The cross-model recall target is a fixed 0.95, but the search breadth (ef) every engine with one searches at is the smallest at which ArcadeDB's embedded arm reaches it, from an untimed sweep of ArcadeDB alone, so an engine that reaches the target sooner searches wider than it needs to | `SEARCH_EF` in [e2_hybrid.py](https://github.com/humemai/mmdbbench/blob/main/experiments/e2_hybrid.py) | each engine's own smallest breadth that reaches the fixed target (N5) |
 | 5 | Served ArcadeDB is measured through the benchmark's own minimal HTTP client, with the vendor driver as a twin; the others use their vendors' clients | [methodology](methodology.md) | the vendor client for every engine as the headline, or a minimal client for all (N3) |
 | 6 | ArcadeDB has four arms per table, and the page bolds the best value per column | [PAGE-SPEC.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PAGE-SPEC.md) | one arm per engine for bold and ranking (N6) |
 | 7 | The cross-model and lifecycle operations are ours, designed around the category ArcadeDB belongs to (the e2 docstring calls it "the thesis experiment") | `e2_hybrid.py`, `l5_lifecycle.py` | derive the memory workload from framework code (N1) |
@@ -593,7 +593,7 @@ These points argue for whole suites where they exist, and for the selection rule
 
 For the current plans:
 
-- **The 26.12.1 landing and the `2026-11` instrument:** nothing.
+- **The 26.12.1 landing and the `2026-11` instrument:** the rules stay, so the rows stay comparable. The page says shortfalls 1 to 4 under the tables they shape.
 - **#118:** table-shaped data allows TPC-H's 22 queries and LDBC SNB's SQL and Cypher reference implementations on the same data. This document gives the rule for the query list.
 - **[#105](https://github.com/humemai/mmdbbench/issues/105):** the per-turn operations of the frameworks give a derived agent-memory workload: tenant-filtered vector search, BM25 fusion, and read-before-write.
 - **[#47](https://github.com/humemai/mmdbbench/issues/47):** the e2 operations are ours. A derived memory-turn workload could replace them or sit beside them.

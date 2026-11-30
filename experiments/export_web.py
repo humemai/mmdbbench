@@ -4985,6 +4985,16 @@ OCT_PROSE = {
     },
 }
 OCT_PROSE["docs_olap"] = {"ingest": OCT_PROSE["docs_oltp"]["ingest"]}
+# THE FOUR CHOICES THAT FAVOUR ARCADEDB (decided 2026-11-30: the 26.12.1 landing keeps the 2026-11 rules so the rows stay comparable,
+# and the page says each choice beside the table it shapes; docs/query-selection.md, "Where today's MMDBBench falls short"). Two are
+# registered here, with no number in them; the cap rule (_cap_rule_note) and the cross-model search breadth (_e2_search_breadth_note)
+# are generated, because their numbers come from constants and rows. REMOVE WHEN: the next instrument runs TPC-H's join queries
+# (no_joins) and keeps LSQB Q6 and Q9 at the full SF1 network as censored columns (lsqb_excluded).
+OCT_PROSE["docs_olap"]["no_joins"] = (
+    "None of these queries joins two tables. Q1 and Q6 are TPC-H's own and read the line-item table alone, and the others were "
+    "chosen so that every engine could answer them without a join, because ArcadeDB's SQL has no ad hoc join (its "
+    "relationships are links stored on the records). TPC-H's other queries all join tables and are not run, so this table "
+    "measures no join.", [])
 
 # The server restart (DECISIONS #139 item 2). Facts about the protocol, no
 # numbers, so no pins: the counts (cycles, batch size) are on every row.
@@ -5015,6 +5025,11 @@ OCT_PROSE["restart"] = {
                "rebuild nothing in memory at start.", []),
 }
 OCT_PROSE["l2olap"]["ingest"] = OCT_PROSE["l2"]["ingest"]
+OCT_PROSE["l2olap"]["lsqb_excluded"] = (
+    "LSQB Q6 and Q9 were left out at this size after the first analytics run here, in which ArcadeDB embedded's cell ran past "
+    "its cap because of the first run of Q6. A projection of every engine's numbers from a small slice of the graph then said "
+    "that leaving the two queries out would let eight engines finish inside the cap, ArcadeDB's embedded and server arms among "
+    "them, and the two were not kept as censored columns.", [])
 
 # The registered sentences each table opens with, in order. Sentences
 # that depend on which engines are on the table are added by _oct_conditions.
@@ -5728,6 +5743,82 @@ def _arango_ivf_note(table, rows):
     return _gen(" ".join(parts), *dict.fromkeys(values))
 
 
+# THE CROSS-MODEL SEARCH BREADTH IS ARCADEDB'S (e2_hybrid.SEARCH_EF, FAIRNESS F7; one of the four choices disclosed under the 2026-11
+# rules, see OCT_PROSE["docs_olap"]["no_joins"]). The recall target is one fixed number for every engine, and the breadth every arm
+# with an ef searches at is the smallest at which ArcadeDB's embedded arm reaches it, from an untimed sweep of ArcadeDB alone. Every
+# number is read from the rows behind the table: `recall_target`, the reference arm's `vector_ef` per size, every other arm's
+# `vector_ef`, and the calibration fields of the arms tuned inside the cell. REMOVE WHEN: the next instrument takes the breadth from
+# a fixed number or from every engine's own sweep.
+_E2_REFERENCE_ARM = "arcadedb_e2"
+_E2_CALIBRATED = ("arangodb_ivf_recall_target", "lancedb_recall_target")
+
+
+def _e2_search_breadth_note(table, rows):
+    """The search-breadth sentence for the cross-model table, or None when its rows do not carry one target and one reference
+    breadth per size."""
+    shown = {(str(e.get("backend_key") or ""), str(e.get("scale")))
+             for e in table.get("entries") or [] if not e.get("outcome")}
+    rs = [r for r in rows if r.get("lane") == "e2" and r.get("workload") == "hybrid" and not r.get("error")
+          and (str(r.get("backend") or ""), str(r.get("scale"))) in shown]
+    targets = {str(r.get("recall_target")) for r in rs if _num(r.get("recall_target"))}
+    ref = {}
+    for r in rs:
+        if r.get("backend") == _E2_REFERENCE_ARM and _num(r.get("vector_ef")):
+            ref.setdefault(str(r.get("scale")), set()).add(int(_num(r.get("vector_ef"))))
+    if len(targets) != 1 or not ref or any(len(v) != 1 for v in ref.values()):
+        return None
+    ref = {sc: next(iter(v)) for sc, v in ref.items()}
+    order = sorted(ref, key=lambda sc: SCALE_ORDER.index(sc) if sc in SCALE_ORDER else len(SCALE_ORDER))
+    target = next(iter(targets))
+    values = [target]
+    per = []
+    for sc in order:
+        ef, size = f"{ref[sc]:,}", scale_label("e2", sc)
+        per.append(f"{ef} at {size}")
+        values += [ef, size]
+    calibrated, other = set(), {}
+    for r in rs:
+        b, sc = str(r.get("backend")), str(r.get("scale"))
+        if b == _E2_REFERENCE_ARM:
+            continue
+        if any(_num(r.get(k)) for k in _E2_CALIBRATED):
+            calibrated.add(re.sub(r"\s*\(.*\)$", "", display_name(b)))
+            continue
+        ef = _num(r.get("vector_ef"))
+        if ef and sc in ref and int(ef) != ref[sc]:
+            other.setdefault((display_name(b), sc), set()).add(int(ef))
+    parts = [f"Every engine's vector step is held to the same recall@10 target, {target}. Every engine whose index takes a "
+             f"search breadth (ef) searches at one breadth per size, {_join_and(per)}, the smallest at which ArcadeDB's embedded "
+             f"arm reaches that target on this catalog, found by an untimed sweep of ArcadeDB alone; an engine that reaches the "
+             f"target at a smaller breadth searches wider than it needs to."]
+    if other:
+        said = []
+        for (name, sc), efs in sorted(other.items(), key=lambda kv: (kv[0][0], order.index(kv[0][1]))):
+            got = _join_and(f"{e:,}" for e in sorted(efs))
+            said.append(f"{name} searches at {got} at {scale_label('e2', sc)}")
+            values += [name, scale_label("e2", sc)] + [f"{e:,}" for e in sorted(efs)]
+        parts.append(("The exception: " if len(said) == 1 else "The exceptions: ") + "; ".join(said) + ".")
+    if calibrated:
+        names = _join_and(sorted(calibrated))
+        parts.append(f"{names} {'has' if len(calibrated) == 1 else 'have'} no comparable breadth and "
+                     f"{'is' if len(calibrated) == 1 else 'are'} tuned to the target inside the cell instead.")
+        values.append(names)
+    return _gen(" ".join(parts), *dict.fromkeys(values))
+
+
+# THE CAP RULE'S REFERENCE INCLUDES ARCADEDB (cap_rule.py, PROTOCOL.md section 2; one of the four choices disclosed under the
+# 2026-11 rules, see OCT_PROSE["docs_olap"]["no_joins"]). Written under every table that prints a cap mark, after the legend that
+# defines the mark; both numbers are cap_rule's own constants. REMOVE WHEN: the next instrument takes the reference from a fixed
+# number or from every engine's median alone.
+def _cap_rule_note():
+    import cap_rule
+    floor = f"{cap_rule.FLOOR_S // 60:,}"
+    return _gen(f"Each cell's cap comes from one rule for every engine: {_count_word(cap_rule.K)} times a reference time, at least "
+                f"{floor} minutes and at most the tier's cap. The reference is the slower of two medians from the first pass of the "
+                f"cell: the slowest ArcadeDB arm's time and the median of every engine's time. Because the slowest ArcadeDB arm is "
+                f"part of the reference, the rule never censors an ArcadeDB arm.", floor)
+
+
 # THE ONE CLIENT THE SERVED ARCADEDB HEADLINE RUNS THROUGH (DECISIONS #268, #285). The row's `arcadedb_http_client` is
 # read from the session that ran; a row that names any other client does not belong in a printed table.
 # REMOVE WHEN: upstream ships the transport fix (ArcadeData/arcadedb-drivers #188 merged and released) and the decision
@@ -5864,6 +5955,8 @@ def _oct_conditions(table):
     q = _query_words_note(table)
     if q:
         head.append(q)
+    if tid == "docs_olap":
+        head.append(_R("docs_olap", "no_joins"))     # beside the description of the five queries
     f = _filter_strategy_note(table)
     if f:
         head.append(f)
@@ -5938,6 +6031,14 @@ def _oct_conditions(table):
         pair = _gav_pair_note(table)
         if pair:
             tail.append(pair)
+        # Only when the table prints the size the two LSQB queries were left out at.
+        import graph_common
+        if {str(e.get("scale")) for e in table.get("entries") or []} & {s for s, _ in graph_common.TIER_EXCLUDED}:
+            tail.append(_R("l2olap", "lsqb_excluded"))
+    if tid == "e2":
+        _breadth = _e2_search_breadth_note(table, _FROZEN_ROWS)
+        if _breadth:
+            tail.append(_breadth)
     if tid in ("docs_oltp", "docs_olap"):
         pg = _pg_memory_note(table)
         if pg:
@@ -8004,6 +8105,8 @@ def _finish_table(table: dict) -> dict:
     # ONE LEGEND for every mark on the table.
     if _marks:
         table["conditions"] = table["conditions"] + _mark_legend(_marks)
+    if any(str(m).startswith(">") for m in _marks):
+        table["conditions"] = table["conditions"] + [_cap_rule_note()]
     # ONE ROW PER ENGINE AND SIZE. A cell killed after its load finished
     # leaves rows that carry the load's numbers (ingest, peak, disk) beside
     # the error, and the table builder made a measured-looking entry of them

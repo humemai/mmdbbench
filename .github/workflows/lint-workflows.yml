@@ -12,6 +12,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the run of the older one; a push to main and a run by hand have a group of their own and are never
+# cancelled (issue #244).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   sha-pinned-actions:
     name: Ensure SHA pinned actions

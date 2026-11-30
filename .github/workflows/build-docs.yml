@@ -23,6 +23,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the run of the older one; a push, a call, and a run by hand have a group of their own and are never
+# cancelled (issue #244). The prefix is literal because a called workflow sees the name of its caller in github.workflow.
+concurrency:
+  group: build-docs-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-docs:
     name: Build MkDocs site

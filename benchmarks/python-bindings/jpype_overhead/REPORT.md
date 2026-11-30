@@ -1,5 +1,9 @@
 # Python Bindings vs Java Native: Performance & Memory Report
 
+> **History.** This report records a measurement of July 2026. The engine versions
+> in it (26.7.2, 26.8.1-SNAPSHOT) are the ones of that time, not the current pin, and
+> the figures were not re-measured on later releases.
+
 Measured 2026-07-03/04 · Engine 26.8.1-SNAPSHOT (lineage since renamed 26.7.2-SNAPSHOT upstream) · Maintainer laptop (diagnostic
 numbers — paper-grade numbers must be re-measured on the benchmark host) · Raw data:
 `results/all_results.csv` · Change history: `git log bindings/python` (this work
@@ -27,12 +31,12 @@ Three conclusions:
 
 Two engine bugs were found and filed upstream, and both are now fixed there:
 [#4967](https://github.com/ArcadeData/arcadedb/issues/4967) (`Result.toJSON()`
-renders primitive arrays as `"[F@..."` — fixed upstream in 26.7.2 via
+renders primitive arrays as `"[F@..."` — fixed in 26.7.2 upstream via
 03792a39f; after syncing that commit the bridge's normalize() workaround was
 removed, and the array round-trip tests now exercise the engine fix directly) and
 [#4991](https://github.com/ArcadeData/arcadedb/issues/4991) (JVM cannot exit after
 a failed `DatabaseFactory.open()` — non-daemon "ArcadeDB AsyncFlush" thread leaks;
-reproduced in pure Java; **fixed upstream in 26.7.2**, so the bindings' atexit
+reproduced in pure Java; **fixed in 26.7.2 upstream**, so the bindings' atexit
 workaround was removed and the exit-hang regression test now guards the engine fix).
 
 ## Results: before vs. after
@@ -96,11 +100,11 @@ New/changed public API (all with fallbacks and regression tests; the suite passe
   parity (measured optional: GC handles abandoned result sets).
 - Plain Python lists/tuples/sets now work as query parameters.
 - `jvm.py` atexit hook — stopped the engine thread leaked by failed opens
-  (#4991 workaround); removed once the engine fixed the root cause in 26.7.2.
+  (#4991 workaround); removed once the root cause was fixed in 26.7.2.
   The subprocess regression test remains.
 - `ResultSet.to_columns(batch_size=)` — binary columnar transport
-  (`ColumnBatcher`; temporals incl. OffsetDateTime, storable since engine
-  26.7.2): typed numpy columns (int64/float64/bool/datetime64[ms]),
+  (`ColumnBatcher`; temporals incl. OffsetDateTime, storable in the engine
+  since 26.7.2): typed numpy columns (int64/float64/bool/datetime64[ms]),
   pandas-convention nulls, per-column JSON fallback for exotic types;
   `to_dataframe()` uses it automatically. Full type fidelity INCLUDING real
   datetimes — faster than the JSON path and typed, superseding the

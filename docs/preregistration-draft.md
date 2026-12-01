@@ -7,7 +7,7 @@
 
 The next MMDBBench (#118) models its data as tables and compares full PostgreSQL-style SQL with `JOIN`, Cypher, vector search, and text search on them. This document fixes, before any run, what it measures:
 
-- **Standard suites, whole and unchanged, wherever a specification and an answer set exist** (the owner's decision of 2026-11-30): TPC-H, TPC-C, YCSB, LDBC SNB Interactive v2, LDBC SNB BI, LSQB, the ANN-Benchmarks files, the Big-ANN 2023 tracks, BEIR, and TSBS. Each one runs every query its specification lists, with its own parameters, at a small and a large size.
+- **Standard suites, whole and unchanged, wherever a specification and an answer set exist** (the owner's decision of 2026-11-30): TPC-H, TPC-C, YCSB, LDBC SNB Interactive v2, LDBC SNB BI, LSQB, the ANN-Benchmarks files, the Big-ANN 2023 tracks, BEIR, and TSBS. Each one runs every query its specification lists, with its own parameters, at a small and a large size (the Big-ANN filtered and out-of-distribution tracks define one size, see [Dense vectors](#dense-vectors)).
 - **A written selection rule only for agent memory and cross-model queries**, where no suite exists. The candidates come from the code of five agent-memory frameworks at pinned commits (mem0, Graphiti, Letta, LangMem, Cognee), counted by a published script.
 - **No favouring of any engine**: caps, budgets, and recall targets are fixed numbers or all engines' medians; one rewrite list for all; every (engine, query) pair is reported as one of the seven outcomes of [the method](query-selection.md#outcomes-per-engine-query).
 
@@ -28,21 +28,21 @@ The suites are not measurements of real traffic, and running them unchanged does
 | Sparse vectors | Big-ANN 2023 sparse | 6,980 dev queries | 1M | 8,841,823 | shipped ground truth |
 | Full text | BEIR 2.2.0 | the 15 public datasets | 9 under 1M documents | 6 over 1M | qrels (nDCG@10) and a match check |
 | Time series | TSBS | devops 15, iot 13 query types | 100 hosts or trucks | 1,000 | cross-validated reference results |
-| Agent memory, cross-model | the rule below | 9 single and 7 cross-model candidates | per rule | per rule | exact, by brute force per tenant |
+| Agent memory, cross-model | the rule below | 9 single and 7 cross-model candidates | per rule | per rule | exact by brute force per tenant (M1, M8, X5); match check (M7); not written yet for the other twelve |
 
-Sizes in the table are *proposed* where the suite does not fix them (TPC-C, YCSB, TSBS); TPC-H's and LDBC's are valid scale factors of those suites (verified: TPC-H Clause 4.1.3.1 lists 1, 10, 30, and up; the LDBC repositories ship SF1 and SF10 data or parameters, see below). Every size follows the decision on #118 of 2026-11-21: every dataset has a small and a large size from the start.
+Sizes in the table are *proposed* where the suite does not fix them (TPC-C, YCSB, TSBS); TPC-H's and LDBC's are valid scale factors of those suites (verified: TPC-H Clause 4.1.3.1 lists 1, 10, 30, and up; the LDBC repositories ship SF1 and SF10 data or parameters, see below). Every size follows the decision on #118 of 2026-11-21: every dataset has a small and a large size from the start. Three rows do not fit that sentence yet: the Big-ANN filtered and out-of-distribution tracks define one size (open decision 7), and for ANN-Benchmarks and BEIR the small and the large size are different datasets, not one dataset at two scales.
 
 ## Rules that hold for every suite
 
 1. **The specification is the contract.** A query is answered when its result equals the suite's answer set (or the reference result below) under the suite's own precision rule. The text an engine runs is its own idiomatic language, written as an application developer would write it (LDBC spec 9.4.5; verified in [Choosing representative queries](query-selection.md#one-logical-query-across-languages)), with no join-order, index, or cardinality hints.
-2. **Whole suites.** Every query a suite lists is run, on every engine, at both sizes. A query no engine finishes stays as a censored column. Nothing is removed after results are seen (N2).
+2. **Whole suites.** Every query a suite lists is run, on every engine, at both sizes (at the one size where a track defines only one, open decision 7). A query no engine finishes stays as a censored column. Nothing is removed after results are seen (N2).
 3. **Parameters** come from the suite's own generator or published files, with the seed stated here. Each query runs with the same K parameter bindings on every engine (*proposed*: K = 30, LDBC BI's own count per variant, for every suite that does not fix one).
 4. **Scheduling.** MMDBBench runs one client, serially, per cell (as the 2026 instrument). Where a suite defines a driver, a mix, keying and think times, or a measurement window (TPC-C, LDBC Interactive, BI's throughput test), we run its operations and parameters but not its schedule, and say so on every table. This is the main deviation from each suite, and the reason no result is a TPC or LDBC result (see [Licences and fair use](#licences-and-fair-use)).
 5. **Outcomes.** Each (engine, query) pair is one of answered, rewrite, cannot express, error, wrong, over cap, or not run, with the display and ranking rules of [the method](query-selection.md#outcomes-per-engine-query). Coverage per engine is printed beside every table. No summary score and no count of wins. No cell is left blank: an engine that lacks a feature gets a row of `n/e` cells with what was tried, never a missing row or an empty cell.
 6. **One arm per engine** in anything that ranks or bolds (N6). Other deployments of the same engine are context.
 7. **Answer sets are published before the runs**, in the tagged release that freezes this document (decision 7 of the method: a tagged release with a Zenodo DOI). An answer set that a suite ships with its data under the data's own licence (the ANN-Benchmarks and Big-ANN 2023 ground truth, BEIR's relevance judgements) is not copied into the release: the release names its source URL and checksum. The reference results we produce ourselves are published in full.
 
-Where a suite has a specification but no answer set (TPC-H at SF10, LDBC Interactive v2, TSBS), the reference result is produced before any timed run by two independent implementations that agree, and it is published with the release. Where the suite names reference implementations (LDBC: Neo4j Cypher and PostgreSQL SQL), those are the two. Where it names none (TPC-H, TSBS), the two are PostgreSQL and DuckDB (*proposed*), chosen because neither is maintained by us and both run the suite's SQL text.
+Where a suite has a specification but no answer set (TPC-H at SF10, LDBC Interactive v2, TSBS), the reference result is produced before any timed run by two independent implementations that agree, and it is published with the release. Where the suite names reference implementations (LDBC: Neo4j Cypher and PostgreSQL SQL), those are the two. Where it names none (TPC-H, TSBS), the two are PostgreSQL and DuckDB (*proposed*), chosen because neither is maintained by us. Both run TPC-H's SQL text under R0. TSBS generates query text only for its own targets (`akumuli`, `cassandra`, `clickhouse`, `cratedb`, `influx`, `mongo`, `questdb`, `siridb`, `timescaledb`, `timestream`, `victoriametrics`; verified in `cmd/tsbs_generate_queries/databases` on 2026-12-01), and neither plain PostgreSQL nor DuckDB is one of them, so the two TSBS reference texts have to be written by us (the nearest generated text is TimescaleDB's) and are published with the release.
 
 ## Relational analytics: TPC-H 3.0.1
 
@@ -237,7 +237,7 @@ Fusion and reranking run in the framework, so X2 times the two store reads and l
 
 **Data.** *Decided on 2026-11-30.* The candidates need conversation records with vectors, tenants, and a graph: LongMemEval's `S` histories (MIT; [LongMemEval](https://github.com/xiaowu0162/LongMemEval)), one tenant per history, one record per turn, vectors computed once with a pinned open embedding model and published with their checksum, and a graph from the conversation's own structure (session to turn, and next-turn edges, as Graphiti's `HAS_EPISODE` and `NEXT_EPISODE` edges). Entity extraction needs an LLM and is out of the first version. Small and large sizes: a published prefix of the tenants and all of them.
 
-**Answers.** Exact, per tenant: brute-force top-k for M1 and for the seeds of M8 and X5, set equality for M8, and BM25 through the match check of the text lane for M7.
+**Answers.** Exact, per tenant: brute-force top-k for M1 and for the seeds of M8 and X5, set equality for M8, and BM25 through the match check of the text lane for M7. The answer checks of M2 to M6, M9, X1 to X4, X6, and X7 are not written yet. They must be before freeze, because under rule 1 no cell counts as answered without one.
 
 ## Caps, budgets, and recall targets
 
@@ -245,9 +245,9 @@ Under N5, no threshold refers to one engine.
 
 - **C1. Cell cap**, fixed per size and equal for every engine (*proposed*: 7,200 s small, 21,600 s large; the 2026 `small` and `medium` tier caps, `runner.TIMEOUT_BY_SCALE`, verified). A cell over the cap is `>cap`. The 2026 cap rule's reference to "the slowest ArcadeDB arm's median" (PROTOCOL.md section 2, shortfall 3) is dropped.
 - **C2. Query budget**: three times the median over all engines' median latency for that query and size, from the first repetition, times the iteration count, the 2026 budget rule (PROTOCOL.md section 2, `derive_budgets.py`). A budget whose engines are fewer than half the roster is withheld and replaced by a fixed 600 s (*proposed*).
-- **C3. Censoring by size** applies to every engine alike: an engine over the cap at the small size of a query is shown censored at the large size without running.
-- **C4. Recall target**: recall@10 of at least 0.95 on every vector query (dense, filtered, OOD, streaming, sparse, M1, X2, X5), except where a track defines its own threshold, which is then used (to be read for each Big-ANN track before freeze). Each engine's search breadth is calibrated to the target on held-out queries from a published seed, inside its own cell. A row more than 0.02 below the target is `not reached`, printed with its best recall.
-- **C5. Repetitions**: n = 3 per cell at both sizes, solo, as decided on #118 (2026-11-21 and 2026-11-23).
+- **C3. Censoring by size** applies to every engine alike: an engine over the cap at the small size of a query is shown censored at the large size without running. This holds only where the large size is the same data at a larger scale, not where the two sizes are different datasets or runbooks (ANN-Benchmarks, BEIR, the streaming track).
+- **C4. Recall target**: recall@10 of at least 0.95 on every vector query (dense, filtered, OOD, streaming, sparse, M1, X2, X3, X4, X5), except where a track defines its own threshold, which is then used (to be read for each Big-ANN track before freeze). Each engine's search breadth is calibrated to the target on held-out queries from a published seed, inside its own cell. A row more than 0.02 below the target is `not reached`, printed with its best recall. `not reached` is not among the seven outcomes of rule 5, and a row between 0.93 and 0.95 is below the stated target but printed with its time: both are open decision 11.
+- **C5. Repetitions**: n = 3 per cell at both sizes, solo, as decided on #118 (2026-11-21 and 2026-11-23). The decision of 2026-11-23 also sets canary cells at the start, the middle, and the end of the pass as drift control. Which cells they are, and the drift that invalidates a pass, are not written yet.
 
 On C4: the 2026-11 `e2` target is already a fixed 0.95 ("SUPERSEDED 2026-10-25" in `experiments/e2_hybrid.py`; verified). What still refers to one engine is the search breadth, shortfall 4 of [Choosing representative queries](query-selection.md#where-todays-mmdbbench-falls-short): every graph-index arm searches at the `ef` where ArcadeDB embedded reaches 0.95. C4 calibrates each engine's own breadth instead.
 
@@ -320,6 +320,7 @@ Decisions 1, 2, and 6 were made on 2026-11-30. Each of the others has a recommen
 | 8 | K bindings per query | 30 everywhere a suite does not fix it |
 | 9 | the caps C1 and the fallback budget of C2 | as drafted |
 | 10 | when to freeze | after the LDBC review and one vendor round, as a tagged release with a DOI |
+| 11 | how `not reached` and a recall between 0.93 and 0.95 are counted (C4 against rule 5) | `not reached` counts as `over cap`: not answered, never bold; the measured recall is printed beside every vector latency |
 
 ## Not verified in this draft
 
@@ -328,5 +329,6 @@ Decisions 1, 2, and 6 were made on 2026-11-30. Each of the others has a recommen
 - Whether `text2image-1M` has published ground truth.
 - The YCSB workload order (a claim of the YCSB wiki, not read).
 - Graphiti's RRF constant.
+- The answer checks of twelve of the sixteen memory queries, the canary cells, and the drift band of C5 (not written yet).
 - The SIFT and Deep1B data terms, and a licence for LDBC's generated data.
 - The call graph of S5 is name-based: a function name defined twice merges both bodies, and calls through other objects (`self.store.x`) are matched only by the pattern table, so the per-function classes in the TSV can be wider than one real call. Presence per framework (S4) does not depend on it.

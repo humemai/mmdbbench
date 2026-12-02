@@ -88,6 +88,7 @@ A rank is only defensible inside a tier, so we rank per lane by the best tier av
 3. Every subset is drawn by a stated function of a stable id, not by file order: rank by `SHA-256(seed + id)` and take the lowest K, so nested sizes are prefixes. The id list is published with its checksum, because a seed alone can give a different result in another library version.
 4. Every answer set comes from a named tool with a fixed tie-break, is checksummed, and is published before any timed run.
 5. A source that can change under us is allowed only as a frozen derived file that we may legally re-host.
+6. Every dataset has a version, recorded like an engine version ([5](#5-runs)): the manifest of a run names, for each dataset, its release or revision id, so that the next run can use the next version and say so.
 
 Non-commercial data is credited and downloaded from the source, never re-hosted (decided 2026-11-30). The datasets below were chosen so that most of them do not need that exception.
 
@@ -631,6 +632,28 @@ The newer lanes map onto the same classes. In YCSB, read, update, insert and sca
 
 **Names.** A run is a dated measurement named `YY.MM`, or `YY.MM.N` for a second run in the same month (the 26.12.1 numbers are run 26.12). Each figure carries its run name, engine version and host. A run says in one sentence what changed since the previous run and whether the two compare; the next run says "not comparable with earlier runs: the data model changed" and starts a new table. Reproduce steps and the changelog name the run.
 
+**Dataset versions are recorded like engine versions.** If a dataset is versioned, the run notes the version, so that a later run can adopt the next version, just as every database version is noted. The manifest of every run records, for each dataset, its release or revision id, its source URL, its bytes, its SHA-256 and its licence, next to the engine versions. The ids are:
+
+- OpenAlex: the release (`2026-10-14` for the first run), and the Semantic Scholar release if access is granted.
+- LongMemEval: the Hugging Face revision.
+- TPC-H: the commit of the `gregrahn/tpch-kit` repository and the `dbgen` version.
+- LDBC and LSQB: the data set and the commits of the generator, the parameters and the queries.
+- Vector files (Caselaw, Cohere Wikipedia, SIFT1M, the ann-benchmarks Deep file): the file hashes of the published files.
+- BEIR: the version and the md5 of each file.
+- TSBS and YCSB: the tool versions (the TSBS commit and its seed, and the YCSB release).
+
+A later run may adopt a newer version of a dataset. The run then says in one sentence that the affected lanes do not compare with earlier runs unless the engines are rerun on the new version: the rule above that a run says whether it compares, applied to data. The old figures keep their old version and never move.
+
+Our seeded subset of a CC0 dataset (OpenAlex) is archived with its checksum, as the permutation file (the ranked id list) and the manifest, so that a run can be reproduced after the source release is gone. The archive is ours to publish because the data is CC0; data under a non-commercial licence is not archived and stays a download from the source.
+
+**Dataset and engine versions of a run.** One table per run, in the manifest and on the page:
+
+| Item | Name | Version or revision id | Source URL | Bytes | SHA-256 | Licence | Compares with the earlier run |
+|---|---|---|---|---|---|---|---|
+| Engine | one row per engine and deployment class | release and build | project page | n/a | image or artifact digest | engine licence | yes or no, with the reason |
+| Dataset | one row per dataset and size | release, revision or commit (as listed above) | where we downloaded it | file size | hash of the file we used | licence of the source | yes or no, with the reason |
+| Generator | one row per generator | version, commit, command line, seed | repository | n/a | hash of the output | licence of the tool | yes or no, with the reason |
+
 **Rules before the run.** Each run has its own pre-registration, fixed before any row exists: queries, parameters, answer sets, settings per engine, caps, and the bound below. Datasets and their manifest stay fixed for as long as runs stay comparable. Numbers never move: an old figure is not recomputed under new rules. The registration is a tagged release with a Zenodo DOI, as in the draft.
 
 **Solo and parallel, side by side.** Every cell runs solo and in parallel at n=5, and the page shows the two next to each other with a verdict per cell: "matches solo within its bound" or not. A solo pass and a parallel pass cost about three days of the benchmark host for the small sizes. The parallel mode is a native two-slot mode of the harness. Its method is the registration of [#195](https://github.com/humemai/mmdbbench/issues/195):
@@ -828,7 +851,7 @@ From February 2027 the new host is the only benchmark host, so 2027 is a single-
 |---|---|
 | Round trips decide the ranking of point operations when in-process and served engines share a table | tables are split by deployment class, with a null-operation row per engine (draft, D1 to D4) |
 | OpenAlex is the home ground of document engines by the lane's own definition | the same canonical data runs as tables in the table lanes, each shape shown only in its own sections; a later optional view per multi-model engine (the same engine on the same data as tables and as documents) shows the effect of the shape and is not a ranking across engines |
-| OpenAlex releases change, the host publishes no content hashes, and a release may be withdrawn | one release is pinned, our own hashes are the only integrity record, and the derived subset is CC0 and published |
+| OpenAlex releases change, the host publishes no content hashes, and a release may be withdrawn | one release is pinned and recorded in the manifest like an engine version, our own hashes are the only integrity record, and the derived subset is CC0 and archived with its checksum ([5](#5-runs)) |
 | Record size on the real subset is unknown (the slice read averages 6,285 bytes, the snapshot suggests about 12 KB) | sizes freeze after a measurement, before any engine runs |
 | Evidence is thin for documents, graphs and vectors (tiers B to D) | every query table carries its tier line, and no row is shown as a measured share unless it is tier A |
 | LongMemEval's large size is about volume, not memory pressure | stated under the table; a null-operation row per engine; synthetic tenant multipliers are not used unless pre-registered and labelled |
@@ -876,7 +899,7 @@ Every item below is a statement above that we could not check. The cells and siz
 
 1. TPC-H SF10 row counts and size (linear scaling of the SF1 table, not read in the specification).
 2. That `dbgen` 3.0.1 output equals the 2.17.3 output of the kit we use (the SF1 row counts and the 22 answers agree; the files are not compared with a 3.0.1 build).
-3. The OpenAlex `2026-10-14` release stays downloadable after the next quarterly release; if not, the published subset is the source.
+3. The OpenAlex `2026-10-14` release may be replaced at its source by a later release. This does not block the run: our seeded subset is archived with its checksum, as the permutation file and the manifest ([5](#5-runs)), and a run can be reproduced from it. What stays to check is that the archive is complete and its checksum matches.
 4. The record size of the real OpenAlex subset, and with it the sizes (about 1M and up to about 4M works, bounded by memory).
 5. The field names and shapes inside the array elements (`authorships`, `topics`, `concepts`, `keywords`, `ids`), and whether D07 uses `topics` or `concepts`.
 6. That `type` is present in every work, that no integer above 2^53 occurs, and how each engine stores and returns explicit nulls, inside arrays too.

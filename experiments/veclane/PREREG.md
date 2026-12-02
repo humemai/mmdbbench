@@ -1,0 +1,80 @@
+# Pre-registration: the vector lane, small size
+
+Refs #118, #195, #265. This file is committed before any code of the harness. Every rule below is fixed before any row of the lane exists. A later change is a new commit that says what changed and why, made before the data it affects runs.
+
+## 1. Data: published files exactly
+
+| Dataset id | Base | Queries | Ground truth | Metric of the published scores |
+|---|---|---|---|---|
+| `wiki768` | first 1,000,000 rows of the 35,000,000-row Cohere Wikipedia base file (768 dimensions, fp32) | the 5,000 published queries | `wikipedia-1M`, 100 neighbours per query | inner product (the file stores the negated inner product; the vectors are not unit length) |
+| `caselaw1536` | first 1,000,000 rows of the Caselaw single-vector base file (1,536 dimensions, fp32) | the first 5,000 of the 89,812 published queries | `caselaw_gt_1M`, 100 neighbours per query | squared L2 (the vectors are unit length) |
+| `sift1m` (comparison) | the 1,000,000 SIFT1M base vectors (128 dimensions) as shipped in the ann-benchmarks file | all 10,000 queries | the published neighbours and distances of that file | L2 (not squared) |
+| `deep96` (comparison, large only) | the 9,990,000 base vectors of the ann-benchmarks `deep-image-96-angular` file, as shipped, no normalisation in our code | all 10,000 queries | the published neighbours and distances | angular, 1 minus cosine |
+
+- The two prefix base files are not header-patched: the header says 35,000,000 or 7,414,023 rows and the file holds 1,000,000. The reader takes the row count from the file size (`(bytes - 8) / (4 * dimension)`) and never from the header, and it fails if the file size and the requested prefix disagree.
+- Every file is checked against the manifest of the shared vector data (size in bytes and SHA-256) before a run. A mismatch stops the run. The run's manifest names each file with its size and checksum.
+- The Caselaw query count (5,000 of 89,812) is the first 5,000 published queries, in file order. This is a count decision, not a data change, and it is the same for every engine. The Wikipedia, SIFT and Deep counts are the whole published sets.
+- `deep96` has no small size: its published file is 9,990,000 vectors. The harness reads it and the schedule of this pass leaves it out.
+
+## 2. Query and scoring
+
+- Top-10, unfiltered, one query at a time from one client thread, `k = 10`.
+- Recall@10 by score. For query `q`, the threshold is the published score of its 10th neighbour plus a tolerance. A returned id counts as a hit when its exact score, computed by the harness in float64 from the stored base row and the query, is at or below the threshold. A repeated id counts once. A missing or out-of-range id is a miss. Scores are in the published convention (smaller is better: negated inner product, squared L2, L2, 1 minus cosine).
+- Tolerance, absolute: `wiki768` 1e-4 (the published answers swap near-tied neighbours between sizes by up to 9.5e-6 and the recomputed scores differ from the stored ones by up to 1.8e-5); `caselaw1536` 1e-5 (recomputed differences were at most 1.2e-7); `sift1m` and `deep96` 1e-3 (the ann-benchmarks epsilon).
+- Recall target: 0.95 for every engine and dataset.
+
+## 3. Index build and the one tuning knob family
+
+- Every engine builds its index with its documented defaults and nothing else: no build parameter is set by the harness except what the engine requires (dimensions, metric). Resource fitting is not tuning and is the same rule for all engines: the memory setting that the engine documents for bulk builds is sized from the cell's memory cap (PostgreSQL `shared_buffers` 25 percent, `maintenance_work_mem` 50 percent and `effective_cache_size` 75 percent of the cap, DuckDB `memory_limit` 80 percent, ArcadeDB JVM heap 16 GiB), and the thread count is the number of cpus of the cell's slot.
+- The one tuning knob family is the search breadth: `hnsw.ef_search` for pgvector, `hnsw_ef_search` for DuckDB `vss`, and the `efSearch` argument of `vectorNeighbors` for ArcadeDB. An engine with no breadth knob (SQLite `sqlite-vec` is an exact scan) runs once, its recall is read as measured, and the cell says why there is no breadth.
+- The ladder of breadths is fixed here and never derived from one engine's results: 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 320, 384, 512, 640, 768, 1000.
+- Operating point: the engine's own smallest breadth on the ladder at which recall@10 is at least 0.95 over the cell's queries. The calibration is one untimed pass per breadth, from the bottom of the ladder up, stopping at the first that reaches the target. If none does, the outcome is `not reached`, printed with the best recall and the breadth that gave it, and the cell is not shown as a speed.
+- The calibration runs in the first solo repetition of a cell. Its operating point is stored with the row and used by every other repetition of that cell, solo and parallel, so that a verdict compares the same work. Every repetition measures its own recall at that breadth and records it; a repetition below the target is flagged and stays a result.
+
+## 4. Engines of the first cut
+
+| Arm | Engine | Notes |
+|---|---|---|
+| `arcadedb_native` | ArcadeDB embedded, native build, JVector index | the `arcadedb` Python wheel; the row records `engine_backend` read from the module |
+| `arcadedb_jvm` | ArcadeDB embedded, JVM build, JVector index | the `arcadedb-jvm` wheel; the row records the JVM arguments and Java version read from the running JVM |
+| `duckdb_vss` | DuckDB 2.0.1 with the `vss` extension, HNSW | |
+| `sqlite_vec` | SQLite with `sqlite-vec` (`vec0`), exact scan | offers L2 and cosine only: inner product is `cannot express`, so `wiki768` is not run for it. No `vec1` arm exists in the repository, so it is not in this cut |
+| `pgvector` | PostgreSQL 18 with pgvector 0.8.7, HNSW, container pinned by digest | |
+| `tiervec` | extension point | no installable release is read here; the class exists, raises `NotInstalled`, and is not scheduled |
+
+The metric of each cell is the dataset's own metric when the engine offers it: ArcadeDB `DOT_PRODUCT`, `EUCLIDEAN` and `COSINE`, DuckDB `ip`, `l2sq` and `cosine`, pgvector `vector_ip_ops`, `vector_l2_ops` and `vector_cosine_ops`. A different metric is a different problem and is never substituted. For `sift1m` the engines get the L2 metric, and for `deep96` the cosine metric.
+
+## 5. Passes
+
+- **Solo reference:** 3 repetitions per cell, one cell at a time, on cpus 0 to 11 of the benchmark host (the union of the two slots), nothing else running.
+- **Parallel pass:** 5 data runs per cell, two cells at once, in slot A (cpus 0 to 5) and slot B (cpus 6 to 11). The cell that ends first runs again and again until the other ends, so the neighbour is present for the whole run; those repeats are never data.
+- **Schedule:** fixed by script from a seed (20261203) before any run. The cells are shuffled by the seed and paired by the circle method of a round-robin tournament, so in each of the 5 rounds every cell has exactly one neighbour, no pair repeats, and over the rounds a cell meets 5 different neighbours. An odd count gets a stand-in neighbour for one cell per round (a cell that is not read in that pair). Slots alternate by round with a seeded start, so every cell has 2 or 3 of its 5 runs in each slot.
+- **Anchors:** each cell runs once alone in one slot, half in A and half in B, to separate the effect of the narrower cpu set from the effect of the neighbour.
+- **Memory cap:** each cell has 24 GiB (a container gets `--memory 24g`), so two cells fit in 48 GiB.
+- **Start gate:** both cells of a pair start after one temperature gate (package at most 70 C, wait at most 900 s), as the solo reruns do.
+
+## 6. Figure and verdict
+
+- A run's decision metrics: the median per-query latency at the operating point, the throughput (queries over the wall time of the timed pass), and the load time (ingest plus index build). One untimed warm pass over all queries precedes the timed pass.
+- A run's index is the mean over the decision metrics of the logarithm of the value, with the sign turned for the throughput. The cell's ratio is the exponential of the mean index of its 5 data runs minus the mean index of its 3 solo runs. Above 1 is slower in parallel. Intervals are Welch t intervals.
+- Bound of a cell: `B = max(3 percent, exp(3.2 s) - 1)`, where `s` is the larger of the cell's own solo standard deviation of the index and the median of that deviation over the cells of the same engine. The same formula gives each metric its own bound. The constant 3.2 and the 3 percent floor are the values of the two-slot study of #195.
+
+| Verdict | Rule, read in this order |
+|---|---|
+| NOT-TIMED | the cell's outcome is `not reached`, `cannot express` or an error: there is no speed to compare |
+| NOT-DECIDABLE | B is above 10 percent |
+| FAIL | the 95 percent interval of the ratio lies wholly outside `1/(1+B)` to `1+B`, or that of one metric lies wholly outside the metric's bound |
+| UNDECIDED | fewer than 4 valid data runs, or fewer than 3 valid solo runs |
+| PASS | the 90 percent interval of the ratio lies inside `1/(1+B)` to `1+B` |
+| UNDECIDED | anything else |
+
+- An engine arm is FAIL when at least 20 percent of its PASS, FAIL and UNDECIDED cells are FAIL, PASS when none is FAIL and at least 80 percent are PASS, and UNDECIDED otherwise. A cell may run in parallel only if its own verdict is PASS and its engine is not FAIL.
+- There is no interim verdict, and nothing in this study goes on the page.
+
+## 7. Validity
+
+A data, anchor or solo run is invalid and is not read when any of these holds: the cell reported an error or wrote no row; it did not run on its slot's cpus; in a pair, the other slot had a cell running for less than 90 percent of the run, or the two started more than 5 s apart; a container that the study did not start was running; the mean load on the cpus outside both slots was above 1.0 busy core. An invalid run is repeated in the same slot with the same neighbour, at most twice. Throttle time and temperature void nothing: they are recorded for every run (package temperature, throttle counts, busy cores of the own slot, the other slot and the rest, lowest available memory, bytes read and written) and no verdict reads them.
+
+## 8. Rows
+
+One row per repetition, in the repository's result-row schema (`docs/results-schema.md`): `backend`, `lane` (`vectors`), `scale` (`small`), `workload`, `rep`, `engine_version` (and the image digest for a container), `mem_cap`, `error`, plus the fields of this lane: dataset, metric, count, dimension, `k`, target, tolerance, breadth kind and value, recall@10, outcome, latency percentiles, throughput, ingest and index seconds, mode (`solo`, `anchor` or `parallel`), slot, pair id and neighbour.

@@ -39,7 +39,7 @@ There are seven lanes, each its own section of the page, and they are never rank
 |---|---|---|---|
 | Table OLTP | point lookups, inserts, updates, small transactions, concurrent clients; latency and throughput | TPC-H tables SF1 / SF10 and TPC-C; OpenAlex flattened to tables | TPC-C, TPC-H refresh functions, logical queries over the OpenAlex tables |
 | Table OLAP | scans, aggregates and joins of one to three tables; time to answer | TPC-H SF1 / SF10; OpenAlex flattened to tables | TPC-H Q1 to Q22 whole, logical queries over the OpenAlex tables |
-| Document OLTP | read by key, insert, partial update of a nested value, upsert, delete; latency and throughput | OpenAlex works, seeded subset, about 500k / about 2M | D01 to D03 and D08 to D11 |
+| Document OLTP | read by key, insert, partial update of a nested value, upsert, delete; latency and throughput | OpenAlex works, seeded subset, about 1M / up to about 4M (3M if records average about 12 KB) | D01 to D03 and D08 to D11 |
 | Document OLAP | filtered scans, range, nested and array filters, group and aggregate; time to answer | the same OpenAlex subset | D04 to D07, D12 and D13 |
 | Graph | multi-hop and pattern queries | LDBC SNB and LSQB at SF1 / SF10 | LDBC SNB Interactive v2 and BI, LSQB, whole |
 | Vector | nearest-neighbour search, with and without filters | Caselaw (1,536 dimensions) and Cohere Wikipedia (768), 1M / full | logical vector queries and the shared manifest of [tiervec#338](https://github.com/humemai/tiervec/issues/338) |
@@ -61,7 +61,7 @@ The table lanes and the document lanes run the same canonical OpenAlex data, pro
 
 ### 3.0 What every lane shares
 
-**Sizes follow bytes, not rows.** Rows differ between lanes by orders of magnitude, so small and large are set by the raw size of the data. Small is about 1 to 6 GB and large is about 10 to 30 GB, so that data and indexes of every engine fit in 64 GB. TPC-H SF1 and SF10 and LDBC SF1 and SF10 are about 1 GB and 10 GB. The document lane is sized to match, about 500k works (3 to 6 GB) and about 2M works (12 to 24 GB), not the 1M and 4M rows of a first proposal. The vector lane is the exception on purpose: 1,536 dimensions at 9.5 million vectors is about 58 GB, because that lane tests memory limits. The sizes freeze after one measurement of real record sizes.
+**Sizes are bounded by memory, not set to equal bytes across lanes.** Small is a size every engine handles easily, and large is the largest count whose data and indexes fit in 64 GB for every engine. TPC-H SF1 and SF10 and LDBC SF1 and SF10 are about 1 GB and 10 GB. The document lane is bigger in bytes, because OpenAlex works are fat: 1M works is about 6 to 12 GB and 4M works about 24 to 48 GB. The datasets are used as they are, with no field dropped. The vector lane is the exception on purpose: 1,536 dimensions at 9.5 million vectors is about 58 GB, because that lane tests memory limits. The sizes freeze after one measurement of real record sizes and of the index overhead per engine.
 
 **Evidence tiers.** How often a query occurs in real workloads is known well for some models and not at all for others. Each lane's query table says which kind of evidence stands behind each row, and a row is never presented as a measured share unless it is tier A.
 
@@ -96,7 +96,7 @@ Non-commercial data is credited and downloaded from the source, never re-hosted 
 |---|---|---|
 | Source | specification and tools from the TPC; the data is generated, never downloaded | one seeded subset of the OpenAlex works snapshot (the same subset as the document lanes, [3.3](#33-document-oltp)) |
 | Licence | the TPC EULA allows research use if results are "clearly identified as not being comparable to TPC Benchmark Results"; every TPC-H table says so | CC0 1.0 |
-| Small / large | SF1 (8,661,245 rows across the eight tables, from Table 3 of the specification) / SF10 (about 86.6 million rows, about 10 GB, *to verify before the run*) | about 500k works / about 2M works |
+| Small / large | SF1 (8,661,245 rows across the eight tables, from Table 3 of the specification) / SF10 (about 86.6 million rows, about 10 GB, *to verify before the run*) | about 1M works / up to about 4M works (3M if records average about 12 KB) |
 | Seed and checksums | the official TPC `dbgen` at a pinned version, with its command line; SHA-256 of the output files and order-independent row hashes per table | the same ranked subset as the document lanes; SHA-256 of every output file |
 | Tables | the eight TPC-H tables | `works`, `work_authorships`, `work_topics`, `work_locations`, and the derived `institutions` and `topics` (a proposal) |
 
@@ -147,7 +147,7 @@ Evidence: tier A (measured production mix, relational analytics) for rows 1, 2 a
 | Item | Rule |
 |---|---|
 | Sample | one streaming pass over the snapshot that keeps the works with the lowest `SHA-256(seed + id)` ranks, so the sample is uniform over works and the sizes are nested prefixes. The source files are not kept. |
-| Small / large | about 500k works / about 2M works, which is about 3 to 6 GB and 12 to 24 GB of raw JSON if a work averages 6 to 12 KB, so that data and indexes stay in memory on 64 GB. The counts are fixed after one measurement of record size on the real subset, before any engine sees the data. |
+| Small / large | about 1M works / up to about 4M works (3M if records average about 12 KB), which is about 6 to 12 GB and 24 to 48 GB of raw JSON if a work averages 6 to 12 KB, so that data and indexes stay in memory on 64 GB. The counts are fixed after one measurement of record size and of index overhead per engine on the real subset, before any engine sees the data. |
 | Checksums | SHA-256 of `manifest.json` and of every subset file, plus the published id list with its checksum |
 | Records | kept as published: no field is dropped. The one change is that keys whose value is `null` are not stored, so no explicit nulls exist in the data. |
 | Keys | the work `id` as a string, in every engine |
@@ -490,9 +490,9 @@ From February 2027 the new host is the only benchmark host, so 2027 is a single-
 6. **Graph reachability.** The ranked classes include variable-length reachability, which has no suite query. Write one, or leave the class covered by IC1?
 7. **Time series.** Neither parked nor designed here. Keep the TSBS plan of the draft, park it, or redesign it with the same method?
 8. **Repetitions at the large size.** The draft says n=3 per cell at both sizes; this design says n=5 for the small sizes, solo and parallel. What is n for large?
-9. **The OpenAlex sizes**, about 500k and about 2 million works (set by bytes, see section 3.0), and the default for records that carry no `type`.
+9. **The OpenAlex sizes**, about 1M and up to about 4M works (3M if records average about 12 KB; bounded by memory, see section 3.0), and the default for records that carry no `type`.
 10. **tiervec as an arm.** It reads the same manifest. Does it also run as an engine, under the rules for engines we maintain?
-11. **What "large" means.** We sized large to fit with indexes in memory on the 64 GB host, about 5 to 10 times the small size, because the two hosts differ by 3 GB. If large should exceed memory, the sizes change (SF30, 8M works).
+11. **What "large" means.** We sized large to fit with indexes in memory on the 64 GB host, about 4 to 10 times the small size, because the two hosts differ by 3 GB. If large should exceed memory, the sizes change (SF30, 8M works).
 12. **Later datasets.** TPC-DS (valid result sizes start at 1 TB, so only later), Wikidata as a second document dataset, an NYC taxi table as a one-table add-on (no licence statement on its page), and SF30 as a third size for TPC-H or LDBC.
 13. **The optional per-engine view** (the same engine on the same data as tables and as documents: ArcadeDB, PostgreSQL, SurrealDB, CrateDB). Is it worth building after the first run, and does it show one engine at a time only?
 14. **Explicit nulls in whole-document reads.** Absent equals null in projections only, but CrateDB returns an explicit `null` for every field a work does not have, in whole-document reads too (insert many, replace, upsert, and D10 on an absent key in the run). Should the rule extend to whole-document reads, or is a read that adds `null` keys a difference the cell reports?
@@ -504,7 +504,7 @@ Every item below is a statement above that we could not check. The cells and siz
 1. TPC-H SF10 row counts and size (linear scaling of the SF1 table, not read in the specification).
 2. Whether generated TPC data may be re-hosted under the EULA (we publish checksums and the command, not the data).
 3. The OpenAlex `2026-10-14` release stays downloadable after the next quarterly release; if not, the published subset is the source.
-4. The record size of the real OpenAlex subset, and with it the sizes (about 500k and about 2M works, set by bytes).
+4. The record size of the real OpenAlex subset, and with it the sizes (about 1M and up to about 4M works, bounded by memory).
 5. The field names and shapes inside the array elements (`authorships`, `topics`, `concepts`, `keywords`, `ids`), and whether D07 uses `topics` or `concepts`.
 6. That `type` is present in every work, that no integer above 2^53 occurs, and what stripping explicit nulls does inside arrays.
 7. That no database benchmark is built on OpenAlex (our search was not exhaustive).

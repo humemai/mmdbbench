@@ -457,3 +457,33 @@ def test_smoke_script_parses_and_stays_on_the_cpus_it_is_given():
     assert subprocess.run(["bash", "-n", path]).returncode == 0
     text = open(path).read()
     assert "taskset -c \"$CPUS\"" in text and "nice -n 19" in text and "--allow-foreign" in text
+
+
+def test_overlap_reads_the_timed_section_when_the_row_has_one():
+    row = {"t0": 100.0, "t1": 200.0, "exec_t0": 150.0, "exec_t1": 160.0}
+    assert driver.overlap(row, [{"t0": 149.0, "t1": 161.0}]) == 1.0
+    assert driver.overlap({"t0": 100.0, "t1": 200.0}, [{"t0": 149.0, "t1": 161.0}]) == pytest.approx(0.12)
+
+
+def test_arcadedb_runs_a_bare_statement_in_its_own_transaction():
+    class Db:
+        def __init__(self):
+            self.calls = []
+        def begin(self): self.calls.append("begin")
+        def commit(self): self.calls.append("commit")
+        def rollback(self): self.calls.append("rollback")
+        def command(self, lang, sql, *p):
+            self.calls.append(sql)
+            if sql == "BOOM":
+                raise RuntimeError("x")
+    e = engines.ArcadeEngine()
+    e.db = Db()
+    e.exec("UPDATE t SET a = 1")
+    assert e.db.calls == ["begin", "UPDATE t SET a = 1", "commit"]
+    e.db.calls.clear()
+    e.exec("BEGIN"); e.exec("UPDATE t SET a = 2"); e.exec("COMMIT")
+    assert e.db.calls == ["begin", "UPDATE t SET a = 2", "commit"]
+    e.db.calls.clear()
+    with pytest.raises(RuntimeError):
+        e.exec("BOOM")
+    assert e.db.calls == ["begin", "BOOM", "rollback"]

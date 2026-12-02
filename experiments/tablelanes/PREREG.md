@@ -92,7 +92,7 @@ A solo, parallel, anchor or drift run is invalid, is not read and is topped up (
 - the run errored or wrote no row (a run at the cap is a result, not invalid);
 - foreign CPU outside the claim's cpus above 0.5 core (mean of the samples taken during the run);
 - a container the study did not start was running;
-- in a pair, the other slot had a cell running less than 90 percent of the run, or the two data runs started more than 5 s apart;
+- in a pair, the other slot had a process running less than 90 percent of the run's timed section (from the end of the engine's open to the end of the last timed operation), or the two data runs started more than 5 s apart;
 - another study run overlapped an anchor or a drift check;
 - the engine's settings read back differ.
 

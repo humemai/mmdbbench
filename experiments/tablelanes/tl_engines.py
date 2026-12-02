@@ -491,11 +491,23 @@ class ArcadeEngine(Engine):
         return [tuple(d.values()) for d in self.db.query("sql", sql).to_list()]
 
     def exec(self, sql, params=()):
-        if sql.strip().upper() == "BEGIN":
+        """ArcadeDB runs a command inside a transaction only: outside an explicit one, each statement is its own (autocommit)."""
+        word = sql.strip().upper()
+        if word == "BEGIN":
+            self._tx = True
             return self.db.begin()
-        if sql.strip().upper() == "COMMIT":
+        if word == "COMMIT":
+            self._tx = False
             return self.db.commit()
-        self.db.command("sql", sql, *params)
+        if getattr(self, "_tx", False) or word.startswith(("CREATE", "DROP", "ALTER")):
+            return self.db.command("sql", sql, *params)
+        self.db.begin()
+        try:
+            self.db.command("sql", sql, *params)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
 
     def fetch(self, sql, params=()):
         return [tuple(d.values()) for d in self.db.query("sql", sql, *params).to_list()]

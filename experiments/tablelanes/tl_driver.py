@@ -111,8 +111,8 @@ class Run:
 
 
 def overlap(row, others):
-    """Share of [t0, t1] of `row` during which the other slot had a run."""
-    a, b = row["t0"], row["t1"]
+    """Share of the timed section of `row` (exec_t0 to exec_t1, else the whole process) during which the other slot had a process running."""
+    a, b = row.get("exec_t0", row["t0"]), row.get("exec_t1", row["t1"])
     covered = 0.0
     cur = a
     for s, e in sorted((o["t0"], o["t1"]) for o in others if o.get("t1")):
@@ -240,7 +240,7 @@ def run_unit(ctx, unit, cells_by_id, log=print):
                     last = fillers[s][-1] if fillers[s] else runs[s]
                     if last.poll():
                         fillers[s].append(Run(cells_by_id[sides[s]["cell"]], slots[s], claim, ctx, "filler", "parallel", {"slot": s, "round": unit.get("round")}))
-            time.sleep(0.2)
+            time.sleep(0.02)
         for s in ("A", "B"):
             for f in fillers[s]:
                 f.kill()

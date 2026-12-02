@@ -309,6 +309,7 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
         if not ok:
             row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
         elif cell["lane"] == LANE_OLAP:
+            row["exec_t0"] = time.time()
             n = int(cell["workload"][1:])
             f = forms.get(cell["workload"], {})
             if not f.get("form"):
@@ -319,6 +320,7 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
                 run_olap(eng, cell, f["form"], queries, ref, row, on_cap=on_cap)
                 row["outcome"] = ("answered" if f["form"] == "suite" else "rewrite") if row["answer_ok"] else "wrong"
         else:
+            row["exec_t0"] = time.time()
             row.update(run_oltp(eng, cell, ws, row))
             row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
     except SystemExit:
@@ -327,6 +329,8 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
         row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"[:600], "metrics": {}})
         if eng.is_syntax_error(e):
             row["outcome"] = "cannot express"
+    if "exec_t0" in row:
+        row["exec_t1"] = time.time()
     try:
         row.update(eng.run_stats())
     except Exception:

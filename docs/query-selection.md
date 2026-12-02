@@ -27,7 +27,7 @@ MMDBBench's document analytics avoid joins by construction, because ArcadeDB's S
 
 The rules that keep the design neutral, and the places where today's MMDBBench falls short of them, are in [Neutrality](#neutrality).
 
-For the next MMDBBench (#118: table-shaped, after the 12-03 landing), the evidence points to two rules. Where a suite with a specification and an answer set exists, run the whole suite unchanged. Use the selection rule only where no suite exists: agent memory and cross-model queries. That is a recommendation; the decisions are listed in [What this changes](#what-this-changes).
+For the next MMDBBench (#118, designed in [The next design](next-design.md)), the evidence points to two rules. Where a suite with a specification and an answer set exists, run the whole suite unchanged. Use the selection rule only where no suite exists: agent memory and cross-model queries. That is a recommendation; the decisions are listed in [What this changes](#what-this-changes).
 
 ## Comparison by model
 

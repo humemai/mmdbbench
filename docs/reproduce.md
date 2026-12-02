@@ -2,7 +2,7 @@
 
 Every published number can be repeated on your own hardware. The benchmark runs each engine with published settings and pinned versions and writes one result row per measurement; the tables on the results page are generated from those rows. This page shows how to run one cell for one engine on a clean checkout, from the smallest cell of a lane to the filtered 3-hop read of the graph lane (`hop3f`). Nothing here needs a private file, a private image or the benchmark host. The commands in the blocks marked as runnable are checked twice: a test fails when a block names a script, backend, scale or variable that no longer exists, and a weekly workflow ([`reproduce-smoke.yml`](https://github.com/humemai/mmdbbench/blob/main/.github/workflows/reproduce-smoke.yml)) runs the first cell from this page on a clean runner and fails when its commands fail.
 
-A reproduction is comparable when it keeps the memory cap, the durability class and the corpus the same, and compares engines on the same machine. Absolute times on different hardware differ; the order of engines and the size of the gaps are what a reproduction should be compared on. The rest of the protocol is in [Methodology](methodology.md) and in [`experiments/PROTOCOL.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md).
+The results page names the run each figure belongs to (`26.12` for the `2026-11` instrument); compare with the rows of one run only. A reproduction is comparable when it keeps the memory cap, the durability class and the corpus the same, and compares engines on the same machine. Absolute times on different hardware differ; the order of engines and the size of the gaps are what a reproduction should be compared on. The rest of the protocol is in [Methodology](methodology.md) and in [`experiments/PROTOCOL.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md).
 
 ## What you need
 
@@ -475,13 +475,13 @@ The four bytes are 10 as a 32-bit integer, the value the runner writes.
 
 The cells above run on a laptop with 16 GB of memory. These do not:
 
-- The large sizes (`tpch10`, the `sf10` graph, the ten-million-vector dense cells, the 8.84-million sparse corpus, the 1,000-host time series) need 24 to 48 GB of memory in one cap and hours of run time. They are not rerun before February 2027.
+- The large sizes (`tpch10`, the `sf10` graph, the ten-million-vector dense cells, the 8.84-million sparse corpus, the 1,000-host time series) need 24 to 48 GB of memory in one cap and hours of run time. Their rows on the results page come from the benchmark host.
 - The served ArcadeDB arms and the comparators that run as servers need Docker, the images that `build_images.sh` builds, and for ArcadeDB a server image built from the engine commit of the wheel; that build needs a checkout of the Python bindings, which is not in this repository.
 - Published numbers come from one host at a time with the cores pinned and no other load. The helper in `experiments/host/` installs a root-owned file and only matters for the memory peaks per phase, which the row marks as absent when it is not installed.
 
 ## Known issue: the native server at 10 million vectors
 
-The two dense-vector cells with ten million vectors on the native ArcadeDB server end with an out-of-memory error during the index build, with the default settings. The published rows show that failure. A server flag made the same cells finish in our tests, but it is a workaround whose cause is not known, so the published rows do not use it. The report is [ArcadeData/arcadedb#12639](https://github.com/ArcadeData/arcadedb/issues/12639), closed on 2026-11-21; the fix in flight is [ArcadeData/arcadedb#12675](https://github.com/ArcadeData/arcadedb/pull/12675), still open. The tracking issue is [#99](https://github.com/humemai/mmdbbench/issues/99): the two cells are rerun with the large sizes after February 2027.
+The two dense-vector cells with ten million vectors on the native ArcadeDB server end with an out-of-memory error during the index build, with the default settings. The published rows show that failure. A server flag made the same cells finish in our tests, but it is a workaround whose cause is not known, so the published rows do not use it. The report is [ArcadeData/arcadedb#12639](https://github.com/ArcadeData/arcadedb/issues/12639), closed on 2026-11-21; the fix in flight is [ArcadeData/arcadedb#12675](https://github.com/ArcadeData/arcadedb/pull/12675), still open. The tracking issue is [#99](https://github.com/humemai/mmdbbench/issues/99): the two cells are rerun with the large sizes.
 
 ## Questions about a result
 

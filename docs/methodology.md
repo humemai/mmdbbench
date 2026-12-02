@@ -22,7 +22,7 @@ These are the rules every published result follows. A result that breaks one of 
 
 ## The 2026-11 instrument
 
-The protocol version is `2026-11`, in development until its first release, and every row is stamped with the instrument that measured it. There is one method and no switch for another: the harness refuses
+The protocol version of the 26.12 run is `2026-11`, and every row is stamped with the instrument that measured it. There is one method and no switch for another: the harness refuses
 to run a cell under any other instrument value. These choices are part of the instrument and are the same for every cell:
 
 - **A warm-up before the sparse search.** Every sparse engine runs 1,000 untimed searches on queries that are not in the timed set, so a query or result cache cannot flatter an engine.

@@ -4,11 +4,13 @@ MMDBBench is an open benchmark of multi-model databases: databases that serve ta
 that produced it, and keeps the history, so a number can always be traced and a change can always be seen.
 
 !!! note "Status"
-    The protocol version is `2026-11`, in development until its first release; the results on the project page are measured with it. The benchmark code is in [`experiments/`](https://github.com/humemai/mmdbbench/tree/main/experiments) of this repository, copied in steps from
+    The project page shows the 26.12 run as measured, with the protocol version `2026-11`; runs are named `YY.MM`. The next run is a redesign, described in [The next design](next-design.md). The benchmark code is in [`experiments/`](https://github.com/humemai/mmdbbench/tree/main/experiments) of this repository, copied in steps from
     [humemai/arcadedb-embedded-python](https://github.com/humemai/arcadedb-embedded-python), which is archived; the benchmark lives here, and new work goes here. The Python bindings of ArcadeDB are developed in [ArcadeData/arcadedb-python](https://github.com/ArcadeData/arcadedb-python) (`uv add arcadedb`). The live results are on
     the [project page](https://humem.ai/research/mmdbbench); these documents describe how they are produced.
 
 ## Lanes
+
+The lanes of the 26.12 run. The next run groups its lanes by the shape of the data and the workload (table OLTP, table OLAP, document OLTP, document OLAP, graph, vector, agent memory); see [The next design](next-design.md).
 
 | lane | what it measures |
 |---|---|
@@ -27,6 +29,7 @@ Every engine is compared only in the lanes it is built for. An in-process engine
 - [Engines](engines.md): what we run for each engine, and how to tell us it is wrong (generated from the 2026-11 rows; not generated yet).
 - [Reproduce](reproduce.md): how to repeat a result on your own hardware.
 - [Result rows](results-schema.md): what one published measurement contains.
+- [SQL for relational users](sql-for-relational-users.md): the PostgreSQL-style SQL acceptance corpus and what it checks.
 - [Related work](related-work.md): the academic multi-model benchmarks and how MMDBBench differs.
 - [The next design](next-design.md): what the next run measures and why: lanes by data shape and workload, datasets, queries with their evidence tier, runs, and what waits for the new host.
 - [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.

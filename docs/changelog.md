@@ -2,13 +2,17 @@
 
 Changes to the protocol, newest first. Engine versions are not listed here; they are on every result row.
 
-## 2026-11 (in development)
+## Next run (design only)
+
+The design of the next run is [The next design](next-design.md). It changes the data model, so it will not compare with earlier runs, and the results page will say so under the run's name. Nothing in the 26.12 run changes: its table stays as measured.
+
+## 2026-11 (the instrument of run 26.12)
 
 The benchmark was renamed from DBBench to MMDBBench on 2026-11-07 and refocused on multi-model databases. The protocol version is unchanged.
 
-The protocol version, in development until its first release. The method is described on the [Methodology](methodology.md) page.
+The protocol version of the 26.12 run, which the results page shows as measured. The method is described on the [Methodology](methodology.md) page.
 
-Method changes made while it is in development, before any result is published with them:
+Method changes made while it was in development, before any result was published with them:
 
 - Served ArcadeDB leaves the initial heap (`-Xms`) unset, like embedded ArcadeDB. Neo4j and Elasticsearch keep a pinned initial heap, as their vendors recommend.
 - Neo4j's heap and page cache come from its own `neo4j-admin server memory-recommendation` for each memory cap. Elasticsearch's heap is the smaller of the tier heap, 50% of the cap and 26 GiB.

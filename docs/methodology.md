@@ -113,6 +113,8 @@ The engines do not get to the three models the same way. Each row of the cross-m
 
 ## Reading a result
 
+Rows in every table follow one order: engines alphabetical, and an engine with several builds shows them together in its place (native, then JVM).
+
 A bar or a number is only meaningful with its footnotes: the category (in-process or server), the durability class, the scale, the version, and whether any query in the cell was censored.
 The results page carries all of these next to every number.
 

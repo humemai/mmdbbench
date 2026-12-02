@@ -1,7 +1,7 @@
 # The next MMDBBench: design
 
 !!! note "Status"
-    Design document for the next run of MMDBBench ([#118](https://github.com/humemai/mmdbbench/issues/118), page and run names in [#254](https://github.com/humemai/mmdbbench/issues/254), fairness in [#239](https://github.com/humemai/mmdbbench/issues/239)), written on 2026-12-02. It contains no code and promises no dates. Nothing in it has been measured: the figures about datasets are sizes and counts read from their sources, and every statement we could not check is marked *to verify before the run* and collected in [section 8.3](#83-to-verify-before-the-run). It does not change the 26.12 run, the `2026-11` instrument, or the results page. The rules of the [pre-registration draft](preregistration-draft.md) stay the detail layer; where the two disagree, this page is the design and the draft is edited before the rules freeze.
+    Design document for the next run of MMDBBench ([#118](https://github.com/humemai/mmdbbench/issues/118), page and run names in [#254](https://github.com/humemai/mmdbbench/issues/254), fairness in [#239](https://github.com/humemai/mmdbbench/issues/239)), written on 2026-12-02. It contains no code and promises no dates. Nothing in it has been timed: the figures about datasets are sizes and counts read from their sources, the document statements of four engines were run for correctness only ([section 6.3](#63-document-lanes-matrix)), and every statement we could not check is marked *to verify before the run* and collected in [section 8.3](#83-to-verify-before-the-run). It does not change the 26.12 run, the `2026-11` instrument, or the results page. The rules of the [pre-registration draft](preregistration-draft.md) stay the detail layer; where the two disagree, this page is the design and the draft is edited before the rules freeze.
 
 ## In short
 
@@ -179,7 +179,7 @@ Capability cells, reported as works or cannot with the statement and not timed: 
 - **Keys** are strings in every engine, compared as strings.
 - **Objects** are compared as unordered key sets, since engines disagree on field order. **Arrays** are compared in order. Results of a filter without `ORDER BY` are compared after sorting by key; every list query here has a total order.
 - **Numbers**: integers compare exactly, an integer and a float with the same value are equal, and `avg` is compared with a relative tolerance of 1e-9. Integers above 2^53 must not occur (*to verify before the run*).
-- **Absent equals null in projections only.** The data never contains an explicit `null`. In a projection a missing field is reported as `null`, and the harness maps absent and `null` to the same value, because engines differ (MongoDB and SurrealDB omit the field, ArcadeDB and PostgreSQL return null). A missing field never matches an equality or range predicate. Group keys and distinct columns must never be optional, so `type` must be present in every work (*to verify before the run*).
+- **Absent equals null in projections only.** The data never contains an explicit `null`. In a projection a missing field is reported as `null`, and the harness maps absent and `null` to the same value, because engines differ (MongoDB and SurrealDB omit the field, ArcadeDB and PostgreSQL return null). This rule exists because of CrateDB: its columns are fixed by the table definition, so a read of a work without a field returns an explicit `null` for it, and the same answer from the other engines has no such key. Whether the rule must also cover whole-document reads is open ([8.2](#82-open-questions), question 14). A missing field never matches an equality or range predicate. Group keys and distinct columns must never be optional, so `type` must be present in every work (*to verify before the run*).
 - **Empty arrays**: a work with an empty array is never matched by an array membership query, and `UNWIND` is not used in a timed query, because ArcadeDB emits a null row for an empty array.
 - **Writes**: the answer is the state, not the acknowledgement. After a write the harness reads the touched documents back by key and compares each whole document and the matched count (not the modified count).
 - **Text** is UTF-8, compared byte for byte.
@@ -366,7 +366,7 @@ The engines the repository already runs come first. The list is read from the ro
 | Vector | ArcadeDB (embedded and server), pgvector, Qdrant, DuckDB (VSS), LadybugDB, ArangoDB, MongoDB, Redis, SQLite (sqlite-vec) | Milvus; tiervec reads the same manifest, and whether it runs as an arm is not decided here |
 | Agent memory | ArcadeDB, SurrealDB, DuckDB, MongoDB, ArangoDB, PostgreSQL with AGE, Memgraph, LadybugDB, and composed stacks (an embedded SQLite, Lance and LadybugDB stack; Qdrant with Neo4j) | HumemDB |
 
-HumemDB (the embedded SQLite and DuckDB database with SQL and Cypher) joins once its first installable release exists, under the same rules as every other engine (#118, 2026-11-30). Engines we maintain follow the [rules of the draft](preregistration-draft.md#engines-we-maintain). Versions follow the repository's pins (for example MongoDB 8.2 and SurrealDB v3.2.6), not the current documentation, and a documentation link moves to the pinned version when the roster freezes.
+HumemDB (the embedded SQLite and DuckDB database with SQL and Cypher) joins once its first installable release exists, under the same rules as every other engine (#118, 2026-11-30). Engines we maintain follow the [rules of the draft](preregistration-draft.md#engines-we-maintain). Versions follow the repository's pins (for example MongoDB 9.0.8, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.14), not the current documentation, and a documentation link moves to the pinned version when the roster freezes.
 
 ### 6.2 ArcadeDB today
 
@@ -398,24 +398,35 @@ A separate PostgreSQL-style SQL language with `JOIN` exists as a prototype in a 
 
 ### 6.3 Document lanes matrix
 
-A study of 24 document operations on 12 engines (288 cells), one statement per cell, in each engine's own language. Check levels: **V** we ran the statement, **D** the syntax is in the documentation page we read, **K** from our knowledge of the documentation, not re-fetched. A K cell is a lead, not a verified statement, and every K and D cell is *to verify before the run*. Only ArcadeDB, PostgreSQL, DuckDB and SQLite statements were run, on ArcadeDB `26.12.1-SNAPSHOT` (`5f31f6ceff`), PostgreSQL 18.7, DuckDB 2.0.1 and SQLite 3.53.1, and only for syntax and the small example, not for semantics at scale. We will publish the statements with the registration that freezes the lane.
+A study of 24 document operations on 12 engines (288 cells), one statement per cell, in each engine's own language. Check levels: **V** we ran the statement and its answer equals the expected one, **D** the syntax is in the documentation page we read, **K** from our knowledge of the documentation, not re-fetched. A K cell is a lead, not a verified statement, and every K and D cell is *to verify before the run*. Statements were run for ArcadeDB `26.12.1-SNAPSHOT` (`5f31f6ceff`), PostgreSQL 18.7, DuckDB 2.0.1 and SQLite 3.53.1 on a small example, and for MongoDB 9.0.8, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.14 on the repository's pinned images, all 24 operations each, with the answer compared to an expected answer computed in Python. D01 to D12 ran as well, on 20,000 seeded documents, on these four engines and on PostgreSQL, SQLite and DuckDB (ArcadeDB was not run): every answer matched the expected one, and the only difference was CrateDB's explicit nulls (below). Nothing was timed, and 20,000 documents is a correctness size, not a benchmark size. We will publish the statements with the registration that freezes the lane.
 
 | Engine, language | works | partial | cannot | V | D | K |
 |---|---:|---:|---:|---:|---:|---:|
 | ArcadeDB 26.12.1-SNAPSHOT, SQL | 20 | 3 | 1 | 24 | 0 | 0 |
-| MongoDB 8.0, MQL | 22 | 2 | 0 | 0 | 10 | 14 |
-| SurrealDB 4.x, SurrealQL | 23 | 0 | 1 | 0 | 15 | 9 |
-| CrateDB 5.10, SQL | 20 | 2 | 2 | 0 | 8 | 16 |
+| MongoDB 9.0.8, MQL | 23 | 1 | 0 | 24 | 0 | 0 |
+| SurrealDB v3.2.6, SurrealQL | 23 | 0 | 1 | 24 | 0 | 0 |
+| CrateDB 6.4.7, SQL | 21 | 1 | 2 | 24 | 0 | 0 |
 | PostgreSQL 18.7, SQL and `jsonb` | 23 | 0 | 1 | 23 | 0 | 1 |
 | DuckDB 2.0.1, SQL and `JSON` | 21 | 1 | 2 | 21 | 0 | 3 |
 | SQLite 3.53.1, SQL and JSON functions | 22 | 1 | 1 | 10 | 0 | 14 |
-| ArangoDB 3.12, AQL | 22 | 2 | 0 | 0 | 0 | 24 |
+| ArangoDB 3.12.14, AQL | 24 | 0 | 0 | 24 | 0 | 0 |
 | Couchbase Server 8.0, SQL++ | 24 | 0 | 0 | 0 | 7 | 17 |
 | Elasticsearch 8.19, REST and Query DSL | 21 | 2 | 1 | 0 | 0 | 24 |
 | DynamoDB, PartiQL | 8 | 7 | 9 | 0 | 14 | 10 |
 | Azure Cosmos DB for NoSQL | 20 | 3 | 1 | 0 | 8 | 16 |
 
-A high "works" is not a verdict on an engine. The repository pins MongoDB 8.2 and SurrealDB v3.2.6, while the pages we read were MongoDB 8.0 and SurrealDB 4.x. The cells that say `cannot`:
+A high "works" is not a verdict on an engine. For the four engines that were run, the versions are the repository's pins; the study had read the pages of MongoDB 8.0, SurrealDB 4.x, CrateDB 5.10 and ArangoDB 3.12, not the pinned versions. Couchbase, Elasticsearch, DynamoDB and Cosmos DB stay at the check levels D and K, from the documentation of the versions named in the table. In the four run engines, 92 of the 96 cells had the status the study claimed; the other four ran better than claimed (MongoDB text search, CrateDB replace the whole document, ArangoDB nested index and ArangoDB transaction), each with a limit named in its cell. CrateDB has 3 works cells with explicit nulls: insert many documents, replace the whole document, and upsert by key return `null` for fields the document does not have, which is equal to the expected answer under the null rule only, and the same holds for D10 on an absent key.
+
+**Six corrections the run made to the study's statements:**
+
+1. **MongoDB projection.** `find` with a dotted projection returns the nested shape (`meta.src.name`), not the flat one; the flat shape needs `aggregate` with `$project`.
+2. **MongoDB transactions need a replica set.** On a standalone server the transaction statements fail (`This MongoDB deployment does not support retryable writes`), so the cell is `partial`: it works on a single-node replica set only.
+3. **SurrealDB `ORDER BY`.** The ordered field must be in the select list; `SELECT id ... ORDER BY score` is a parse error, `SELECT id, score ... ORDER BY score` works.
+4. **CrateDB and ArangoDB upsert must set every field.** The study's statements updated only `score`, so `user` was not set on an existing document. The `ON CONFLICT ... DO UPDATE SET` and the `UPSERT ... UPDATE` clauses both name every field.
+5. **CrateDB indexes only in `CREATE TABLE`.** There is no `CREATE INDEX` (parse error); the index kind is chosen per column when the table is created, so the cell is `partial`.
+6. **Setup that a statement needs before it runs.** SurrealDB's link field takes a record id (`UPDATE mem:1 SET ref = mem:3`), CrateDB's `ref_id` column is added with `ALTER TABLE`, CrateDB's full-text index is part of `CREATE TABLE`, ArangoDB's indexes and time to live run through `arangosh` and its transaction through the HTTP stream transaction API, and MongoDB's transaction uses a session handle, not the pseudo-code of the study. The cell names the form.
+
+The cells that say `cannot`:
 
 | Operation | Engine | What the documentation or the run shows |
 |---|---|---|
@@ -425,8 +436,8 @@ A high "works" is not a verdict on an engine. The repository pins MongoDB 8.2 an
 | upsert by key | DynamoDB | `INSERT` fails if the key exists, `UPDATE` raises `ConditionalCheckFailedException` if no item matches ([update](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ql-reference.update.html)) |
 | secondary index on a nested field or array element | DynamoDB; DuckDB 2.0.1 | DynamoDB keys must be top-level scalars ([GSI](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.html)); DuckDB failed with a binder error on `json_extract_string` and `->>` in an index (run) |
 | join-like lookup, text search | DynamoDB | no join and no text search in the documented syntax |
-| multi-statement transaction with rollback | CrateDB 5.10, Elasticsearch 8.19 | no multi-statement transaction documented (confirm CrateDB on its concepts pages) |
-| time to live | ArcadeDB, SurrealDB, CrateDB, PostgreSQL, DuckDB, SQLite | no built-in expiry; `ALTER TYPE ... CUSTOM ttl=60` in ArcadeDB only stores an attribute (run) |
+| multi-statement transaction with rollback | CrateDB 6.4.7, Elasticsearch 8.19 | CrateDB: `ROLLBACK` is a parse error (run); Elasticsearch: no multi-statement transaction documented |
+| time to live | ArcadeDB, SurrealDB v3.2.6, CrateDB 6.4.7, PostgreSQL, DuckDB, SQLite | no built-in expiry; `ALTER TYPE ... CUSTOM ttl=60` in ArcadeDB only stores an attribute; SurrealDB `EXPIRE` and `TTL` and CrateDB `ttl` and `expire_after` are parse or property errors (run) |
 
 Where each engine breaks a timed query:
 
@@ -467,7 +478,7 @@ From February 2027 the new host is the only benchmark host, so 2027 is a single-
 | A parallel verdict may be UNDECIDED for many cells | reported as such; a cell that does not pass stays solo and is labelled |
 | Engines we maintain (ArcadeDB, HumemDB) | the draft's rules: one review issue per engine before the run, tagged releases only, rows published whatever they show, a difference needs non-overlapping runs and a ratio of at least 1.3 |
 | Twelve of the sixteen memory queries have no answer check yet | they are written before the rules freeze; until then those cells cannot count as answered |
-| The matrix cells for engines we did not run are from documentation | marked K or D; each is re-checked before the run |
+| The matrix cells for engines we did not run (Couchbase, Elasticsearch, DynamoDB, Cosmos DB) are from documentation | marked K or D; each is re-checked before the run |
 
 ### 8.2 Open questions
 
@@ -484,6 +495,7 @@ From February 2027 the new host is the only benchmark host, so 2027 is a single-
 11. **What "large" means.** We sized large to fit with indexes in memory on the 64 GB host, about 5 to 10 times the small size, because the two hosts differ by 3 GB. If large should exceed memory, the sizes change (SF30, 8M works).
 12. **Later datasets.** TPC-DS (valid result sizes start at 1 TB, so only later), Wikidata as a second document dataset, an NYC taxi table as a one-table add-on (no licence statement on its page), and SF30 as a third size for TPC-H or LDBC.
 13. **The optional per-engine view** (the same engine on the same data as tables and as documents: ArcadeDB, PostgreSQL, SurrealDB, CrateDB). Is it worth building after the first run, and does it show one engine at a time only?
+14. **Explicit nulls in whole-document reads.** Absent equals null in projections only, but CrateDB returns an explicit `null` for every field a work does not have, in whole-document reads too (insert many, replace, upsert, and D10 on an absent key in the run). Should the rule extend to whole-document reads, or is a read that adds `null` keys a difference the cell reports?
 
 ### 8.3 To verify before the run
 
@@ -501,8 +513,7 @@ Every item below is a statement above that we could not check. The cells and siz
 10. Caselaw: unit length of the vectors (checked on the first 8 only), the 1,532 versus 1,536 note, and no host checksum.
 11. The totals of turns in LongMemEval `S` and `M` (estimated from 21 instances and the file-size ratio), and the share of sessions repeated across tenants (14 of 1,032 session ids in a sample).
 12. The embedding model for the memory lane and the time to embed `M`.
-13. Every K and D cell of the document matrix, the SQLite transaction cell (the check was inconclusive), the CrateDB transaction cell, and the DynamoDB count cell.
-14. The pinned versions against the documentation read: MongoDB 8.2 against 8.0, SurrealDB v3.2.6 against 4.x.
-15. Whether the ArcadeDB document gaps on the snapshot are intended for the released 26.12.1.
-16. Whether the documentation of the other TPC-H generators we considered really notes differences from the specification (we read it only as a search snippet).
-17. The Big-ANN filter rules reused for Caselaw, checked against the published description but not run on our permutation.
+13. Every K and D cell that is left in the document matrix: Couchbase, Elasticsearch, DynamoDB and Cosmos DB, and the K cells left for PostgreSQL, DuckDB and SQLite, plus the SQLite transaction cell (the check was inconclusive) and the DynamoDB count cell. MongoDB, SurrealDB, CrateDB and ArangoDB were run on their pinned versions, so their cells and their pins are no longer in this list.
+14. Whether the ArcadeDB document gaps on the snapshot are intended for the released 26.12.1.
+15. Whether the documentation of the other TPC-H generators we considered really notes differences from the specification (we read it only as a search snippet).
+16. The Big-ANN filter rules reused for Caselaw, checked against the published description but not run on our permutation.

@@ -1,0 +1,12 @@
+"""The vector lane of the next MMDBBench, small size (humemai/mmdbbench#118, #265).
+
+The rules are in PREREG.md and were committed before this code. Modules:
+
+    datasets   readers for the published files, the manifest check, the dataset specs
+    scoring    recall by score, the operating-point rule, latency summaries
+    engines    one loader, index build and search per engine
+    cell       one repetition of one cell, as rows
+    schedule   the solo, anchor and permuted two-slot parallel schedule
+    pair       the two-slot driver
+    verdict    parallel against solo, per cell
+"""

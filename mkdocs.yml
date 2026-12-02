@@ -94,6 +94,7 @@ nav:
   - Engines: engines.md
   - Reproduce: reproduce.md
   - Reproduce the next run's data: reproduce-next.md
+  - Reproduce the next run's vector lane: reproduce-vector.md
   - SQL for relational users: sql-for-relational-users.md
   - Result rows: results-schema.md
   - Related work: related-work.md

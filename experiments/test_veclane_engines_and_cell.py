@@ -1,0 +1,166 @@
+"""veclane: engine registry, the pins, and one cell run end to end on a fake engine (humemai/mmdbbench#265). No engine, no docker."""
+import dataclasses
+import json
+import os
+import re
+import struct
+
+import numpy as np
+import pytest
+
+from veclane import __main__ as cli
+from veclane import cell, covariates, datasets, engines, scoring
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def test_sqlite_vec_cannot_express_inner_product_and_tiervec_is_an_extension_point():
+    with pytest.raises(engines.CannotExpress):
+        engines.SqliteVec.check_metric("ip")
+    engines.SqliteVec.check_metric("l2")
+    with pytest.raises(engines.NotInstalled):
+        engines.Tiervec(engines.Config(8, "l2", 1)).open()
+    assert "tiervec" not in engines.SCHEDULED and set(engines.SCHEDULED) <= set(engines.ENGINES)
+    assert set(engines.SCHEDULED) == set(cli.ARM_DEPS)
+
+
+def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
+    with open(os.path.join(HERE, "pin_sources.json"), encoding="utf-8") as f:
+        pins = json.load(f)
+
+    def find(node):
+        if isinstance(node, dict):
+            if "pgvector/pgvector" in node:
+                return node["pgvector/pgvector"]["digest"]
+            for v in node.values():
+                got = find(v)
+                if got:
+                    return got
+        return None
+    pin = find(pins)
+    assert pin
+    assert engines.PG_IMAGE.endswith("@sha256:" + pin)
+    args = engines.PgVector(engines.Config(8, "l2", 6, mem_gib=24, cpuset="0-5", run_id="t")).docker_args()
+    assert args[args.index("--cpuset-cpus") + 1] == "0-5" and args[args.index("--memory") + 1] == "24g"
+    assert "shared_buffers=6GB" in args and "maintenance_work_mem=12GB" in args and "effective_cache_size=18GB" in args
+    assert args.count("-c") == 6 and engines.PG_IMAGE in args
+
+
+def test_every_arm_offers_the_metric_of_the_datasets_it_runs_or_says_cannot():
+    for arm in engines.SCHEDULED:
+        assert engines.ENGINES[arm].metrics <= {"ip", "l2", "cosine"}
+    assert {"ip", "l2"} <= engines.ArcadeNative.metrics and "ip" in engines.PgVector.metrics and "ip" in engines.DuckVSS.metrics
+
+
+def test_duckdb_is_pinned_and_the_arcadedb_arms_name_their_builds():
+    assert engines.DUCKDB_VERSION == "2.0.1" and "duckdb==2.0.1" in cli.ARM_DEPS["duckdb_vss"]
+    assert (engines.ArcadeNative.want_backend, engines.ArcadeJvm.want_backend) == ("native", "jvm")
+
+
+def test_cell_argv_runs_the_package_with_the_arm_dependencies():
+    argv = cli.cell_argv("arcadedb_jvm", "wiki768", ["--rep", "1"], "==26.12.1")
+    assert "arcadedb-jvm==26.12.1" in argv and argv[argv.index("-m") + 1] == "veclane" and argv[-2:] == ["--rep", "1"]
+
+
+class FakeEngine(engines.Engine):
+    arm = "fake_exact"
+    metrics = frozenset({"l2"})
+    breadth_kind = "ef"
+
+    def open(self):
+        self.version = "fake 1"
+
+    def load(self, base):
+        self.base = np.asarray(base)
+        self.ingest_s = 0.01
+
+    def build_index(self):
+        self.index_s = 0.02
+
+    def set_breadth(self, value):
+        self.b = value
+
+    def search(self, q, k):
+        s = scoring.exact_scores_matrix("l2sq", self.base, q)
+        order = np.argsort(s, kind="stable")
+        if self.b < 40:                       # a low breadth misses the nearest: recall rises with the breadth
+            order = order[3:]
+        return list(order[:k])
+
+
+@pytest.fixture
+def toy(tmp_path, monkeypatch):
+    rng = np.random.default_rng(7)
+    base, q = rng.normal(size=(300, 8)).astype("f4"), rng.normal(size=(20, 8)).astype("f4")
+    for name, rows, hdr in (("b.bin", base, 99_999_999), ("q.bin", q, None)):
+        with open(tmp_path / name, "wb") as f:
+            f.write(struct.pack("<II", hdr or len(rows), 8))
+            f.write(rows.tobytes())
+    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], id="toy3", dim=8, queries="q.bin", n_base=300, n_queries=20)
+    monkeypatch.setitem(datasets.SPECS, "toy3", spec)
+    monkeypatch.setitem(engines.ENGINES, "fake_exact", FakeEngine)
+    monkeypatch.setattr(cell, "ENGINES", engines.ENGINES)
+    return tmp_path, str(tmp_path / "b.bin")
+
+
+def run(toy, **kw):
+    tmp, b = toy
+    args = dict(data_root=str(tmp), workdir=str(tmp / "w"), cpus=None, smoke_base=b, n_base=300, n_queries=20,
+                oppoints_path=str(tmp / "op.json"))
+    args.update(kw)
+    return cell.run_cell("fake_exact", "toy3", 1, "solo", **args)
+
+
+def test_calibration_finds_the_smallest_breadth_and_later_reps_reuse_it(toy):
+    r1 = run(toy, calibrate=True)
+    assert r1["outcome"] == "reached" and r1["operating_breadth"] == 40 and r1["recall10"] == 1.0
+    assert r1["gt_source"] == "bruteforce-smoke" and r1["scale"] == "smoke" and r1["lane"] == "vectors"
+    assert [t[0] for t in r1["calibration_tried"]][-1] == 40 and r1["p50_ms"] > 0 and r1["qps"] > 0
+    r2 = run(toy)
+    assert r2["operating_breadth"] == 40 and r2["outcome"] == "reached" and not r2.get("calibrated")
+    assert r2["engine_version"] == "fake 1" and r2["error"] is None and r2["ended_at"] >= r2["started_at"]
+
+
+def test_a_rep_without_a_stored_operating_point_is_an_error_row_not_a_guess(toy):
+    r = run(toy)
+    assert r["outcome"] == "error" and "no operating point" in r["error"]
+
+
+def test_not_reached_keeps_the_best_recall(toy, monkeypatch):
+    monkeypatch.setattr(scoring.select_operating_point, "__defaults__", ((10, 12), scoring.TARGET))
+    r = run(toy, calibrate=True)
+    assert r["outcome"] == "not reached" and r["best_recall10"] < 0.95 and r["operating_breadth"] == 10   # a tie in recall takes the smaller breadth
+
+
+def test_cannot_express_is_a_row_with_the_reason(toy, monkeypatch):
+    monkeypatch.setitem(datasets.SPECS, "toy3", dataclasses.replace(datasets.SPECS["toy3"], engine_metric="ip"))
+    r = run(toy, calibrate=True)
+    assert r["outcome"] == "cannot express" and "ip" in r["reason"]
+
+
+def test_rows_append_as_json_lines(tmp_path):
+    p = str(tmp_path / "rows.jsonl")
+    cell.append_row(p, {"a": 1})
+    cell.append_row(p, {"a": 2, "x": np.float32(1.5)})
+    assert [json.loads(x)["a"] for x in open(p)] == [1, 2]
+
+
+def test_covariate_parsers():
+    assert covariates.parse_meminfo_available_mib("MemTotal: 1 kB\nMemAvailable:    2048 kB\n") == 2.0
+    assert covariates.parse_proc_io("rchar: 5\nread_bytes: 4096\nwrite_bytes: 8\n")["read_bytes"] == 4096
+    a = covariates.parse_cpu_busy("cpu 1 1 1 1\ncpu0 10 0 0 90 0 0 0\ncpu1 0 0 0 100 0\n")
+    b = covariates.parse_cpu_busy("cpu 1 1 1 1\ncpu0 60 0 0 140 0 0 0\ncpu1 0 0 0 200 0\n")
+    assert covariates.busy_cores(a, b, [0, 1]) == pytest.approx(0.5)
+
+
+def test_temperature_gate_waits_then_gives_up():
+    reads = iter([80, 75, 69])
+    assert covariates.temperature_gate(read=lambda: next(reads), sleep=lambda s: None) == (True, 69)
+    t = [0.0]
+    ok = covariates.temperature_gate(wait_s=10, read=lambda: 90, sleep=lambda s: t.__setitem__(0, t[0] + 6), now=lambda: t[0])
+    assert ok == (False, 90)
+
+
+def test_parse_cpus():
+    assert cell.parse_cpus("0-5,8") == {0, 1, 2, 3, 4, 5, 8}
+    assert re.fullmatch(r"\d+-\d+", "6-11")

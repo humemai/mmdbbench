@@ -91,7 +91,6 @@ extra_css:
 nav:
   - Home: index.md
   - Methodology: methodology.md
-  - Decisions: decisions.md
   - Engines: engines.md
   - Reproduce: reproduce.md
   - Reproduce the next run's data: reproduce-next.md

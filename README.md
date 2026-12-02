@@ -19,15 +19,16 @@ One cell for one engine on a clean checkout, with `uv` and nothing else: `e2` ta
 
 ## Lanes
 
-Tables (documents and SQL analytics), graphs (interactive and analytical queries), vectors (dense and sparse), time series, cross-model queries, and lifecycle (durability and restarts).
-Engines are compared inside each lane; an engine appears only in the lanes it is built for.
+The results page shows the 26.12 run as measured, in six lanes: tables (documents and SQL analytics), graphs (interactive and analytical queries), vectors (dense and sparse), time series, cross-model queries, and lifecycle (durability and restarts). Engines are compared inside each lane; an engine appears only in the lanes it is built for.
+
+The next run groups its lanes by the shape of the data and the workload instead, in four sections that are never ranked against each other (table OLTP, table OLAP, document OLTP, document OLAP), plus graph, vector, and agent memory. Its design is in [docs/next-design.md](docs/next-design.md).
 
 ## Status
 
 The benchmark code is in [`experiments/`](experiments/): the runner, the engine adapters, the landing and page generators, the gates and the pins. It was copied in steps from
 [humemai/arcadedb-embedded-python](https://github.com/humemai/arcadedb-embedded-python), which is now archived, and [experiments/PROVENANCE.md](experiments/PROVENANCE.md) names the origin commit of every copy. The benchmark lives in this repository, and new work and new issues go here. The frozen artifact of the SciPy 2026 paper on the Python bindings, `benchmarks/python-bindings`, stays in the archived repository, which remains the citation target of that paper. The Python bindings of ArcadeDB are developed in [ArcadeData/arcadedb-python](https://github.com/ArcadeData/arcadedb-python) (`uv add arcadedb`). The results are published on the project page above.
 Small self-contained studies that run today live under `experiments/`, starting with the [SQL acceptance corpus](experiments/sql-corpus/README.md).
-The documented protocol version is `2026-11`, in development until its first release. The design of the next run (lanes by data shape and workload, datasets, queries, runs named `YY.MM`) is in [docs/next-design.md](docs/next-design.md); the 26.12 run stays as measured.
+The results page keeps the 26.12 run exactly as measured, with the `2026-11` instrument described in [docs/methodology.md](docs/methodology.md). Runs are named `YY.MM`, each run says whether it compares with earlier ones, and a run adds rows and never overwrites old ones. The next run is a redesign: its lanes, datasets, queries, and how runs are named are in [docs/next-design.md](docs/next-design.md), which changes nothing in the 26.12 run.
 
 ## Citing MMDBBench
 

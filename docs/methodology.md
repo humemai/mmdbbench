@@ -48,8 +48,8 @@ Every engine runs the memory configuration its own vendor recommends, and every 
 |---|---|---|---|---|
 | ArcadeDB embedded | `-Xmx` of the tier heap, through the bindings' `heap_size` | not pinned | The Python bindings' documented practice; ArcadeDB's maintainers advise no `-Xms` in a container with a fixed memory budget (ArcadeData/arcadedb#9167, arcadedb-docs "JVM settings in a fixed memory budget"). | demand, up to `-Xmx` |
 | ArcadeDB served | `ARCADEDB_OPTS_MEMORY=-Xmx{heap}`, the tier heap | not pinned | The same guidance, so embedded and served ArcadeDB run one JVM configuration and the comparison isolates transport. | demand, up to `-Xmx` |
-| Neo4j | `server.memory.heap.initial_size` = `server.memory.heap.max_size`, the heap that `neo4j-admin server memory-recommendation` prints for the cap (next table) | pinned | [Neo4j memory configuration](https://neo4j.com/docs/operations-manual/current/performance/memory-configuration/): "It is recommended to set these two parameters to the same value to avoid unwanted full garbage collection pauses." | reads toward the cap |
 | Elasticsearch | `ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}`; the heap is the smaller of the tier heap, 50% of the cap and 26 GiB | pinned | [Elasticsearch advanced configuration](https://www.elastic.co/guide/en/elasticsearch/reference/current/advanced-configuration.html): "The minimum and maximum values must be the same." and "Set `Xms` and `Xmx` to no more than 50% of the total memory available to each Elasticsearch node." | reads toward the cap |
+| Neo4j | `server.memory.heap.initial_size` = `server.memory.heap.max_size`, the heap that `neo4j-admin server memory-recommendation` prints for the cap (next table) | pinned | [Neo4j memory configuration](https://neo4j.com/docs/operations-manual/current/performance/memory-configuration/): "It is recommended to set these two parameters to the same value to avoid unwanted full garbage collection pauses." | reads toward the cap |
 | QuestDB | none: the image's own defaults | the image's | The [QuestDB configuration page](https://questdb.com/docs/configuration/) has no JVM heap recommendation, so the harness sets none. | the image's own JVM behaviour; the row records the tier heap although no heap reaches the server |
 
 An unpinned heap is no cure for the headline either: a JVM that has grown stays grown unless the collector returns the pages, which is why the used-after-collection figure sits beside it.
@@ -97,17 +97,17 @@ The engines do not get to the three models the same way. Each row of the cross-m
 
 | Engine | Vector search | Graph | Record |
 |---|---|---|---|
-| ArcadeDB (embedded and server) | `built in` | `built in` | `document` |
-| SurrealDB (embedded and server) | `built in` | `built in` | `document` |
 | ArangoDB | `built in` | `built in` | `document` |
-| MongoDB | `separate process (mongot)` | `none (the hop is a $lookup join)` | `document` |
-| PostgreSQL + pgvector + AGE | `extension (pgvector)` | `extension (AGE)` | `table row` |
-| Neo4j | `built in` | `built in` | `node properties` |
-| Memgraph | `built in` | `built in` | `node properties` |
-| LadybugDB | `extension (vector)` | `built in` | `node properties` |
+| ArcadeDB (embedded and server) | `built in` | `built in` | `document` |
 | DuckDB | `extension (vss)` | `extension (DuckPGQ)` | `table row` |
+| LadybugDB | `extension (vector)` | `built in` | `node properties` |
+| Memgraph | `built in` | `built in` | `node properties` |
+| MongoDB | `separate process (mongot)` | `none (the hop is a $lookup join)` | `document` |
+| Neo4j | `built in` | `built in` | `node properties` |
+| PostgreSQL + pgvector + AGE | `extension (pgvector)` | `extension (AGE)` | `table row` |
 | Qdrant + Neo4j | `separate product (Qdrant)` | `separate product (Neo4j)` | `node properties` |
 | SQLite + LanceDB + LadybugDB | `separate product (LanceDB)` | `separate product (LadybugDB)` | `table row` |
+| SurrealDB (embedded and server) | `built in` | `built in` | `document` |
 
 `built in` means the engine has it without anything added. `extension` is an extension loaded into the engine. `separate process` is a second process beside the server (MongoDB Search). `separate product` is another database, joined by glue code with no transaction across the products. `node properties` means the record is the properties of a graph node. `document` means the record is a document; in ArcadeDB, ArangoDB and SurrealDB that document is the graph node itself (these engines store a node as a document), not a second copy in a separate document store. These rows stay on the table because the measured operation is the same; the line says what each engine provides.
 

@@ -54,7 +54,7 @@ The 26.12 rows already split this way. The `l1tpc` cells carry an `oltp` and an 
 
 The table lanes and the document lanes run the same canonical OpenAlex data, produced by one program from the pinned source, in two shapes. Each shape is shown only in its own sections. SQL engines run tables natively and documents as JSON columns. Document engines run documents natively and tables as collections, with `$lookup` or an embedded copy, and the cell names the form. ArcadeDB runs both with its table-like and document types.
 
-**One optional later view.** For the multi-model engines that run both shapes (ArcadeDB, PostgreSQL, SurrealDB, CrateDB), a later view may show "the same engine on the same data as tables and as documents", one engine at a time, to show what the shape does to that engine. It is not a ranking across engines, it is not part of the first run, and nothing in the lanes above depends on it.
+**One optional later view.** For the multi-model engines that run both shapes (ArcadeDB, CrateDB, PostgreSQL, SurrealDB), a later view may show "the same engine on the same data as tables and as documents", one engine at a time, to show what the shape does to that engine. It is not a ranking across engines, it is not part of the first run, and nothing in the lanes above depends on it.
 
 **Added since the first version: full text, time series and key-value.** All three were candidates on #118 and were parked, and all three now run, each as its own lane:
 
@@ -169,7 +169,7 @@ Evidence: tier A (measured production mix) for rows 2 and 4; tier D (designed mi
 
 Evidence: tier A (measured production mix, relational analytics) for rows 1, 2 and 4 to 7; tier D (designed mix) for row 3. A repeated-parameter case for TPC-H Q1 and Q6 is a proposal for row 6, not a decision.
 
-**Who runs what.** As in [3.1](#31-table-oltp). **Answers.** At SF1 with validation parameters, the TPC answer set under the specification's precision rule (counts exact, ratios within 1%). At SF10 and for the other bindings, the agreed result of two independent implementations, PostgreSQL and DuckDB. On the OpenAlex tables, the same two engines agree first. **Cannot run.** An engine whose language has no ad hoc join gets `cannot express` for the join queries, or `rewrite` where one of its forms returns the same answer (ArcadeDB's forms are in [6.2](#62-arcadedb-today)). A time to answer over the cap is `>cap`.
+**Who runs what.** As in [3.1](#31-table-oltp). **Answers.** At SF1 with validation parameters, the TPC answer set under the specification's precision rule (counts exact, ratios within 1%). At SF10 and for the other bindings, the agreed result of two independent implementations, PostgreSQL and DuckDB. On the OpenAlex tables, the same two engines agree first. **Cannot run.** An engine whose language has no ad hoc join gets `cannot express` for the join queries, or `rewrite` where one of its forms returns the same answer (ArcadeDB's forms are in [6.2](#62-join-forms-where-sql-has-no-ad-hoc-join)). A time to answer over the cap is `>cap`.
 
 ### 3.3 Document OLTP
 
@@ -548,7 +548,7 @@ Evidence: tier B for the pattern of every operation except C7 and the check of C
 | transactions (C6 to C9) | the post-state: every touched record changed once, nothing else changed | none | state digest of the touched ids before and after; after a rolled-back trial, zero difference; T1 must count 0 torn for a claim of atomicity |
 | delete visibility (C9) | after commit no read model returns the id | the lag of an index that applies a committed write later (the MongoDB vector index does) | poll until the id is gone or a deadline; the lag is printed, not failed |
 
-**Engines and the form of each cell.** The form is a printed property of the cell: `1` one statement or one pipeline, `T` several statements in one engine transaction, `S` several statements or calls with no shared snapshot (the client joins them), `X` cannot. The matrix of the plan is in [6.5](#65-cross-model-matrix). A hop is one join on an edge table for every SQL engine, so PostgreSQL and DuckDB run C3 and C4 as plain SQL on an edge table, and AGE and DuckPGQ are separate arms of the same engine, listed as arms. Each engine loads the corpus in its best form (document, row or node), the form is written down, and nobody gets a layout built by one engine's author. ArcadeDB's form (edges with `MATCH`, `TRAVERSE` or openCypher, or a stored link) is part of its cell, because it has no ad hoc `JOIN` ([6.2](#62-arcadedb-today)).
+**Engines and the form of each cell.** The form is a printed property of the cell: `1` one statement or one pipeline, `T` several statements in one engine transaction, `S` several statements or calls with no shared snapshot (the client joins them), `X` cannot. The matrix of the plan is in [6.5](#65-cross-model-matrix). A hop is one join on an edge table for every SQL engine, so PostgreSQL and DuckDB run C3 and C4 as plain SQL on an edge table, and AGE and DuckPGQ are separate arms of the same engine, listed as arms. Each engine loads the corpus in its best form (document, row or node), the form is written down, and nobody gets a layout built by one engine's author. ArcadeDB's form (edges with `MATCH`, `TRAVERSE` or openCypher, or a stored link) is part of its cell, because it has no ad hoc `JOIN` ([6.2](#62-join-forms-where-sql-has-no-ad-hoc-join)).
 
 **Composed stacks** are counted, in their own deployment class, because a composed stack is several processes by definition and its round trips are the point of the lane. The two compositions of 26.12 are the roster: Qdrant with Neo4j and SQLite, and SQLite with Lance and LadybugDB. Their glue code is written once, published, and shown to one maintainer of each product before the run; a cell with glue prints its glue share (the time in the client between calls). In 26.12 the atomicity trial tore state in 40 of 40 trials on both stacks, and on MongoDB the vector search cannot run inside a multi-document transaction (the error text was measured on the pinned version), which is why the form is printed.
 
@@ -673,26 +673,26 @@ A PASS says the solo figure was recovered within the bound in this layout. It do
 
 ### 6.1 Roster per lane
 
-The engines the repository already runs come first. The list is read from the rows of the 26.12 run; a new engine joins a lane only if its documentation claims the model.
+The engines the repository already runs come first, each list in alphabetical order. The list is read from the rows of the 26.12 run; a new engine joins a lane only if its documentation claims the model.
 
 | Lane | Engines already in the repository | Candidates later |
 |---|---|---|
-| Table OLTP and OLAP | PostgreSQL (plain and tuned), DuckDB, SQLite, CrateDB, ArcadeDB (embedded and server), MongoDB, SurrealDB (embedded and server), ArangoDB | HumemDB, once it has an installable release |
-| Document OLTP and OLAP | ArcadeDB, MongoDB, SurrealDB, CrateDB, ArangoDB; PostgreSQL, DuckDB and SQLite as JSON baselines | Couchbase, Elasticsearch (or OpenSearch); DynamoDB and Cosmos DB listed as `cannot` from their documentation |
-| Graph | ArcadeDB (embedded and server), Neo4j, Memgraph, LadybugDB, ArangoDB, SurrealDB, MongoDB, PostgreSQL with AGE, DuckDB with DuckPGQ | HumemDB |
-| Vector | ArcadeDB (embedded and server), pgvector, Qdrant, DuckDB (VSS), LadybugDB, ArangoDB, MongoDB, Redis, SQLite (sqlite-vec) | Milvus; tiervec reads the same manifest, and whether it runs as an arm is not decided here |
-| Agent memory | ArcadeDB, SurrealDB, DuckDB, MongoDB, ArangoDB, PostgreSQL with AGE, Memgraph, LadybugDB, and composed stacks (an embedded SQLite, Lance and LadybugDB stack; Qdrant with Neo4j) | HumemDB |
-| Text search | Elasticsearch, ArcadeDB, MongoDB (Search through `mongot`, and `$text` as a not-BM25 arm), ArangoDB (ArangoSearch), SurrealDB, CrateDB, DuckDB (`fts`), SQLite (FTS5), Neo4j (fulltext index), PostgreSQL (`tsvector`, shown as `partial`) | PostgreSQL with a BM25 extension on its own image, labelled; OpenSearch; Meilisearch and Typesense for the Boolean and latency classes only (not BM25); Qdrant, Milvus, LanceDB and Chroma for the hybrid class only if their text path is BM25 |
-| Time series | with a time-series type: ArcadeDB (native type, embedded and server), TimescaleDB, QuestDB, MongoDB (time-series collection), Redis (TimeSeries); on plain tables: PostgreSQL, DuckDB, SQLite, SurrealDB (embedded and server), ArangoDB, CrateDB; ArcadeDB's document form too | none chosen yet |
-| Key-value | Redis; as keyed tables or collections: PostgreSQL, SQLite, DuckDB, MongoDB, ArcadeDB, SurrealDB, ArangoDB, CrateDB | dedicated key-value stores, chosen when the roster freezes |
-| Cross-model | ArcadeDB, PostgreSQL with pgvector (and AGE), DuckDB (VSS and DuckPGQ), SurrealDB, MongoDB (with `mongot`), ArangoDB, Neo4j, Memgraph, LadybugDB, and the composed stacks (Qdrant with Neo4j and SQLite; SQLite, Lance and LadybugDB) | HumemDB |
-| Lifecycle | ArcadeDB, SQLite (and sqlite-vec), DuckDB, LadybugDB, Neo4j, PostgreSQL, MongoDB, SurrealDB, ArangoDB, Memgraph, CrateDB, Redis, Chroma, LanceDB; Qdrant for the composed stack once its WAL settings are read | HumemDB and tiervec, under the rules for engines we maintain |
+| Table OLTP and OLAP | ArangoDB, ArcadeDB (embedded and server), CrateDB, DuckDB, MongoDB, PostgreSQL (plain and tuned), SQLite, SurrealDB (embedded and server) | HumemDB, once it has an installable release |
+| Document OLTP and OLAP | ArangoDB, ArcadeDB, CrateDB, MongoDB, SurrealDB; DuckDB, PostgreSQL and SQLite as JSON baselines | Couchbase, Elasticsearch (or OpenSearch); DynamoDB and Cosmos DB listed as `cannot` from their documentation |
+| Graph | ArangoDB, ArcadeDB (embedded and server), DuckDB with DuckPGQ, LadybugDB, Memgraph, MongoDB, Neo4j, PostgreSQL with AGE, SurrealDB | HumemDB |
+| Vector | ArangoDB, ArcadeDB (embedded and server), DuckDB (VSS), LadybugDB, MongoDB, pgvector, Qdrant, Redis, SQLite (sqlite-vec) | Milvus; tiervec reads the same manifest, and whether it runs as an arm is not decided here |
+| Agent memory | ArangoDB, ArcadeDB, DuckDB, LadybugDB, Memgraph, MongoDB, PostgreSQL with AGE, SurrealDB, and composed stacks (an embedded SQLite, Lance and LadybugDB stack; Qdrant with Neo4j) | HumemDB |
+| Text search | ArangoDB (ArangoSearch), ArcadeDB, CrateDB, DuckDB (`fts`), Elasticsearch, MongoDB (Search through `mongot`, and `$text` as a not-BM25 arm), Neo4j (fulltext index), PostgreSQL (`tsvector`, shown as `partial`), SQLite (FTS5), SurrealDB | PostgreSQL with a BM25 extension on its own image, labelled; OpenSearch; Meilisearch and Typesense for the Boolean and latency classes only (not BM25); Qdrant, Milvus, LanceDB and Chroma for the hybrid class only if their text path is BM25 |
+| Time series | with a time-series type: ArcadeDB (native type, embedded and server), MongoDB (time-series collection), QuestDB, Redis (TimeSeries), TimescaleDB; on plain tables: ArangoDB, CrateDB, DuckDB, PostgreSQL, SQLite, SurrealDB (embedded and server); ArcadeDB's document form too | none chosen yet |
+| Key-value | Redis; as keyed tables or collections: ArangoDB, ArcadeDB, CrateDB, DuckDB, MongoDB, PostgreSQL, SQLite, SurrealDB | dedicated key-value stores, chosen when the roster freezes |
+| Cross-model | ArangoDB, ArcadeDB, DuckDB (VSS and DuckPGQ), LadybugDB, Memgraph, MongoDB (with `mongot`), Neo4j, PostgreSQL with pgvector (and AGE), SurrealDB, and the composed stacks (Qdrant with Neo4j and SQLite; SQLite, Lance and LadybugDB) | HumemDB |
+| Lifecycle | ArangoDB, ArcadeDB, Chroma, CrateDB, DuckDB, LadybugDB, LanceDB, Memgraph, MongoDB, Neo4j, PostgreSQL, Redis, SQLite (and sqlite-vec), SurrealDB; Qdrant for the composed stack once its WAL settings are read | HumemDB and tiervec, under the rules for engines we maintain |
 
 HumemDB (the embedded SQLite and DuckDB database with SQL and Cypher) joins once its first installable release exists, under the same rules as every other engine (#118, 2026-11-30). Engines we maintain follow the [rules of the draft](preregistration-draft.md#engines-we-maintain). Versions follow the repository's pins (for example MongoDB 9.0.8, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.14), not the current documentation, and a documentation link moves to the pinned version when the roster freezes.
 
-### 6.2 ArcadeDB today
+### 6.2 Join forms where SQL has no ad hoc join
 
-Table-style queries on ArcadeDB, from a 180-statement probe we ran on the `26.12.1-SNAPSHOT` build (commit `5f31f6ceff`, correctness only, nothing timed). ArcadeDB SQL has no ad hoc `JOIN`: its grammar accepts one source per `FROM`, and `INNER JOIN`, `LEFT JOIN`, a comma-separated `FROM` and `EXISTS (...)` are syntax errors on this build. There is also no `HAVING`.
+ArcadeDB is the one engine of the roster whose SQL has no ad hoc `JOIN`. Table-style queries on it, from a 180-statement probe we ran on the `26.12.1-SNAPSHOT` build (commit `5f31f6ceff`, correctness only, nothing timed). ArcadeDB SQL has no ad hoc `JOIN`: its grammar accepts one source per `FROM`, and `INNER JOIN`, `LEFT JOIN`, a comma-separated `FROM` and `EXISTS (...)` are syntax errors on this build. There is also no `HAVING`.
 
 | Logical query | ArcadeDB form today |
 |---|---|
@@ -724,18 +724,18 @@ A study of 24 document operations on 12 engines (288 cells), one statement per c
 
 | Engine, language | works | partial | cannot | V | D | K |
 |---|---:|---:|---:|---:|---:|---:|
-| ArcadeDB 26.12.1-SNAPSHOT, SQL | 20 | 3 | 1 | 24 | 0 | 0 |
-| MongoDB 9.0.8, MQL | 23 | 1 | 0 | 24 | 0 | 0 |
-| SurrealDB v3.2.6, SurrealQL | 23 | 0 | 1 | 24 | 0 | 0 |
-| CrateDB 6.4.7, SQL | 21 | 1 | 2 | 24 | 0 | 0 |
-| PostgreSQL 18.7, SQL and `jsonb` | 23 | 0 | 1 | 23 | 0 | 1 |
-| DuckDB 2.0.1, SQL and `JSON` | 21 | 1 | 2 | 21 | 0 | 3 |
-| SQLite 3.53.1, SQL and JSON functions | 22 | 1 | 1 | 10 | 0 | 14 |
 | ArangoDB 3.12.14, AQL | 24 | 0 | 0 | 24 | 0 | 0 |
-| Couchbase Server 8.0, SQL++ | 24 | 0 | 0 | 0 | 7 | 17 |
-| Elasticsearch 8.19, REST and Query DSL | 21 | 2 | 1 | 0 | 0 | 24 |
-| DynamoDB, PartiQL | 8 | 7 | 9 | 0 | 14 | 10 |
+| ArcadeDB 26.12.1-SNAPSHOT, SQL | 20 | 3 | 1 | 24 | 0 | 0 |
 | Azure Cosmos DB for NoSQL | 20 | 3 | 1 | 0 | 8 | 16 |
+| Couchbase Server 8.0, SQL++ | 24 | 0 | 0 | 0 | 7 | 17 |
+| CrateDB 6.4.7, SQL | 21 | 1 | 2 | 24 | 0 | 0 |
+| DuckDB 2.0.1, SQL and `JSON` | 21 | 1 | 2 | 21 | 0 | 3 |
+| DynamoDB, PartiQL | 8 | 7 | 9 | 0 | 14 | 10 |
+| Elasticsearch 8.19, REST and Query DSL | 21 | 2 | 1 | 0 | 0 | 24 |
+| MongoDB 9.0.8, MQL | 23 | 1 | 0 | 24 | 0 | 0 |
+| PostgreSQL 18.7, SQL and `jsonb` | 23 | 0 | 1 | 23 | 0 | 1 |
+| SQLite 3.53.1, SQL and JSON functions | 22 | 1 | 1 | 10 | 0 | 14 |
+| SurrealDB v3.2.6, SurrealQL | 23 | 0 | 1 | 24 | 0 | 0 |
 
 A high "works" is not a verdict on an engine. For the four engines that were run, the versions are the repository's pins; the study had read the pages of MongoDB 8.0, SurrealDB 4.x, CrateDB 5.10 and ArangoDB 3.12, not the pinned versions. Couchbase, Elasticsearch, DynamoDB and Cosmos DB stay at the check levels D and K, from the documentation of the versions named in the table. In the four run engines, 92 of the 96 cells had the status the study claimed; the other four ran better than claimed (MongoDB text search, CrateDB replace the whole document, ArangoDB nested index and ArangoDB transaction), each with a limit named in its cell. CrateDB has 3 works cells with explicit nulls: insert many documents, replace the whole document, and upsert by key return `null` for fields the document does not have, which is equal to the expected answer under the null rule (absent equals null, [3.3](#33-document-oltp)), and the same holds for D10 on an absent key.
 
@@ -769,7 +769,7 @@ Where each engine breaks a timed query:
 - **D11 (delete by filter, document OLTP).** DynamoDB PartiQL and Cosmos DB have no statement.
 - **D12 (aggregate, document OLAP).** DynamoDB PartiQL cannot. ArcadeDB has no `HAVING`, which is not used here.
 
-ArcadeDB's document gaps on this build (nested `SET` with more than one dot, `ADD` and `PUT` and `INCREMENT`, `FETCHPLAN` in SQL, an index on a nested path) are not issues of this repository. Whether they are intended for the released 26.12.1 is *to verify before the run*; if they are, the nested-update cell is `rewrite` and the page says why under the table.
+On this build ArcadeDB cannot run these statements: nested `SET` with more than one dot, `ADD` and `PUT` and `INCREMENT`, `FETCHPLAN` in SQL, an index on a nested path. They are not issues of this repository. Whether they are intended for the released 26.12.1 is *to verify before the run*; if they are, the nested-update cell is `rewrite` and the page says why under the table.
 
 ### 6.4 Text search matrix
 
@@ -889,7 +889,7 @@ Settled, and stated in the lane sections: full text, time series and key-value a
 10. **tiervec as an arm.** It reads the same manifest. Does it also run as an engine, under the rules for engines we maintain?
 11. **What "large" means.** We sized large to fit with indexes in memory on the 64 GB host, about 4 to 10 times the small size, because the two hosts differ by 3 GB. If large should exceed memory, the sizes change (SF30, 8M works).
 12. **Later datasets.** TPC-DS (valid result sizes start at 1 TB, so only later), Wikidata as a second document dataset, an NYC taxi table as a one-table add-on (no licence statement on its page), and SF30 as a third size for TPC-H or LDBC.
-13. **The optional per-engine view** (the same engine on the same data as tables and as documents: ArcadeDB, PostgreSQL, SurrealDB, CrateDB). Is it worth building after the first run, and does it show one engine at a time only?
+13. **The optional per-engine view** (the same engine on the same data as tables and as documents: ArcadeDB, CrateDB, PostgreSQL, SurrealDB). Is it worth building after the first run, and does it show one engine at a time only?
 14. **The Semantic Scholar Datasets API.** Access to the API was granted on 2026-12-02 and the Graph API works, but the Datasets API returned HTTP 429 so far. The cross-model lane uses Semantic Scholar Open Data once a Datasets request succeeds. Until then the lane stays on Caselaw with the CourtListener citation map, whose join is unproven.
 15. **The numeric criterion for the cross-model subset.** The subset rule (closure, a field and a year window, or a set of venues) is chosen by a numeric criterion on measured out-degree, in-degree and coverage, written in the registration before any engine runs. Its values are not fixed yet.
 
@@ -910,7 +910,7 @@ Every item below is a statement above that we could not check. The cells and siz
 11. The totals of turns in LongMemEval `S` and `M` (estimated from 21 instances and the file-size ratio), and the share of sessions repeated across tenants (14 of 1,032 session ids in a sample).
 12. The embedding model for the memory lane and the time to embed `M`.
 13. Every K and D cell that is left in the document matrix: Couchbase, Elasticsearch, DynamoDB and Cosmos DB, and the K cells left for PostgreSQL, DuckDB and SQLite, plus the SQLite transaction cell (the check was inconclusive) and the DynamoDB count cell. MongoDB, SurrealDB, CrateDB and ArangoDB were run on their pinned versions, so their cells and their pins are no longer in this list.
-14. Whether the ArcadeDB document gaps on the snapshot are intended for the released 26.12.1.
+14. Whether the statements ArcadeDB could not run on the snapshot (document updates and nested indexes, listed under the study table) are intended for the released 26.12.1.
 15. Whether the documentation of the other TPC-H generators we considered really notes differences from the specification (we read it only as a search snippet).
 16. The Big-ANN filter files of the Caselaw single-vector set (filtered answers, query filters, metadata) were seen by size only and their content is not read; the rules reused at 3 million are checked against the published description but not run.
 17. Text search. The Pyserini BM25 baselines for NQ and HotpotQA (the page was read in part) and the analyzer Anserini uses; the BEIR licences and md5 values at the source; the dimension of the published BGE-base-en-v1.5 vectors; the k1 and b control of ArcadeDB, `mongot`, Neo4j and CrateDB; the hybrid statement and the insert-then-searchable behaviour of every engine (not run); that the Cohere text rows align with the published vectors and that query texts exist for the 5,000 published query vectors; whether the data of the sparse track carries the MS MARCO terms; the vendor claims about PostgreSQL BM25 extensions.

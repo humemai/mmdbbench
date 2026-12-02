@@ -10,6 +10,8 @@ The data of its small size is downloaded and hashed: [Reproduce the next run's d
 
 The harness of its vector lane at the small size is built and pre-registered (`experiments/veclane/`, [Reproduce the next run's vector lane](reproduce-vector.md)): the published files exactly, recall by score against the published ground truth, the operating-point rule, and the permuted two-slot parallel pass with a verdict per cell. No timed pass has run.
 
+Wording pass, 2026-12-03 ([#118](https://github.com/humemai/mmdbbench/issues/118)): the design documents list engines in alphabetical order, and name what each engine cannot run per engine instead of as one engine's gaps. No result, number or rule changed.
+
 ## 2026-11 (the instrument of run 26.12)
 
 The benchmark was renamed from DBBench to MMDBBench on 2026-11-07 and refocused on multi-model databases. The protocol version is unchanged.

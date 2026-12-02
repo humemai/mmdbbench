@@ -1,0 +1,276 @@
+"""The drivers: one run is one child process (`cli.py run-one`) pinned to its cpus; the solo pass and the two-slot parallel pass start them.
+
+The driver never imports an engine. It starts children, reads the one row each prints, judges the run valid or not (PREREG section 10),
+appends the row and tops up an invalid run at most twice. A run it cannot read is a row with `valid: false`, never a silent gap.
+"""
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+import uuid
+
+import tl_core as core
+
+CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cli.py")
+
+
+def _docker(*a):
+    try:
+        return subprocess.run(["docker", *a], capture_output=True, text=True, timeout=60).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def foreign_containers():
+    """Names of running containers that carry no label of this study."""
+    ours = set(_docker("ps", "-q", "--filter", "label=mmdb.tablelanes=1"))
+    return [c for c in _docker("ps", "-q") if c not in ours]
+
+
+def cleanup_run(run_id):
+    ids = _docker("ps", "-aq", "--filter", f"label=mmdb.tablelanes.run={run_id}")
+    if ids:
+        _docker("rm", "-f", *ids)
+    vols = _docker("volume", "ls", "-q", "--filter", f"label=mmdb.tablelanes.run={run_id}")
+    if vols:
+        _docker("volume", "rm", "-f", *vols)
+
+
+def temp_gate(max_c=70.0, wait_s=900):
+    """Wait until the package is at most max_c, at most wait_s. Returns (gate_ok, temperature). No sensor: ok, None."""
+    import tl_cells as cells
+    t0 = time.time()
+    while True:
+        t = cells.package_temp_c()
+        if t is None or t <= max_c:
+            return True, t
+        if time.time() - t0 > wait_s:
+            return False, t
+        time.sleep(5)
+
+
+class Run:
+    """A child process: pinned, with its own output file; `finish()` reads its row."""
+
+    def __init__(self, cell, cpus, claim, ctx, role, mode, extra=None):
+        self.cell, self.cpus, self.role, self.mode = cell, cpus, role, mode
+        self.extra = extra or {}
+        self.run_id = uuid.uuid4().hex[:12]
+        os.makedirs(os.path.join(ctx["work"], "logs"), exist_ok=True)
+        self.out = os.path.join(ctx["work"], "logs", self.run_id + ".out")
+        self.err = os.path.join(ctx["work"], "logs", self.run_id + ".err")
+        cmd = ["taskset", "-c", cpus]
+        if ctx.get("nice") is not None:
+            cmd = ["nice", "-n", str(ctx["nice"])] + cmd
+        cmd += [sys.executable, CLI, "run-one", "--cell-json", json.dumps(cell), "--work", ctx["work"], "--data-root", ctx["data_root"],
+                "--cpus", cpus, "--claim-cpus", claim, "--mem-gb", str(ctx["mem_gb"]), "--run-dir", os.path.join(ctx["work"], "run", self.run_id)]
+        env = dict(os.environ, TABLELANES_RUN_ID=self.run_id)
+        self.foreign0 = foreign_containers() if not ctx.get("allow_foreign") else []
+        self.t0 = time.time()
+        self.p = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=open(self.err, "w"), env=env)
+        self.t1 = None
+
+    def poll(self):
+        if self.t1 is None and self.p.poll() is not None:
+            self.t1 = time.time()
+        return self.t1 is not None
+
+    def kill(self):
+        if self.p.poll() is None:
+            self.p.terminate()
+            try:
+                self.p.wait(15)
+            except subprocess.TimeoutExpired:
+                self.p.kill()
+                self.p.wait()
+        self.poll()
+
+    def finish(self, ctx):
+        self.poll()
+        row = None
+        try:
+            for ln in open(self.out):
+                if ln.startswith("ROW "):
+                    row = json.loads(ln[4:])
+        except OSError:
+            pass
+        cleanup_run(self.run_id)
+        if row is None:
+            tail = ""
+            try:
+                tail = open(self.err).read()[-300:]
+            except OSError:
+                pass
+            row = dict(self.cell, harness=core.HARNESS, outcome="error", metrics={}, valid=False, invalid_reason="no row", error=f"child exit {self.p.returncode}: {tail}")
+        row.update({"mode": self.mode, "role": self.role, "cpus": self.cpus, "t0": self.t0, "t1": self.t1, "run_id": self.run_id,
+                    "run": ctx.get("run_name"), "foreign_containers": len(self.foreign0) + (0 if ctx.get("allow_foreign") else len(foreign_containers()))})
+        row.update(self.extra)
+        return row
+
+
+def overlap(row, others):
+    """Share of the timed section of `row` (exec_t0 to exec_t1, else the whole process) during which the other slot had a process running."""
+    a, b = row.get("exec_t0", row["t0"]), row.get("exec_t1", row["t1"])
+    covered = 0.0
+    cur = a
+    for s, e in sorted((o["t0"], o["t1"]) for o in others if o.get("t1")):
+        s, e = max(s, cur), min(e, b)
+        if e > s:
+            covered += e - s
+            cur = e
+    return covered / max(b - a, 1e-9)
+
+
+def judge(row, ctx, neighbour_runs=None):
+    """The reason a run is invalid, or None (PREREG section 10)."""
+    if row.get("invalid_reason") == "no row":
+        return "no row"
+    if row.get("outcome") == "error":
+        return "errored"
+    if row.get("settings_ok") is False:
+        return "settings differ"
+    f = row.get("foreign_cores_mean")
+    if f is not None and f > core.FOREIGN_CORES and not ctx.get("allow_foreign"):
+        return f"foreign CPU {f:.2f} cores"
+    if row.get("foreign_containers"):
+        return "foreign container"
+    if neighbour_runs is not None:
+        if overlap(row, neighbour_runs) < core.OVERLAP_MIN:
+            return "neighbour present less than 90 percent of the run"
+        starts = [o["t0"] for o in neighbour_runs if o.get("t0") is not None]
+        if starts and min(abs(row["t0"] - s) for s in starts) > core.START_GAP_S and all(o["t0"] > row["t0"] for o in neighbour_runs):
+            return "start gap above 5 s"
+    return None
+
+
+def record(ctx, row, reason):
+    row["valid"] = reason is None
+    if reason:
+        row["invalid_reason"] = reason
+    core.append_row(os.path.join(ctx["work"], "rows.jsonl"), row)
+    return row
+
+
+# ---------------------------------------------------------------- solo
+
+def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print):
+    """cells: [(cell, has_form)]. Repetition-major; engine order shuffled per repetition. Returns the rows written."""
+    rng = random.Random(seed)
+    written = []
+    backends = sorted({c["backend"] for c, _ in cells})
+    for rep in range(1, reps + 1):
+        order = list(backends)
+        rng.shuffle(order)
+        for b in order:
+            for cell, ok in [x for x in cells if x[0]["backend"] == b]:
+                if not ok:
+                    continue
+                for attempt in range(core.MAX_TOPUP + 1):
+                    r = Run(cell, ctx["solo_cpus"], ctx["solo_cpus"], ctx, "data", "solo", {"rep": rep, "topup": attempt})
+                    while not r.poll():
+                        time.sleep(0.2)
+                    row = r.finish(ctx)
+                    reason = judge(row, ctx)
+                    record(ctx, row, reason)
+                    written.append(row)
+                    log(f"solo rep {rep} {core.cell_id(row)} {row.get('outcome')} {'valid' if not reason else 'INVALID ' + reason}")
+                    if not reason:
+                        break
+    return written
+
+
+def static_rows(ctx, cells_with_forms):
+    """One row for each cell that has no form: its result is the recorded error, never a missing row."""
+    for cell, f in cells_with_forms:
+        row = dict(cell, harness=core.HARNESS, mode="static", role="static", valid=True, metrics={}, ts_utc=core.now_utc(), run=ctx.get("run_name"),
+                   outcome=f.get("outcome", "not run"), error=f.get("error"), tried=f.get("tried"))
+        core.append_row(os.path.join(ctx["work"], "rows.jsonl"), row)
+
+
+# ---------------------------------------------------------------- parallel
+
+def _cell_by_id(cells):
+    return {core.cell_id(c): c for c in cells}
+
+
+def run_unit(ctx, unit, cells_by_id, log=print):
+    """One unit of the schedule: a pair, an anchor or a drift check. Returns the rows written."""
+    slots = ctx["slots"]
+    claim = ctx["claim_cpus"]
+    rows = []
+    if unit["kind"] in ("anchor", "drift"):
+        cell = cells_by_id[unit["cell"]]
+        cpus = slots[unit["slot"]] if unit["kind"] == "anchor" else ctx["solo_cpus"]
+        mode = unit["kind"]
+        extra = {"when": unit.get("when"), "slot": unit.get("slot")}
+        for attempt in range(core.MAX_TOPUP + 1):
+            ok, temp = temp_gate(ctx.get("gate_c", 70.0), ctx.get("gate_wait_s", 900))
+            r = Run(cell, cpus, claim, ctx, "data", mode, dict(extra, topup=attempt, gate_ok=ok, gate_temp_c=temp))
+            while not r.poll():
+                time.sleep(0.2)
+            row = r.finish(ctx)
+            reason = judge(row, ctx)
+            record(ctx, row, reason)
+            rows.append(row)
+            log(f"{mode} {core.cell_id(row)} {row.get('outcome')} {'valid' if not reason else 'INVALID ' + reason}")
+            if not reason:
+                break
+        return rows
+    sides = {s: unit[s] for s in ("A", "B")}
+    todo = {s: sides[s]["data"] for s in sides}
+    for attempt in range(core.MAX_TOPUP + 1):
+        ok, temp = temp_gate(ctx.get("gate_c", 70.0), ctx.get("gate_wait_s", 900))
+        runs = {}
+        for s in ("A", "B"):
+            c = cells_by_id[sides[s]["cell"]]
+            role = "data" if todo[s] else "standin"
+            runs[s] = Run(c, slots[s], claim, ctx, role, "parallel",
+                          {"slot": s, "round": unit.get("round"), "topup": attempt, "gate_ok": ok, "gate_temp_c": temp,
+                           "neighbour": sides["B" if s == "A" else "A"]["cell"], "neighbour_class": ctx["classes"].get(sides["B" if s == "A" else "A"]["cell"]),
+                           "cell_class": ctx["classes"].get(sides[s]["cell"])})
+        fillers = {"A": [], "B": []}
+        done = {"A": False, "B": False}
+        while not all(r.poll() for r in runs.values()) or False:
+            for s in ("A", "B"):
+                o = "B" if s == "A" else "A"
+                # the slot whose run ended first keeps a neighbour running until the other one ends
+                if runs[s].poll() and not runs[o].poll():
+                    last = fillers[s][-1] if fillers[s] else runs[s]
+                    if last.poll():
+                        fillers[s].append(Run(cells_by_id[sides[s]["cell"]], slots[s], claim, ctx, "filler", "parallel", {"slot": s, "round": unit.get("round")}))
+            time.sleep(0.02)
+        for s in ("A", "B"):
+            for f in fillers[s]:
+                f.kill()
+        rows_now = {}
+        for s in ("A", "B"):
+            o = "B" if s == "A" else "A"
+            others = [runs[o]] + fillers[o]
+            nb = [{"t0": x.t0, "t1": x.t1} for x in others if x.t1]
+            row = runs[s].finish(ctx)
+            reason = judge(row, ctx, nb) if runs[s].role == "data" else None
+            record(ctx, row, reason)
+            rows.append(row)
+            rows_now[s] = reason
+            log(f"pair r{unit.get('round')} {s} {core.cell_id(row)} {runs[s].role} {row.get('outcome')} {'valid' if not reason else 'INVALID ' + reason}")
+        for f_list in fillers.values():
+            for f in f_list:
+                row = f.finish(ctx)
+                row["valid"] = False
+                row["invalid_reason"] = "filler (never data)"
+                core.append_row(os.path.join(ctx["work"], "rows.jsonl"), row)
+        todo = {s: (todo[s] and rows_now[s] is not None) for s in sides}
+        if not any(todo.values()):
+            break
+    return rows
+
+
+def parallel_pass(ctx, schedule, cells, log=print):
+    cbid = _cell_by_id(cells)
+    ctx = dict(ctx, classes=schedule["classes"])
+    out = []
+    for unit in schedule["units"]:
+        out += run_unit(ctx, unit, cbid, log)
+    return out

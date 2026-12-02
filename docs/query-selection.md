@@ -429,7 +429,7 @@ HumemAI maintains the Python bindings of ArcadeDB and a fork of the ArcadeDB eng
 - **N7. A conflict-of-interest statement** on the results page and in the documentation. *Dropped on 2026-11-30 (the owner's decision): the page carries no such statement. The method disclosures stay, such as the sentences under each table that say which choices favour ArcadeDB.*
 - **N8. An outside review** of the list, the specifications, and the rules before the list is frozen.
 
-### Where the protocol already chose against flattering ArcadeDB
+### Where the protocol already chose against flattering the engines HumemAI maintains
 
 - **Index decisions** are measured per engine. An index is added only where it helps that engine (the `l_shipdate` index, PROTOCOL.md section 7).
 - **Elasticsearch's pruning** is disabled because, on this corpus, "the default's bias ran in our favor" (PROTOCOL.md section 7).

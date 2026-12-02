@@ -31,6 +31,7 @@ Every engine is compared only in the lanes it is built for. An in-process engine
 - [Result rows](results-schema.md): what one published measurement contains.
 - [SQL for relational users](sql-for-relational-users.md): the PostgreSQL-style SQL acceptance corpus and what it checks.
 - [Related work](related-work.md): the academic multi-model benchmarks and how MMDBBench differs.
+- [Reproduce the next run's data](reproduce-next.md): the URL, size, SHA-256 and licence of every dataset file of the next run's small size, and how to check your copy.
 - [The next design](next-design.md): what the next run measures and why: lanes by data shape and workload, datasets, queries with their evidence tier, runs, and what waits for the new host.
 - [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.
 - [Pre-registration (draft)](preregistration-draft.md): the exact query list, answer sets, thresholds, and rewrite rules proposed for the next version, for review before any engine runs.

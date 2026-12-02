@@ -1,0 +1,35 @@
+# Decisions
+
+Why the method is what it is. The [Methodology](methodology.md) page states the rules; this page records the reasoning behind some of them, with the date each was decided. Newest decisions go at the end. A decision that a later one replaces stays here with a note.
+
+## Median with the range, not the mean (2026-08-13)
+
+Every cell reports the median of its repetitions with the minimum and maximum beside it, and never a mean or a standard deviation. Repetitions are right-skewed: a garbage-collection pause or a cold page cache can only make a run slower, so a mean lets one bad run move the published number, while the median resists it and the range keeps the spread visible. Inside one repetition a metric may be a mean over many comparable operations (mean latency per query); the median is then taken across the repetition-level values. A table that exists to show tail latency takes the median of each repetition's p50 and p99, because a mean would hide the tail. See [Methodology](methodology.md), rule 5.
+
+## No fallback to the results of another version (2026-09-08)
+
+A table generator that cannot find the results of the version it is pinned to stops and names the missing file. It never reads the file of an older version instead. A fallback looks like a safety net but hides the gap: a table can show a number from an older version where the current one is missing, and nobody sees it. Results of older versions are kept apart from the current ones, so no reader or generator picks them up by accident. See [Methodology](methodology.md), rule 8.
+
+## Equivalent queries must return equivalent answers (2026-09-14)
+
+Every timed query whose answer is deterministic records a canonical digest of that answer on its result row, and a gate refuses a table in which engines disagree at the same scale. Canonical means order-insensitive unless the query defines an order, with floats rounded to a fixed precision before hashing; a small readable sample is kept beside the digest, so a disagreement can be read and not only detected. A query an engine cannot express is declared absent in that engine's adapter and named by the gate, never silently skipped. A benchmark that never checks the answer measures how fast an engine can be wrong, and an adapter that silently drops a filter, a join condition or a group would show up as a lead instead of a bug. The vector lanes keep recall against ground truth, which is the stronger check for an approximate index. See [Methodology](methodology.md), rule 2.
+
+## A censored cell keeps its row and prints its outcome (2026-09-21)
+
+An engine that cannot finish a cell keeps its row in the table, and the cell prints the outcome: a time bound such as `>2h` when it ran past the cap, out of memory, connection lost, an unclassified error, or a withheld wrong answer. A censored cell is a measured lower bound, not a missing value, so it stays where the comparison is; a row that disappears reads as an untested engine. A dash is kept for an operation the engine cannot express. Two rules matter more than the marks. A failure of the harness never gets an engine's mark: when the cause cannot be classified it is treated as ours, and the cell is excluded, not marked. A cell skipped because it was expected to be slow is published as its bound or as "not attempted", never left blank, because a blank would turn an engine's limit into a neutral gap. See [Methodology](methodology.md), rule 6.
+
+## Index configuration is matched by effect (2026-09-22)
+
+Which engines have an index is not enough to judge fairness, because an index can be missing where it would help and present where it does not. Each engine's index configuration is therefore measured: the same query is timed with the index created and dropped around the same data, per engine, and each engine gets the indexes its queries benefit from. The time to build every index is published beside the ingest figures. See [Methodology](methodology.md), rule 3.
+
+## Security findings go to a private channel (2026-10-04)
+
+A security finding about an engine is reported through the project's private channel (a private security advisory, or the contact its security policy names), never in a public issue or discussion. The finding is reproduced first on the newest release, and affected versions are stated only as far as they were tested. One report covers one defect and carries a plain description, the reproduction and its output, a likely cause and a suggested direction, and no exploit chain. An unpublished advisory is never mentioned in a public issue, comment, pull request or results page.
+
+## Index parity (2026-10-08)
+
+An index added to one engine's setup is added, in its equivalent form, for every engine that has the concept, or it is not added. Before such a change lands, the loaders of the other engines are checked for what they already build for that workload (primary keys, unique constraints, secondary indexes): if they already index the key, the change removes a handicap; if none do, it goes to every engine that supports it or to none. Index build time is counted in the ingest figures and never excluded, the set of indexes per engine is disclosed, and an engine without the concept is named as such. See [Methodology](methodology.md), rule 3.
+
+## A failure is a result unless it is ours (2026-10-20)
+
+A failed cell is a result, recorded and shown, when the cell's time cap or the tier's memory cap ended it, or when the engine refused the task for a reason any user of that engine would also hit. It is repaired, and is not a result, in two cases only: the failure is ours (a harness defect, a name clash, a dead container network), or an engine's own default refuses the task outright and its vendor documents the setting that lifts it. A repair adds rows: the failure at default settings stays visible beside the rerun with its reason, and the setting is read back onto the row and declared. Equal resources do not move, so no other engine is rerun. Every pass's failures are triaged before a repair is queued, and the rule is the same for every engine. See [Methodology](methodology.md), rule 7.

@@ -487,3 +487,13 @@ def test_arcadedb_runs_a_bare_statement_in_its_own_transaction():
     with pytest.raises(RuntimeError):
         e.exec("BOOM")
     assert e.db.calls == ["begin", "BOOM", "rollback"]
+
+
+def test_the_claim_script_has_the_phases_the_guide_and_the_queue_use():
+    import subprocess
+    path = os.path.join(TL, "run_ab.sh")
+    assert subprocess.run(["bash", "-n", path]).returncode == 0 and os.access(path, os.X_OK)
+    text = open(path).read()
+    for phase in ("check)", "load)", "qualify)", "solo)", "par)"):
+        assert phase in text, phase
+    assert "psycopg[binary]==" in text and "HUMEM_HOST_CPUS" in text and "--run-name" in text

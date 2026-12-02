@@ -19,9 +19,13 @@ For each cell of the two table lanes (table OLTP and table OLAP) on TPC-H at sca
 | Engine | Version | Class | Settings |
 |---|---|---|---|
 | SQLite | the stock `sqlite3` of the Python build | in-process | WAL; `synchronous=NORMAL` relaxed, `FULL` strict |
-| DuckDB | 2.0.1 | in-process | as shipped; fsync at commit in both classes |
-| PostgreSQL | 18, container, image pinned by digest | served | as shipped; `synchronous_commit=off` relaxed, `on` strict; one container per run on the slot's cpus |
+| DuckDB | 2.0.1 | in-process | `memory_limit` 80 percent of the cell's budget (the vendor's default proportion); fsync at commit in both classes |
+| PostgreSQL | 18, container, image pinned by digest | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the cell's budget (the vendor's recommended proportions), the rest as shipped; `synchronous_commit=off` relaxed, `on` strict; one container per run on the slot's cpus |
 | ArcadeDB embedded | the pinned `arcadedb-jvm` release | in-process | heap from the cell's memory cap, `txWalFlush` 0 relaxed, 1 strict |
+
+Memory rule: every engine gets the same memory budget per cell (`--mem-gb`, 24 GB by default; two caps fit in 48 GB) and uses it in its vendor's recommended proportion: PostgreSQL `shared_buffers` 25 percent of the budget (and `effective_cache_size` 75 percent, the planner's estimate of the cache), DuckDB `memory_limit` 80 percent, ArcadeDB heap 75 percent. SQLite has no memory knob with a vendor proportion and stays as shipped (the page cache of the operating system). The rule is fixed here before the first timed row; PostgreSQL's other settings (`work_mem`, parallel workers, checkpoints) stay as shipped, and the container's memory limit is the budget itself.
+
+Engine versions: ArcadeDB is 26.11.1, the release that is published; the 26.12.1 release is not published yet. When it is, a later run re-pins `arcadedb-jvm` in `run_ab.sh` and re-registers the study, and no 26.11.1 row of this study is labelled as a 26.12.1 row.
 
 Every setting above is read back from the running engine into the row. A read-back that differs from this table makes the cell `not run`. The settings appendix of the main pre-registration is not frozen yet; where it differs from this table, it wins at freeze and this file is edited before the first timed row. The same indexes for every engine, as TPC-H allows (to verify against the specification before freeze): primary keys, foreign keys and date columns. After the load every engine gets its own settle step (`ANALYZE` for SQLite and PostgreSQL, `CHECKPOINT` for DuckDB and PostgreSQL), and the indexes are created after the load. Q15 creates and drops a view, so its run works on a copy of the store, like every write cell. HumemDB's bundled SQLite has no arm in this repository and is not part of the first cut.
 
@@ -104,4 +108,4 @@ Checked before any timed run (at `qualify`) and again from every timed run's own
 
 ## 12. Not claimed
 
-No figure here is a benchmark row of a run until its own registration says so. The first-cut OLTP has one client. Cache state: a fresh process per run; the page cache is not dropped (open decision 15). PostgreSQL runs as shipped; whether it is tuned is the settings appendix's decision. Nothing about sizes above SF1.
+No figure here is a benchmark row of a run until its own registration says so. The first-cut OLTP has one client. Cache state: a fresh process per run; the page cache is not dropped (open decision 15). PostgreSQL's memory is set by the rule of section 3; its other settings are as shipped, and a wider tuning is the settings appendix's decision. Nothing about sizes above SF1.

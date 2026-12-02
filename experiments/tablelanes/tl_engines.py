@@ -226,7 +226,7 @@ class DuckDBEngine(Engine):
         for suffix in ("", ".wal"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
-        cx = duckdb.connect(path)
+        cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
         t0 = time.time()
         counts = {}
         for t in tpch.LOAD_ORDER:
@@ -250,14 +250,18 @@ class DuckDBEngine(Engine):
             os.makedirs(run_dir, exist_ok=True)
             dst = os.path.join(run_dir, "tpch.duckdb")
             shutil.copyfile(src, dst)
-            self.cx = duckdb.connect(dst)
+            self.cx = duckdb.connect(dst, config={"memory_limit": self.duckdb_memory_limit()})
         else:
-            self.cx = duckdb.connect(src, read_only=True)
+            self.cx = duckdb.connect(src, read_only=True, config={"memory_limit": self.duckdb_memory_limit()})
 
     def close(self):
         if self.cx:
             self.cx.close()
             self.cx = None
+
+    def duckdb_memory_limit(self):
+        # the vendor's default proportion (80 percent of the memory it may use) of this cell's budget, not of the host
+        return f"{int(self.mem_gb * 1024 * 0.8)}MiB"
 
     def version(self):
         return f"duckdb {self.duckdb.__version__}"
@@ -288,13 +292,25 @@ class PostgresEngine(Engine):
     ph = "%s"
     TYPES = {"int": "INTEGER", "dec": "DECIMAL(15,2)", "text": "VARCHAR", "date": "DATE"}
 
+    def memory_mb(self):
+        # the vendor's recommended proportions of this cell's budget: shared_buffers 25 percent, effective_cache_size 75 percent
+        return int(self.mem_gb * 1024 * 0.25), int(self.mem_gb * 1024 * 0.75)
+
+    @staticmethod
+    def _pg_size(mb):
+        return f"{mb // 1024}GB" if mb % 1024 == 0 else f"{mb}MB"
+
+    def memory_flags(self):
+        sb, ec = self.memory_mb()
+        return ("-c", f"shared_buffers={self._pg_size(sb)}", "-c", f"effective_cache_size={self._pg_size(ec)}")
+
     def _start(self, volume, data_dir=None, flags=()):
         cname = f"tl-pg-{uuid.uuid4().hex[:10]}"
         args = ["docker", "run", "-d", "--name", cname, "--label", LABEL, "--label", RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
                 "--shm-size", "1g", "-e", "POSTGRES_PASSWORD=bench", "-v", f"{volume}:/var/lib/postgresql", "-p", "127.0.0.1::5432"]
         if data_dir:
             args += ["-v", f"{data_dir}:/data:ro"]
-        args += [PG_IMAGE, "postgres", *flags]
+        args += [PG_IMAGE, "postgres", *self.memory_flags(), *flags]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
@@ -398,7 +414,9 @@ class PostgresEngine(Engine):
         return {k: self.cx.execute(f"SHOW {k}").fetchone()[0] for k in keys}
 
     def expected_settings(self):
-        return {"synchronous_commit": "on" if self.durability == "strict" else "off", "fsync": "on"}
+        sb, ec = self.memory_mb()
+        return {"synchronous_commit": "on" if self.durability == "strict" else "off", "fsync": "on",
+                "shared_buffers": self._pg_size(sb), "effective_cache_size": self._pg_size(ec)}
 
     def query(self, sql):
         return self.cx.execute(sql).fetchall()

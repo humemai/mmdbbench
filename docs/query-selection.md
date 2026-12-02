@@ -1,7 +1,7 @@
 # Choosing representative queries
 
 !!! note "Status"
-    Research for the next MMDBBench ([#118](https://github.com/humemai/mmdbbench/issues/118)), written on 2026-11-30. It decides nothing. It changes nothing in the `2026-11` instrument, the harness, the exporter, or the 26.12.1 results. Every fact is dated. Each claim carries one of three tags: **verified** (read in the primary source for this document, with the section named), **claim** (a project's or vendor's statement about itself), or **inference** (our reasoning).
+    Research for the next MMDBBench ([#118](https://github.com/humemai/mmdbbench/issues/118)), written on 2026-11-30. It decides nothing. It changes nothing in the `2026-11` instrument, the harness, the exporter, or the 26.12.1 results. The design that applies it is [The next design](next-design.md). Every fact is dated. Each claim carries one of three tags: **verified** (read in the primary source for this document, with the section named), **claim** (a project's or vendor's statement about itself), or **inference** (our reasoning).
 
 ## The answer
 

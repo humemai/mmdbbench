@@ -21,7 +21,7 @@ One cell for one engine on a clean checkout, with `uv` and nothing else: `e2` ta
 
 The results page shows the 26.12 run as measured, in six lanes: tables (documents and SQL analytics), graphs (interactive and analytical queries), vectors (dense and sparse), time series, cross-model queries, and lifecycle (durability and restarts). Engines are compared inside each lane; an engine appears only in the lanes it is built for.
 
-The next run groups its lanes by the shape of the data and the workload instead, in four sections that are never ranked against each other (table OLTP, table OLAP, document OLTP, document OLAP), plus graph, vector, and agent memory. Its design is in [docs/next-design.md](docs/next-design.md).
+The next run groups its lanes by the shape of the data and the workload instead, in four sections that are never ranked against each other (table OLTP, table OLAP, document OLTP, document OLAP), plus graph, vector, and agent memory. Its design is in [docs/next-design.md](docs/next-design.md), and [docs/reproduce-next.md](docs/reproduce-next.md) tells you how to get every dataset of its small size and check it by SHA-256 (the manifest is `datasets/manifest.json`).
 
 ## Status
 

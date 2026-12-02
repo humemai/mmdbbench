@@ -1,0 +1,900 @@
+{
+ "schema": 1,
+ "size": "small",
+ "retrieved": "2026-12-02",
+ "datasets": [
+  {
+   "id": "wiki-cohere-768",
+   "name": "Cohere Wikipedia 22-12, 768 dimensions (vector lane)",
+   "use": "vector lane, small size: the first 1,000,000 base rows, the 5,000 published queries and the published answers wikipedia-1M",
+   "how": "download; the base file is a byte-range prefix of a 107 GB file",
+   "licence": "Embeddings: apache-2.0 reported second hand (HF card answered 401, not read first-hand); big-ann states no licence; source text Wikipedia CC BY-SA 4.0 and GFDL. Unconfirmed (tiervec#321).",
+   "files": [
+    {
+     "path": "wiki-cohere-768/wikipedia_query.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_query.bin",
+     "bytes": 15360008,
+     "sha256": "b695b4e50b09a3eecdbb678f0548eabcc5b3bcd9e9a618a0153db218ee5ceffe",
+     "role": "query",
+     "count": 5000,
+     "dim": 768,
+     "host_md5": "04e007da81f8f800f45f488b0648c750",
+     "host_md5_matches": true,
+     "what": "5,000 query vectors, 768-d float32, from Wikipedia simple articles (big-ann WikipediaDataset), metric inner product",
+     "scan": {
+      "rows_scanned": 5000,
+      "nonfinite_rows": 0,
+      "zero_rows": 0,
+      "norm_min": 0.7360205637893406,
+      "norm_max": 0.9525173480059891
+     }
+    },
+    {
+     "path": "wiki-cohere-768/wikipedia-100K",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia-100K",
+     "bytes": 4000008,
+     "sha256": "0158500a59d955ec7caa088c126a949964020b2b60996593071861078493b357",
+     "role": "gt",
+     "count": 5000,
+     "dim": 100,
+     "host_md5": "307597beeafd72fee89c351f19ae35c8",
+     "host_md5_matches": true,
+     "what": "published ground truth, first 100,000 base rows: 5,000 x k=100 uint32 ids then float32 negated inner products",
+     "answers_check": {
+      "ids_max": 99999,
+      "ids_below_base": true,
+      "dist_finite": true,
+      "dist_ascending": true,
+      "rows_with_duplicate_ids": 0,
+      "recompute": {
+       "queries_recomputed": 300,
+       "max_abs_score_diff_stored_ids": 1.4703064332266536e-05,
+       "brute_force_queries": 50,
+       "brute_max_abs_diff_top100_scores": 1.1444091796875e-05,
+       "brute_stored_ids_outside_tolerance": 0
+      }
+     }
+    },
+    {
+     "path": "wiki-cohere-768/wikipedia-1M",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia-1M",
+     "bytes": 4000008,
+     "sha256": "ea7504ceffe18597f32ece7d4d93c2ad3e8b64e3ce656f317c1d938a261b04c1",
+     "role": "gt",
+     "count": 5000,
+     "dim": 100,
+     "host_md5": "348761cf6250ac4fbccc27c90b491f98",
+     "host_md5_matches": true,
+     "what": "published ground truth, first 1,000,000 base rows: 5,000 x k=100 uint32 ids then float32 negated inner products",
+     "answers_check": {
+      "ids_max": 999996,
+      "ids_below_base": true,
+      "dist_finite": true,
+      "dist_ascending": true,
+      "rows_with_duplicate_ids": 0,
+      "recompute": {
+       "queries_recomputed": 300,
+       "max_abs_score_diff_stored_ids": 1.7274734426919736e-05
+      }
+     }
+    },
+    {
+     "path": "wiki-cohere-768/wikipedia_base_prefix1M.bin",
+     "kind": "range",
+     "url": "https://comp21storage.z5.web.core.windows.net/wiki-cohere-35M/wikipedia_base.bin",
+     "range": "0-3072000007",
+     "whole_file_bytes": 107520000008,
+     "bytes": 3072000008,
+     "sha256": "57b355849f913305452c8d93a6a271334eb9bd36fef622395bae9e4a8515b9c4",
+     "role": "base",
+     "count": 1000000,
+     "dim": 768,
+     "header_count_on_disk": 35000000,
+     "host_md5": "5770c795ff55fc9f748bd2ac09b6a59f",
+     "what": "first 1,000,000 rows of wikipedia_base.bin (HTTP byte range 0-3072000007), bytes exactly as served: the header still says 35,000,000 rows",
+     "scan": {
+      "rows_scanned": 1000000,
+      "nonfinite_rows": 0,
+      "zero_rows": 0,
+      "norm_min": 12.25818750847448,
+      "norm_max": 17.474175942778437
+     }
+    }
+   ]
+  },
+  {
+   "id": "caselaw-1536",
+   "name": "Caselaw single-vector set, 1,536 dimensions (vector lane)",
+   "use": "vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; lifecycle lane vectors",
+   "how": "download; the base file is a byte-range prefix of a 45 GB file",
+   "licence": "Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md",
+   "files": [
+    {
+     "path": "caselaw-1536/caselaw_gt_100K.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_100K.bin",
+     "bytes": 71849608,
+     "sha256": "28bd78533208020633226b0c9163e49a7e497fbc70c0d785103ed111a683b0d4",
+     "role": "gt",
+     "count": 89812,
+     "dim": 100,
+     "what": "published ground truth, first 100,000 base rows: 89,812 x k=100 uint32 ids then float32 squared L2",
+     "answers_check": {
+      "ids_max": 99999,
+      "ids_below_base": true,
+      "dist_finite": true,
+      "dist_ascending": true,
+      "rows_with_duplicate_ids": 0,
+      "dist_nonnegative": true,
+      "recompute": {
+       "queries_recomputed": 300,
+       "max_abs_score_diff_stored_ids": 9.782062404539715e-08,
+       "brute_force_queries": 50,
+       "brute_max_abs_diff_top100_scores": 1.1920928955078125e-07,
+       "brute_stored_ids_outside_tolerance": 0
+      }
+     }
+    },
+    {
+     "path": "caselaw-1536/caselaw_gt_1M.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_1M.bin",
+     "bytes": 71849608,
+     "sha256": "6a7003cb96aeacee420ab3a9e6e8e3f0286d513db0326e2a3c0c3b55a8752a85",
+     "role": "gt",
+     "count": 89812,
+     "dim": 100,
+     "what": "published ground truth, first 1,000,000 base rows: 89,812 x k=100 uint32 ids then float32 squared L2",
+     "answers_check": {
+      "ids_max": 999999,
+      "ids_below_base": true,
+      "dist_finite": true,
+      "dist_ascending": true,
+      "rows_with_duplicate_ids": 0,
+      "dist_nonnegative": true,
+      "recompute": {
+       "queries_recomputed": 300,
+       "max_abs_score_diff_stored_ids": 8.659293071477947e-08
+      }
+     }
+    },
+    {
+     "path": "caselaw-1536/caselaw_query_embeddings.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_embeddings.bin",
+     "bytes": 551804936,
+     "sha256": "ac539cfa062ddf84cd131feedfd00a966ddd406ef86a074e896bb241fdc77e13",
+     "role": "query",
+     "count": 89812,
+     "dim": 1536,
+     "what": "89,812 query vectors, 1,536-d float32 (single-vector variant, OpenAI text-embedding-3-small)",
+     "scan": {
+      "rows_scanned": 89812,
+      "nonfinite_rows": 0,
+      "zero_rows": 0,
+      "norm_min": 0.999999884487079,
+      "norm_max": 1.0000001334251356
+     }
+    },
+    {
+     "path": "caselaw-1536/caselaw_base_prefix1M.bin",
+     "kind": "range",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_base_embeddings.bin",
+     "range": "0-6144000007",
+     "whole_file_bytes": 45551757320,
+     "bytes": 6144000008,
+     "sha256": "4c6c4a758d9cde87a8c774d3122b293574b7d35048098ffd02618e02fbcc5ee7",
+     "role": "base",
+     "count": 1000000,
+     "dim": 1536,
+     "header_count_on_disk": 7414023,
+     "what": "first 1,000,000 rows of the single-vector caselaw_base_embeddings.bin (HTTP byte range 0-6143999999 plus header), bytes exactly as served: the header still says 7,414,023 rows",
+     "scan": {
+      "rows_scanned": 1000000,
+      "nonfinite_rows": 0,
+      "zero_rows": 0,
+      "norm_min": 0.9999998707419993,
+      "norm_max": 1.0000001446411144
+     }
+    }
+   ]
+  },
+  {
+   "id": "tpch-sf1",
+   "name": "TPC-H SF1 (table lanes)",
+   "use": "table OLTP and table OLAP lanes",
+   "how": "generated with the official TPC-H tools 3.0.1, which you download from tpc.org yourself (registration form); the data is never downloaded",
+   "generate": [
+    "cd mmdb-data/tpch-sf1 && unzip TPC-H_Tools_v3.0.1.zip && cd 'TPC-H V3.0.1/dbgen'",
+    "cp makefile.suite Makefile",
+    "make CC=\"gcc -std=gnu89 -fcommon\" MACHINE=LINUX DATABASE=ORACLE WORKLOAD=TPCH",
+    "DSS_PATH=../.. ./dbgen -v -f -s 1"
+   ],
+   "licence": "TPC EULA v2.2: use allowed, results must be labelled not comparable to TPC Benchmark Results (clause 4c); do not re-host",
+   "equals": "The output of the official 3.0.1 dbgen at SF1 is byte for byte equal to that of dbgen 2.17.3, table by table (same SHA-256).",
+   "files": [
+    {
+     "path": "tpch-sf1/TPC-H_Tools_v3.0.1.zip",
+     "kind": "form",
+     "url": "https://www.tpc.org/tpch/",
+     "bytes": 25241947,
+     "sha256": "97ccb34cd122d78c2e06e2419e50957f934256868b37c02d0b88aefd9d13a84a",
+     "note": "download it yourself after the registration form (the link is single-use); never re-hosted"
+    },
+    {
+     "path": "tpch-sf1/region.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 1",
+     "bytes": 389,
+     "sha256": "6022658d673924389b54dcb70fa8c3d6da1b0d7afa3c1c017bab62a019df404f"
+    },
+    {
+     "path": "tpch-sf1/nation.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 1",
+     "bytes": 2224,
+     "sha256": "66f96949939fa8fdf1c4ffed1e5f6c2842fe11a14b51fdc6ed1e17460031e8c5"
+    },
+    {
+     "path": "tpch-sf1/supplier.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 1",
+     "bytes": 1409184,
+     "sha256": "9b99cf155974e6db8773970b40746bfccfa64fa078169574165f3e19e2158391"
+    },
+    {
+     "path": "tpch-sf1/customer.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 1",
+     "bytes": 24346144,
+     "sha256": "4483680548a965833877c911ed43e795f4d3543c7a3f7d1dba9ccb24ea5989d6"
+    },
+    {
+     "path": "tpch-sf1/part.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 1",
+     "bytes": 24135125,
+     "sha256": "f0e4ccdfb5f6d19428ce54f9c84b17037d20f00ac8d2b2272c8d43b18a0b4880"
+    },
+    {
+     "path": "tpch-sf1/partsupp.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 1",
+     "bytes": 118984616,
+     "sha256": "43c37f99918f06d4de6b99b05c0a28d5c46f71d66424cffcc595cb059a499254"
+    },
+    {
+     "path": "tpch-sf1/orders.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 1",
+     "bytes": 171952161,
+     "sha256": "8709061d7bbc81932356fdfc664f8d582252747c2d7e204ae6d3cde624586357"
+    },
+    {
+     "path": "tpch-sf1/lineitem.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 1",
+     "bytes": 759863287,
+     "sha256": "96d555e07a1ae8cf5196387d9edd9427f9af70c56fa5f4b18affee5555ddb184"
+    }
+   ]
+  },
+  {
+   "id": "ldbc-snb-sf1",
+   "name": "LDBC SNB SF1 (graph lane)",
+   "use": "graph lane, small size: Interactive v1 SF1 data and updates, the factor tables, BI parameters and the BI SF1 data",
+   "how": "download",
+   "licence": "LDBC Data set license (2022/03/15): no use of the words LDBC benchmark for results; see licence/ldbc-data-set-license.txt; LDBC terms; ours",
+   "files": [
+    {
+     "path": "ldbc-snb-sf1/social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter.tar.zst",
+     "bytes": 211535038,
+     "sha256": "0b2e240061e51098bc19e9d5ee535cc16d01da522c8aab3d6dfde6350cbe5bf6",
+     "version": "social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter",
+     "host_md5": "3a5c810296ae6ebfde5bd431c44bd552",
+     "md5": "3a5c810296ae6ebfde5bd431c44bd552"
+    },
+    {
+     "path": "ldbc-snb-sf1/interactive-updates-sf1.tar.zst",
+     "kind": "download",
+     "url": "https://repository.surf.nl/api/records/dv8ar-apd97/files/interactive-updates-sf1.tar.zst/content",
+     "bytes": 27430788,
+     "sha256": "00ccb42205908496871d123319b537daac2cb8c447251e00ea55c7fce6dc63c6",
+     "version": "interactive-updates-sf1",
+     "host_md5": "d2e8c20643cef34bb6009b70643a1a3b",
+     "md5": "d2e8c20643cef34bb6009b70643a1a3b"
+    },
+    {
+     "path": "ldbc-snb-sf1/snb-sf1-factors.tar.zst",
+     "kind": "download",
+     "url": "https://repository.surf.nl/api/records/bxcrd-mv733/files/snb-sf1-factors.tar.zst/content",
+     "bytes": 8964838,
+     "sha256": "b30ffaea12cc9a4a86a048599de2249abc547d8c770ff4e8d50996de5dd7ce55",
+     "version": "snb-sf1-factors",
+     "host_md5": "0eda8d0776d6e8c594740738ea2f0961",
+     "md5": "0eda8d0776d6e8c594740738ea2f0961"
+    },
+    {
+     "path": "ldbc-snb-sf1/bi-parameters-sf1-to-sf30000.zip",
+     "kind": "download",
+     "url": "https://repository.surf.nl/api/records/jvcff-0fq32/files/bi-parameters-sf1-to-sf30000.zip/content",
+     "bytes": 576549,
+     "sha256": "07c28bab6085886f95efc3f6b118d5bc3d976e84a13afc3ba69be6270045648d",
+     "version": "bi-parameters-sf1-to-sf30000",
+     "host_md5": "b322a778fc6e4330dc3abe4f24ac697c",
+     "md5": "b322a778fc6e4330dc3abe4f24ac697c"
+    },
+    {
+     "path": "ldbc-snb-sf1/bi-sf1-composite-merged-fk.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-composite-merged-fk.tar.zst",
+     "bytes": 216780094,
+     "sha256": "a72938e244e6aa9d99632fcd5065e50c669ecf4d00f60bd162b266df4a7aba13",
+     "version": "bi-sf1-composite-merged-fk",
+     "host_md5": "001159c611ec02d4dd6958ab8fa499f4",
+     "md5": "001159c611ec02d4dd6958ab8fa499f4"
+    },
+    {
+     "path": "ldbc-snb-sf1/bi-sf1-composite-projected-fk.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-composite-projected-fk.tar.zst",
+     "bytes": 317616424,
+     "sha256": "79c135ed3eb76369befd9952ffc8f53c3135aedd8438d86c61877410f51b300e",
+     "version": "bi-sf1-composite-projected-fk",
+     "host_md5": "18ccb5dca20b59e5efd5e97d29605915",
+     "md5": "18ccb5dca20b59e5efd5e97d29605915"
+    },
+    {
+     "path": "ldbc-snb-sf1/bi-composite-merged-fk-md5sums.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-composite-merged-fk-md5sums.tar.zst",
+     "bytes": 924767,
+     "sha256": "4324b55c4052881f310b47b0c815e5967d4fdaf21581c24b575678f1e6692acf",
+     "version": "bi-composite-merged-fk-md5sums",
+     "md5": "0d004f1bfdb37ac9185469dd11965f43"
+    },
+    {
+     "path": "ldbc-snb-sf1/bi-composite-projected-fk-md5sums.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-composite-projected-fk-md5sums.tar.zst",
+     "bytes": 5078617,
+     "sha256": "b6770dfaf7b9d5741997ff0705feaeffe10f1ee5702b4ef8e96ee977113b8c02",
+     "version": "bi-composite-projected-fk-md5sums",
+     "md5": "c93ef3ac2b2f2a42ef99909e36e364c6"
+    },
+    {
+     "path": "ldbc-snb-sf1/output-sf10-validation-umbra.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/bi-pre-audit/output-sf10-validation-umbra.tar.zst",
+     "bytes": 333971,
+     "sha256": "b491c73deb27c53cb8a98a57c06f3fa7d71a298f1b7a34c5a80d076f7bc93dd6",
+     "version": "output-sf10-validation-umbra",
+     "md5": "9b1aaf48533e8dd7cd8abc7c6a2dad78"
+    },
+    {
+     "path": "ldbc-snb-sf1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/interactive-v1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst",
+     "bytes": 204910419,
+     "sha256": "1fc17c19426c2ea04e4b2119b28a8813323b8d0b4f7a6731bb7b8445dd9cf707",
+     "version": "validation_params-interactive-v1.0.0-sf0.1-to-sf10",
+     "md5": "1ed717033daf811df19f3c90ae4760c2"
+    }
+   ]
+  },
+  {
+   "id": "lsqb-sf1",
+   "name": "LSQB SF1 (graph lane, subgraph matching)",
+   "use": "graph lane, small size: the nine LSQB queries at SF1",
+   "how": "download; the queries and the expected output are in the git repository ldbc/lsqb",
+   "source_repo": "https://github.com/ldbc/lsqb at commit 3e455f6255cb",
+   "licence": "Apache-2.0 (code); data: LDBC Data set license (SURF record 0g90h-rvh36 lists it); Apache-2.0; ours",
+   "files": [
+    {
+     "path": "lsqb-sf1/social-network-sf1-merged-fk.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/lsqb/social-network-sf1-merged-fk.tar.zst",
+     "bytes": 43893909,
+     "sha256": "0d56264a388720addeb30cc6d5cd15f52c22505b87cc6cbff448ae4f30c2615d",
+     "version": "SF1, merged-fk",
+     "host_md5": "936f5f65dbc21c4e771f12f4c165ae35",
+     "md5": "936f5f65dbc21c4e771f12f4c165ae35"
+    },
+    {
+     "path": "lsqb-sf1/social-network-sf1-projected-fk.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/lsqb/social-network-sf1-projected-fk.tar.zst",
+     "bytes": 67249618,
+     "sha256": "a92b8799c9b8077c62fd70aaf8e91f3d5c53cf1b36acd30dddd3fbaea63a9404",
+     "version": "SF1, projected-fk",
+     "host_md5": "ba5a3656e0a45f8b8adba4eb1fbfbe97",
+     "md5": "ba5a3656e0a45f8b8adba4eb1fbfbe97"
+    }
+   ]
+  },
+  {
+   "id": "ycsb-1m",
+   "name": "YCSB 0.17.0 (key-value lane)",
+   "use": "key-value lane, small size: workloads A to F at 1,000,000 records",
+   "how": "download the release; YCSB generates its records at run time, so there are no data files and no seed",
+   "licence": "Apache-2.0",
+   "files": [
+    {
+     "path": "ycsb-1m/0.17.0.tar.gz",
+     "kind": "download",
+     "url": "https://github.com/brianfrankcooper/YCSB/archive/refs/tags/0.17.0.tar.gz",
+     "bytes": 444445,
+     "sha256": "5dd1a3d4dd7ac336eadccc83b097c811e142cfe1b23fc278f247054a1892c0e0",
+     "version": "0.17.0",
+     "md5": "a9c203e2d896c604f88b446529dcd3c9"
+    },
+    {
+     "path": "ycsb-1m/ycsb-0.17.0.tar.gz",
+     "kind": "download",
+     "url": "https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-0.17.0.tar.gz",
+     "bytes": 708154435,
+     "sha256": "d80d8b67c4b1da9c7d9dc0d40cdd9a651f0c0f44e580aea00fb3f86cffb6f5cc",
+     "version": "0.17.0",
+     "md5": "8210a0a351ea1ced4f98863065dc56b4"
+    }
+   ]
+  },
+  {
+   "id": "tsbs-devops-s100",
+   "name": "TSBS devops, 100 hosts (time series lane)",
+   "use": "time series lane, small size: three days at a 10 second interval, 23,328,000 points",
+   "how": "generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e (the repository has no tags); built with go 1.23.4",
+   "generate": [
+    "cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e",
+    "go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries",
+    "mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp"
+   ],
+   "licence": "MIT (TSBS code); the generated data is synthetic",
+   "note": "tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist",
+   "files": [
+    {
+     "path": "tsbs-devops-s100/data/devops_influx_s100.lp",
+     "kind": "generated",
+     "command": "tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx",
+     "bytes": 10008959124,
+     "sha256": "f76990c7f0acc0a71d5966acbe91f9e5fa56531a3e2d474c86dcb6183ba9f6d4",
+     "rows": 23328000
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-1-1-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-1 --format=timescaledb",
+     "bytes": 496754,
+     "sha256": "fa5e2e1cd3c1811826509522a3b6f60a6b7a058b0cc738550470177beaaf685b",
+     "rows": 4007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-1-1-12.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-12 --format=timescaledb",
+     "bytes": 498754,
+     "sha256": "85b969c77e2a5fe0965f5e7e9868df5d40df8de83f039f81f56de46ab438ef44",
+     "rows": 4007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-1-8-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-8-1 --format=timescaledb",
+     "bytes": 566100,
+     "sha256": "e2ff9d44f19569c2594f1d62a92323b6d28b808bab266464ff38cee45ea6d851",
+     "rows": 4007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-5-1-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-1 --format=timescaledb",
+     "bytes": 644754,
+     "sha256": "d69ad207efd4c649ce9a9910d1ddd0ae5505b9d52744b14f95b9552ad5f4c971",
+     "rows": 4007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-5-1-12.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-12 --format=timescaledb",
+     "bytes": 646754,
+     "sha256": "19cf4618fef6cd8f98f095a152d25467b8e88ab1ca71983bf19be04ce66478fb",
+     "rows": 4007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_single-groupby-5-8-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-8-1 --format=timescaledb",
+     "bytes": 714100,
+     "sha256": "3691caa0f1d3c382424af0ea12c4ad4b0d3cf25d19cc022e042979f33ce3ddb9",
+     "rows": 4007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_cpu-max-all-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=cpu-max-all-1 --format=timescaledb",
+     "bytes": 845754,
+     "sha256": "a4bb4d3c94faac644fb884877bf698f38402cd6fb4e6f5851e214b9f605d0ed0",
+     "rows": 4007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_cpu-max-all-8.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=cpu-max-all-8 --format=timescaledb",
+     "bytes": 915100,
+     "sha256": "bd19c2d754c75d803b14bc94c84442947b5ce7e097232d3634602c9a161b0c3a",
+     "rows": 4007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_double-groupby-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-1 --format=timescaledb",
+     "bytes": 619877,
+     "sha256": "45dc5d45a091c995cde0db5090a7fc93c0c12f41321de519e730031150927b34",
+     "rows": 11007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_double-groupby-5.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-5 --format=timescaledb",
+     "bytes": 843877,
+     "sha256": "46120506a2f81427ad7d40c412d685da204c3bd1e88e52e4a2579b10ac037459",
+     "rows": 11007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_double-groupby-all.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-all --format=timescaledb",
+     "bytes": 1140877,
+     "sha256": "f6e3cb519310a501615b8cb306f32ee33fcb29ab6b1282a4c56a27b44a724124",
+     "rows": 11007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_high-cpu-all.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-all --format=timescaledb",
+     "bytes": 255877,
+     "sha256": "2518f0014c217831b3e783d0a0508036cd1f1296521f09358ea29a654a18274a",
+     "rows": 7,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_high-cpu-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-1 --format=timescaledb",
+     "bytes": 322774,
+     "sha256": "3039f2d6a49d9a0b2c2c46eb64a005717c182287bb9af2691365e3faaf2c7c9d",
+     "rows": 7,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_lastpoint.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=lastpoint --format=timescaledb",
+     "bytes": 256089,
+     "sha256": "e3089a728af3d6662b36006b9306ebe1050acef3e5c53684e875d83599aaf285",
+     "rows": 7,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_timescaledb_groupby-orderby-limit.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=groupby-orderby-limit --format=timescaledb",
+     "bytes": 362983,
+     "sha256": "ca1415b9c98602322e19231d9e6ec6cae4d74f0977d09d0dadf233f855b3aca4",
+     "rows": 5007,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-1-1-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-1 --format=influx",
+     "bytes": 510939,
+     "sha256": "d08ed3d2c41d3d9f891859924178644932d22e8942f7a7b456492129a37d9f64",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-1-1-12.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-12 --format=influx",
+     "bytes": 512939,
+     "sha256": "9d305f7054a9f71191c1065058d2f37d2fb631e1b2b5753ab2290d7a539baae5",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-1-8-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-8-1 --format=influx",
+     "bytes": 889571,
+     "sha256": "55e85fdd1f070a52ff27b294059241f00dfe98e849fe73c9b005f27a3318038d",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-5-1-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-1 --format=influx",
+     "bytes": 679939,
+     "sha256": "2e0c212c6b56df41e3b7bdd30255e855509755d721ff7b1307d298a53a5f1f98",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-5-1-12.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-12 --format=influx",
+     "bytes": 681939,
+     "sha256": "03a169066a52221d081db4c2a57bebba31e360a71b02e144eba09b9fdd9d4f00",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_single-groupby-5-8-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-8-1 --format=influx",
+     "bytes": 1057571,
+     "sha256": "21e258092188eacf49524525918c6de6ea386ffd4a16c898d83744c3f2a85571",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_cpu-max-all-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=cpu-max-all-1 --format=influx",
+     "bytes": 896939,
+     "sha256": "5b3ac058c95f79d4eeb928befdf3d7e3e04991845f42284f237f34fa9be5d780",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_cpu-max-all-8.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=cpu-max-all-8 --format=influx",
+     "bytes": 1273571,
+     "sha256": "b09227479edd52b268627449dfc18ca3be95a90701a9016e0b6df269a3f4ddb7",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_double-groupby-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-1 --format=influx",
+     "bytes": 459133,
+     "sha256": "d316018db514d9a5b4ebde9ff42be832b529d851a2999c0081fc35243df2687a",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_double-groupby-5.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-5 --format=influx",
+     "bytes": 636133,
+     "sha256": "3469d2d5c3270715b9d8652765a98825b6088347c4e9d169918f69aeac14d11e",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_double-groupby-all.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-all --format=influx",
+     "bytes": 869133,
+     "sha256": "e0cd4df4521d552aa1cad312a3a8abeb156e54dba7be18fb30d3e6e2085d96ca",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_high-cpu-all.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-all --format=influx",
+     "bytes": 372133,
+     "sha256": "e6054369c589ac5baee42cf953768bed23c43442db2ff5bbeba5d1d916fdb0e4",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_high-cpu-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-1 --format=influx",
+     "bytes": 434939,
+     "sha256": "86578d255e10e60fb38eb49289a4c06fbf33dbd57f51e35846ee9076f90e8998",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_lastpoint.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=lastpoint --format=influx",
+     "bytes": 215133,
+     "sha256": "1eae6c9072be90414eda7f712a1396234fbc1e41d03bd6444e3f13cd31fe6e39",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_influx_groupby-orderby-limit.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=groupby-orderby-limit --format=influx",
+     "bytes": 361133,
+     "sha256": "30ef1eadb4fbbda5a25fbd1f8bc60ccd0cf56722343c409ff3fb2cdb31b8c411",
+     "rows": 8,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-1-1-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-1 --format=cratedb",
+     "bytes": 396983,
+     "sha256": "fafa51e097885de3c79ebb2cc7743191bd28434d1a60d53463907fdca28752d2",
+     "rows": 9006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-1-1-12.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-1-12 --format=cratedb",
+     "bytes": 398983,
+     "sha256": "a5b0d5724f90973add87860b2194492661a738b325343ff4b9256bfcdec686f9",
+     "rows": 9006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-1-8-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-1-8-1 --format=cratedb",
+     "bytes": 474299,
+     "sha256": "809f60966f2ab88f0ad33d4cf66fec849058ce56b4b4e61a2963e6ee3463387d",
+     "rows": 9006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-5-1-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-1 --format=cratedb",
+     "bytes": 545983,
+     "sha256": "b2a612d0e1a1b99003531bffb543640df8dd0451386b4f556a9e65d3da1521fd",
+     "rows": 9006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-5-1-12.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-1-12 --format=cratedb",
+     "bytes": 547983,
+     "sha256": "74868f75c7675b7b47b57d1a4726d9177de5f216c6fd93850ce7f267c4062974",
+     "rows": 9006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_single-groupby-5-8-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=single-groupby-5-8-1 --format=cratedb",
+     "bytes": 622299,
+     "sha256": "a02e3a869e44dc6875c6a8e96621452c2d51b6c35d8f97ccead5428f4730e8af",
+     "rows": 9006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_double-groupby-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-1 --format=cratedb",
+     "bytes": 355080,
+     "sha256": "9567521b4edb5e37713bb562c2d446799df1ed889a25ad5a781395d9a7be4a38",
+     "rows": 8006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_double-groupby-5.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-5 --format=cratedb",
+     "bytes": 512080,
+     "sha256": "ddf0c4698c9d40703fe60702b22afb47b858deca6f8e91bd8f5bc5ff5b5c73b2",
+     "rows": 8006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_double-groupby-all.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=double-groupby-all --format=cratedb",
+     "bytes": 719080,
+     "sha256": "57d9f3e8b7ca7d0df035fd5ba2e64a1f019f8e1d905c2f22495f9722aa1669cb",
+     "rows": 8006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_high-cpu-1.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=high-cpu-1 --format=cratedb",
+     "bytes": 255983,
+     "sha256": "73b43df5d319147d3cabd3f8320bb0577580ccec44f30d96d9f26a6f2ec9fff0",
+     "rows": 6006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_lastpoint.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=lastpoint --format=cratedb",
+     "bytes": 262080,
+     "sha256": "fec22cf2be3482765cfc3c664f68143673646ad02b7d48c957fb2f7207b0c92c",
+     "rows": 9006,
+     "group": "queries"
+    },
+    {
+     "path": "tsbs-devops-s100/queries/devops_cratedb_groupby-orderby-limit.txt",
+     "kind": "generated",
+     "command": "tsbs_generate_queries --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --queries=1000 --query-type=groupby-orderby-limit --format=cratedb",
+     "bytes": 304080,
+     "sha256": "7a90ca0afbb6f5563ac0d9c62d3e009cf9f16cd2a8118cf6a317b6c4b4732fce",
+     "rows": 8006,
+     "group": "queries"
+    }
+   ]
+  },
+  {
+   "id": "longmemeval-s",
+   "name": "LongMemEval S, cleaned (agent memory lane)",
+   "use": "agent memory lane, small size",
+   "how": "download from Hugging Face at a pinned revision",
+   "licence": "MIT",
+   "revision": "98d7416c24c778c2fee6e6f3006e7a073259d48f",
+   "files": [
+    {
+     "path": "longmemeval-s/longmemeval_s_cleaned.json",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_s_cleaned.json",
+     "bytes": 277383467,
+     "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442"
+    },
+    {
+     "path": "longmemeval-s/README.md",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/README.md",
+     "bytes": 626,
+     "sha256": "fe31783d4e5d132681a25e4192e85def8edd214094939879f5283818c0a4a3e0"
+    }
+   ]
+  }
+ ],
+ "pending": [
+  {
+   "id": "openalex-works",
+   "name": "OpenAlex works, seeded subset (document lanes, table lanes after flattening)",
+   "state": "release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is not drawn yet"
+  },
+  {
+   "id": "sift1m-deep96",
+   "name": "SIFT1M and Deep (96 dimensions), the classic vector rows",
+   "state": "sources are the ann-benchmarks files; not in the manifest yet"
+  },
+  {
+   "id": "beir-nq",
+   "name": "BEIR NQ (text search lane)",
+   "state": "the published BEIR zip; not downloaded and not in the manifest yet"
+  },
+  {
+   "id": "cohere-wikipedia-text",
+   "name": "Cohere Wikipedia text (text search lane, unscored)",
+   "state": "not downloaded and not in the manifest yet"
+  },
+  {
+   "id": "semantic-scholar",
+   "name": "Semantic Scholar Open Data (cross-model lane)",
+   "state": "not downloaded. Access to the API was granted on 2026-12-02 and the Graph API works, but the Datasets API returned HTTP 429 so far, so the lane stays on the Caselaw vectors with the CourtListener citation map until a Datasets request succeeds"
+  }
+ ]
+}

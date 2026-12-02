@@ -6,6 +6,8 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 The design of the next run is [The next design](next-design.md). It changes the data model, so it will not compare with earlier runs, and the results page will say so under the run's name. Nothing in the 26.12 run changes: its table stays as measured.
 
+The data of its small size is downloaded and hashed: [Reproduce the next run's data](reproduce-next.md) lists every file with its URL, size, SHA-256 and licence, and `datasets/manifest.json` holds the same facts for programs. The small-size vector files are verified (the Wikipedia host's MD5 matches for the three whole files, the Caselaw host publishes none, the two base prefixes are kept as served), and TPC-H is generated with the official 3.0.1 tools, whose output at SF1 equals that of the 2.17.3 kit.
+
 ## 2026-11 (the instrument of run 26.12)
 
 The benchmark was renamed from DBBench to MMDBBench on 2026-11-07 and refocused on multi-model databases. The protocol version is unchanged.

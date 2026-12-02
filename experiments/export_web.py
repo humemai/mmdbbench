@@ -8137,7 +8137,7 @@ def _finish_table(table: dict) -> dict:
 
     def key(e):
         base = re.sub(r"\s*\(.*$", "", str(e["backend"])).lower()
-        return (scale_rank(e), 0 if e.get("is_arcadedb") else 1, base,
+        return (scale_rank(e), base,
                 DEPLOYMENT_ORDER.get(e.get("deployment"), 2),
                 PRECISION_ORDER.get(e.get("precision"), 2),
                 # the native build (the default install) first, its JVM twin right after it

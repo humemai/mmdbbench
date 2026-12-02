@@ -20,7 +20,9 @@ WORK="${VECLANE_WORKDIR:-$HERE/work}"
 export PYTHONPATH="$HERE/../.."
 mkdir -p "$HERE/$OUT" "$HERE/run" "$WORK"
 
-vl() { uv run --no-project python -m veclane "$@"; }
+# numpy is imported at module top (datasets, scoring, engines), so every subcommand needs it, also plan and verdict, which read no data.
+# The host has no numpy in its Python and this folder is no project. Per-arm dependencies come from cell_argv (run-plan) and the smoke loop.
+vl() { uv run --no-project --with numpy python -m veclane "$@"; }
 
 case "$OUT" in
   plan)

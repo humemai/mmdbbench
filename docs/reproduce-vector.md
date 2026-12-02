@@ -1,0 +1,74 @@
+# Reproduce the next run: the vector lane, small size
+
+!!! note "Status"
+    This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md#36-vector-lane)). The rules of the vector lane are pre-registered in [`experiments/veclane/PREREG.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/veclane/PREREG.md), and the harness is built and tested, but no timed pass has run and no result exists. Nothing here is a measurement.
+
+The harness lives in `experiments/veclane/`. It reads the published files exactly, builds one index per engine with the engine's documented defaults, searches at the engine's own smallest breadth that reaches recall@10 of 0.95 against the published ground truth, and writes one row per repetition. A second command runs the permuted two-slot parallel pass of [#195](https://github.com/humemai/mmdbbench/issues/195) and gives a verdict per cell: does a cell give the same figure beside another cell as it does alone?
+
+## Data
+
+The data are the files of [Reproduce the next run's data](reproduce-next.md): the Cohere Wikipedia 768-dimension prefix of 1,000,000 rows with its 5,000 queries and `wikipedia-1M`, and the Caselaw 1,536-dimension prefix of 1,000,000 rows with the published queries and `caselaw_gt_1M`. Set `MMDB_DATA` to the directory that holds them and check them first.
+
+```bash
+export MMDB_DATA=$PWD/mmdb-data
+bash datasets/fetch-small.sh wiki-cohere-768 caselaw-1536
+cd experiments
+export PYTHONPATH=$PWD
+uv run --no-project --with numpy python -m veclane check-data --data-root "$MMDB_DATA"
+```
+
+The two base prefixes are not header-patched: the header says 35,000,000 or 7,414,023 rows and the file holds 1,000,000. The harness takes the row count from the file size and stops if it is not 1,000,000. `check-data` prints both numbers and compares every file size with the manifest. SIFT1M (`sift1m/sift-128-euclidean.hdf5`) and the ann-benchmarks Deep file (`deep-image-96/deep-image-96-angular.hdf5`) stay as comparison datasets and are read from the HDF5 files of ann-benchmarks as shipped; Deep has 9,990,000 base vectors, so it belongs to the large size and the small pass leaves it out.
+
+## Engines
+
+| Arm | Engine | Metric of the Wikipedia cell | Metric of the Caselaw cell | Search breadth |
+|---|---|---|---|---|
+| `arcadedb_native` | ArcadeDB embedded, native build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
+| `arcadedb_jvm` | ArcadeDB embedded, JVM build, JVector | `DOT_PRODUCT` | `EUCLIDEAN` | `efSearch` of `vectorNeighbors` |
+| `duckdb_vss` | DuckDB 2.0.1 with `vss`, HNSW | `ip` | `l2sq` | `hnsw_ef_search` |
+| `sqlite_vec` | SQLite with `sqlite-vec`, exact scan | `cannot express` (no inner product) | L2 | none, recall is read as measured |
+| `pgvector` | PostgreSQL 18, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
+| `tiervec` | extension point only | | | |
+
+Every index uses the engine's defaults. The only parameter beyond the dimensions and the metric is resource fitting, the same rule for all engines (memory settings from the cell's memory cap, threads from the cpus of the slot). The one tuning knob family is the search breadth, taken from one fixed ladder. There is no `vec1` arm, and tiervec has no installable release in this harness: `Tiervec` in `veclane/engines.py` is the extension point, and adding it needs no change elsewhere.
+
+## Smoke: 10,000 vectors, seconds
+
+The smoke runs every arm on the first 10,000 base rows and the first 100 queries, with exact answers by brute force (the rows say `bruteforce-smoke`, and no result comes from it). It needs Docker for `pgvector`.
+
+```bash
+cd experiments
+export PYTHONPATH=$PWD
+uv run --no-project --with numpy --with pyarrow --with duckdb==2.0.1 --with sqlite-vec --with h5py \
+  python -m veclane smoke --data-root "$MMDB_DATA" --workdir /tmp/veclane --out-dir /tmp/veclane-smoke --arms duckdb_vss sqlite_vec
+uv run --no-project --with numpy --with 'psycopg[binary]' --with pgvector \
+  python -m veclane smoke --data-root "$MMDB_DATA" --workdir /tmp/veclane --out-dir /tmp/veclane-smoke --arms pgvector --mem-gib 6
+uv run --no-project --with numpy --with arcadedb \
+  python -m veclane smoke --data-root "$MMDB_DATA" --workdir /tmp/veclane --out-dir /tmp/veclane-smoke --arms arcadedb_native --heap 4g
+uv run --no-project --with numpy --with arcadedb-jvm \
+  python -m veclane smoke --data-root "$MMDB_DATA" --workdir /tmp/veclane --out-dir /tmp/veclane-smoke --arms arcadedb_jvm --heap 4g
+```
+
+## The passes
+
+`plan` writes the schedule from a fixed seed: 3 solo repetitions per cell, one anchor run per cell, and 5 rounds of pairs in which every cell has one neighbour per round and no pair repeats. Each phase of `run-plan` is one command. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
+
+```bash
+cd experiments
+export PYTHONPATH=$PWD
+uv run --no-project python -m veclane plan --out /data/veclane/schedule.json
+uv run --no-project python -m veclane run-plan --schedule /data/veclane/schedule.json --out-dir /data/veclane/run --data-root "$MMDB_DATA" --phase solo --arcadedb 26.12.1
+uv run --no-project python -m veclane run-plan --schedule /data/veclane/schedule.json --out-dir /data/veclane/run --data-root "$MMDB_DATA" --phase anchors --arcadedb 26.12.1
+for r in 1 2 3 4 5; do
+  uv run --no-project python -m veclane run-plan --schedule /data/veclane/schedule.json --out-dir /data/veclane/run --data-root "$MMDB_DATA" --phase pairs --round $r --arcadedb 26.12.1
+done
+uv run --no-project python -m veclane verdict --out-dir /data/veclane/run
+```
+
+The first solo repetition of a cell finds its operating point (the smallest breadth on the ladder that reaches 0.95) and stores it in `oppoints.json`; every other repetition of that cell, solo and parallel, runs at that breadth, so a verdict compares the same work. Parallel runs use two slots of six cpus each (0 to 5 and 6 to 11), each with 24 GiB; the solo runs use all twelve. `rows.jsonl` holds one row per repetition and `pairs.jsonl` holds the start and end of every launch, including the repeats of the cell that ended first. The columns follow [Result rows](results-schema.md), with the dataset, metric, breadth, recall, latency percentiles, throughput, ingest and index seconds, and the covariates of the run added.
+
+The folder `experiments/veclane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `smoke`, `solo`, `anchors`, `pairs-r1` to `pairs-r5`, `verdict`) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
+
+## Reading the verdicts
+
+A cell is PASS when the 90 percent interval of the parallel-over-solo ratio lies inside its bound, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the solo runs are too noisy for a bound under 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95, cannot express the metric or fails has no speed to compare (NOT-TIMED). The rules and the constants are in the pre-registration, and the tests in `experiments/test_veclane_*.py` hold the code to them.

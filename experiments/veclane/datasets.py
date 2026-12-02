@@ -1,0 +1,210 @@
+"""Readers for the published vector files, exactly as published (PREREG.md section 1).
+
+The Big-ANN binary format is two little-endian uint32 (count, dimension) followed by the rows. The two prefix base files of this lane
+are NOT header-patched: the header still says 35,000,000 or 7,414,023 rows and the file holds 1,000,000. The row count therefore comes
+from the file size, never from the header. A ground-truth file is two uint32 (queries, k), then queries x k uint32 ids, then
+queries x k float32 scores in the published convention (smaller is better).
+"""
+import dataclasses
+import hashlib
+import json
+import os
+
+import numpy as np
+
+HEADER_BYTES = 8
+
+
+@dataclasses.dataclass(frozen=True)
+class Spec:
+    id: str
+    dim: int
+    engine_metric: str        # what the engines are asked for: ip, l2 or cosine
+    score_metric: str         # how the published scores are defined: ip (stored negated), l2sq, l2 or cosine (1 - cos)
+    tol: float                # absolute tolerance on the score, PREREG section 2
+    fmt: str                  # bigann or hdf5
+    base: str
+    queries: str
+    gt: str
+    n_base: int
+    n_queries: int
+    size: str                 # small or large
+    hdf5: str = ""
+
+
+SPECS = {s.id: s for s in (
+    Spec("wiki768", 768, "ip", "ip", 1e-4, "bigann", "wiki-cohere-768/wikipedia_base_prefix1M.bin",
+         "wiki-cohere-768/wikipedia_query.bin", "wiki-cohere-768/wikipedia-1M", 1_000_000, 5000, "small"),
+    Spec("caselaw1536", 1536, "l2", "l2sq", 1e-5, "bigann", "caselaw-1536/caselaw_base_prefix1M.bin",
+         "caselaw-1536/caselaw_query_embeddings.bin", "caselaw-1536/caselaw_gt_1M.bin", 1_000_000, 5000, "small"),
+    Spec("sift1m", 128, "l2", "l2", 1e-3, "hdf5", "", "", "", 1_000_000, 10_000, "small",
+         hdf5="sift1m/sift-128-euclidean.hdf5"),
+    Spec("deep96", 96, "cosine", "cosine", 1e-3, "hdf5", "", "", "", 9_990_000, 10_000, "large",
+         hdf5="deep-image-96/deep-image-96-angular.hdf5"),
+)}
+
+
+class DataError(Exception):
+    pass
+
+
+def read_header(path):
+    with open(path, "rb") as f:
+        raw = f.read(HEADER_BYTES)
+    if len(raw) != HEADER_BYTES:
+        raise DataError(f"{path}: shorter than the 8-byte header")
+    n, d = np.frombuffer(raw, dtype="<u4")
+    return int(n), int(d)
+
+
+def rows_in_file(path, dim, strict=True):
+    """Row count from the file size. `strict` demands a whole number of rows; a partial file (a downloaded part) may pass strict=False."""
+    body = os.path.getsize(path) - HEADER_BYTES
+    row = 4 * dim
+    if strict and body % row:
+        raise DataError(f"{path}: {body} bytes after the header is not a whole number of {dim}-dimension rows")
+    return body // row
+
+
+def open_rows(path, dim, n_rows, strict=True):
+    """A read-only memory map of the first n_rows rows. The header count is ignored; the dimension must match the header."""
+    _n_hdr, d_hdr = read_header(path)
+    if d_hdr != dim:
+        raise DataError(f"{path}: header dimension {d_hdr}, expected {dim}")
+    have = rows_in_file(path, dim, strict=strict)
+    if strict and have != n_rows:
+        raise DataError(f"{path}: file holds {have} rows, the published prefix is {n_rows}")
+    if have < n_rows:
+        raise DataError(f"{path}: file holds {have} rows, {n_rows} requested")
+    return np.memmap(path, dtype="<f4", mode="r", offset=HEADER_BYTES, shape=(n_rows, dim))
+
+
+def read_gt(path, n_queries=None, k=None):
+    """(ids uint32 [q, k], scores float32 [q, k]) of a published ground-truth file; the size must match its header exactly."""
+    q, kk = read_header(path)
+    if os.path.getsize(path) != HEADER_BYTES + q * kk * 8:
+        raise DataError(f"{path}: size {os.path.getsize(path)} does not match {q} x {kk} ids and scores")
+    ids = np.fromfile(path, dtype="<u4", count=q * kk, offset=HEADER_BYTES).reshape(q, kk)
+    scores = np.fromfile(path, dtype="<f4", count=q * kk, offset=HEADER_BYTES + q * kk * 4).reshape(q, kk)
+    if n_queries is not None:
+        if n_queries > q:
+            raise DataError(f"{path}: {q} queries, {n_queries} requested")
+        ids, scores = ids[:n_queries], scores[:n_queries]
+    if k is not None:
+        ids, scores = ids[:, :k], scores[:, :k]
+    if not np.all(np.diff(scores, axis=1) >= 0):
+        raise DataError(f"{path}: scores are not ascending in every row")
+    return ids, scores
+
+
+@dataclasses.dataclass
+class Dataset:
+    spec: Spec
+    base: object
+    queries: np.ndarray
+    gt_ids: np.ndarray
+    gt_scores: np.ndarray
+    n_base: int
+    gt_source: str          # published, or bruteforce-smoke (smoke only, never a result)
+    files: list             # [{"file", "bytes", "sha256"}] for the run manifest
+
+
+def exact_gt(metric, base, queries, k=100, chunk=20000):
+    """Brute-force ground truth for a smoke prefix (not a published file; labelled bruteforce-smoke). Ties break by lowest id."""
+    from .scoring import exact_scores_matrix
+    n = len(base)
+    k = min(k, n)
+    ids = np.zeros((len(queries), k), dtype=np.uint32)
+    sc = np.zeros((len(queries), k), dtype=np.float32)
+    for i in range(len(queries)):
+        best = np.full(n, 0.0)
+        for s in range(0, n, chunk):
+            best[s:s + chunk] = exact_scores_matrix(metric, np.asarray(base[s:s + chunk]), queries[i])
+        order = np.lexsort((np.arange(n), best))[:k]
+        ids[i] = order
+        sc[i] = best[order]
+    return ids, sc
+
+
+def _file_entry(root, rel, manifest):
+    path = os.path.join(root, rel)
+    ent = {"file": rel, "bytes": os.path.getsize(path), "sha256": None}
+    for m in (manifest or {}).get("entries", []):
+        if m["file"] == rel:
+            if m["bytes"] != ent["bytes"]:
+                raise DataError(f"{rel}: {ent['bytes']} bytes on disk, manifest says {m['bytes']}")
+            ent["sha256"] = m["sha256"]
+    return ent
+
+
+def sha256_file(path, block=1 << 24):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(block)
+            if not b:
+                return h.hexdigest()
+            h.update(b)
+
+
+def load_manifest(root):
+    p = os.path.join(root, "manifest.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_dataset(spec_id, root, n_base=None, n_queries=None, smoke_base_file=None, smoke_query_file=None, verify_sha=False):
+    """Load one dataset. With no overrides it is the published small size and every size is checked against the manifest.
+
+    `n_base` and `smoke_base_file` exist for the smoke only: a prefix of any size, with ground truth by brute force.
+    """
+    spec = SPECS[spec_id]
+    manifest = load_manifest(root)
+    smoke = n_base is not None or smoke_base_file is not None
+    nq = n_queries or spec.n_queries
+    if spec.fmt == "hdf5":
+        import h5py
+        path = os.path.join(root, spec.hdf5)
+        files = [_file_entry(root, spec.hdf5, manifest)]
+        with h5py.File(path, "r") as f:
+            nb = n_base or spec.n_base
+            if not smoke and f["train"].shape[0] != spec.n_base:
+                raise DataError(f"{path}: {f['train'].shape[0]} train rows, the published size is {spec.n_base}")
+            base = np.asarray(f["train"][:nb], dtype=np.float32)
+            queries = np.asarray(f["test"][:nq], dtype=np.float32)
+            gt_ids = np.asarray(f["neighbors"][:nq], dtype=np.uint32)
+            gt_scores = np.asarray(f["distances"][:nq], dtype=np.float32)
+        gt_source = "published"
+    else:
+        nb = n_base or spec.n_base
+        bpath = smoke_base_file or os.path.join(root, spec.base)
+        base = open_rows(bpath, spec.dim, nb, strict=not smoke)
+        qpath = smoke_query_file or os.path.join(root, spec.queries)
+        qn, qd = read_header(qpath)
+        if qd != spec.dim:
+            raise DataError(f"{qpath}: header dimension {qd}, expected {spec.dim}")
+        if nq > rows_in_file(qpath, spec.dim, strict=False):
+            raise DataError(f"{qpath}: {nq} queries requested, the file holds fewer")
+        queries = np.array(open_rows(qpath, spec.dim, rows_in_file(qpath, spec.dim, strict=False), strict=False)[:nq], dtype=np.float32)
+        files = [] if smoke_base_file else [_file_entry(root, spec.base, manifest)]
+        if not smoke_query_file:
+            files.append(_file_entry(root, spec.queries, manifest))
+        if smoke:
+            gt_ids, gt_scores = exact_gt(spec.score_metric, base, queries)
+            gt_source = "bruteforce-smoke"
+        else:
+            gpath = os.path.join(root, spec.gt)
+            gt_ids, gt_scores = read_gt(gpath, nq)
+            files.append(_file_entry(root, spec.gt, manifest))
+            if int(gt_ids.max()) >= nb:
+                raise DataError(f"{gpath}: an answer id is outside the {nb}-row base")
+            gt_source = "published"
+    if verify_sha:
+        for e in files:
+            have = sha256_file(os.path.join(root, e["file"]))
+            if e["sha256"] and e["sha256"] != have:
+                raise DataError(f"{e['file']}: sha256 {have} differs from the manifest {e['sha256']}")
+            e["sha256"] = have
+    return Dataset(spec, base, queries, gt_ids, gt_scores, nb, gt_source, files)

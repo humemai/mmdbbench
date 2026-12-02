@@ -23,14 +23,15 @@ For each cell of the two table lanes (table OLTP and table OLAP) on TPC-H at sca
 | PostgreSQL | 18, container, image pinned by digest | served | as shipped; `synchronous_commit=off` relaxed, `on` strict; one container per run on the slot's cpus |
 | ArcadeDB embedded | the pinned `arcadedb-jvm` release | in-process | heap from the cell's memory cap, `txWalFlush` 0 relaxed, 1 strict |
 
-Every setting above is read back from the running engine into the row. A read-back that differs from this table makes the cell `not run`. The settings appendix of the main pre-registration is not frozen yet; where it differs from this table, it wins at freeze and this file is edited before the first timed row. The same indexes for every engine, as TPC-H allows (to verify against the specification before freeze): primary keys, foreign keys and date columns. HumemDB's bundled SQLite has no arm in this repository and is not part of the first cut.
+Every setting above is read back from the running engine into the row. A read-back that differs from this table makes the cell `not run`. The settings appendix of the main pre-registration is not frozen yet; where it differs from this table, it wins at freeze and this file is edited before the first timed row. The same indexes for every engine, as TPC-H allows (to verify against the specification before freeze): primary keys, foreign keys and date columns. After the load every engine gets its own settle step (`ANALYZE` for SQLite and PostgreSQL, `CHECKPOINT` for DuckDB and PostgreSQL), and the indexes are created after the load. Q15 creates and drops a view, so its run works on a copy of the store, like every write cell. HumemDB's bundled SQLite has no arm in this repository and is not part of the first cut.
 
 ## 4. Forms and outcomes
 
 Every (engine, cell) pair ends in one outcome of the design: `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap`, `not run`.
 
 - The first form tried is the suite's text (`suite`): the `qgen` text with the dialect step `limit` only (the Oracle `where rownum <= N;` line that `qgen` prints becomes `LIMIT N`) and the statements of Q15 run in order.
-- If it errors or answers wrong, the engine's rewrite chain is tried in a fixed order. Each rewrite is a named, mechanical, deterministic text step (`interval-precision`, `fold-date-arith`, `extract-substring`, `fold-literal-arith`) listed in `engines.py`; no other translation exists. The first form with a right answer wins and is named in the row (`form`), outcome `rewrite`.
+- If it errors or answers wrong, the engine's rewrite chain is tried in a fixed order. Each rewrite is a named, mechanical, deterministic text step (`interval-precision`, `fold-date-arith`, `extract-substring`, `fold-literal-arith`) listed in `tl_engines.py`; no other translation exists. The first form with a right answer wins and is named in the row (`form`), outcome `rewrite`.
+- A query with no reference answer (smoke scales with no DuckDB answer for it) is `not run`, never `wrong`.
 - Nothing is invented beyond that. A cell where no form works records the error text of every form it tried (`tried`) and ends `error`, `wrong` or `cannot express`. ArcadeDB has no ad hoc `JOIN`, no `EXISTS` subquery and no views: its cells that need them are `cannot express` with the engine's own error.
 - The choice of forms is made once, untimed, by `qualify`, written to `forms_<engine>.json` and frozen by its SHA-256 in the run manifest. Timed runs only read it.
 

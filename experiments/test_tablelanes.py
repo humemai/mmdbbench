@@ -1,0 +1,459 @@
+"""The table-lane harness (experiments/tablelanes): its rules against PREREG.md, its statistics, its schedule, its rewrites and its OLTP state checks.
+
+No docker, no JVM and no DuckDB here: the engine tests use the SQLite of the Python build on a few rows written by the test itself.
+"""
+import json
+import math
+import os
+import random
+import re
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TL = os.path.join(HERE, "tablelanes")
+if TL not in sys.path:
+    sys.path.insert(0, TL)
+
+import tl_analyze as analyze  # noqa: E402
+import tl_cells as cells  # noqa: E402
+import tl_core as core  # noqa: E402
+import tl_driver as driver  # noqa: E402
+import tl_engines as engines  # noqa: E402
+import tl_tpch as tpch  # noqa: E402
+
+PREREG = open(os.path.join(TL, "PREREG.md"), encoding="utf-8").read()
+
+
+# ---------------------------------------------------------------- the registration and the code agree
+
+def test_constants_are_the_registered_ones():
+    assert (core.CAP_S, core.COLD_REDUCE_S, core.W_TIMED) == (300, 60, 3)
+    assert (core.BOUND_MIN, core.BOUND_MAX, core.K_BOUND, core.AA_BAND) == (0.03, 0.10, 3.2, 0.03)
+    assert (core.BOOT, core.BOOT_SEED, core.N_RUNS, core.N_DRIFT, core.MAX_TOPUP) == (10000, 1, 5, 10, 2)
+    assert core.SEED == 20261203 and core.FOREIGN_CORES == 0.5 and core.OVERLAP_MIN == 0.9 and core.START_GAP_S == 5.0
+    for text in ("W=3", "cap of 300 s", "60 s", "exp(3.2 s) - 1", "10000 resamples", "20261203", "0.5 core", "90 percent", "0.97 to 1.03", "0.0051", "at most twice"):
+        assert text in PREREG, text
+    assert core.OPS == {"point_read": 1000, "insert": 1000, "update": 1000, "delete": 1000, "rmw_txn": 500}
+    assert list(core.CLASSES) == ["memory", "disk", "compute", "heat", "light"]
+
+
+def test_every_rule_named_in_the_registration_exists_and_no_other():
+    named = set(re.findall(r"`([a-z]+-[a-z-]+)`", PREREG.split("## 4.")[1].split("## 5.")[0]))
+    assert named == set(tpch.RULES)
+    for engine, rules in engines.RULES.items():
+        assert set(rules) <= set(tpch.RULES), engine
+    assert engines.RULES["arcadedb_embedded"] == ["interval-precision", "fold-date-arith", "fold-literal-arith"]
+
+
+def test_the_registered_cells_are_the_cells_of_the_code():
+    for w in cells.OLTP_READ + cells.OLTP_WRITE:
+        assert f"`{w}`" in PREREG, w
+    assert len(cells.OLAP) == 22 and cells.OLAP[0] == "q01"
+    allc = cells.cell_list(["sqlite"], "tpch_sf1")
+    assert len(allc) == 22 + 1 + 6 * 2
+    assert {c["durability_class"] for c in allc if c["lane"] == cells.LANE_OLAP} == {"-"}
+    assert {c["durability_class"] for c in allc if c["workload"] == "update"} == {"relaxed", "strict"}
+
+
+def test_the_input_manifest_lists_the_kit_files_and_nothing_else():
+    m = json.load(open(os.path.join(TL, "inputs_sf1.json")))
+    files = m["files"]
+    assert len(files) == 52
+    assert sum(k.startswith("data/") for k in files) == 8 and sum(k.startswith("queries-validation/") for k in files) == 22 and sum(k.startswith("answers/") for k in files) == 22
+    assert all(re.fullmatch(r"[0-9a-f]{64}", v["sha256"]) for v in files.values())
+    assert m["kit_zip_sha256"] == "97ccb34cd122d78c2e06e2419e50957f934256868b37c02d0b88aefd9d13a84a"
+
+
+def test_no_private_path_and_no_em_dash_in_public_files():
+    for name in os.listdir(TL):
+        if name.endswith((".md", ".py", ".sh", ".json")):
+            text = open(os.path.join(TL, name), encoding="utf-8").read()
+            assert "—" not in text, name
+            assert "/home/" not in text and ".notes" not in text, name
+
+
+# ---------------------------------------------------------------- inputs, answers
+
+def test_verify_inputs_finds_a_changed_missing_and_resized_file(tmp_path):
+    (tmp_path / "a.tbl").write_text("1|x|\n")
+    (tmp_path / "b.tbl").write_text("2|y|\n")
+    m = core.make_manifest(str(tmp_path), ["a.tbl", "b.tbl"])
+    assert core.verify_inputs(str(tmp_path), m) == []
+    (tmp_path / "a.tbl").write_text("1|z|\n")
+    (tmp_path / "b.tbl").write_text("22|y|\n")
+    m["files"]["c.tbl"] = {"bytes": 1, "sha256": "0" * 64}
+    probs = core.verify_inputs(str(tmp_path), m)
+    assert any("a.tbl" in p and "SHA-256" in p for p in probs) and any("b.tbl" in p and "bytes" in p for p in probs) and any("missing c.tbl" in p for p in probs)
+
+
+def test_answer_file_and_tolerance_rules():
+    text = "l|l|sum_qty|count_order\nA|F|37734107.00|  1478493\nN|O|74476040.00|3004998\n"
+    ref = core.parse_answer_file(text)
+    assert ref == [["A", "F", "37734107.00", "1478493"], ["N", "O", "74476040.00", "3004998"]]
+    ok = [("A", "F", 37734107.004, 1478493), ("N", "O", 74476040.0, 3004998)]
+    assert core.rows_equal(ok, ref) == (True, "")
+    assert core.rows_equal([("A", "F", 37734107.06, 1478493), ("N", "O", 74476040.0, 3004998)], ref)[0] is False
+    assert core.rows_equal([("A", "F", 37734107.0, 1478494), ("N", "O", 74476040.0, 3004998)], ref)[0] is False
+    assert core.rows_equal(list(reversed(ok)), ref) == (True, "order_tied")
+    assert core.rows_equal(ok[:1], ref)[0] is False
+    assert core.cell_equal(3.0, "3") and core.cell_equal("13", 13) and core.cell_equal("1996-01-01", __import__("datetime").date(1996, 1, 1))
+    assert not core.cell_equal(None, "0") and core.cell_equal(None, None)
+
+
+# ---------------------------------------------------------------- statistics and verdicts
+
+def test_bootstrap_is_seeded_and_stable():
+    a = core.bootstrap_median([10, 11, 12, 13, 14, 15, 16])
+    assert a == core.bootstrap_median([10, 11, 12, 13, 14, 15, 16]) and a[0] == 13 and a[1] <= 13 <= a[2]
+    assert core.bootstrap_median([])[0] is None
+
+
+def test_t_quantile_matches_tables():
+    assert core.t_quantile(0.975, 4) == pytest.approx(2.7764, abs=1e-3)
+    assert core.t_quantile(0.95, 10) == pytest.approx(1.8125, abs=1e-3)
+    assert core.t_quantile(0.975, 1000) == pytest.approx(1.9623, abs=1e-3)
+
+
+def _runs(values, metric="median_ms"):
+    return [{"metrics": {metric: v}} for v in values]
+
+
+def test_verdicts_follow_the_registered_order():
+    rng = random.Random(5)
+    solo = [100 * math.exp(rng.gauss(0, 0.005)) for _ in range(5)]
+    cellmap = {"c": {"family": "f", "solo": _runs(solo)}}
+    b = core.bounds(cellmap)["c"]
+    assert b["index"] == core.BOUND_MIN   # a quiet cell sits on the 3 percent floor
+    s_idx = [core.run_index(r["metrics"]) for r in _runs(solo)]
+    same = [core.run_index(r["metrics"]) for r in _runs([x * 1.0 for x in solo])]
+    assert core.verdict(same, s_idx, b["index"], 0, {})[0] == "PASS"
+    slow = [core.run_index(r["metrics"]) for r in _runs([x * 1.2 for x in solo])]
+    assert core.verdict(slow, s_idx, b["index"], 0, {})[0] == "FAIL"
+    assert core.verdict(same, s_idx, 0.2, 0, {})[0] == "NOT-DECIDABLE"
+    assert core.verdict(same[:3], s_idx, b["index"], 0, {})[0] == "UNDECIDED"
+    assert core.verdict(same, s_idx, b["index"], 2, {})[0] == "FAIL"
+    assert core.verdict(same, s_idx, b["index"], 1, {})[0] == "UNDECIDED"
+    assert core.verdict(same, s_idx[:1], b["index"], 0, {})[0] == "UNDECIDED"
+
+
+def test_a_throughput_index_has_its_sign_turned():
+    assert core.run_index({"ops_per_s": 100.0}) == pytest.approx(-math.log(100.0))
+    assert core.run_index({"median_ms": 5.0, "ops_per_s": 200.0}) == pytest.approx((math.log(5.0) - math.log(200.0)) / 2)
+    assert core.run_index({"median_ms": 0.0}) is None
+
+
+def test_class_verdict_and_the_a_a_control():
+    assert core.class_verdict(["PASS"] * 8 + ["UNDECIDED"] * 2) == "PASS"
+    assert core.class_verdict(["PASS"] * 7 + ["FAIL"] * 3) == "FAIL"
+    assert core.class_verdict(["PASS"] * 7 + ["UNDECIDED"] * 3) == "UNDECIDED"
+    assert core.aa_control([1.0, 1.01, 0.99, 1.0, 1.005])["clean"]
+    assert not core.aa_control([1.2, 1.25, 1.22, 1.3, 1.21])["clean"]
+    assert not core.aa_control([1.0])["clean"]
+
+
+# ---------------------------------------------------------------- the schedule
+
+def _stats(n, seed=1):
+    r = random.Random(seed)
+    return [{"id": f"c{i:02d}", "rss": r.random(), "io_rate": r.random(), "cores": r.random(), "heat": r.random(), "wall": 5 + i} for i in range(n)]
+
+
+@pytest.mark.parametrize("n,seed", [(87, 1), (87, core.SEED), (50, 3), (25, 4)])
+def test_schedule_is_a_latin_square_with_balanced_slots(n, seed):
+    s = core.build_schedule(_stats(n), seed)
+    assert core.schedule_check(s) == []
+    assert s == core.build_schedule(_stats(n), seed)   # the same seed gives the same schedule
+    sizes = sorted(sum(1 for c in s["classes"].values() if c == k) for k in core.CLASSES)
+    assert sizes[-1] - sizes[0] <= 1
+    kinds = [u["kind"] for u in s["units"]]
+    assert kinds[:10] == ["drift"] * 10 and kinds[-10:] == ["drift"] * 10 and kinds.count("anchor") == n
+
+
+def test_a_class_with_fewer_cells_gets_stand_in_neighbours_that_are_not_data():
+    s = core.build_schedule(_stats(23), 7)
+    data = {}
+    for u in s["units"]:
+        if u["kind"] == "pair":
+            for slot in "AB":
+                if u[slot]["data"]:
+                    data.setdefault(u[slot]["cell"], []).append(u["round"])
+    assert all(sorted(v) == [1, 2, 3, 4, 5] for v in data.values()) and len(data) == 23
+
+
+def test_classes_take_the_top_fifth_in_the_registered_order():
+    st = [{"id": f"c{i}", "rss": 100 - i, "io_rate": i, "cores": 0.0, "heat": 0.0, "wall": 1.0} for i in range(10)]
+    cls = core.assign_classes(st)
+    assert cls["c0"] == "memory" and cls["c1"] == "memory" and cls["c9"] == "disk" and cls["c8"] == "disk"
+
+
+# ---------------------------------------------------------------- query texts
+
+Q1 = "select l_returnflag from lineitem where l_shipdate <= date '1998-12-01' - interval '90' day (3);\n"
+Q10 = "select 1 from orders where o_orderdate >= date '1993-10-01' and o_orderdate < date '1993-10-01' + interval '3' month;"
+Q6 = "select 1 from lineitem where l_discount between .06 - 0.01 and .06 + 0.01 and l_quantity < 24;"
+
+
+def test_rewrites_are_mechanical_and_named():
+    one = tpch.apply_form([Q1], "interval-precision")[0]
+    assert "(3)" not in one and "interval '90' day" in one
+    folded = tpch.apply_form([Q1], "interval-precision+fold-date-arith")[0]
+    assert "'1998-09-02'" in folded and "interval" not in folded and "date '" not in folded
+    assert "o_orderdate < '1994-01-01'" in tpch.apply_form([Q10], "fold-date-arith")[0]
+    lit = tpch.apply_form([Q6], "fold-literal-arith")[0]
+    assert "between 0.05 and 0.07" in lit
+    assert tpch.apply_form([Q6], "suite") == [Q6]
+    assert tpch.chain(["a", "b"]) == ["suite", "a", "a+b"]
+    sub = tpch.apply_form(["select substring(c_phone from 1 for 2), extract(year from o_orderdate) from t"], "extract-substring")[0]
+    assert "substr(c_phone, 1, 2)" in sub and "strftime('%Y', o_orderdate)" in sub
+
+
+def test_add_interval_clamps_nothing_and_crosses_years():
+    import datetime
+    assert tpch._add_interval(datetime.date(1993, 10, 1), 3, "month", 1) == datetime.date(1994, 1, 1)
+    assert tpch._add_interval(datetime.date(1998, 12, 1), 90, "day", -1) == datetime.date(1998, 9, 2)
+    assert tpch._add_interval(datetime.date(1994, 1, 1), 1, "year", 1) == datetime.date(1995, 1, 1)
+
+
+def test_qgen_files_become_statements_with_the_limit_step(tmp_path):
+    for n in range(1, 23):
+        body = "-- using default substitutions\n\nselect 1\nfrom t\norder by 1;\n"
+        tail = "where rownum <= 100;\n" if n == 2 else "where rownum <= -1;\n"
+        if n == 15:
+            body = "create view v as select 1;\nselect * from v;\ndrop view v;\n"
+        (tmp_path / f"q{n}.sql").write_text(body + tail)
+    qs = tpch.load_queries(str(tmp_path))
+    assert qs[2]["stmts"][-1].endswith("limit 100") and qs[2]["limit"] == 100
+    assert qs[1]["limit"] is None and "rownum" not in qs[1]["stmts"][0]
+    assert len(qs[15]["stmts"]) == 3 and qs[15]["stmts"][0].startswith("create view")
+
+
+def test_tables_have_the_standard_column_counts_and_indexes_name_real_columns():
+    assert {t: len(c) for t, c in tpch.TABLES.items()} == {"region": 3, "nation": 4, "supplier": 7, "customer": 8, "part": 9, "partsupp": 5, "orders": 9, "lineitem": 16}
+    for t, cols, _ in tpch.INDEXES:
+        names = {c for c, _ in tpch.TABLES[t]}
+        assert set(cols) <= names
+    assert len({tpch.index_name(*i) for i in tpch.INDEXES}) == len(tpch.INDEXES)
+
+
+# ---------------------------------------------------------------- driver judgement
+
+def test_overlap_and_validity_rules():
+    row = {"t0": 100.0, "t1": 200.0}
+    assert driver.overlap(row, [{"t0": 90.0, "t1": 150.0}, {"t0": 150.5, "t1": 210.0}]) == pytest.approx(0.995)
+    assert driver.overlap(row, [{"t0": 90.0, "t1": 150.0}, {"t0": 170.0, "t1": 210.0}]) == pytest.approx(0.8)
+    ctx = {}
+    base = {"outcome": "answered", "settings_ok": True, "foreign_cores_mean": 0.1, "foreign_containers": 0, "t0": 100.0, "t1": 200.0}
+    assert driver.judge(dict(base), ctx) is None
+    assert "foreign CPU" in driver.judge(dict(base, foreign_cores_mean=0.7), ctx)
+    assert driver.judge(dict(base, foreign_containers=1), ctx) == "foreign container"
+    assert driver.judge(dict(base, settings_ok=False), ctx) == "settings differ"
+    assert driver.judge(dict(base, outcome="error"), ctx) == "errored"
+    assert driver.judge(dict(base, invalid_reason="no row"), ctx) == "no row"
+    assert "less than 90 percent" in driver.judge(dict(base), ctx, [{"t0": 90.0, "t1": 150.0}])
+    assert driver.judge(dict(base), ctx, [{"t0": 90.0, "t1": 210.0}]) is None
+    assert driver.judge(dict(base, outcome="over cap"), ctx) is None   # a run at the cap is a result
+
+
+# ---------------------------------------------------------------- analysis
+
+def _row(cell, mode, value, role="data", **kw):
+    r = {"backend": "sqlite", "lane": "tables_olap", "scale": "tpch_sf1", "workload": cell, "durability_class": "-", "mode": mode, "role": role,
+         "valid": True, "outcome": "answered", "metrics": {"median_ms": value}}
+    r.update(kw)
+    return r
+
+
+def _study(shift, drift=1.0, cells_n=12):
+    rng = random.Random(9)
+    rows = []
+    for i in range(cells_n):
+        w = f"q{i:02d}"
+        base = 50.0 * (1 + i)
+        for _ in range(5):
+            rows.append(_row(w, "solo", base * math.exp(rng.gauss(0, 0.004))))
+        for _ in range(5):
+            rows.append(_row(w, "parallel", base * shift * math.exp(rng.gauss(0, 0.004)), slot="A"))
+        rows.append(_row(w, "anchor", base))
+        for when in ("start", "end"):
+            rows.append(_row(w, "drift", base * drift, when=when))
+    return rows
+
+
+def test_equal_runs_pass_and_slow_parallel_runs_fail_with_a_clean_control():
+    v = analyze.verdicts(_study(1.0))
+    assert v["aa_clean"] and {c["verdict"] for c in v["cells"].values()} == {"PASS"}
+    v = analyze.verdicts(_study(1.4))
+    assert {c["verdict"] for c in v["cells"].values()} == {"FAIL"} and v["cells"]["sqlite/tables_olap/tpch_sf1/q00@-"]["ratio"] == pytest.approx(1.4, rel=0.05)
+
+
+def test_an_unclean_control_marks_every_verdict():
+    v = analyze.verdicts(_study(1.0, drift=1.3))
+    assert not v["aa_clean"] and all(c["aa_unclean"] for c in v["cells"].values())
+    assert "aa unclean" in analyze.table(v)
+
+
+def test_invalid_and_filler_runs_are_not_read():
+    rows = _study(1.0)
+    rows.append(_row("q00", "parallel", 9999.0, valid=False))
+    rows.append(_row("q00", "parallel", 9999.0, role="filler"))
+    rows.append(_row("q00", "solo", 9999.0, outcome="error", metrics={}))
+    v = analyze.verdicts(rows)
+    assert v["cells"]["sqlite/tables_olap/tpch_sf1/q00@-"]["verdict"] == "PASS"
+
+
+# ---------------------------------------------------------------- SQLite end to end (tiny data, no docker)
+
+def _tiny_data(root):
+    os.makedirs(root, exist_ok=True)
+    gen = {
+        "region": [(0, "AFRICA", "c")], "nation": [(0, "ALGERIA", 0, "c")],
+        "supplier": [(1, "S1", "a", 0, "p", "10.00", "c")],
+        "customer": [(c, f"C{c}", "a", 0, "p", "100.00", "BUILDING", "c") for c in range(1, 6)],
+        "part": [(1, "n", "m", "b", "t", 1, "c", "1.00", "c")],
+        "partsupp": [(1, 1, 5, "1.00", "c")],
+        "orders": [(o, (o % 5) + 1, "O", "10.00", "1996-01-01", "1-URGENT", "k", 0, "c") for o in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)],
+        "lineitem": [(o, 1, 1, 1, "1.00", "10.00", "0.05", "0.01", "N", "O", "1996-01-02", "1996-01-03", "1996-01-04", "x", "AIR", "c") for o in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)],
+    }
+    for t, rows in gen.items():
+        with open(os.path.join(root, f"{t}.tbl"), "w") as fh:
+            for r in rows:
+                fh.write("|".join(str(x) for x in r) + "|\n")
+
+
+def _ws():
+    ordr = lambda k: [str(k), "1", "O", "10.00", "1997-01-01", "1-URGENT", "k", "0", "c"]
+    line = lambda k, n=1: [str(k), "1", "1", str(n), "1.00", "10.00", "0.05", "0.01", "N", "O", "1997-01-02", "1997-01-03", "1997-01-04", "x", "AIR", "c"]
+    return {"point_read": ([1], [2, 3, 4]), "update": ([1], [2, 3]), "rmw_txn": ([5], [6, 7]), "insert": ([ordr(100)], [ordr(101), ordr(102)]),
+            "delete": ([8], [9, 10]), "rf1": [(ordr(200), [line(200), line(200, 2)]), (ordr(201), [line(201)])], "rf2": [1, 2]}
+
+
+@pytest.fixture()
+def sqlite_engine(tmp_path):
+    _tiny_data(str(tmp_path / "d"))
+    eng = engines.SQLiteEngine(durability="relaxed")
+    info = eng.load(str(tmp_path / "d"), str(tmp_path / "store"))
+    assert info["rows"]["lineitem"] == 10 and info["rows"]["customer"] == 5
+    return eng, str(tmp_path / "store"), str(tmp_path / "run")
+
+
+@pytest.mark.parametrize("workload", ["point_read", "insert", "update", "delete", "rmw_txn", "rf1", "rf2"])
+def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload):
+    eng, store, run = sqlite_engine
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": workload, "durability_class": "relaxed"}
+    eng.open(store, run, cells.is_write(cell))
+    row = cells.run_oltp(eng, cell, _ws(), dict(cell))
+    eng.close()
+    assert row["answer_ok"] is True, row
+    assert row["metrics"]
+    if workload not in ("rf1", "rf2"):
+        assert row["ops_per_s"] > 0 and row["ops"] == len(_ws()[workload][1])
+
+
+def test_a_wrong_state_is_reported_wrong(sqlite_engine):
+    eng, store, run = sqlite_engine
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "relaxed"}
+    eng.open(store, run, True)
+    real = eng.exec
+    eng.exec = lambda sql, params=(): None if sql.startswith("UPDATE customer") else real(sql, params)   # a write that does nothing
+    row = cells.run_oltp(eng, cell, _ws(), dict(cell))
+    eng.close()
+    assert row["answer_ok"] is False
+
+
+def test_read_runs_leave_the_store_untouched_and_write_runs_work_on_a_copy(sqlite_engine, tmp_path):
+    eng, store, run = sqlite_engine
+    before = core.sha256_file(os.path.join(store, "tpch.sqlite"))
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "delete", "durability_class": "strict"}
+    eng2 = engines.SQLiteEngine(durability="strict")
+    eng2.open(store, run, True)
+    assert eng2.settings()["synchronous"] == "FULL" and eng2.settings_ok()[0]
+    cells.run_oltp(eng2, cell, _ws(), dict(cell))
+    eng2.close()
+    assert core.sha256_file(os.path.join(store, "tpch.sqlite")) == before
+
+
+def test_execute_writes_one_row_with_the_covariates(sqlite_engine):
+    eng, store, run = sqlite_engine
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLAP, "scale": "t", "workload": "q06", "durability_class": "-"}
+    queries = {6: {"stmts": ["select sum(l_extendedprice * l_discount) as revenue from lineitem where l_shipdate >= date '1994-01-01' and l_discount between .06 - 0.01 and .06 + 0.01"], "limit": None}}
+    forms = {"q06": {"form": "interval-precision+fold-date-arith+fold-literal-arith", "outcome": "rewrite"}}
+    got = []
+    cells.execute(cell, eng, store, run, forms, queries, {}, None, None, "0", lambda row, hard: got.append(row))
+    row = got[0]
+    assert row["outcome"] == "rewrite" or row["outcome"] == "wrong"   # no reference at all here: answer_ok is None
+    assert row["engine_version"].startswith("sqlite ") and row["iters"] == core.W_TIMED and row["metrics"]["median_ms"] > 0
+    assert {"wall_s", "cpu_s", "maxrss_mib", "foreign_cores_mean", "claim_cpus", "harness", "cold_ms"} <= set(row)
+
+
+def test_a_form_that_errors_is_a_result_with_its_error_text(sqlite_engine):
+    eng, store, run = sqlite_engine
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLAP, "scale": "t", "workload": "q01", "durability_class": "-"}
+    queries = {1: {"stmts": ["select from from lineitem"], "limit": None}}
+    got = []
+    cells.execute(cell, eng, store, run, {"q01": {"form": "suite", "outcome": "answered"}}, queries, {}, None, None, "0", lambda row, hard: got.append(row))
+    assert got[0]["outcome"] == "cannot express" and "syntax" in got[0]["error"].lower() and got[0]["metrics"] == {}
+
+
+def test_a_cell_without_a_form_is_a_row_with_what_was_tried(sqlite_engine):
+    eng, store, run = sqlite_engine
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLAP, "scale": "t", "workload": "q02", "durability_class": "-"}
+    got = []
+    forms = {"q02": {"outcome": "cannot express", "error": "no JOIN", "tried": [{"form": "suite", "status": "error"}]}}
+    cells.execute(cell, eng, store, run, forms, {}, {}, None, None, "0", lambda row, hard: got.append(row))
+    assert got[0]["outcome"] == "cannot express" and got[0]["tried"] and got[0]["error"] == "no JOIN"
+
+
+def test_workset_is_seeded_and_shaped(tmp_path):
+    d, u = tmp_path / "data", tmp_path / "updates"
+    d.mkdir(); u.mkdir()
+    (d / "orders.tbl").write_text("".join(f"{k}|1|O|1.00|1996-01-01|x|y|0|c|\n" for k in range(1, 3001, 2)))
+    (d / "customer.tbl").write_text("".join(f"{k}|n|a|0|p|1.00|b|c|\n" for k in range(1, 1501)))
+    for n in (1, 2):
+        (u / f"orders.tbl.u{n}").write_text("".join(f"{100000 + n * 10 + k}|1|O|1.00|1997-01-01|x|y|0|c|\n" for k in range(30)))
+        (u / f"lineitem.tbl.u{n}").write_text("".join(f"{100000 + n * 10 + k}|1|1|1|1.00|1.00|0.05|0.01|N|O|1997-01-01|1997-01-01|1997-01-01|x|AIR|c|\n" for k in range(30)))
+        (u / f"delete.{n}").write_text("".join(f"{k}|\n" for k in range(1, 41, 2)))
+    a, b = tpch.workset(str(d), str(u)), tpch.workset(str(d), str(u))
+    assert a == b
+    for k in ("point_read", "update", "rmw_txn", "insert", "delete"):
+        warm, timed = a[k]
+        assert warm and timed and not set(map(str, warm)) & set(map(str, timed))
+    assert len(a["point_read"][1]) == 1000 and len(a["point_read"][0]) == 100
+    assert len(a["rf1"]) == 30 and a["rf1"][0][1] and len(a["rf2"]) == 20
+
+
+# ---------------------------------------------------------------- the guide's commands parse
+
+def _cli():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tl_cli", os.path.join(TL, "cli.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_every_command_of_the_guide_section_parses_with_the_real_parser():
+    import shlex
+    guide = open(os.path.join(HERE, "..", "docs", "reproduce.md"), encoding="utf-8").read()
+    sec = guide.split("### tablelanes: the table lanes")[1].split("\n### ")[0]
+    study = re.search(r'^STUDY="([^"]+)"', sec, re.M).group(1)
+    cmds = [ln for ln in sec.splitlines() if "$TL " in ln]
+    assert len(cmds) >= 6
+    cli = _cli()
+    seen = set()
+    for ln in cmds:
+        for part in re.findall(r"\$TL (.+?)(?:;|\s+#|$)", ln):
+            text = part.replace("$ARGS", "--data-root /d --work /w").replace("$STUDY", study).replace("$b", "sqlite")
+            a = cli.parser().parse_args(shlex.split(text))
+            seen.add(a.cmd)
+    assert {"check-data", "prepare", "load", "qualify", "solo", "plan", "parallel", "analyze"} <= seen
+    assert "smoke.sh" in sec and os.path.isfile(os.path.join(TL, "smoke.sh"))
+
+
+def test_smoke_script_parses_and_stays_on_the_cpus_it_is_given():
+    import subprocess
+    path = os.path.join(TL, "smoke.sh")
+    assert subprocess.run(["bash", "-n", path]).returncode == 0
+    text = open(path).read()
+    assert "taskset -c \"$CPUS\"" in text and "nice -n 19" in text and "--allow-foreign" in text

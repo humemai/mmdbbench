@@ -20,3 +20,21 @@ One published measurement is one row. A row says what ran, on what, and how it w
 | `*_censored` / `*_budget_s` | whether a query hit its time budget, and the budget |
 
 Rows are never edited. A correction adds a row; the history keeps both. The one correction made after the fact is the io figures above, which is applied in the frozen copy the tables are built from, never in the recorded rows.
+
+## Table lane rows
+
+The table lanes of the next run (`tables_olap`, `tables_oltp`; `experiments/tablelanes`) write the fields above and these. One row is one run, and rows are never edited.
+
+| field | meaning |
+|---|---|
+| `lane`, `scale`, `workload` | `tables_olap` or `tables_oltp`; the dataset and scale (`tpch_sf1`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `rmw_txn`, `rf1`, `rf2`) |
+| `outcome` | `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`; for a cell that did not run, `error` holds the engine's error and `tried` the forms that were tried |
+| `form` | `suite` (the text of the suite), or the rewrite rules applied, joined by `+` |
+| `mode` | `solo`, `parallel`, `anchor`, `drift` or `static` (a cell with no timed run) |
+| `role`, `slot`, `round`, `neighbour`, `neighbour_class`, `cell_class` | parallel runs: data or filler, the slot (`A` or `B`), the round of the Latin square, the cell beside it and the classes of both |
+| `valid`, `invalid_reason` | whether the run is read; the reason it is not (no row, foreign CPU, foreign container, settings differ, neighbour present less than 90 percent) |
+| `metrics`, `median_ms`, `p95_ms`, `ops_per_s`, `total_s`, `cold_ms` | the decision metrics of the run and the other figures it prints |
+| `answer_ok`, `answer_digest`, `answer_note`, `reference` | the answer check against the kit's file (`kit`) or the DuckDB result (`duckdb`, smoke scales), taken from the timed run's own rows |
+| `settings`, `settings_ok` | the settings read back from the running engine and whether they equal the registered ones |
+| `wall_s`, `cpu_s`, `maxrss_mib`, `io_blocks`, `server_*` | covariates: time, CPU seconds, peak memory and bytes moved of the client process and of a server container |
+| `foreign_cores_mean`, `temp_start_c`, `temp_max_c`, `throttle_ms`, `foreign_containers` | covariates of the host during the run |

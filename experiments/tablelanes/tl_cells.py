@@ -1,0 +1,344 @@
+"""Cells and the executor of one run (one fresh process: the child of the drivers).
+
+A cell is (backend, lane, scale, workload, durability class). `execute` opens the engine on a stored load, runs the cell as PREREG sections 5 and
+6 say, checks the answer from the timed execution's own rows and returns one row of the results schema. It never retries and never edits.
+"""
+import glob
+import json
+import os
+import resource
+import statistics
+import sys
+import threading
+import time
+
+import tl_core as core
+import tl_tpch as tpch
+
+LANE_OLAP, LANE_OLTP = "tables_olap", "tables_oltp"
+OLAP = [f"q{n:02d}" for n in range(1, 23)]
+OLTP_READ = ["point_read"]
+OLTP_WRITE = ["insert", "update", "delete", "rmw_txn", "rf1", "rf2"]
+
+
+def cell_list(backends, scale, durabilities=("relaxed", "strict")):
+    """Every cell of the study for the given engines. Reads and analytics have no durability class (`-`); writes run at both."""
+    cells = []
+    for b in backends:
+        for w in OLAP:
+            cells.append({"backend": b, "lane": LANE_OLAP, "scale": scale, "workload": w, "durability_class": "-"})
+        for w in OLTP_READ:
+            cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"})
+        for w in OLTP_WRITE:
+            for d in durabilities:
+                cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": d})
+    return cells
+
+
+def is_write(cell):
+    """A cell works on its own copy of the store when it writes, and Q15 does: it creates and drops a view."""
+    return (cell["lane"] == LANE_OLTP and cell["workload"] in OLTP_WRITE) or (cell["lane"] == LANE_OLAP and cell["workload"] == "q15")
+
+
+def family(cell):
+    return f"{cell['lane']}/{cell['backend']}"
+
+
+# ---------------------------------------------------------------- host covariates (best effort, never fatal)
+
+def _cpu_busy(ids=None):
+    """{cpu: busy jiffies} from /proc/stat."""
+    out = {}
+    try:
+        for ln in open("/proc/stat"):
+            if ln.startswith("cpu") and ln[3].isdigit():
+                f = ln.split()
+                v = [int(x) for x in f[1:9]]
+                out[int(f[0][3:])] = sum(v) - v[3] - v[4]
+    except OSError:
+        pass
+    return out
+
+
+def parse_cpus(spec):
+    out = set()
+    for part in str(spec).split(","):
+        a, _, b = part.partition("-")
+        out.update(range(int(a), int(b or a) + 1))
+    return out
+
+
+def package_temp_c():
+    try:
+        for d in glob.glob("/sys/class/hwmon/hwmon*"):
+            if open(d + "/name").read().strip() == "coretemp":
+                for lab in glob.glob(d + "/temp*_label"):
+                    if "Package" in open(lab).read():
+                        return int(open(lab.replace("_label", "_input")).read()) / 1000.0
+    except OSError:
+        pass
+    return None
+
+
+def throttle_ms():
+    try:
+        return int(open("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms").read())
+    except (OSError, ValueError):
+        return None
+
+
+class Cov:
+    """Foreign CPU outside the claim, temperature and throttle, sampled while a run lasts."""
+
+    def __init__(self, claim_cpus):
+        self.claim = parse_cpus(claim_cpus)
+        self.stop = threading.Event()
+        self.foreign = []
+        self.temps = []
+
+    def start(self):
+        self.t0, self.temp0, self.thr0 = time.time(), package_temp_c(), throttle_ms()
+        self.prev, self.prev_t = _cpu_busy(), time.time()
+        self.th = threading.Thread(target=self._loop, daemon=True)
+        self.th.start()
+
+    def _loop(self):
+        hz = os.sysconf("SC_CLK_TCK")
+        while not self.stop.wait(1.0):
+            cur, now = _cpu_busy(), time.time()
+            dt = max(now - self.prev_t, 1e-6)
+            self.foreign.append(sum(cur.get(c, 0) - self.prev.get(c, 0) for c in cur if c not in self.claim) / hz / dt)
+            self.prev, self.prev_t = cur, now
+            t = package_temp_c()
+            if t is not None:
+                self.temps.append(t)
+
+    def end(self):
+        self.stop.set()
+        self.th.join(2)
+        thr1, temp1 = throttle_ms(), package_temp_c()
+        return {"foreign_cores_mean": statistics.mean(self.foreign) if self.foreign else None,
+                "foreign_cores_max": max(self.foreign) if self.foreign else None,
+                "temp_start_c": self.temp0, "temp_end_c": temp1, "temp_max_c": max(self.temps) if self.temps else temp1,
+                "throttle_ms": None if thr1 is None or self.thr0 is None else thr1 - self.thr0}
+
+
+# ---------------------------------------------------------------- OLAP
+
+def reference(n, answers_dir, ref_dir):
+    p = os.path.join(answers_dir or "", f"q{n}.out")
+    if answers_dir and os.path.exists(p):
+        return tpch.parse_answer_file(open(p, encoding="utf-8").read()), "kit"
+    p = os.path.join(ref_dir or "", f"q{n}.json")
+    if ref_dir and os.path.exists(p):
+        return json.load(open(p)), "duckdb"
+    return None, None
+
+
+def check_answer(rows, ref):
+    if ref is None:
+        return None, "no reference"
+    return core.rows_equal([list(r) for r in rows], ref)
+
+
+class Watchdog:
+    """Writes the over-cap row and ends the process when one execution passes the cap (an engine cannot be asked to stop)."""
+
+    def __init__(self, seconds, on_fire):
+        self.t = threading.Timer(seconds, on_fire)
+        self.t.daemon = True
+
+    def __enter__(self):
+        self.t.start()
+
+    def __exit__(self, *a):
+        self.t.cancel()
+
+
+def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIMED, on_cap=None):
+    n = int(cell["workload"][1:])
+    stmts = tpch.apply_form(queries[n]["stmts"], form)
+    def one():
+        with Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            t0 = time.perf_counter()
+            rows = eng.script(stmts)
+            dt = time.perf_counter() - t0
+        return rows, dt
+    cold_rows, cold = one()
+    row["cold_ms"] = cold * 1000
+    ok, note = check_answer(cold_rows, ref)
+    times, digest = [], core.digest_rows(cold_rows)
+    reps = 1 if cold > core.COLD_REDUCE_S else w
+    last = cold_rows
+    for _ in range(reps):
+        rows, dt = one()
+        times.append(dt * 1000)
+        last = rows
+    ok2, note2 = check_answer(last, ref)
+    row.update({"iters": len(times), "w_reduced": reps != w, "answer_digest": core.digest_rows(last), "answer_rows": len(last),
+                "answer_ok": ok2, "answer_note": note2, "answer_cold_ok": ok, "digest_stable": core.digest_rows(last) == digest,
+                "metrics": {"median_ms": statistics.median(times)}, "median_ms": statistics.median(times),
+                "min_ms": min(times), "max_ms": max(times)})
+    return row
+
+
+# ---------------------------------------------------------------- OLTP
+
+def state(eng):
+    o = eng.fetch("SELECT count(*), sum(o_orderkey), sum(o_totalprice) FROM orders")[0]
+    c = eng.fetch("SELECT sum(c_acctbal) FROM customer")[0]
+    l = eng.fetch("SELECT count(*) FROM lineitem")[0]
+    return {"orders": float(o[0]), "okey_sum": float(o[1] or 0), "ototal": float(o[2] or 0), "cacct": float(c[0] or 0), "lineitem": float(l[0])}
+
+
+def _close(a, b, tol=0.01):
+    return abs(a - b) <= tol
+
+
+def _in_list(keys):
+    return ", ".join(str(int(k)) for k in keys)
+
+
+def run_oltp(eng, cell, ws, row):
+    w = cell["workload"]
+    ph = eng.ph
+    before = state(eng)
+    lat = []
+    ok, note = True, ""
+    keys_all = []
+    if w in ("rf1", "rf2"):
+        sets = ws.get(w)
+        if not sets:
+            raise SystemExit(f"no update set for {w} in this data")
+        t0 = time.perf_counter()
+        if w == "rf1":
+            for o, lines in sets:
+                eng.begin()
+                eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", o))
+                if lines:
+                    eng.many(eng.insert_sql("lineitem"), [eng.adapt_row("lineitem", x) for x in lines])
+                eng.commit()
+        else:
+            for k in sets:
+                eng.begin()
+                eng.exec(f"DELETE FROM lineitem WHERE l_orderkey = {ph}", (k,))
+                eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (k,))
+                eng.commit()
+        total = time.perf_counter() - t0
+        after = state(eng)
+        if w == "rf1":
+            ok = after["orders"] == before["orders"] + len(sets) and after["lineitem"] == before["lineitem"] + sum(len(x[1]) for x in sets)
+        else:
+            left = eng.fetch(f"SELECT count(*) FROM lineitem WHERE l_orderkey IN ({_in_list(sets)})")[0][0]
+            ok = after["orders"] == before["orders"] - len(sets) and left == 0
+        row.update({"ops": len(sets), "total_s": total, "metrics": {"total_s": total}, "answer_ok": ok, "answer_note": note})
+        return row
+    warm, timed = ws[w]
+    def op(x):
+        if w == "point_read":
+            r = eng.fetch(f"SELECT * FROM orders WHERE o_orderkey = {ph}", (x,))
+            return len(r) == 1
+        if w == "insert":
+            eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", x))
+        elif w == "update":
+            eng.exec(f"UPDATE customer SET c_acctbal = c_acctbal + 1 WHERE c_custkey = {ph}", (x,))
+        elif w == "delete":
+            eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (x,))
+        elif w == "rmw_txn":
+            eng.begin()
+            r = eng.fetch(f"SELECT o_custkey FROM orders WHERE o_orderkey = {ph}", (x,))
+            eng.exec(f"UPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = {ph}", (x,))
+            eng.exec(f"UPDATE customer SET c_acctbal = c_acctbal - 1 WHERE c_custkey = {ph}", (int(r[0][0]),))
+            eng.commit()
+        return True
+    all_ok = True
+    for x in warm:
+        all_ok &= bool(op(x))
+    t_all = time.perf_counter()
+    for x in timed:
+        t0 = time.perf_counter()
+        all_ok &= bool(op(x))
+        lat.append((time.perf_counter() - t0) * 1000)
+    wall = time.perf_counter() - t_all
+    after = state(eng)
+    n = len(warm) + len(timed)
+    key = lambda x: int(x[0]) if isinstance(x, (tuple, list)) else int(x)
+    if w == "point_read":
+        ok = all_ok
+    elif w == "insert":
+        ok = after["orders"] == before["orders"] + n and after["okey_sum"] == before["okey_sum"] + sum(key(x) for x in warm + timed)
+    elif w == "update":
+        ok = _close(after["cacct"], before["cacct"] + n)
+    elif w == "delete":
+        left = eng.fetch(f"SELECT count(*) FROM orders WHERE o_orderkey IN ({_in_list(warm + timed)})")[0][0]
+        ok = after["orders"] == before["orders"] - n and left == 0
+    elif w == "rmw_txn":
+        ok = _close(after["ototal"], before["ototal"] + n) and _close(after["cacct"], before["cacct"] - n)
+    lat.sort()
+    p95 = lat[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else None
+    row.update({"ops": len(timed), "warm_ops": len(warm), "median_ms": statistics.median(lat), "p95_ms": p95, "total_s": wall,
+                "ops_per_s": len(timed) / wall if wall > 0 else None, "answer_ok": bool(ok),
+                "metrics": {"median_ms": statistics.median(lat), "ops_per_s": len(timed) / wall if wall > 0 else None}})
+    return row
+
+
+# ---------------------------------------------------------------- one run
+
+def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir, claim_cpus, emit):
+    """Run one cell once. `emit(row)` receives the finished row (also called by the watchdog with an over-cap row)."""
+    row = dict(cell)
+    row.update({"harness": core.HARNESS, "ts_utc": core.now_utc(), "durability_class": cell["durability_class"], "pid": os.getpid()})
+    cov = Cov(claim_cpus)
+    cov.start()
+    t_start = time.time()
+    state_box = {}
+    def on_cap(now):
+        row.update({"outcome": "over cap", "cap_s": core.CAP_S, "error": f"one execution passed the cap of {core.CAP_S} s; the run was stopped", "valid": True,
+                    "metrics": {}})
+        row.update(state_box)
+        emit(row, hard=True)
+    try:
+        t0 = time.perf_counter()
+        eng.open(store, run_dir, is_write(cell))
+        row["open_s"] = time.perf_counter() - t0
+        row["engine_version"] = eng.version()
+        row["engine_class"] = eng.klass
+        row["settings"] = eng.settings()
+        ok, bad = eng.settings_ok()
+        row["settings_ok"] = ok
+        if not ok:
+            row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
+        elif cell["lane"] == LANE_OLAP:
+            n = int(cell["workload"][1:])
+            f = forms.get(cell["workload"], {})
+            if not f.get("form"):
+                row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            else:
+                ref, src = reference(n, answers_dir, ref_dir)
+                row.update({"form": f["form"], "reference": src})
+                run_olap(eng, cell, f["form"], queries, ref, row, on_cap=on_cap)
+                row["outcome"] = ("answered" if f["form"] == "suite" else "rewrite") if row["answer_ok"] else "wrong"
+        else:
+            row.update(run_oltp(eng, cell, ws, row))
+            row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
+    except SystemExit:
+        raise
+    except Exception as e:   # a failure is a result: the error text goes into the row
+        row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"[:600], "metrics": {}})
+        if eng.is_syntax_error(e):
+            row["outcome"] = "cannot express"
+    try:
+        row.update(eng.run_stats())
+    except Exception:
+        pass
+    try:
+        eng.close()
+    except Exception as e:
+        row["close_error"] = str(e)[:200]
+    ru = resource.getrusage(resource.RUSAGE_SELF)
+    row.update(cov.end())
+    row.update({"wall_s": time.time() - t_start, "cpu_s": ru.ru_utime + ru.ru_stime, "maxrss_mib": ru.ru_maxrss / 1024.0,
+                "io_blocks": ru.ru_inblock + ru.ru_oublock, "claim_cpus": claim_cpus})
+    row.setdefault("valid", True)
+    emit(row, hard=False)
+    return row

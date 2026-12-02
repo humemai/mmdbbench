@@ -1,0 +1,215 @@
+{
+ "dataset": "tpch-sf1",
+ "files": {
+  "answers/q1.out": {
+   "bytes": 735,
+   "sha256": "c18b302bf55f65689cb40e913d6b9012b7f6e3aab6fc39d822d0e2fde76b755f"
+  },
+  "answers/q10.out": {
+   "bytes": 5622,
+   "sha256": "8643429e94f671d209b0c561badd1ceed9a780a6a660c540cfb9c6ebb39d3c6b"
+  },
+  "answers/q11.out": {
+   "bytes": 33759,
+   "sha256": "8dbb2f94a08f2da3a14db285d3758e8e7c80e84fbf6f38ef1a5b3c205b3dacaa"
+  },
+  "answers/q12.out": {
+   "bytes": 171,
+   "sha256": "b7c772212560cb806e07157d6e0fb46fe9ac669751399cdec27419ee4c398cb2"
+  },
+  "answers/q13.out": {
+   "bytes": 1978,
+   "sha256": "4ad5e4b4700e6e01265410454274087bdb22866f0c9771516fdc89bffd405d53"
+  },
+  "answers/q14.out": {
+   "bytes": 48,
+   "sha256": "bd0881a259dbeca75a9301a6c92a1f0a70bfe05ea1cb0338554b7e81fec99df9"
+  },
+  "answers/q15.out": {
+   "bytes": 261,
+   "sha256": "fa9dab76333a44220a16cf8eb29df81f0d410db45cadd18993f13e065a931c5f"
+  },
+  "answers/q16.out": {
+   "bytes": 1483515,
+   "sha256": "7383ca86835260642be24fcdfa837caa4a2125ffbbe6ce5423a018a2d6988414"
+  },
+  "answers/q17.out": {
+   "bytes": 52,
+   "sha256": "0615cacfca30fa9b776f9532b5ef5db59802862c0da515fd18698e9358789d05"
+  },
+  "answers/q18.out": {
+   "bytes": 5724,
+   "sha256": "912d23bce84788cf6469d16b78960e9ac7db7140d84871b64ba2066b2cbe494b"
+  },
+  "answers/q19.out": {
+   "bytes": 53,
+   "sha256": "5d2b2585062e702ab07830266485ddb86c6ff0a0bafe0e696e9ef0f2548caee9"
+  },
+  "answers/q2.out": {
+   "bytes": 26873,
+   "sha256": "385e1827e6cbfaa9a0f216b548318da3cb86366696ab4d04bf5613254d049c8e"
+  },
+  "answers/q20.out": {
+   "bytes": 12529,
+   "sha256": "267dd0be25c4e8b2a2d86e3207121f7628ac3f5393583d70a0a426c085228e37"
+  },
+  "answers/q21.out": {
+   "bytes": 4949,
+   "sha256": "ef3ce2599b5d854bfb8c678d97f68d77ad5fc1e3d9525aa79b89dcd503d5cbaa"
+  },
+  "answers/q22.out": {
+   "bytes": 431,
+   "sha256": "8918bc1e88029593f9c67e63ed5b48e45d19f2e2eef4701f250ea47d7f5a89f4"
+  },
+  "answers/q3.out": {
+   "bytes": 747,
+   "sha256": "8f0deaf7ad64fce98690a4746eb2c3ceff685ef5261c42638dee278a0273636a"
+  },
+  "answers/q4.out": {
+   "bytes": 234,
+   "sha256": "9a6c7dbfde7735463a1754c74494512dbd82040b40c65c5e08cb72731fac5de7"
+  },
+  "answers/q5.out": {
+   "bytes": 258,
+   "sha256": "cece8d81d49afd0119d67ff660544b424bd42fa612c4b1898b8fd15f9c29d3b5"
+  },
+  "answers/q6.out": {
+   "bytes": 55,
+   "sha256": "6cc3339ec5d9cc56fdf065558198d155614be431430db287b5171181dbe8d421"
+  },
+  "answers/q7.out": {
+   "bytes": 455,
+   "sha256": "41479ba396043febb0b2dce30579a81283f37ce8bfbad13773c66b89df789923"
+  },
+  "answers/q8.out": {
+   "bytes": 115,
+   "sha256": "8ee824a1c815afa8c57c649b277f8d388addb6ebceae3525c7add656e0918d6b"
+  },
+  "answers/q9.out": {
+   "bytes": 10414,
+   "sha256": "242826901c545cfc6161cf6e02d5d88a7a430b8d9d31b40bac27dca14c169c5b"
+  },
+  "data/customer.tbl": {
+   "bytes": 24346144,
+   "sha256": "4483680548a965833877c911ed43e795f4d3543c7a3f7d1dba9ccb24ea5989d6"
+  },
+  "data/lineitem.tbl": {
+   "bytes": 759863287,
+   "sha256": "96d555e07a1ae8cf5196387d9edd9427f9af70c56fa5f4b18affee5555ddb184"
+  },
+  "data/nation.tbl": {
+   "bytes": 2224,
+   "sha256": "66f96949939fa8fdf1c4ffed1e5f6c2842fe11a14b51fdc6ed1e17460031e8c5"
+  },
+  "data/orders.tbl": {
+   "bytes": 171952161,
+   "sha256": "8709061d7bbc81932356fdfc664f8d582252747c2d7e204ae6d3cde624586357"
+  },
+  "data/part.tbl": {
+   "bytes": 24135125,
+   "sha256": "f0e4ccdfb5f6d19428ce54f9c84b17037d20f00ac8d2b2272c8d43b18a0b4880"
+  },
+  "data/partsupp.tbl": {
+   "bytes": 118984616,
+   "sha256": "43c37f99918f06d4de6b99b05c0a28d5c46f71d66424cffcc595cb059a499254"
+  },
+  "data/region.tbl": {
+   "bytes": 389,
+   "sha256": "6022658d673924389b54dcb70fa8c3d6da1b0d7afa3c1c017bab62a019df404f"
+  },
+  "data/supplier.tbl": {
+   "bytes": 1409184,
+   "sha256": "9b99cf155974e6db8773970b40746bfccfa64fa078169574165f3e19e2158391"
+  },
+  "queries-validation/q1.sql": {
+   "bytes": 588,
+   "sha256": "a0d210bf64f280b4b9c1dce33d54cdf1596655e18a55b6a934d1d3c328c32365"
+  },
+  "queries-validation/q10.sql": {
+   "bytes": 582,
+   "sha256": "21b6798475f4424a31a0a8cf6bf3bdfd20c8e6dc45fda5736899b423aca4f578"
+  },
+  "queries-validation/q11.sql": {
+   "bytes": 564,
+   "sha256": "bf10ced1209f95cdfe24e145a5395e0d381265542794f76ab2141090085bcf12"
+  },
+  "queries-validation/q12.sql": {
+   "bytes": 650,
+   "sha256": "1ed5405636e6039fe87fc07d9cbe72cd8f56a370b325f19363d1a4ee77d1b714"
+  },
+  "queries-validation/q13.sql": {
+   "bytes": 403,
+   "sha256": "f6c646ed315cb3cad0452c7888833979070e01baf33c2791f54d2077b4d0689f"
+  },
+  "queries-validation/q14.sql": {
+   "bytes": 385,
+   "sha256": "eea70b6c2434e0c877190c1c6cee2dce4343932a35fd7f4926c4a9dd3fa9b046"
+  },
+  "queries-validation/q15.sql": {
+   "bytes": 584,
+   "sha256": "d9898e3e36ffd65e316bbfd3f34c4ff5eaeeb48b539117800c1827a33fcaf8fa"
+  },
+  "queries-validation/q16.sql": {
+   "bytes": 541,
+   "sha256": "f95ceb6312b6a90ca9b4674b8fd3072ae935a98e506743315517a16f9528d858"
+  },
+  "queries-validation/q17.sql": {
+   "bytes": 337,
+   "sha256": "60f76f12b67434c8b3d184a4e7c87a562c53ed48834f16e7cc2e341e6f59bcbd"
+  },
+  "queries-validation/q18.sql": {
+   "bytes": 506,
+   "sha256": "7aaa89359e5efdf506f2bdb54766352311a2f784ba9ec2c5656607a4bdd3cbe7"
+  },
+  "queries-validation/q19.sql": {
+   "bytes": 1031,
+   "sha256": "3b0d244d433d154afeae01d08685f957b869a63506b453488119cd7bdf35e184"
+  },
+  "queries-validation/q2.sql": {
+   "bytes": 749,
+   "sha256": "d927ea947b9b39a9d0b9e76fb7072a64f2b92c7d8ace3dd8631843f501d4f911"
+  },
+  "queries-validation/q20.sql": {
+   "bytes": 656,
+   "sha256": "e7681e2c6c48bfdc51101bf2d2f470939cdfb861cfab6a2fa25f0ffd9a4b3ba3"
+  },
+  "queries-validation/q21.sql": {
+   "bytes": 724,
+   "sha256": "0867c486c240aa1757d92ea27bf21fdc7b3570b915a85b97dec8f650c1521afc"
+  },
+  "queries-validation/q22.sql": {
+   "bytes": 716,
+   "sha256": "cbb5b27896e3a0c527e3e78bead0e7a998867a217d248dbc4f6a13f19e422eda"
+  },
+  "queries-validation/q3.sql": {
+   "bytes": 467,
+   "sha256": "0666240ae11cbeb863a48a637ab9c9833b665c68a2b0085eabba85b18c44f890"
+  },
+  "queries-validation/q4.sql": {
+   "bytes": 411,
+   "sha256": "b12977dc4a4b8361293d5717d75f83075131a00dc9634f7f6681f30653139c36"
+  },
+  "queries-validation/q5.sql": {
+   "bytes": 546,
+   "sha256": "a54986e3bc25da379a40a5c973bc71266f1e92c9c71dcc2d7c3d9cdeda936b96"
+  },
+  "queries-validation/q6.sql": {
+   "bytes": 299,
+   "sha256": "28eef323f0924ebdf7e3f21882925912c89b2c1bda0475b4cf6d9925268fad6d"
+  },
+  "queries-validation/q7.sql": {
+   "bytes": 873,
+   "sha256": "0608146496883ca794e8aaca1d3ddf15e00ce425d8ebbf2f903d51fbba7ab4bc"
+  },
+  "queries-validation/q8.sql": {
+   "bytes": 852,
+   "sha256": "02d0ab188229ec62a5035d1d855abffc63afe23af82a916aa84a76105bd8d6ba"
+  },
+  "queries-validation/q9.sql": {
+   "bytes": 661,
+   "sha256": "d174f31c7dd4c6e60fe653af82c8f6144412c4493f74e06a02cb7b9da2668852"
+  }
+ },
+ "generator": "TPC-H tools 3.0.1 dbgen/qgen, unmodified",
+ "kit_zip_sha256": "97ccb34cd122d78c2e06e2419e50957f934256868b37c02d0b88aefd9d13a84a"
+}

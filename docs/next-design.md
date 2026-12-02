@@ -1,7 +1,7 @@
 # The next MMDBBench: design
 
 !!! note "Status"
-    Design document for the next run of MMDBBench ([#118](https://github.com/humemai/mmdbbench/issues/118), page and run names in [#254](https://github.com/humemai/mmdbbench/issues/254), fairness in [#239](https://github.com/humemai/mmdbbench/issues/239)), written on 2026-12-02. It contains no code and promises no dates. Nothing in it has been measured: the figures about datasets are sizes and counts read from their sources, and every statement we could not check is marked *to verify before the run* and collected in [section 8.3](#83-to-verify-before-the-run). It does not change the 26.12 run, the `2026-11` instrument, or the results page. The rules of the [pre-registration draft](preregistration-draft.md) stay the detail layer; where the two disagree, this page is the design and the draft is edited before the rules freeze.
+    Design document for the next run of MMDBBench ([#118](https://github.com/humemai/mmdbbench/issues/118), page and run names in [#254](https://github.com/humemai/mmdbbench/issues/254), fairness in [#239](https://github.com/humemai/mmdbbench/issues/239)), written on 2026-12-02. It contains no code and promises no dates. Nothing in it has been timed: the figures about datasets are sizes and counts read from their sources, the document statements of four engines were run for correctness only ([section 6.3](#63-document-lanes-matrix)), and every statement we could not check is marked *to verify before the run* and collected in [section 8.3](#83-to-verify-before-the-run). It does not change the 26.12 run, the `2026-11` instrument, or the results page. The rules of the [pre-registration draft](preregistration-draft.md) stay the detail layer; where the two disagree, this page is the design and the draft is edited before the rules freeze.
 
 ## In short
 
@@ -39,7 +39,7 @@ There are seven lanes, each its own section of the page, and they are never rank
 |---|---|---|---|
 | Table OLTP | point lookups, inserts, updates, small transactions, concurrent clients; latency and throughput | TPC-H tables SF1 / SF10 and TPC-C; OpenAlex flattened to tables | TPC-C, TPC-H refresh functions, logical queries over the OpenAlex tables |
 | Table OLAP | scans, aggregates and joins of one to three tables; time to answer | TPC-H SF1 / SF10; OpenAlex flattened to tables | TPC-H Q1 to Q22 whole, logical queries over the OpenAlex tables |
-| Document OLTP | read by key, insert, partial update of a nested value, upsert, delete; latency and throughput | OpenAlex works, seeded subset, about 500k / about 2M | D01 to D03 and D08 to D11 |
+| Document OLTP | read by key, insert, partial update of a nested value, upsert, delete; latency and throughput | OpenAlex works, seeded subset, about 1M / up to about 4M (3M if records average about 12 KB) | D01 to D03 and D08 to D11 |
 | Document OLAP | filtered scans, range, nested and array filters, group and aggregate; time to answer | the same OpenAlex subset | D04 to D07, D12 and D13 |
 | Graph | multi-hop and pattern queries | LDBC SNB and LSQB at SF1 / SF10 | LDBC SNB Interactive v2 and BI, LSQB, whole |
 | Vector | nearest-neighbour search, with and without filters | Caselaw (1,536 dimensions) and Cohere Wikipedia (768), 1M / full | logical vector queries and the shared manifest of [tiervec#338](https://github.com/humemai/tiervec/issues/338) |
@@ -61,7 +61,7 @@ The table lanes and the document lanes run the same canonical OpenAlex data, pro
 
 ### 3.0 What every lane shares
 
-**Sizes follow bytes, not rows.** Rows differ between lanes by orders of magnitude, so small and large are set by the raw size of the data. Small is about 1 to 6 GB and large is about 10 to 30 GB, so that data and indexes of every engine fit in 64 GB. TPC-H SF1 and SF10 and LDBC SF1 and SF10 are about 1 GB and 10 GB. The document lane is sized to match, about 500k works (3 to 6 GB) and about 2M works (12 to 24 GB), not the 1M and 4M rows of a first proposal. The vector lane is the exception on purpose: 1,536 dimensions at 9.5 million vectors is about 58 GB, because that lane tests memory limits. The sizes freeze after one measurement of real record sizes.
+**Sizes are bounded by memory, not set to equal bytes across lanes.** Small is a size every engine handles easily, and large is the largest count whose data and indexes fit in 64 GB for every engine. TPC-H SF1 and SF10 and LDBC SF1 and SF10 are about 1 GB and 10 GB. The document lane is bigger in bytes, because OpenAlex works are fat: 1M works is about 6 to 12 GB and 4M works about 24 to 48 GB. The datasets are used as they are, with no field dropped. The vector lane is the exception on purpose: 1,536 dimensions at 9.5 million vectors is about 58 GB, because that lane tests memory limits. The sizes freeze after one measurement of real record sizes and of the index overhead per engine.
 
 **Evidence tiers.** How often a query occurs in real workloads is known well for some models and not at all for others. Each lane's query table says which kind of evidence stands behind each row, and a row is never presented as a measured share unless it is tier A.
 
@@ -84,6 +84,21 @@ A rank is only defensible inside a tier, so we rank per lane by the best tier av
 
 Non-commercial data is credited and downloaded from the source, never re-hosted (decided 2026-11-30). The datasets below were chosen so that most of them do not need that exception.
 
+**Published files exactly, our own derivation only where none exists.** Where a benchmark publishes a standard file (data, queries, parameters, answers), we use it exactly as published. We derive our own data only where no such file exists, and every deviation is named in this table and on the page.
+
+| Dataset | What we do to it | Why, and the check |
+|---|---|---|
+| OpenAlex works (document lanes) | a seeded subset by `SHA-256(seed + id)` rank; records kept as published | new data: no published benchmark file exists to compare with. The id list and file hashes are published |
+| OpenAlex flattened to tables (table lanes) | a deterministic mapping from the same subset, by our own flattener | no published flat form exists. A load-time equivalence check ties it to the JSON and fails the build on a mismatch ([3.1](#31-table-oltp)) |
+| TPC-H | the official `dbgen`, unmodified, at a pinned version | the specification's own generator; no deviation |
+| Caselaw vectors, 1,536 dimensions | our own seeded permutation, nested prefixes | no published subset exists. The attributes of the source (date, court) are used as they are |
+| Cohere Wikipedia vectors, 768 dimensions | the published Big-ANN Cohere Wikipedia prefix, if its licence, row order and ground truth check out (*to verify before the run*) | published files exactly where they exist. Only if the check fails do we fall back to our own seeded permutation, named as such |
+| Null handling in the equality rule | absent and `null` are equal in every compared answer ([3.3](#33-document-oltp)) | a rule of comparison, not a change to the data: engines differ in what they store and return, and CrateDB returns explicit nulls |
+| Filter attributes at 768 dimensions | synthetic attributes, labelled synthetic | the Cohere files carry no attributes. Caselaw's real attributes are never replaced |
+| SIFT1M and the Deep 10M file | exactly as published, with the published queries and ground truth | for comparison with ann-benchmarks and Big-ANN; no deviation |
+
+**Before a result is published.** For every engine in the benchmark, not only ArcadeDB, a gap (`cannot`, `partial`), a failed statement or an unfavourable figure is shared with that engine's maintainers before the page shows it: the exact statement, the error, the engine version and the harness, sent through their own issue tracker, discussion forum or contact. They may correct a statement or confirm it. Their answer is noted on the page, and a statement that the maintainers show to be a wrong spelling is fixed before publication. All engines get the same tuning rules and the same treatment, which is the fairness rule of [#239](https://github.com/humemai/mmdbbench/issues/239).
+
 **Outcomes.** Each (engine, query) pair ends in one of: answered, rewrite (a different form that returns the same answer, named in the cell), cannot express (the engine's documented language has no form; the cell shows what was tried and links the documentation of the pinned version), error, wrong, over cap, not run. Cells for an engine that lacks a feature are `n/e` with what was tried, never a missing row. Coverage is printed per lane and per deployment class and never summed across lanes. In the document study below, "works", "partial" and "cannot" map to answered, rewrite and cannot express.
 
 **What "cannot run" means** differs by lane only in the reason: no join form in the language or no multi-statement transaction (table OLAP and OLTP), no way to update inside a nested value or to index a nested path (document OLTP and OLAP), a query that nobody finishes within the cap (graph, shown as `>cap`), a recall target that is not reached (vector, printed with the best recall), and no store-level call for an operation (memory). The lane sections say which applies.
@@ -96,7 +111,7 @@ Non-commercial data is credited and downloaded from the source, never re-hosted 
 |---|---|---|
 | Source | specification and tools from the TPC; the data is generated, never downloaded | one seeded subset of the OpenAlex works snapshot (the same subset as the document lanes, [3.3](#33-document-oltp)) |
 | Licence | the TPC EULA allows research use if results are "clearly identified as not being comparable to TPC Benchmark Results"; every TPC-H table says so | CC0 1.0 |
-| Small / large | SF1 (8,661,245 rows across the eight tables, from Table 3 of the specification) / SF10 (about 86.6 million rows, about 10 GB, *to verify before the run*) | about 500k works / about 2M works |
+| Small / large | SF1 (8,661,245 rows across the eight tables, from Table 3 of the specification) / SF10 (about 86.6 million rows, about 10 GB, *to verify before the run*) | about 1M works / up to about 4M works (3M if records average about 12 KB) |
 | Seed and checksums | the official TPC `dbgen` at a pinned version, with its command line; SHA-256 of the output files and order-independent row hashes per table | the same ranked subset as the document lanes; SHA-256 of every output file |
 | Tables | the eight TPC-H tables | `works`, `work_authorships`, `work_topics`, `work_locations`, and the derived `institutions` and `topics` (a proposal) |
 
@@ -147,9 +162,9 @@ Evidence: tier A (measured production mix, relational analytics) for rows 1, 2 a
 | Item | Rule |
 |---|---|
 | Sample | one streaming pass over the snapshot that keeps the works with the lowest `SHA-256(seed + id)` ranks, so the sample is uniform over works and the sizes are nested prefixes. The source files are not kept. |
-| Small / large | about 500k works / about 2M works, which is about 3 to 6 GB and 12 to 24 GB of raw JSON if a work averages 6 to 12 KB, so that data and indexes stay in memory on 64 GB. The counts are fixed after one measurement of record size on the real subset, before any engine sees the data. |
+| Small / large | about 1M works / up to about 4M works (3M if records average about 12 KB), which is about 6 to 12 GB and 24 to 48 GB of raw JSON if a work averages 6 to 12 KB, so that data and indexes stay in memory on 64 GB. The counts are fixed after one measurement of record size and of index overhead per engine on the real subset, before any engine sees the data. |
 | Checksums | SHA-256 of `manifest.json` and of every subset file, plus the published id list with its checksum |
-| Records | kept as published: no field is dropped. The one change is that keys whose value is `null` are not stored, so no explicit nulls exist in the data. |
+| Records | kept as published: no field is dropped, and explicit `null` values are loaded as they are, not stripped. |
 | Keys | the work `id` as a string, in every engine |
 
 What a first look at a 4 MB slice of one daily partition shows (5,367 works; the slice is not a uniform sample, so these are a sketch, not the statistics of the subset): 51 top-level keys, nesting up to depth 6, an average of 6,285 bytes of JSON per work, and fields that are empty in many records (`abstract_inverted_index` in 88%, `counts_by_year` in 94%). Arrays include `authorships` (1.6 elements on average), `concepts` (3.5), `topics` (3.0) and `keywords` (4.2). The whole snapshot averages 1,453 gzipped bytes per record against 745 in the slice, which suggests about 12 KB of JSON per record; that is an estimate and is the reason sizes freeze only after a measurement on the real subset. We found no database benchmark built on OpenAlex (not searched exhaustively), so its pedigree is its licence, size and shape, not prior use.
@@ -179,7 +194,7 @@ Capability cells, reported as works or cannot with the statement and not timed: 
 - **Keys** are strings in every engine, compared as strings.
 - **Objects** are compared as unordered key sets, since engines disagree on field order. **Arrays** are compared in order. Results of a filter without `ORDER BY` are compared after sorting by key; every list query here has a total order.
 - **Numbers**: integers compare exactly, an integer and a float with the same value are equal, and `avg` is compared with a relative tolerance of 1e-9. Integers above 2^53 must not occur (*to verify before the run*).
-- **Absent equals null in projections only.** The data never contains an explicit `null`. In a projection a missing field is reported as `null`, and the harness maps absent and `null` to the same value, because engines differ (MongoDB and SurrealDB omit the field, ArcadeDB and PostgreSQL return null). A missing field never matches an equality or range predicate. Group keys and distinct columns must never be optional, so `type` must be present in every work (*to verify before the run*).
+- **Absent equals null everywhere in a compared answer** (projections, whole-document reads, aggregates over a field). The data is loaded as published, so explicit `null` values exist, and engines differ in what they store and return: MongoDB and SurrealDB omit a missing field, ArcadeDB and PostgreSQL return `null`, and CrateDB, whose columns are fixed by the table definition, returns an explicit `null` for every field a document does not have. The harness therefore maps an absent field and a `null` to the same value in every compared answer. This is a rule of comparison, not a change to the data, and it is why the rule exists. A missing or `null` field never matches an equality or range predicate. Group keys and distinct columns must never be optional, so `type` must be present and not `null` in every work (*to verify before the run*).
 - **Empty arrays**: a work with an empty array is never matched by an array membership query, and `UNWIND` is not used in a timed query, because ArcadeDB emits a null row for an empty array.
 - **Writes**: the answer is the state, not the acknowledgement. After a write the harness reads the touched documents back by key and compares each whole document and the matched count (not the modified count).
 - **Text** is UTF-8, compared byte for byte.
@@ -250,7 +265,7 @@ Evidence: tier C (survey counts) for the ranking of rows 1 to 4; tier A only for
 | Rows | 9,533,846 vectors in the base | 9,533,846 rows, the size of Caselaw, so no sets are mixed (how they are drawn from the 35 million of the distribution is *to verify before the run*) |
 | Weak points | one domain; long cases are cut into chunks that overlap by 512 tokens, so close neighbours from one document are expected; the description says 1,532 dimensions while the file header says 1,536 | the vectors are not normalised; no attribute columns in the distribution we read |
 
-The rules (decided on #118): the sha256 of every source file is recorded at download (neither host publishes one); the subset is one random permutation of the rows from a fixed seed, stored as a file with its checksum (about 38 MB), and used by every size and every project; the sizes are nested prefixes of it, 1 million, 3 million and the whole 9,533,846; the queries are the first 10,000 of the query file, held out of the base (Cohere's distribution has 5,000 queries, so where the other 5,000 come from is *to verify before the run*); exact answers are computed per size by brute force with a named tool, a fixed tie-break and a checksum; one manifest and a script that downloads, checks every hash and fails on any difference ship with the benchmark. The small size is 1 million rows and the large size is the whole set. The classic SIFT (128 dimensions) and DEEP (96) rows stay, for comparison with ann-benchmarks.
+The rules (decided on #118): the sha256 of every source file is recorded at download (neither host publishes one); where a published subset exists it is used exactly (SIFT1M, the Deep 10M file, and for 768 dimensions the Big-ANN Cohere prefix if it checks out, see the table in [3.0](#30-what-every-lane-shares)); for Caselaw the subset is one random permutation of the rows from a fixed seed, stored as a file with its checksum (about 38 MB), and used by every size and every project; the sizes are nested prefixes of it, 1 million, 3 million and the whole 9,533,846; the queries are the first 10,000 of the query file, held out of the base (Cohere's distribution has 5,000 queries, so where the other 5,000 come from is *to verify before the run*); exact answers are computed per size by brute force with a named tool, a fixed tie-break and a checksum; one manifest and a script that downloads, checks every hash and fails on any difference ship with the benchmark. The small size is 1 million rows and the large size is the whole set. The classic SIFT (128 dimensions) and DEEP (96) rows stay, for comparison with ann-benchmarks.
 
 | Size | Vectors | 768 dimensions (fp32) | 1,536 dimensions (fp32) |
 |---|---|---|---|
@@ -366,7 +381,7 @@ The engines the repository already runs come first. The list is read from the ro
 | Vector | ArcadeDB (embedded and server), pgvector, Qdrant, DuckDB (VSS), LadybugDB, ArangoDB, MongoDB, Redis, SQLite (sqlite-vec) | Milvus; tiervec reads the same manifest, and whether it runs as an arm is not decided here |
 | Agent memory | ArcadeDB, SurrealDB, DuckDB, MongoDB, ArangoDB, PostgreSQL with AGE, Memgraph, LadybugDB, and composed stacks (an embedded SQLite, Lance and LadybugDB stack; Qdrant with Neo4j) | HumemDB |
 
-HumemDB (the embedded SQLite and DuckDB database with SQL and Cypher) joins once its first installable release exists, under the same rules as every other engine (#118, 2026-11-30). Engines we maintain follow the [rules of the draft](preregistration-draft.md#engines-we-maintain). Versions follow the repository's pins (for example MongoDB 8.2 and SurrealDB v3.2.6), not the current documentation, and a documentation link moves to the pinned version when the roster freezes.
+HumemDB (the embedded SQLite and DuckDB database with SQL and Cypher) joins once its first installable release exists, under the same rules as every other engine (#118, 2026-11-30). Engines we maintain follow the [rules of the draft](preregistration-draft.md#engines-we-maintain). Versions follow the repository's pins (for example MongoDB 9.0.8, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.14), not the current documentation, and a documentation link moves to the pinned version when the roster freezes.
 
 ### 6.2 ArcadeDB today
 
@@ -398,24 +413,35 @@ A separate PostgreSQL-style SQL language with `JOIN` exists as a prototype in a 
 
 ### 6.3 Document lanes matrix
 
-A study of 24 document operations on 12 engines (288 cells), one statement per cell, in each engine's own language. Check levels: **V** we ran the statement, **D** the syntax is in the documentation page we read, **K** from our knowledge of the documentation, not re-fetched. A K cell is a lead, not a verified statement, and every K and D cell is *to verify before the run*. Only ArcadeDB, PostgreSQL, DuckDB and SQLite statements were run, on ArcadeDB `26.12.1-SNAPSHOT` (`5f31f6ceff`), PostgreSQL 18.7, DuckDB 2.0.1 and SQLite 3.53.1, and only for syntax and the small example, not for semantics at scale. We will publish the statements with the registration that freezes the lane.
+A study of 24 document operations on 12 engines (288 cells), one statement per cell, in each engine's own language. Check levels: **V** we ran the statement and its answer equals the expected one, **D** the syntax is in the documentation page we read, **K** from our knowledge of the documentation, not re-fetched. A K cell is a lead, not a verified statement, and every K and D cell is *to verify before the run*. Statements were run for ArcadeDB `26.12.1-SNAPSHOT` (`5f31f6ceff`), PostgreSQL 18.7, DuckDB 2.0.1 and SQLite 3.53.1 on a small example, and for MongoDB 9.0.8, SurrealDB v3.2.6, CrateDB 6.4.7 and ArangoDB 3.12.14 on the repository's pinned images, all 24 operations each, with the answer compared to an expected answer computed in Python. D01 to D12 ran as well, on 20,000 seeded documents, on these four engines and on PostgreSQL, SQLite and DuckDB (ArcadeDB was not run): every answer matched the expected one, and the only difference was CrateDB's explicit nulls (below). Nothing was timed, and 20,000 documents is a correctness size, not a benchmark size. We will publish the statements with the registration that freezes the lane.
 
 | Engine, language | works | partial | cannot | V | D | K |
 |---|---:|---:|---:|---:|---:|---:|
 | ArcadeDB 26.12.1-SNAPSHOT, SQL | 20 | 3 | 1 | 24 | 0 | 0 |
-| MongoDB 8.0, MQL | 22 | 2 | 0 | 0 | 10 | 14 |
-| SurrealDB 4.x, SurrealQL | 23 | 0 | 1 | 0 | 15 | 9 |
-| CrateDB 5.10, SQL | 20 | 2 | 2 | 0 | 8 | 16 |
+| MongoDB 9.0.8, MQL | 23 | 1 | 0 | 24 | 0 | 0 |
+| SurrealDB v3.2.6, SurrealQL | 23 | 0 | 1 | 24 | 0 | 0 |
+| CrateDB 6.4.7, SQL | 21 | 1 | 2 | 24 | 0 | 0 |
 | PostgreSQL 18.7, SQL and `jsonb` | 23 | 0 | 1 | 23 | 0 | 1 |
 | DuckDB 2.0.1, SQL and `JSON` | 21 | 1 | 2 | 21 | 0 | 3 |
 | SQLite 3.53.1, SQL and JSON functions | 22 | 1 | 1 | 10 | 0 | 14 |
-| ArangoDB 3.12, AQL | 22 | 2 | 0 | 0 | 0 | 24 |
+| ArangoDB 3.12.14, AQL | 24 | 0 | 0 | 24 | 0 | 0 |
 | Couchbase Server 8.0, SQL++ | 24 | 0 | 0 | 0 | 7 | 17 |
 | Elasticsearch 8.19, REST and Query DSL | 21 | 2 | 1 | 0 | 0 | 24 |
 | DynamoDB, PartiQL | 8 | 7 | 9 | 0 | 14 | 10 |
 | Azure Cosmos DB for NoSQL | 20 | 3 | 1 | 0 | 8 | 16 |
 
-A high "works" is not a verdict on an engine. The repository pins MongoDB 8.2 and SurrealDB v3.2.6, while the pages we read were MongoDB 8.0 and SurrealDB 4.x. The cells that say `cannot`:
+A high "works" is not a verdict on an engine. For the four engines that were run, the versions are the repository's pins; the study had read the pages of MongoDB 8.0, SurrealDB 4.x, CrateDB 5.10 and ArangoDB 3.12, not the pinned versions. Couchbase, Elasticsearch, DynamoDB and Cosmos DB stay at the check levels D and K, from the documentation of the versions named in the table. In the four run engines, 92 of the 96 cells had the status the study claimed; the other four ran better than claimed (MongoDB text search, CrateDB replace the whole document, ArangoDB nested index and ArangoDB transaction), each with a limit named in its cell. CrateDB has 3 works cells with explicit nulls: insert many documents, replace the whole document, and upsert by key return `null` for fields the document does not have, which is equal to the expected answer under the null rule (absent equals null, [3.3](#33-document-oltp)), and the same holds for D10 on an absent key.
+
+**Six corrections the run made to the study's statements:**
+
+1. **MongoDB projection.** `find` with a dotted projection returns the nested shape (`meta.src.name`), not the flat one; the flat shape needs `aggregate` with `$project`.
+2. **MongoDB transactions need a replica set.** On a standalone server the transaction statements fail (`This MongoDB deployment does not support retryable writes`), so the cell is `partial`: it works on a single-node replica set only.
+3. **SurrealDB `ORDER BY`.** The ordered field must be in the select list; `SELECT id ... ORDER BY score` is a parse error, `SELECT id, score ... ORDER BY score` works.
+4. **CrateDB and ArangoDB upsert must set every field.** The study's statements updated only `score`, so `user` was not set on an existing document. The `ON CONFLICT ... DO UPDATE SET` and the `UPSERT ... UPDATE` clauses both name every field.
+5. **CrateDB indexes only in `CREATE TABLE`.** There is no `CREATE INDEX` (parse error); the index kind is chosen per column when the table is created, so the cell is `partial`.
+6. **Setup that a statement needs before it runs.** SurrealDB's link field takes a record id (`UPDATE mem:1 SET ref = mem:3`), CrateDB's `ref_id` column is added with `ALTER TABLE`, CrateDB's full-text index is part of `CREATE TABLE`, ArangoDB's indexes and time to live run through `arangosh` and its transaction through the HTTP stream transaction API, and MongoDB's transaction uses a session handle, not the pseudo-code of the study. The cell names the form.
+
+The cells that say `cannot`:
 
 | Operation | Engine | What the documentation or the run shows |
 |---|---|---|
@@ -425,8 +451,8 @@ A high "works" is not a verdict on an engine. The repository pins MongoDB 8.2 an
 | upsert by key | DynamoDB | `INSERT` fails if the key exists, `UPDATE` raises `ConditionalCheckFailedException` if no item matches ([update](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/ql-reference.update.html)) |
 | secondary index on a nested field or array element | DynamoDB; DuckDB 2.0.1 | DynamoDB keys must be top-level scalars ([GSI](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.html)); DuckDB failed with a binder error on `json_extract_string` and `->>` in an index (run) |
 | join-like lookup, text search | DynamoDB | no join and no text search in the documented syntax |
-| multi-statement transaction with rollback | CrateDB 5.10, Elasticsearch 8.19 | no multi-statement transaction documented (confirm CrateDB on its concepts pages) |
-| time to live | ArcadeDB, SurrealDB, CrateDB, PostgreSQL, DuckDB, SQLite | no built-in expiry; `ALTER TYPE ... CUSTOM ttl=60` in ArcadeDB only stores an attribute (run) |
+| multi-statement transaction with rollback | CrateDB 6.4.7, Elasticsearch 8.19 | CrateDB: `ROLLBACK` is a parse error (run); Elasticsearch: no multi-statement transaction documented |
+| time to live | ArcadeDB, SurrealDB v3.2.6, CrateDB 6.4.7, PostgreSQL, DuckDB, SQLite | no built-in expiry; `ALTER TYPE ... CUSTOM ttl=60` in ArcadeDB only stores an attribute; SurrealDB `EXPIRE` and `TTL` and CrateDB `ttl` and `expire_after` are parse or property errors (run) |
 
 Where each engine breaks a timed query:
 
@@ -467,7 +493,7 @@ From February 2027 the new host is the only benchmark host, so 2027 is a single-
 | A parallel verdict may be UNDECIDED for many cells | reported as such; a cell that does not pass stays solo and is labelled |
 | Engines we maintain (ArcadeDB, HumemDB) | the draft's rules: one review issue per engine before the run, tagged releases only, rows published whatever they show, a difference needs non-overlapping runs and a ratio of at least 1.3 |
 | Twelve of the sixteen memory queries have no answer check yet | they are written before the rules freeze; until then those cells cannot count as answered |
-| The matrix cells for engines we did not run are from documentation | marked K or D; each is re-checked before the run |
+| The matrix cells for engines we did not run (Couchbase, Elasticsearch, DynamoDB, Cosmos DB) are from documentation | marked K or D; each is re-checked before the run |
 
 ### 8.2 Open questions
 
@@ -479,9 +505,9 @@ From February 2027 the new host is the only benchmark host, so 2027 is a single-
 6. **Graph reachability.** The ranked classes include variable-length reachability, which has no suite query. Write one, or leave the class covered by IC1?
 7. **Time series.** Neither parked nor designed here. Keep the TSBS plan of the draft, park it, or redesign it with the same method?
 8. **Repetitions at the large size.** The draft says n=3 per cell at both sizes; this design says n=5 for the small sizes, solo and parallel. What is n for large?
-9. **The OpenAlex sizes**, about 500k and about 2 million works (set by bytes, see section 3.0), and the default for records that carry no `type`.
+9. **The OpenAlex sizes**, about 1M and up to about 4M works (3M if records average about 12 KB; bounded by memory, see section 3.0), and the default for records that carry no `type`.
 10. **tiervec as an arm.** It reads the same manifest. Does it also run as an engine, under the rules for engines we maintain?
-11. **What "large" means.** We sized large to fit with indexes in memory on the 64 GB host, about 5 to 10 times the small size, because the two hosts differ by 3 GB. If large should exceed memory, the sizes change (SF30, 8M works).
+11. **What "large" means.** We sized large to fit with indexes in memory on the 64 GB host, about 4 to 10 times the small size, because the two hosts differ by 3 GB. If large should exceed memory, the sizes change (SF30, 8M works).
 12. **Later datasets.** TPC-DS (valid result sizes start at 1 TB, so only later), Wikidata as a second document dataset, an NYC taxi table as a one-table add-on (no licence statement on its page), and SF30 as a third size for TPC-H or LDBC.
 13. **The optional per-engine view** (the same engine on the same data as tables and as documents: ArcadeDB, PostgreSQL, SurrealDB, CrateDB). Is it worth building after the first run, and does it show one engine at a time only?
 
@@ -492,17 +518,16 @@ Every item below is a statement above that we could not check. The cells and siz
 1. TPC-H SF10 row counts and size (linear scaling of the SF1 table, not read in the specification).
 2. Whether generated TPC data may be re-hosted under the EULA (we publish checksums and the command, not the data).
 3. The OpenAlex `2026-10-14` release stays downloadable after the next quarterly release; if not, the published subset is the source.
-4. The record size of the real OpenAlex subset, and with it the sizes (about 500k and about 2M works, set by bytes).
+4. The record size of the real OpenAlex subset, and with it the sizes (about 1M and up to about 4M works, bounded by memory).
 5. The field names and shapes inside the array elements (`authorships`, `topics`, `concepts`, `keywords`, `ids`), and whether D07 uses `topics` or `concepts`.
-6. That `type` is present in every work, that no integer above 2^53 occurs, and what stripping explicit nulls does inside arrays.
+6. That `type` is present in every work, that no integer above 2^53 occurs, and how each engine stores and returns explicit nulls, inside arrays too.
 7. That no database benchmark is built on OpenAlex (our search was not exhaustive).
 8. LDBC node and edge counts at SF1 and SF10, and the LDBC Fair Use Policies page (linked, not read).
-9. Cohere Wikipedia: its embedding licence, its columns, how 9,533,846 rows are drawn from 35 million, where the second 5,000 held-out queries come from, and the row order against the Hugging Face dataset.
+9. Cohere Wikipedia: whether the published Big-ANN prefix checks out (licence, row order, ground truth), its embedding licence, its columns, how 9,533,846 rows are drawn from 35 million, where the second 5,000 held-out queries come from, and the row order against the Hugging Face dataset.
 10. Caselaw: unit length of the vectors (checked on the first 8 only), the 1,532 versus 1,536 note, and no host checksum.
 11. The totals of turns in LongMemEval `S` and `M` (estimated from 21 instances and the file-size ratio), and the share of sessions repeated across tenants (14 of 1,032 session ids in a sample).
 12. The embedding model for the memory lane and the time to embed `M`.
-13. Every K and D cell of the document matrix, the SQLite transaction cell (the check was inconclusive), the CrateDB transaction cell, and the DynamoDB count cell.
-14. The pinned versions against the documentation read: MongoDB 8.2 against 8.0, SurrealDB v3.2.6 against 4.x.
-15. Whether the ArcadeDB document gaps on the snapshot are intended for the released 26.12.1.
-16. Whether the documentation of the other TPC-H generators we considered really notes differences from the specification (we read it only as a search snippet).
-17. The Big-ANN filter rules reused for Caselaw, checked against the published description but not run on our permutation.
+13. Every K and D cell that is left in the document matrix: Couchbase, Elasticsearch, DynamoDB and Cosmos DB, and the K cells left for PostgreSQL, DuckDB and SQLite, plus the SQLite transaction cell (the check was inconclusive) and the DynamoDB count cell. MongoDB, SurrealDB, CrateDB and ArangoDB were run on their pinned versions, so their cells and their pins are no longer in this list.
+14. Whether the ArcadeDB document gaps on the snapshot are intended for the released 26.12.1.
+15. Whether the documentation of the other TPC-H generators we considered really notes differences from the specification (we read it only as a search snippet).
+16. The Big-ANN filter rules reused for Caselaw, checked against the published description but not run on our permutation.

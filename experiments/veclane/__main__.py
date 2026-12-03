@@ -83,8 +83,12 @@ def cmd_run_plan(a):
     os.makedirs(a.out_dir, exist_ok=True)
     base = common_cell_args(a, a.out_dir)
     spec = f"=={a.arcadedb}" if a.arcadedb else ""
-    if a.phase == "solo":
-        for r in s["solo"]:
+    if a.phase in ("solo", "topup"):
+        todo = s["solo"]
+        if a.phase == "topup":
+            todo = schedule.solo_topups(todo, read_rows(os.path.join(a.out_dir, "rows.jsonl")), lambda x: verdict.run_valid(x, None, None)[0])
+            print(f"topup: {len(todo)} solo runs: " + ", ".join(f"{r['cell']} rep {r['rep']}" for r in todo), flush=True)
+        for r in todo:
             arm, ds = schedule.split_cell(r["cell"])
             extra = ["--rep", str(r["rep"]), "--mode", "solo", "--cpus", "0-11"] + (["--calibrate"] if r["rep"] == 1 else [])
             env = dict(os.environ, VECLANE_CPUS="0-11")
@@ -189,7 +193,7 @@ def main(argv=None):
     s.add_argument("--verify-sha", action="store_true"); s.set_defaults(f=cmd_cell)
     s = sub.add_parser("run-plan"); cellopts(s)
     s.add_argument("--schedule", required=True); s.add_argument("--out-dir", required=True)
-    s.add_argument("--phase", choices=("solo", "anchors", "pairs"), required=True); s.add_argument("--round", type=int)
+    s.add_argument("--phase", choices=("solo", "topup", "anchors", "pairs"), required=True); s.add_argument("--round", type=int)
     s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels, for example 26.12.1")
     s.set_defaults(f=cmd_run_plan)
     s = sub.add_parser("verdict"); s.add_argument("--out-dir", required=True); s.set_defaults(f=cmd_verdict)

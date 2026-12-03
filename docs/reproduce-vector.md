@@ -67,7 +67,7 @@ uv run --no-project python -m veclane verdict --out-dir /data/veclane/run
 
 The first solo repetition of a cell finds its operating point (the smallest breadth on the ladder that reaches 0.95) and stores it in `oppoints.json`; every other repetition of that cell, solo and parallel, runs at that breadth, so a verdict compares the same work. Parallel runs use two slots of six cpus each (0 to 5 and 6 to 11), each with 24 GiB; the solo runs use all twelve. `rows.jsonl` holds one row per repetition and `pairs.jsonl` holds the start and end of every launch, including the repeats of the cell that ended first. The columns follow [Result rows](results-schema.md), with the dataset, metric, breadth, recall, latency percentiles, throughput, ingest and index seconds, and the covariates of the run added.
 
-The folder `experiments/veclane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `smoke`, `solo`, `anchors`, `pairs-r1` to `pairs-r5`, `verdict`) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
+The folder `experiments/veclane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `smoke`, `solo`, `topup1`, `topup2`, `anchors`, `pairs-r1` to `pairs-r5`, `verdict`; the top-ups repeat the solo runs that have no valid row, at most twice, PREREG section 7) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
 
 ## Reading the verdicts
 

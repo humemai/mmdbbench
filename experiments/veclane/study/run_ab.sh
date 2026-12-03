@@ -4,6 +4,7 @@
 #   plan        writes schedule.json from the fixed seed (seconds, nothing timed)
 #   smoke       every arm on a 10,000-vector prefix with brute-force answers (minutes, no result)
 #   solo        3 solo repetitions of every cell on cpus 0-11; repetition 1 finds the operating point
+#   topup1, topup2   the solo runs with no valid row yet, repeated (PREREG section 7: an invalid run is repeated at most twice), in schedule order
 #   anchors     one run of every cell alone in one slot
 #   pairs-r1 .. pairs-r5   round r of the permuted two-slot pass (cpus 0-5 and 6-11)
 #   verdict     the verdict per cell and per arm, from ./run/rows.jsonl and ./run/pairs.jsonl (seconds)
@@ -42,6 +43,9 @@ case "$OUT" in
   solo|anchors)
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
       --phase "$OUT" --arcadedb "$AVER" ;;
+  topup[12])
+    vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
+      --phase topup --arcadedb "$AVER" ;;
   pairs-r[1-5])
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
       --phase pairs --round "${OUT#pairs-r}" --arcadedb "$AVER" ;;

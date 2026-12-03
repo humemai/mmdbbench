@@ -121,6 +121,18 @@ def check_schedule(s):
     return True
 
 
+def solo_topups(solo, rows, valid, max_repeats=2):
+    """The solo runs to repeat (PREREG section 7): a scheduled (cell, rep) with no valid row, in schedule order, and with fewer than
+    1 + `max_repeats` rows so far (an invalid run is repeated at most twice). `valid(row)` is the verdict's rule for a solo row."""
+    out = []
+    for r in solo:
+        arm, ds = split_cell(r["cell"])
+        mine = [x for x in rows if x.get("mode") == "solo" and x.get("backend") == arm and x.get("dataset") == ds and x.get("rep") == r["rep"]]
+        if not any(valid(x) for x in mine) and len(mine) < 1 + max_repeats:
+            out.append(r)
+    return out
+
+
 def cell_id(arm, dataset):
     return f"{arm}/{dataset}"
 
@@ -144,4 +156,4 @@ def small_cells(arms_support):
     return out
 
 
-__all__ = ["SEED", "build_schedule", "check_schedule", "cell_id", "split_cell", "small_cells", "circle_rounds", "itertools"]
+__all__ = ["SEED", "build_schedule", "check_schedule", "cell_id", "split_cell", "small_cells", "solo_topups", "circle_rounds", "itertools"]

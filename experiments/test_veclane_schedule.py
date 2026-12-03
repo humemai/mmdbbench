@@ -33,6 +33,24 @@ def test_anchors_split_the_slots_evenly():
     assert sorted(a["slot"] for a in s["anchors"]).count("A") == 10
 
 
+def _row(cell, rep, ok):
+    arm, ds = schedule.split_cell(cell)
+    return {"backend": arm, "dataset": ds, "rep": rep, "mode": "solo", "outcome": "reached" if ok else "error"}
+
+
+def test_solo_topups_repeat_an_invalid_run_at_most_twice_in_schedule_order():
+    solo = [{"cell": c, "rep": r} for r in (1, 2, 3) for c in ("a/x", "b/x")]
+    valid = lambda r: r["outcome"] == "reached"
+    assert schedule.solo_topups(solo, [], valid) == solo
+    rows = [_row("a/x", 1, True), _row("b/x", 1, False), _row("a/x", 2, True), _row("b/x", 2, False), _row("a/x", 3, True)]
+    assert schedule.solo_topups(solo, rows, valid) == [{"cell": "b/x", "rep": 1}, {"cell": "b/x", "rep": 2}, {"cell": "b/x", "rep": 3}]
+    rows += [_row("b/x", 1, False), _row("b/x", 1, False)]          # three invalid rows of b/x rep 1: no third repeat
+    assert {"cell": "b/x", "rep": 1} not in schedule.solo_topups(solo, rows, valid)
+    rows += [_row("b/x", 2, True)]                                   # a valid row ends the repeats
+    assert {"cell": "b/x", "rep": 2} not in schedule.solo_topups(solo, rows, valid)
+    assert schedule.solo_topups(solo, [dict(r, mode="parallel") for r in rows], valid) == solo   # only solo rows count
+
+
 def test_circle_method_is_a_round_robin():
     rounds = schedule.circle_rounds(list("abcdef"))
     pairs = [frozenset(p) for r in rounds for p in r]

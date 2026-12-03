@@ -113,7 +113,7 @@ that looks like it should have one does not.
 
 ## Publishing traps
 
-**An absent row makes a claim.** If comparators appear at a tier and we do not, a reader concludes we could not do that tier. `export_web.py` publishes only scales where our engine also has a row, and names what it withheld.
+**An absent row makes a claim.** If other engines appear at a tier and one engine does not, a reader concludes it could not do that tier. In the 2026-11 run, for the tables that apply this rule, `export_web.py` publishes only scales where an ArcadeDB arm also has a row, and names what it withheld.
 
 **Real numbers can compose a false impression.** A table can be accurate in every cell and wrong as a whole. Ask what a reader concludes, not only whether each figure is right.
 

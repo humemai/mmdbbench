@@ -52,6 +52,7 @@ sys.path.insert(0, str(HERE))
 from make_2611_stages import ROWS_SUFFIX  # noqa: E402  (the stage generator names what a stage writes; one place)
 from publish_instrument import PUBLISH_INSTRUMENT, instrument_of, refuse_other_instruments  # noqa: E402
 import arm_identity  # noqa: E402  (build_of: which build an ArcadeDB row ran on)
+import pin_freshness  # noqa: E402  (landing_check: a pin behind the latest compatible release, with no exception line, refuses)
 import overlay_merge  # noqa: E402  (pick: the file a table reads for a plain overlay name)
 import size_classes  # noqa: E402  (row_size_class: the one classifier of small, large and extra)
 
@@ -1043,6 +1044,13 @@ def main():
                          "a run with no --apply still merges: --apply governs the "
                          "publish, not the merge.")
     args = ap.parse_args()
+    # NO UNNOTICED PIN HOLD (humemai/mmdbbench#175, item 2). The pins of the stages are checked against the latest compatible release before
+    # anything is pulled or written: a pin behind it with no exception line refuses, a hold with a line passes and is printed.
+    _pin_problems = pin_freshness.landing_check()
+    if _pin_problems:
+        sys.exit("REFUSING: the pin-freshness report does not allow this landing:\n  - " + "\n  - ".join(_pin_problems)
+                 + "\nRun `uv run python pin_freshness.py --json experiments/results/pin_freshness.json` (it reads PyPI, Docker Hub and GitHub), "
+                   "then give a pin that stays behind an exception line in comparator_constraints.json. Nothing was pulled or merged.")
     # THE LIBRARIES OF STEP 4 ARE THERE, OR THE LANDING REFUSES HERE, BEFORE THE MERGE. A plain `uv sync` installs neither: the exporter's import ended
     # the run before the pull, and matplotlib was missed only by make_paper_figures.py, after the rows were already in the store.
     # Only the checkout's own environment is asked, by the process that runs in it (_entry moved it there): BENCH_LAND_PY names a

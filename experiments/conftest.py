@@ -35,6 +35,19 @@ _hermetic_results()
 
 
 @pytest.fixture(autouse=True)
+def _clean_pin_freshness_report(request, monkeypatch, tmp_path_factory):
+    """A landing reads the pin-freshness report (#175). Tests that drive land_stage.main() get a clean, dated one; test_pin_freshness
+    tests the gate itself with its own reports."""
+    import datetime
+    import json
+    report = tmp_path_factory.mktemp("pinfresh") / "pin_freshness.json"
+    report.write_text(json.dumps({"read_on": datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "pins": []}))
+    monkeypatch.setenv("BENCH_PIN_FRESHNESS_REPORT", str(report))
+    import pin_freshness      # some landing tests clear every BENCH_ variable, so the default path is patched too
+    monkeypatch.setattr(pin_freshness, "LANDING_REPORT", report)
+
+
+@pytest.fixture(autouse=True)
 def _no_cap_rule_data(request, monkeypatch):
     if request.module.__name__ == "test_cap_rule":
         return

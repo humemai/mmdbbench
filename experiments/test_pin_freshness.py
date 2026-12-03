@@ -211,3 +211,32 @@ def test_versions_of_one_source_order_by_their_numbers():
                          ("1.8.0~rc0-2.pgdg12+1", "1.8.0~rc0-2.pgdg12+2"),
                          ("RELEASE.2024-12-18T13-15-44Z", "RELEASE.2025-04-08T15-41-24Z")):
         assert P.version_key(older) < P.version_key(newer), (older, newer)
+
+
+# ------------------------------------------------------------------ the landing gate (item 2)
+def _report(read_on, *pins):
+    return {"read_on": read_on, "pins": [{"name": n, "pinned": "1", "latest_compatible": "2", "status": s, "note": "n"} for n, s in pins]}
+
+
+def test_a_pin_behind_with_no_exception_line_stops_the_landing_and_a_said_hold_does_not():
+    ok = _report("2026-12-03", ("a", "current"), ("b", "blocked"), ("c", "held"), ("d", "unread"), ("e", "own"))
+    assert P.landing_problems(ok, today="2026-12-03") == []
+    bad = _report("2026-12-03", ("a", "current"), ("x", "behind"))
+    got = P.landing_problems(bad, today="2026-12-03")
+    assert len(got) == 1 and got[0].startswith("x is pinned at 1, the latest compatible release is 2, and no exception line")
+
+
+def test_a_report_older_than_a_week_or_without_a_date_stops_the_landing():
+    assert P.landing_problems(_report("2026-11-25"), today="2026-12-03")[0].startswith("the report was read on 2026-11-25, 8 days before 2026-12-03")
+    assert P.landing_problems(_report("2026-11-26"), today="2026-12-03") == []        # 7 days is the limit
+    assert P.landing_problems({"pins": []}, today="2026-12-03") == ["the report carries no read_on date"]
+
+
+def test_a_missing_report_file_is_a_problem_that_names_the_command(tmp_path):
+    got = P.landing_check(tmp_path / "nope.json", today="2026-12-03")
+    assert len(got) == 1 and "pin_freshness.py --json" in got[0]
+
+
+def test_the_landing_calls_the_gate_before_it_pulls_or_merges():
+    src = (HERE / "land_stage.py").read_text(encoding="utf-8")
+    assert src.index("pin_freshness.landing_check()") < src.index("published_large_commits(SITE_PAYLOAD, args.pin)")

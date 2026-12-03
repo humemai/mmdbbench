@@ -256,6 +256,39 @@ def report(fetch=http_fetch, root: Path = HERE, sources: dict | None = None, con
     return {"read_on": today or datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "pins": rows}
 
 
+LANDING_MAX_AGE_DAYS = 7
+LANDING_REPORT = HERE / "results" / "pin_freshness.json"      # written by `pin_freshness.py --json`, read by the landing gate
+
+
+def landing_problems(result, today: str | None = None, max_age_days: int = LANDING_MAX_AGE_DAYS) -> list:
+    """What stops a landing (#175, item 2): a report that is missing its date or older than `max_age_days`, and every pin that is `behind`
+    (behind the latest compatible release with no exception line). A `blocked` pin passes and a `held` pin passes, because both are said;
+    `unread` is a warning in the report, not a refusal."""
+    problems = []
+    today_d = datetime.date.fromisoformat(today) if today else datetime.datetime.now(datetime.timezone.utc).date()
+    try:
+        age = (today_d - datetime.date.fromisoformat(str(result.get("read_on")))).days
+    except ValueError:
+        age = None
+    if age is None:
+        problems.append("the report carries no read_on date")
+    elif age > max_age_days or age < 0:
+        problems.append(f"the report was read on {result['read_on']}, {age} days before {today_d.isoformat()} (the limit is {max_age_days})")
+    problems += [f"{r['name']} is pinned at {r['pinned']}, the latest compatible release is {r['latest_compatible']}, and no exception line says why: {r['note']}"
+                 for r in result.get("pins", []) if r["status"] == "behind"]
+    return problems
+
+
+def landing_check(path=None, today: str | None = None) -> list:
+    """`landing_problems` of the report file at `path` (default LANDING_REPORT); a missing or unreadable file is itself a problem."""
+    path = Path(path or os.environ.get("BENCH_PIN_FRESHNESS_REPORT") or LANDING_REPORT)
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return [f"{path} cannot be read ({e.__class__.__name__}); run `uv run python pin_freshness.py --json {path}` first"]
+    return landing_problems(result, today)
+
+
 def exit_status(result: dict) -> int:
     statuses = {r["status"] for r in result["pins"]}
     return 1 if "behind" in statuses else 2 if "unread" in statuses else 0

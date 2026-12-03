@@ -18,6 +18,10 @@ Run it after **any** re-measure, after any change to the tables or figures, and 
 
 Flags: `--site <path>` if humem.ai is not a sibling checkout; `--no-build` to skip the Next.js build (do not, normally: the build is what catches a page that names something the payload does not carry).
 
+## The pin-freshness report before a landing
+
+`land_stage.py` refuses, before it pulls or writes anything, unless `experiments/results/pin_freshness.json` exists, was read within the last 7 days, and lists no pin as `behind` (behind the latest compatible release with no exception line in `comparator_constraints.json`). A `blocked` or `held` pin passes and is printed in the report. Make the report with `uv run python experiments/pin_freshness.py --json experiments/results/pin_freshness.json` (it reads PyPI, Docker Hub and GitHub and changes no pin); `BENCH_PIN_FRESHNESS_REPORT` names another path (humemai/mmdbbench#175, item 2).
+
 ## The status block and the update on a rerun day
 
 The page's results open with a stamp line (instrument, ArcadeDB release, day generated) and the status sentences: which release the rows are, what the rerun of the final release does to them, which sizes keep their rows. They are written from `experiments/page_status.json` (see `page_status.py`), never typed into the site. The status is held to the rows: `page_check`, the exporter and `restate_web_page.py` refuse a payload whose small or large release is not the one the file names.

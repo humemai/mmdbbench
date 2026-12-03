@@ -394,7 +394,7 @@ for b in sqlite duckdb postgresql arcadedb_embedded; do $TL load $ARGS --backend
 for b in sqlite duckdb postgresql arcadedb_embedded; do $TL qualify $ARGS --backend $b; done
 ```
 
-`load` loads one engine once into a store under `$TL_WORK/store`; every run opens that store, never the source files. `qualify` is untimed: for each query it tries the suite's text first, then the engine's named rewrites in a fixed order, checks the answer against the kit's answer file (counts exact, other numbers within 0.0051), and writes `forms_<engine>.json` with the outcome, the form and every error. The timed steps read that file.
+`load` loads one engine once into a store under `$TL_WORK/store`; every run opens that store, never the source files. `qualify` is untimed: for each query it tries the suite's text first, then the engine's named rewrites in a fixed order, checks the answer against the kit's answer file (counts exact, other numbers within 0.0051; for q17 the specification's 348406.05 replaces the kit file's 348406.02, see #281), and writes `forms_<engine>.json` with the outcome, the form and every error. The timed steps read that file.
 
 ```bash
 STUDY="--solo-cpus 0-11 --slot-a 0-5 --slot-b 6-11 --run-name YY.MM"

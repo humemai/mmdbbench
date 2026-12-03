@@ -216,9 +216,7 @@ def cmd_plan(a):
     sched = core.build_schedule(stats)
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
-    solo = analyze.by_cell(analyze.valid(rows, "solo"))
-    bnd = core.bounds({cid: {"family": rs[0]["lane"] + "/" + rs[0]["backend"], "solo": rs} for cid, rs in solo.items()})
-    json.dump(bnd, open(p(a.work, "bounds.json"), "w"), indent=1)
+    # no bounds here: the bound of a cell comes from its anchors of the pass and is computed by `analyze` (PREREG-parallel-v2 section 3)
     print(f"schedule: {len(sched['units'])} units, {len(stats)} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
     for x in probs[:10]:
         print("  " + x)
@@ -230,7 +228,25 @@ def cmd_parallel(a):
     cs = [c for c, _ in study_cells(a)]
     ctx = mkctx(a)
     ctx["claim_cpus"] = f"{a.slot_a},{a.slot_b}"
-    driver.parallel_pass(ctx, sched, cs)
+    rounds = None
+    if a.rounds:
+        lo, _, hi = a.rounds.partition("-")
+        rounds = (int(lo), int(hi or lo))
+    driver.parallel_pass(ctx, sched, cs, rounds=rounds)
+    return 0
+
+
+def cmd_import_solo(a):
+    """Reuse the valid solo rows of an earlier pass as the solo column (PREREG-parallel-v2 section 7). The file's SHA-256 must be the one given."""
+    if core.sha256_file(a.source) != a.source_sha256:
+        print("IMPORT_FAIL: the file differs from the given SHA-256", file=sys.stderr)
+        return 2
+    path = p(a.work, "rows.jsonl")
+    have = {r.get("run_id") for r in core.read_rows(path)} if os.path.exists(path) else set()
+    keep = [r for r in analyze.valid(core.read_rows(a.source), "solo") if r.get("role") == "data" and r.get("run_id") not in have]
+    for r in keep:
+        core.append_row(path, dict(r, reused_from=a.source_sha256[:16]))
+    print(f"imported {len(keep)} solo rows of {len({core.cell_id(r) for r in keep})} cells from {a.source_sha256[:16]}")
     return 0
 
 
@@ -290,6 +306,7 @@ def parser():
             sp.add_argument("--run-name", default="unnamed")
             sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
             sp.add_argument("--gate-wait-s", type=int, default=900)
+            sp.add_argument("--rounds", default="", help="parallel only: run the rounds A-B of the schedule (default all); the start drift checks go with round 1, the end ones with the last round")
     s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("load"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.set_defaults(f=cmd_load)
@@ -299,6 +316,7 @@ def parser():
     s = sub.add_parser("solo"); common(s, True); s.add_argument("--reps", type=int, default=core.N_RUNS); s.set_defaults(f=cmd_solo)
     s = sub.add_parser("plan"); common(s, True); s.add_argument("--allow-problems", action="store_true"); s.set_defaults(f=cmd_plan)
     s = sub.add_parser("parallel"); common(s, True); s.set_defaults(f=cmd_parallel)
+    s = sub.add_parser("import-solo"); common(s); s.add_argument("--source", required=True); s.add_argument("--source-sha256", required=True); s.set_defaults(f=cmd_import_solo)
     s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
     s = sub.add_parser("smoke-data"); common(s, True)
     s.add_argument("--dbgen-dir", required=True, help="the built dbgen folder of the TPC-H kit (smoke data only)")

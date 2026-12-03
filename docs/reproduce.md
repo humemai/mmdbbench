@@ -399,10 +399,12 @@ for b in sqlite duckdb postgresql arcadedb_embedded; do $TL qualify $ARGS --back
 ```bash
 STUDY="--solo-cpus 0-11 --slot-a 0-5 --slot-b 6-11 --run-name YY.MM"
 $TL solo $ARGS $STUDY            # n=5 solo runs per cell, repetition-major
-$TL plan $ARGS $STUDY            # classes, Latin square, anchors, drift checks, bounds
-$TL parallel $ARGS $STUDY        # the two-slot pass
+$TL plan $ARGS $STUDY            # classes, the rounds (each with its anchors), the A/A cells
+$TL parallel $ARGS $STUDY        # the two-slot pass; --rounds A-B runs part of the schedule
 $TL analyze $ARGS $STUDY         # verdicts.json and verdicts.md: solo and parallel side by side
 ```
+
+The second pass (`experiments/tablelanes/PREREG-parallel-v2.md`) takes its baseline from the anchors of its own rounds and its bound from their spread (`analyze`), runs table OLTP cells 20 times per side, and reuses the solo rows of the first pass as a separate column: the `import-solo` command (`--source ROWS.jsonl --source-sha256 SHA`) copies the valid solo runs once, and `solo --only q17` runs the cells that the first pass could not answer. The filler gap gate stops the pass after round 1 when the empty time between two fillers is above 15 ms (median).
 
 The rows are in `$TL_WORK/rows.jsonl`, one row per run, with the fields of [Result rows](results-schema.md#table-lane-rows). The study needs the benchmark host to itself: it pins the runs to the cpus it is given and voids a run when foreign load or a container of another user is present.
 

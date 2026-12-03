@@ -87,6 +87,38 @@ def throttle_ms():
         return None
 
 
+def _proc_busy():
+    """{pid: (comm, utime + stime jiffies, cpu the process last ran on)} from /proc/<pid>/stat."""
+    out = {}
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return out
+    for d in names:
+        if not d.isdigit():
+            continue
+        try:
+            head, _, rest = open(f"/proc/{d}/stat").read().rpartition(")")
+            f = rest.split()
+            out[int(d)] = (head.partition("(")[2], int(f[11]) + int(f[12]), int(f[36]))
+        except (OSError, ValueError, IndexError):
+            continue
+    return out
+
+
+def top_foreign(before, after, claim, hz, dt, n=3):
+    """The n process names that used most CPU between two snapshots while last running outside the claim: [[name, cores], ...]. A process that
+    ended inside the interval is not seen. Observation only: it decides nothing (PREREG-parallel-v3 section 5)."""
+    use = {}
+    for pid, (comm, ticks, cpu) in after.items():
+        if cpu in claim:
+            continue
+        d = ticks - (before[pid][1] if pid in before else 0)
+        if d > 0:
+            use[comm] = use.get(comm, 0) + d
+    return [[c, round(v / hz / max(dt, 1e-6), 2)] for c, v in sorted(use.items(), key=lambda kv: -kv[1])[:n]]
+
+
 class Cov:
     """Foreign CPU outside the claim, temperature and throttle, sampled while a run lasts."""
 
@@ -95,6 +127,8 @@ class Cov:
         self.stop = threading.Event()
         self.foreign = []
         self.temps = []
+        self.snap = None
+        self.top = []
 
     def start(self):
         self.t0, self.temp0, self.thr0 = time.time(), package_temp_c(), throttle_ms()
@@ -108,6 +142,12 @@ class Cov:
             cur, now = _cpu_busy(), time.time()
             dt = max(now - self.prev_t, 1e-6)
             self.foreign.append(sum(cur.get(c, 0) - self.prev.get(c, 0) for c in cur if c not in self.claim) / hz / dt)
+            if self.snap is not None:   # the second after a sample above the registered limit: who used the cpus outside the claim
+                t_snap, snap = self.snap
+                self.top.append(top_foreign(snap, _proc_busy(), self.claim, hz, now - t_snap))
+                self.snap = None
+            elif self.foreign[-1] > core.FOREIGN_CORES and len(self.top) < 20:
+                self.snap = (now, _proc_busy())
             self.prev, self.prev_t = cur, now
             t = package_temp_c()
             if t is not None:
@@ -119,7 +159,7 @@ class Cov:
         thr1, temp1 = throttle_ms(), package_temp_c()
         return {"foreign_cores_mean": statistics.mean(self.foreign) if self.foreign else None,
                 "foreign_cores_max": max(self.foreign) if self.foreign else None,
-                "temp_start_c": self.temp0, "temp_end_c": temp1, "temp_max_c": max(self.temps) if self.temps else temp1,
+                "foreign_top": self.top or None, "temp_start_c": self.temp0, "temp_end_c": temp1, "temp_max_c": max(self.temps) if self.temps else temp1,
                 "throttle_ms": None if thr1 is None or self.thr0 is None else thr1 - self.thr0}
 
 

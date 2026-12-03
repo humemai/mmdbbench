@@ -46,7 +46,35 @@ def check_drift(rows, solo_means):
             if cid in solo_means and ix is not None:
                 ratios.append(math.exp(ix - solo_means[cid]))
         out[when] = core.aa_control(ratios)
+    per = {}
+    for r in valid(rows, "drift"):
+        ix = core.run_index(r["metrics"])
+        if ix is not None:
+            per.setdefault(core.cell_id(r), {})[r.get("when")] = ix
+    out["end_over_start"] = core.aa_control([math.exp(v["end"] - v["start"]) for v in per.values() if "start" in v and "end" in v])
     return out
+
+
+def anchor_drift(rows):
+    """The A/A control of the pass (PREREG-parallel-v3 section 4), read from the anchor runs, which are the baseline of every verdict. Per cell with at
+    least 4 valid anchors: the mean index of its later half of anchors minus that of its earlier half (by start time), as a ratio. Pooled over the cells
+    (all, and each lane separately) with the bootstrap interval; the rule of `core.aa_control` is unchanged."""
+    per = {}
+    for r in sorted(valid(rows, "anchor"), key=lambda r: r.get("t0", 0.0)):
+        ix = core.run_index(r["metrics"])
+        if ix is not None:
+            per.setdefault(core.cell_id(r), []).append(ix)
+    ratios = {"all": [], "tables_olap": [], "tables_oltp": []}
+    for cid, v in per.items():
+        k = len(v) // 2
+        if k < 2:
+            continue
+        ratio = math.exp(statistics.mean(v[-k:]) - statistics.mean(v[:k]))
+        ratios["all"].append(ratio)
+        for lane in ("tables_olap", "tables_oltp"):
+            if f"/{lane}/" in cid:
+                ratios[lane].append(ratio)
+    return {k: core.aa_control(v) for k, v in ratios.items() if v or k == "all"}
 
 
 def engine_versions(rows):
@@ -78,8 +106,9 @@ def verdicts(rows, classes=None):
             solo_means[cid] = statistics.mean(ix)
     versions = {"solo": engine_versions(valid(rows, "solo")), "pass": engine_versions(valid(rows, "anchor") + valid(rows, "parallel"))}
     solo_ok = all(set(v) <= set(versions["pass"].get(b, v)) for b, v in versions["solo"].items())
-    aa = check_drift(rows, solo_means)
-    aa_clean = all(v.get("clean") for v in aa.values()) and all(v.get("n", 0) >= 3 for v in aa.values())
+    anchors_aa = anchor_drift(rows)
+    aa = {"anchors": anchors_aa, "checks": check_drift(rows, solo_means)}   # the checks are reported; only the anchors gate (PREREG-parallel-v3 section 4)
+    aa_clean = all(v.get("clean") for v in anchors_aa.values()) and all(v.get("n", 0) >= 3 for v in anchors_aa.values())
 
     def med_of(rs):
         return {m: statistics.median([r["metrics"][m] for r in rs if r["metrics"].get(m)]) for m in (rs[0]["metrics"] if rs else {}) if any(r["metrics"].get(m) for r in rs)}
@@ -127,6 +156,10 @@ def table(v):
         bound = "n/a" if c["bound"] is None or "/tables_oltp/" in cid else f"{c['bound']:.1%}"
         lines.append(f"| `{cid}` | {fmt(c['solo_median'])} | {fmt(c['anchor_median'])} | {fmt(c['parallel_median'])} | {ratio} | {bound} | {c['verdict']}{' (aa unclean)' if c['aa_unclean'] else ''} |")
     out = "\n".join(lines) + "\n"
+    def aa_text(name, d):
+        return f"{name}: n={d['n']}" + (f", median {d['median']:.3f}, interval {d['lo']:.3f} to {d['hi']:.3f}, " if "median" in d else ", ") + ("clean" if d["clean"] else "not clean")
+    out += "\nA/A control of the pass (gate, anchor runs, later half over earlier half): " + "; ".join(aa_text(k, d) for k, d in v["aa"]["anchors"].items()) + "\n"
+    out += "Check runs (reported, not gating): " + "; ".join(aa_text(k.replace("_", " "), d) for k, d in v["aa"]["checks"].items()) + "\n"
     if not v.get("solo_column_ok", True):
         out += "\nThe solo column is empty: the engine versions of the reused solo rows differ from those of this pass " + json.dumps(v["engine_versions"]) + "\n"
     return out

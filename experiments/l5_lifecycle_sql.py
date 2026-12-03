@@ -403,7 +403,7 @@ def main(args):
         out["lifecycle_situation_unexpressible"] = str(e)
         bench_common.record_unexpressible(out, "lifecycle_read", str(e))
         _rm(eng.db_path)
-        os.makedirs(os.path.dirname(args.out), exist_ok=True)
+        os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
         json.dump(out, open(args.out, "w"), indent=1)
         print(f"RESULT {json.dumps(out)[:400]}")
         return
@@ -463,6 +463,6 @@ def main(args):
         bench_common.record_unexpressible(
             out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(out, open(args.out, "w"), indent=1)
     print(f"RESULT {json.dumps(out)[:400]}")

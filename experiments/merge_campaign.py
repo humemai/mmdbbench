@@ -222,7 +222,7 @@ def main():
     # rows, so the first landing starts from nothing, and shutil.copy2 of a file that does not exist ended it with a
     # traceback AFTER the pull and the filter. No store means nothing to roll back to: create it and say so.
     if not os.path.exists(CANON):
-        os.makedirs(os.path.dirname(CANON), exist_ok=True)
+        os.makedirs(os.path.dirname(CANON) or ".", exist_ok=True)
         print(f"no store at {CANON}: creating it (nothing to back up)")
         backup = None
     else:

@@ -228,7 +228,7 @@ def _write_withheld_recall():
     are the ones this freeze selected.
     """
     out = os.path.join(GENERATED, "withheld_recall.json")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     with open(out, "w") as fh:
         json.dump(sorted(WITHHELD_RECALL, key=str), fh, indent=1)
         # json.dump writes no trailing newline; the repo's end-of-file hook
@@ -242,7 +242,7 @@ def _write_withheld_recall():
 def _write_io_stat_correction(report):
     """Sidecar beside the freeze: which rows had their io figures halved, with the raw values (io_stat_correction.py)."""
     out = os.path.join(GENERATED, "io_stat_correction.json")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     with open(out, "w") as fh:
         json.dump(report, fh, indent=1)
         fh.write("\n")   # the end-of-file hook wants it; see _write_withheld_recall

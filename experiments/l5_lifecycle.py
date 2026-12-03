@@ -897,7 +897,7 @@ def main():
     if args.workload == "vector" and _LAST_VECTOR_STATS:
         out["vector_index_stats"] = dict(_LAST_VECTOR_STATS)
 
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(out, open(args.out, "w"), indent=1)
     print(f"RESULT {json.dumps(out)[:400]}")
 

@@ -4477,7 +4477,7 @@ def acquire_host_lock(paths=None):
     # tempfile.gettempdir(), which follows $TMPDIR.
     held = []
     for lock_path in (paths if paths is not None else lock_paths()):
-        os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+        os.makedirs(os.path.dirname(lock_path) or ".", exist_ok=True)
         fh = open(lock_path, "a+")
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)

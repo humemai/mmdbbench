@@ -926,7 +926,7 @@ def main():
             f"inflated by {n_docs/_ingested['n']:.2f}x.")
 
 
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(out, open(args.out, "w"), indent=1)
     print(f"RESULT {json.dumps(out)[:400]}")
 

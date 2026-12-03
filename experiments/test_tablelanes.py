@@ -497,3 +497,77 @@ def test_the_claim_script_has_the_phases_the_guide_and_the_queue_use():
     for phase in ("check)", "load)", "qualify)", "solo)", "par)"):
         assert phase in text, phase
     assert "psycopg[binary]==" in text and "HUMEM_HOST_CPUS" in text and "--run-name" in text
+
+
+# ---------------------------------------------------------------- the neighbour slot has no gap between fillers (#280)
+
+class _FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+        self.procs = []
+
+    def time(self):
+        return self.now
+
+    def sleep(self, dt):
+        self.now += dt
+
+
+def _gap_of_the_slot(procs, cpus, t_from, t_to):
+    """Seconds in [t_from, t_to] during which no fake process pinned to `cpus` was running."""
+    covered, cur = 0.0, t_from
+    for s, e in sorted((p.start, p.end if p.end is not None else t_to) for p in procs if p.cpus == cpus):
+        s, e = max(s, cur), min(e, t_to)
+        if e > s:
+            covered += e - s
+            cur = e
+    return (t_to - t_from) - covered
+
+
+def test_the_neighbour_slot_has_no_gap_between_fillers(tmp_path, monkeypatch):
+    clock = _FakeClock()
+    durations = {"q_fast": 0.34, "q_slow": 5.0}
+
+    class FakeProc:
+        def __init__(self, cmd, stdout=None, stderr=None, env=None):
+            cell = json.loads(cmd[cmd.index("--cell-json") + 1])
+            self.cpus = cmd[cmd.index("--cpus") + 1]
+            self.start, self.end, self.returncode = clock.now, None, None
+            self.dur = durations[cell["query"]]
+            stdout.write("ROW " + json.dumps(dict(cell, outcome="answered", metrics={"median_ms": 1.0})) + "\n")
+            stdout.flush()
+            clock.procs.append(self)
+
+        def poll(self):
+            if self.end is None and clock.now >= self.start + self.dur:
+                self.end, self.returncode = self.start + self.dur, 0
+            return self.returncode
+
+        def terminate(self):
+            if self.end is None:
+                self.end, self.returncode = clock.now, -15
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+        kill = terminate
+
+    def fake_docker(*a):
+        clock.now += 0.025  # one `docker ps`
+        return []
+
+    monkeypatch.setattr(driver, "time", clock)
+    monkeypatch.setattr(driver.subprocess, "Popen", FakeProc)
+    monkeypatch.setattr(driver, "_docker", fake_docker)
+    monkeypatch.setattr(driver, "temp_gate", lambda *a, **k: (True, None))
+    mk = lambda q: {"backend": "duckdb", "lane": "tables_olap", "scale": "tpch_sf1", "workload": q, "query": q, "durability_class": "-"}
+    cb = {"fast": mk("q_fast"), "slow": mk("q_slow")}
+    ctx = {"work": str(tmp_path), "data_root": str(tmp_path), "mem_gb": 1, "slots": {"A": "0-5", "B": "6-11"}, "claim_cpus": "0-11",
+           "solo_cpus": "0-11", "classes": {}, "nice": None}
+    unit = {"kind": "pair", "round": 1, "A": {"cell": "fast", "data": True}, "B": {"cell": "slow", "data": True}}
+    driver.run_unit(ctx, unit, cb, log=lambda *_: None)
+    a_data = [p for p in clock.procs if p.cpus == "0-5"][0]
+    b_data = [p for p in clock.procs if p.cpus == "6-11"][0]
+    assert len([p for p in clock.procs if p.cpus == "0-5"]) > 5, "the short cell must have been restarted as a filler many times"
+    gap = _gap_of_the_slot(clock.procs, "0-5", a_data.end, b_data.end)
+    assert gap / (b_data.end - a_data.end) < 0.02, f"slot A was empty {gap:.3f} s of {b_data.end - a_data.end:.3f} s"

@@ -697,3 +697,23 @@ def test_import_solo_checks_the_hash_and_copies_each_valid_solo_run_once(tmp_pat
     assert cli.cmd_import_solo(ns) == 0 and [r["run_id"] for r in core.read_rows(str(work / "rows.jsonl"))] == ["a"]
     assert cli.cmd_import_solo(ns) == 0 and len(core.read_rows(str(work / "rows.jsonl"))) == 1   # a second import adds nothing
     assert cli.cmd_import_solo(argparse.Namespace(source=str(src), source_sha256="0" * 64, work=str(work))) == 2
+
+
+def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_path):
+    import subprocess
+    kit = os.path.join(TL, "kit-parallel-v2")
+    for f in ("build.sh", "run_ab.sh"):
+        assert subprocess.run(["bash", "-n", os.path.join(kit, f)]).returncode == 0
+    out = str(tmp_path / "kit")
+    r = subprocess.run(["bash", os.path.join(kit, "build.sh"), "HEAD", out, "0" * 64], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=out).returncode == 0
+    assert "TL_SOLO_SHA256=" + "0" * 64 in open(os.path.join(out, "config.env")).read() and "@" not in open(os.path.join(out, "README.txt")).read().split("Harness commit")[1][:50]
+    wrapper = open(os.path.join(out, "run_ab.sh")).read()
+    harness = open(os.path.join(out, "repo", "experiments", "tablelanes", "run_ab.sh")).read()
+    for ph in ("check", "load", "qualify", "reuse", "plan", "parallel", "analyze"):
+        assert f"  {ph})" in harness, ph          # every phase the wrapper hands over exists in the harness
+    for claim in ("check", "load", "qualify", "reuse", "plan", "par-r1", "par-r2-5", "par-r6-10", "par-r11-15", "par-r16-20", "analyze"):
+        assert re.search(rf"(^|[|\s]){claim}[|)]", wrapper, re.M), claim
+    assert "ROUNDS=16-20" in wrapper and "ONLY=q17" in wrapper
+    assert subprocess.run(["bash", os.path.join(out, "run_ab.sh")], capture_output=True, env=dict(os.environ, OUT="nonsense"), cwd=out).returncode == 2

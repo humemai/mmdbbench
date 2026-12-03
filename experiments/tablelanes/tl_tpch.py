@@ -186,14 +186,21 @@ def chain(rules):
 SPEC_ANSWERS = {17: {"kit": [["348406.02"]], "spec": [["348406.05"]]}}
 
 
+def answer(adir, n):
+    """The reference of query `n` from the kit's `adir/qN.out`, with the specification's value where the kit file is known to be off."""
+    got = parse_answer_file(open(os.path.join(adir, f"q{n}.out"), encoding="utf-8").read())
+    v = SPEC_ANSWERS.get(n)
+    if v is None:
+        return got
+    if got == v["kit"]:
+        return v["spec"]
+    if got != v["spec"]:
+        raise ValueError(f"q{n}: the kit answer file holds {got}, neither the known kit value {v['kit']} nor the specification's {v['spec']}")
+    return got
+
+
 def answers(adir):
-    out = {n: parse_answer_file(open(os.path.join(adir, f"q{n}.out"), encoding="utf-8").read()) for n in range(1, 23)}
-    for n, v in SPEC_ANSWERS.items():
-        if out[n] == v["kit"]:
-            out[n] = v["spec"]
-        elif out[n] != v["spec"]:
-            raise ValueError(f"q{n}: the kit answer file holds {out[n]}, neither the known kit value {v['kit']} nor the specification's {v['spec']}")
-    return out
+    return {n: answer(adir, n) for n in range(1, 23)}
 
 
 def _first_col(path):

@@ -128,7 +128,7 @@ class Cov:
 def reference(n, answers_dir, ref_dir):
     p = os.path.join(answers_dir or "", f"q{n}.out")
     if answers_dir and os.path.exists(p):
-        return tpch.parse_answer_file(open(p, encoding="utf-8").read()), "kit"
+        return tpch.answer(answers_dir, n), "kit"
     p = os.path.join(ref_dir or "", f"q{n}.json")
     if ref_dir and os.path.exists(p):
         return json.load(open(p)), "duckdb"

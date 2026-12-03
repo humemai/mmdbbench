@@ -118,6 +118,19 @@ def test_q17_takes_the_specification_value_while_the_kit_file_is_off(tmp_path):
         tpch.answers(str(tmp_path))
 
 
+def test_the_reference_of_a_cell_takes_the_q17_override_from_the_kit_file_as_shipped(tmp_path):
+    """#300: `cells.reference()` read the kit file directly, so q17 was compared with 348406.02 and ended `wrong` on three engines."""
+    (tmp_path / "q17.out").write_text("avg_yearly                               \n348406.02\n")
+    (tmp_path / "q6.out").write_text("revenue\n123141078.2283\n")
+    ref, src = cells.reference(17, str(tmp_path), None)
+    assert ref == [["348406.05"]] and src == "kit"
+    assert core.rows_equal([(2438842.38 / 7,)], ref)[0] is True
+    assert cells.reference(6, str(tmp_path), None)[0] == tpch.parse_answer_file("revenue\n123141078.2283\n")
+    (tmp_path / "q17.out").write_text("avg_yearly\n1.00\n")
+    with pytest.raises(ValueError):
+        cells.reference(17, str(tmp_path), None)
+
+
 # ---------------------------------------------------------------- statistics and verdicts
 
 def test_bootstrap_is_seeded_and_stable():

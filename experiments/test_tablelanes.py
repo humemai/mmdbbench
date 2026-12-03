@@ -318,7 +318,7 @@ def _row(cell, mode, value, role="data", **kw):
     return r
 
 
-def _study(shift, drift=1.0, cells_n=12, solo_shift=1.0):
+def _study(shift, drift=1.0, cells_n=12, solo_shift=1.0, trend=1.0):
     """Anchors are the baseline (alone on 6 cpus: `solo_shift` times slower than the 12-cpu solo rows); parallel runs are `shift` times the anchors."""
     rng = random.Random(9)
     rows = []
@@ -327,10 +327,10 @@ def _study(shift, drift=1.0, cells_n=12, solo_shift=1.0):
         base = 50.0 * (1 + i)
         for _ in range(5):
             rows.append(_row(w, "solo", base * math.exp(rng.gauss(0, 0.004)), engine_version="sqlite 3"))
-        for _ in range(5):
-            rows.append(_row(w, "anchor", base * solo_shift * math.exp(rng.gauss(0, 0.004)), engine_version="sqlite 3"))
-        for _ in range(5):
-            rows.append(_row(w, "parallel", base * solo_shift * shift * math.exp(rng.gauss(0, 0.004)), slot="A", engine_version="sqlite 3"))
+        for j in range(5):   # `trend`: the host slows by this factor from the first round to the last, anchors and pair runs alike
+            rows.append(_row(w, "anchor", base * solo_shift * trend ** (j / 4) * math.exp(rng.gauss(0, 0.004)), engine_version="sqlite 3", t0=1000.0 + j))
+        for j in range(5):
+            rows.append(_row(w, "parallel", base * solo_shift * shift * trend ** (j / 4) * math.exp(rng.gauss(0, 0.004)), slot="A", engine_version="sqlite 3"))
         for when in ("start", "end"):
             rows.append(_row(w, "drift", base * drift, when=when))
     return rows
@@ -384,9 +384,32 @@ def test_equal_runs_pass_and_slow_parallel_runs_fail_with_a_clean_control():
 
 
 def test_an_unclean_control_marks_every_verdict():
-    v = analyze.verdicts(_study(1.0, drift=1.3))
+    v = analyze.verdicts(_study(1.0, trend=1.3))
     assert not v["aa_clean"] and all(c["aa_unclean"] for c in v["cells"].values())
-    assert "aa unclean" in analyze.table(v)
+    assert v["aa"]["anchors"]["all"]["median"] > 1.1 and "aa unclean" in analyze.table(v)
+
+
+def test_the_gate_reads_the_anchors_and_reports_the_check_runs():
+    """PREREG-parallel-v3 section 4: check runs of single short cells are reported (against the solo mean), and only the in-pass anchor drift gates."""
+    v = analyze.verdicts(_study(1.0, drift=1.3))
+    assert v["aa_clean"] and not v["aa"]["checks"]["end"]["clean"] and v["aa"]["checks"]["end"]["median"] == pytest.approx(1.3, rel=0.01)
+    assert v["aa"]["anchors"]["all"]["median"] == pytest.approx(1.0, abs=0.01)
+    assert v["aa"]["checks"]["end_over_start"]["median"] == pytest.approx(1.0, rel=0.01)   # both checks sit 1.3 times above the solo mean
+    assert "A/A control of the pass" in analyze.table(v) and "Check runs (reported, not gating)" in analyze.table(v) and "not clean" in analyze.table(v)
+    # a slow trend inside the band (2 percent) is measured and still clean; with no anchors there is no control
+    v = analyze.verdicts(_study(1.0, trend=1.02))
+    assert v["aa_clean"] and v["aa"]["anchors"]["all"]["median"] == pytest.approx(1.01, abs=0.01)
+    assert analyze.anchor_drift([r for r in _study(1.0) if r["mode"] != "anchor"])["all"]["clean"] is False
+
+
+def test_foreign_top_names_the_processes_outside_the_claim_only():
+    before = {1: ("dockerd", 100, 15), 2: ("python", 100, 3), 3: ("sshd", 10, 14)}
+    after = {1: ("dockerd", 180, 15), 2: ("python", 900, 3), 3: ("sshd", 40, 14), 4: ("docker", 20, 16)}
+    top = cells.top_foreign(before, after, {0, 1, 2, 3, 4, 5}, 100, 1.0)
+    assert top == [["dockerd", 0.8], ["sshd", 0.3], ["docker", 0.2]]   # python ran on a claimed cpu: not foreign; a new process counts from zero
+    assert cells.top_foreign(before, before, {0}, 100, 1.0) == []
+    got = cells._proc_busy()
+    assert os.getpid() in got and got[os.getpid()][1] >= 0
 
 
 def test_invalid_and_filler_runs_are_not_read():

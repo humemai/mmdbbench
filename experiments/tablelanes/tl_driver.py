@@ -272,10 +272,37 @@ def run_unit(ctx, unit, cells_by_id, log=print):
     return rows
 
 
-def parallel_pass(ctx, schedule, cells, log=print):
+def filler_gap_gate(ctx, rnd=1):
+    """(ok, median gap in s, number of gaps) between two consecutive fillers of one slot in round `rnd` of this run name, from the rows written so far.
+    PREREG-parallel-v2 section 5: not ok when the median is above core.FILLER_GAP_MAX_S. Fewer than 20 gaps: ok (nothing to judge)."""
+    rows = core.read_rows(os.path.join(ctx["work"], "rows.jsonl"))
+    gaps = []
+    for s in ("A", "B"):
+        fl = sorted((r["t0"], r["t1"]) for r in rows if r.get("role") == "filler" and r.get("slot") == s and r.get("round") == rnd
+                    and r.get("run") == ctx.get("run_name") and r.get("t1"))
+        gaps += [b[0] - a[1] for a, b in zip(fl, fl[1:]) if 0 <= b[0] - a[1] < 1.0]
+    if len(gaps) < 20:
+        return True, None, len(gaps)
+    m = sorted(gaps)[len(gaps) // 2]
+    return m <= core.FILLER_GAP_MAX_S, m, len(gaps)
+
+
+def parallel_pass(ctx, schedule, cells, log=print, rounds=None):
+    """The whole schedule, or the rounds (lo, hi) of it. The start drift checks run with round 1, the end ones with the last round. After the last unit of
+    round 1 the filler gap gate runs; a failed gate stops the pass (`GAP_GATE_FAIL`)."""
     cbid = _cell_by_id(cells)
     ctx = dict(ctx, classes=schedule["classes"])
+    lo, hi = rounds or (1, schedule.get("max_round", 10 ** 9))
+    units = [u for u in schedule["units"]
+             if (u["kind"] == "drift" and ((u["when"] == "start" and lo <= 1) or (u["when"] == "end" and hi >= schedule.get("max_round", 10 ** 9))))
+             or (u["kind"] != "drift" and lo <= u["round"] <= hi)]
+    last1 = max((i for i, u in enumerate(units) if u.get("round") == 1), default=None)
     out = []
-    for unit in schedule["units"]:
+    for i, unit in enumerate(units):
         out += run_unit(ctx, unit, cbid, log)
+        if i == last1:
+            ok, m, n = filler_gap_gate(ctx)
+            log(f"filler gap gate after round 1: median {None if m is None else round(m * 1000, 1)} ms over {n} gaps: {'ok' if ok else 'FAIL'}")
+            if not ok:
+                raise SystemExit(f"GAP_GATE_FAIL: median gap {m * 1000:.1f} ms above {core.FILLER_GAP_MAX_S * 1000:.0f} ms")
     return out

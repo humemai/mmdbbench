@@ -31,7 +31,7 @@ PREREG = open(os.path.join(TL, "PREREG.md"), encoding="utf-8").read()
 def test_constants_are_the_registered_ones():
     assert (core.CAP_S, core.COLD_REDUCE_S, core.W_TIMED) == (300, 60, 3)
     assert (core.BOUND_MIN, core.BOUND_MAX, core.K_BOUND, core.AA_BAND) == (0.03, 0.10, 3.2, 0.03)
-    assert (core.BOOT, core.BOOT_SEED, core.N_RUNS, core.N_DRIFT, core.MAX_TOPUP) == (10000, 1, 5, 10, 2)
+    assert (core.BOOT, core.BOOT_SEED, core.N_RUNS, core.MAX_TOPUP) == (10000, 1, 5, 2)
     assert core.SEED == 20261203 and core.FOREIGN_CORES == 0.5 and core.OVERLAP_MIN == 0.9 and core.START_GAP_S == 5.0
     for text in ("W=3", "cap of 300 s", "60 s", "exp(3.2 s) - 1", "10000 resamples", "20261203", "0.5 core", "90 percent", "0.97 to 1.03", "0.0051", "at most twice"):
         assert text in PREREG, text
@@ -171,9 +171,12 @@ def test_class_verdict_and_the_a_a_control():
 
 # ---------------------------------------------------------------- the schedule
 
-def _stats(n, seed=1):
+def _stats(n, seed=1, oltp_every=3):
     r = random.Random(seed)
-    return [{"id": f"c{i:02d}", "rss": r.random(), "io_rate": r.random(), "cores": r.random(), "heat": r.random(), "wall": 5 + i} for i in range(n)]
+    def cid(i):
+        e = ("sqlite", "duckdb")[i % 2]
+        return f"{e}/tables_oltp/tpch_sf1/w{i:02d}@relaxed" if i % oltp_every == 0 else f"{e}/tables_olap/tpch_sf1/q{i:02d}@-"
+    return [{"id": cid(i), "rss": r.random(), "io_rate": r.random(), "cores": r.random(), "heat": r.random(), "wall": 0.2 + i * 0.1} for i in range(n)]
 
 
 @pytest.mark.parametrize("n,seed", [(87, 1), (87, core.SEED), (50, 3), (25, 4)])
@@ -183,8 +186,29 @@ def test_schedule_is_a_latin_square_with_balanced_slots(n, seed):
     assert s == core.build_schedule(_stats(n), seed)   # the same seed gives the same schedule
     sizes = sorted(sum(1 for c in s["classes"].values() if c == k) for k in core.CLASSES)
     assert sizes[-1] - sizes[0] <= 1
-    kinds = [u["kind"] for u in s["units"]]
-    assert kinds[:10] == ["drift"] * 10 and kinds[-10:] == ["drift"] * 10 and kinds.count("anchor") == n
+    units = s["units"]
+    n_oltp = sum(1 for c in s["classes"] if "/tables_oltp/" in c)
+    assert s["max_round"] == core.N_RUNS_OLTP and sum(1 for u in units if u["kind"] == "anchor") == n_oltp * 20 + (n - n_oltp) * 5
+    # PREREG-parallel-v2 section 3: the anchor of a round sits in the slot its cell has in that round's pair
+    for u in units:
+        if u["kind"] == "anchor":
+            pair = [x for x in units if x["kind"] == "pair" and x["round"] == u["round"] and x[u["slot"]]["cell"] == u["cell"] and x[u["slot"]]["data"]]
+            assert len(pair) == 1
+    # the start drift checks come first, the end ones last, the same cells
+    kinds = [(u["kind"], u.get("when")) for u in units]
+    k = len(s["drift_cells"])
+    assert kinds[:k] == [("drift", "start")] * k and kinds[-k:] == [("drift", "end")] * k
+
+
+def test_the_a_a_control_takes_two_cells_per_engine_and_lane_nearest_one_second():
+    cells = [{"id": f"{e}/{lane}/tpch_sf1/c{i}", "wall": w} for e in ("sqlite", "duckdb") for lane in ("tables_olap", "tables_oltp")
+             for i, w in enumerate((0.01, 0.9, 1.3, 7.0, 30.0))]
+    pick = core.drift_cells(cells)
+    assert len(pick) == 8 and len(set(pick)) == 8
+    for e in ("sqlite", "duckdb"):
+        for lane in ("tables_olap", "tables_oltp"):
+            assert sorted(c.split("/")[-1] for c in pick if c.startswith(f"{e}/{lane}/")) == ["c1", "c2"]
+    assert core.drift_cells(cells) == pick
 
 
 def test_a_class_with_fewer_cells_gets_stand_in_neighbours_that_are_not_data():
@@ -195,7 +219,7 @@ def test_a_class_with_fewer_cells_gets_stand_in_neighbours_that_are_not_data():
             for slot in "AB":
                 if u[slot]["data"]:
                     data.setdefault(u[slot]["cell"], []).append(u["round"])
-    assert all(sorted(v) == [1, 2, 3, 4, 5] for v in data.values()) and len(data) == 23
+    assert all(sorted(v) == list(range(1, core.runs_per_side(c) + 1)) for c, v in data.items()) and len(data) == 23
 
 
 def test_classes_take_the_top_fifth_in_the_registered_order():
@@ -281,20 +305,62 @@ def _row(cell, mode, value, role="data", **kw):
     return r
 
 
-def _study(shift, drift=1.0, cells_n=12):
+def _study(shift, drift=1.0, cells_n=12, solo_shift=1.0):
+    """Anchors are the baseline (alone on 6 cpus: `solo_shift` times slower than the 12-cpu solo rows); parallel runs are `shift` times the anchors."""
     rng = random.Random(9)
     rows = []
     for i in range(cells_n):
         w = f"q{i:02d}"
         base = 50.0 * (1 + i)
         for _ in range(5):
-            rows.append(_row(w, "solo", base * math.exp(rng.gauss(0, 0.004))))
+            rows.append(_row(w, "solo", base * math.exp(rng.gauss(0, 0.004)), engine_version="sqlite 3"))
         for _ in range(5):
-            rows.append(_row(w, "parallel", base * shift * math.exp(rng.gauss(0, 0.004)), slot="A"))
-        rows.append(_row(w, "anchor", base))
+            rows.append(_row(w, "anchor", base * solo_shift * math.exp(rng.gauss(0, 0.004)), engine_version="sqlite 3"))
+        for _ in range(5):
+            rows.append(_row(w, "parallel", base * solo_shift * shift * math.exp(rng.gauss(0, 0.004)), slot="A", engine_version="sqlite 3"))
         for when in ("start", "end"):
             rows.append(_row(w, "drift", base * drift, when=when))
     return rows
+
+
+def test_the_baseline_is_the_anchor_and_the_solo_column_is_separate():
+    v = analyze.verdicts(_study(1.0, solo_shift=1.4))
+    c = v["cells"]["sqlite/tables_olap/tpch_sf1/q00@-"]
+    assert {x["verdict"] for x in v["cells"].values()} == {"PASS"}   # a 6-cpu slot 1.4 times slower than 12 cpus is not a neighbour effect
+    assert c["ratio"] == pytest.approx(1.0, abs=0.02) and c["anchor_over_solo"] == pytest.approx(1.4, rel=0.03)
+    assert c["n_anchor"] == 5 and c["n_solo"] == 5 and "solo, 12 cpus" in analyze.table(v)
+
+
+def test_the_bound_comes_from_the_anchors_and_not_from_the_solo_spread():
+    rows = _study(1.0)
+    noisy = [r for r in rows if r["mode"] == "anchor"]
+    rng = random.Random(3)
+    for r in noisy:
+        r["metrics"] = {"median_ms": r["metrics"]["median_ms"] * math.exp(rng.gauss(0, 0.06))}
+    v = analyze.verdicts(rows)
+    assert {c["verdict"] for c in v["cells"].values()} == {"NOT-DECIDABLE"} and all(c["bound"] > core.BOUND_MAX for c in v["cells"].values())
+
+
+def test_a_reused_solo_column_is_dropped_when_the_engine_versions_differ():
+    rows = _study(1.0)
+    for r in rows:
+        if r["mode"] == "solo":
+            r["engine_version"] = "sqlite 2"
+    v = analyze.verdicts(rows)
+    assert not v["solo_column_ok"] and all(c["solo_median"] == {} and c["anchor_over_solo"] is None for c in v["cells"].values())
+    assert "engine versions" in analyze.table(v)
+
+
+def test_an_oltp_cell_is_decided_by_the_interval_of_its_ratio():
+    rng = random.Random(2)
+    def idx(mu, sd, n):
+        return [mu + rng.gauss(0, sd) for _ in range(n)]
+    assert core.verdict_oltp(idx(0.0, 0.05, 20), idx(0.0, 0.05, 20), 0)[0] == "PASS"       # noisy, but 20 runs narrow the interval
+    assert core.verdict_oltp(idx(0.0, 0.05, 5), idx(0.0, 0.05, 5), 0)[0] == "NOT-DECIDABLE"  # the same noise at n=5 does not
+    assert core.verdict_oltp(idx(0.3, 0.05, 20), idx(0.0, 0.05, 20), 0)[0] == "FAIL"
+    assert core.verdict_oltp(idx(0.3, 0.05, 5), idx(0.0, 0.05, 5), 0)[0] == "FAIL"           # wholly outside decides even a wide interval
+    assert core.verdict_oltp(idx(0.0, 0.05, 20), idx(0.0, 0.05, 20), 2)[0] == "FAIL"
+    assert core.verdict_oltp(idx(0.0, 0.05, 3), idx(0.0, 0.05, 20), 0)[0] == "UNDECIDED"
 
 
 def test_equal_runs_pass_and_slow_parallel_runs_fail_with_a_clean_control():
@@ -510,7 +576,7 @@ def test_the_claim_script_has_the_phases_the_guide_and_the_queue_use():
     path = os.path.join(TL, "run_ab.sh")
     assert subprocess.run(["bash", "-n", path]).returncode == 0 and os.access(path, os.X_OK)
     text = open(path).read()
-    for phase in ("check)", "load)", "qualify)", "solo)", "par)"):
+    for phase in ("check)", "load)", "qualify)", "solo)", "reuse)", "par)"):
         assert phase in text, phase
     assert "psycopg[binary]==" in text and "HUMEM_HOST_CPUS" in text and "--run-name" in text
 
@@ -597,3 +663,37 @@ def test_the_second_registration_links_the_first_and_keeps_its_constants():
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.SEED, core.MAX_TOPUP) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 20261203, 2)
     assert "—" not in v2
     __import__("tl_v2_evidence")  # the evidence script parses and imports; it is run by hand on the result rows
+
+
+def _filler(slot, t0, t1, rnd=1):
+    return {"role": "filler", "slot": slot, "round": rnd, "run": "26.12", "t0": t0, "t1": t1, "valid": False}
+
+
+def test_the_filler_gap_gate_reads_the_gaps_of_round_one(tmp_path):
+    ctx = {"work": str(tmp_path), "run_name": "26.12"}
+    path = str(tmp_path / "rows.jsonl")
+    for k in range(30):   # 0.34 s fillers with 8 ms between them
+        core.append_row(path, _filler("A", k * 0.348, k * 0.348 + 0.34))
+    ok, m, n = driver.filler_gap_gate(ctx)
+    assert ok and n == 29 and m == pytest.approx(0.008, abs=1e-6)
+    for k in range(30):   # slot B: 53 ms between them, the first pass's median
+        core.append_row(path, _filler("B", k * 0.393, k * 0.393 + 0.34))
+    assert driver.filler_gap_gate(ctx)[0] is False   # the median of both slots is now 8 ms and 53 ms mixed: above the limit
+    core.append_row(path, _filler("B", 500.0, 500.3, rnd=2))
+    assert driver.filler_gap_gate(ctx, rnd=2) == (True, None, 0)   # too few gaps to judge
+
+
+def test_import_solo_checks_the_hash_and_copies_each_valid_solo_run_once(tmp_path):
+    import argparse
+    import cli
+    src, work = tmp_path / "old.jsonl", tmp_path / "work"
+    work.mkdir()
+    rows = [_row("q01", "solo", 10.0, run_id="a"), _row("q01", "solo", 11.0, run_id="b", valid=False), _row("q01", "anchor", 12.0, run_id="c"),
+            _row("q01", "solo", 10.5, run_id="d", role="filler")]
+    for r in rows:
+        core.append_row(str(src), r)
+    sha = core.sha256_file(str(src))
+    ns = argparse.Namespace(source=str(src), source_sha256=sha, work=str(work))
+    assert cli.cmd_import_solo(ns) == 0 and [r["run_id"] for r in core.read_rows(str(work / "rows.jsonl"))] == ["a"]
+    assert cli.cmd_import_solo(ns) == 0 and len(core.read_rows(str(work / "rows.jsonl"))) == 1   # a second import adds nothing
+    assert cli.cmd_import_solo(argparse.Namespace(source=str(src), source_sha256="0" * 64, work=str(work))) == 2

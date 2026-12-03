@@ -4,6 +4,8 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
+Publishing rule ([#239](https://github.com/humemai/mmdbbench/issues/239)): a table is published at a size when at least two engines have a valid row there. The 2026-11 exporter published only the sizes where an ArcadeDB arm also had a row; that gate is gone. On the published 2026-11 payload nothing changes: every size of every table that passes through the gate has an ArcadeDB row and at least two engines.
+
 Pre-registration draft ([#118](https://github.com/humemai/mmdbbench/issues/118)): the repetition rule C5 says n = 5, solo and in parallel, for the small sizes, as the next design and the two registered studies already do; the draft still said n = 3.
 
 Pre-registration draft, rule T9 ([#273](https://github.com/humemai/mmdbbench/issues/273)): repetition 1 stays in the cell and a cell where it is more than twice the median of the later repetitions is marked, computed by `experiments/first_rep_check.py`.

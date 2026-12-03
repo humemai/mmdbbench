@@ -113,7 +113,7 @@ that looks like it should have one does not.
 
 ## Publishing traps
 
-**An absent row makes a claim.** If other engines appear at a tier and one engine does not, a reader concludes it could not do that tier. In the 2026-11 run, for the tables that apply this rule, `export_web.py` publishes only scales where an ArcadeDB arm also has a row, and names what it withheld.
+**An absent row makes a claim.** If other engines appear at a tier and one engine does not, a reader concludes it could not do that tier. The 2026-11 exporter published, for some tables, only the sizes where an ArcadeDB arm also had a row; that rule is dropped, because no engine's participation may decide what is published. A size is published when at least two engines have a valid row there, and an engine without a row at a published size is declared with its reason.
 
 **Real numbers can compose a false impression.** A table can be accurate in every cell and wrong as a whole. Ask what a reader concludes, not only whether each figure is right.
 

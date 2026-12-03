@@ -135,7 +135,7 @@ def main():
         b.close()
     except Exception:  # noqa: BLE001
         pass
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     with open(out_path, "w") as fh:
         json.dump(doc, fh)
     print(f"PROBE wrote {out_path}", flush=True)

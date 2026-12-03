@@ -867,7 +867,7 @@ def _base_row(args, arm, n, fs, build_s, durability):
 
 
 def _write_row(args, out):
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(out, open(args.out, "w"), indent=1)
     print(f"RESULT {json.dumps(out)[:400]}")
 

@@ -520,7 +520,7 @@ def main():
         if not os.path.exists(path):
             raise SystemExit(f"memo: no payload at {path}")
         return triage(path)
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
     body = build()
     with open(OUT, "w", encoding="utf-8") as fh:
         fh.write(body)

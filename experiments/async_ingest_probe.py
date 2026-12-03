@@ -146,7 +146,7 @@ def main():
     })
     dest = os.environ.get("PROBE_OUT")
     if dest:
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
         with open(dest, "w") as f:
             json.dump(out, f, indent=1)
         print("WROTE " + dest, flush=True)

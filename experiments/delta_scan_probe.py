@@ -171,7 +171,7 @@ def main():
         lat.sort()
         return lat
 
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
     stamp = bench_common.run_conditions(lane="delta_scan", backend="arcadedb_embedded",
                                         role="engine", n_rows=BASE, dims=DIM)
     added = 0

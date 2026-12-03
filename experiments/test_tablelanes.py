@@ -102,6 +102,22 @@ def test_answer_file_and_tolerance_rules():
     assert not core.cell_equal(None, "0") and core.cell_equal(None, None)
 
 
+def test_q17_takes_the_specification_value_while_the_kit_file_is_off(tmp_path):
+    for n in range(1, 23):
+        (tmp_path / f"q{n}.out").write_text("c\n1\n")
+    (tmp_path / "q17.out").write_text("avg_yearly                               \n348406.02\n")
+    ans = tpch.answers(str(tmp_path))
+    assert ans[17] == [["348406.05"]] and ans[1] == [["1"]]
+    exact = 2438842.38 / 7  # the exact result on the SF1 data: 348406.0542857...
+    assert core.rows_equal([(exact,)], ans[17])[0] is True
+    assert core.rows_equal([(exact,)], [["348406.02"]])[0] is False  # the old comparison: the three engines were all `wrong`
+    (tmp_path / "q17.out").write_text("avg_yearly\n348406.05\n")
+    assert tpch.answers(str(tmp_path))[17] == [["348406.05"]]
+    (tmp_path / "q17.out").write_text("avg_yearly\n1.00\n")
+    with pytest.raises(ValueError):
+        tpch.answers(str(tmp_path))
+
+
 # ---------------------------------------------------------------- statistics and verdicts
 
 def test_bootstrap_is_seeded_and_stable():

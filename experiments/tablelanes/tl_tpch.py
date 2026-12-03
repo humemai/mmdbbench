@@ -178,8 +178,22 @@ def chain(rules):
 
 # ---------------------------------------------------------------- answers and worksets
 
+# The kit's `answers/q17.out` prints 348406.02. The TPC-H specification 3.0.1 (clause 2.4.17.5, validation values BRAND = Brand#23 and
+# CONTAINER = MED BOX, the values of the kit's own `qgen` text) prints 348406.05, and the exact result on the generated SF1 data is
+# 2438842.38 / 7 = 348406.0542857..., which rounds to .05 (#281). SQLite, DuckDB and PostgreSQL all return that value. So the kit file is the
+# one that is off in the last digit, and the specification's value replaces it. The override applies only while the kit file still holds
+# the known wrong value, so a corrected kit is never silently replaced and an unknown change stops the run.
+SPEC_ANSWERS = {17: {"kit": [["348406.02"]], "spec": [["348406.05"]]}}
+
+
 def answers(adir):
-    return {n: parse_answer_file(open(os.path.join(adir, f"q{n}.out"), encoding="utf-8").read()) for n in range(1, 23)}
+    out = {n: parse_answer_file(open(os.path.join(adir, f"q{n}.out"), encoding="utf-8").read()) for n in range(1, 23)}
+    for n, v in SPEC_ANSWERS.items():
+        if out[n] == v["kit"]:
+            out[n] = v["spec"]
+        elif out[n] != v["spec"]:
+            raise ValueError(f"q{n}: the kit answer file holds {out[n]}, neither the known kit value {v['kit']} nor the specification's {v['spec']}")
+    return out
 
 
 def _first_col(path):

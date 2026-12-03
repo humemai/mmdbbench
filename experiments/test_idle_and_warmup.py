@@ -114,6 +114,24 @@ def test_with_the_target_unset_the_runner_holds_the_default_target_and_stamps_it
     assert row == {"run_id": "x", "rc": 0, "cpu_dma_latency_us": 0, "cpu_dma_latency_held": True}
 
 
+def test_a_paper_tier_run_refuses_to_start_with_the_target_unset_and_accepts_any_named_value(monkeypatch):
+    monkeypatch.delenv(runner.CPU_DMA_LATENCY_ENV, raising=False)
+    with pytest.raises(SystemExit, match="BENCH_CPU_DMA_LATENCY_US is unset.*Export BENCH_CPU_DMA_LATENCY_US=10"):
+        runner.require_cpu_dma_latency_set("paper")
+    monkeypatch.setenv(runner.CPU_DMA_LATENCY_ENV, "  ")
+    with pytest.raises(SystemExit):
+        runner.require_cpu_dma_latency_set("paper")
+    runner.require_cpu_dma_latency_set("sweep")          # a sweep is not a paper row
+    for named in ("10", "0"):                            # 0 stays possible when asked for
+        monkeypatch.setenv(runner.CPU_DMA_LATENCY_ENV, named)
+        runner.require_cpu_dma_latency_set("paper")
+
+
+def test_main_calls_the_paper_tier_check_before_any_job_is_built():
+    src = Path(runner.__file__).read_text()
+    assert src.index("args = ap.parse_args()\n    require_cpu_dma_latency_set(args.tier)") < src.index("_require_engine_commit(args.tier")
+
+
 def test_the_hold_writes_the_32_bit_target_keeps_the_descriptor_open_for_the_cell_and_closes_it_after(monkeypatch, tmp_path):
     dev = tmp_path / "cpu_dma_latency"
     dev.write_bytes(b"")

@@ -3477,6 +3477,15 @@ def cpu_dma_latency_target():
     return n
 
 
+def require_cpu_dma_latency_set(tier):
+    """A paper-tier run needs the hold named: unset would measure at `bench_common.CPU_DMA_LATENCY_DEFAULT_US` (0), and the published
+    rows of the 2026-11 instrument were taken at 10 (humemai/mmdbbench#232). 0 stays possible when asked for with `BENCH_CPU_DMA_LATENCY_US=0`."""
+    if tier == "paper" and not (os.environ.get(CPU_DMA_LATENCY_ENV) or "").strip():
+        raise SystemExit(f"REFUSING: {CPU_DMA_LATENCY_ENV} is unset and this is a PAPER-tier run. The idle-state hold would be "
+                         f"{bench_common.CPU_DMA_LATENCY_DEFAULT_US} us, and the 2026-11 instrument measured at 10 us. Export "
+                         f"{CPU_DMA_LATENCY_ENV}=10 (the stage generators do), name another value on purpose, or pass --tier sweep.")
+
+
 class CpuDmaLatencyHold:
     """Context manager: hold the idle-state target for a timed cell. `stamp(row)` writes `cpu_dma_latency_us` and
     `cpu_dma_latency_held`. A failed hold never fails the cell; the stamp says False and why (`cpu_dma_latency_error`)."""
@@ -4813,6 +4822,7 @@ def main():
                          "Needs a results file named like runs_page_<pin>_2611_post<N>.jsonl: a build-only row is not a cell and must never "
                          "sit in the pass's own rows file")
     args = ap.parse_args()
+    require_cpu_dma_latency_set(args.tier)       # before any job is built: an unset hold on a paper run would measure at 0 us (#232)
     if os.sep in args.results_file or args.results_file.startswith("."):
         ap.error("--results-file is a bare filename under results/")
     if args.build_only:

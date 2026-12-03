@@ -15,6 +15,10 @@ import tl_core as core
 
 CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cli.py")
 
+# How often the pair loop looks for a finished run. A slot whose run ended starts its next filler at the next look, so this is also the longest
+# the slot stays empty between two fillers (plus the time to fork the child).
+FILL_POLL_S = 0.005
+
 
 def _docker(*a):
     try:
@@ -67,7 +71,9 @@ class Run:
         cmd += [sys.executable, CLI, "run-one", "--cell-json", json.dumps(cell), "--work", ctx["work"], "--data-root", ctx["data_root"],
                 "--cpus", cpus, "--claim-cpus", claim, "--mem-gb", str(ctx["mem_gb"]), "--run-dir", os.path.join(ctx["work"], "run", self.run_id)]
         env = dict(os.environ, TABLELANES_RUN_ID=self.run_id)
-        self.foreign0 = foreign_containers() if not ctx.get("allow_foreign") else []
+        # A filler is never data and never judged, so it makes no `docker ps` call: those two calls took tens of ms before `t0`, and the slot was
+        # empty for that time between two short fillers (#280).
+        self.foreign0 = foreign_containers() if not (ctx.get("allow_foreign") or role == "filler") else []
         self.t0 = time.time()
         self.p = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=open(self.err, "w"), env=env)
         self.t1 = None
@@ -231,7 +237,6 @@ def run_unit(ctx, unit, cells_by_id, log=print):
                            "neighbour": sides["B" if s == "A" else "A"]["cell"], "neighbour_class": ctx["classes"].get(sides["B" if s == "A" else "A"]["cell"]),
                            "cell_class": ctx["classes"].get(sides[s]["cell"])})
         fillers = {"A": [], "B": []}
-        done = {"A": False, "B": False}
         while not all(r.poll() for r in runs.values()) or False:
             for s in ("A", "B"):
                 o = "B" if s == "A" else "A"
@@ -240,7 +245,7 @@ def run_unit(ctx, unit, cells_by_id, log=print):
                     last = fillers[s][-1] if fillers[s] else runs[s]
                     if last.poll():
                         fillers[s].append(Run(cells_by_id[sides[s]["cell"]], slots[s], claim, ctx, "filler", "parallel", {"slot": s, "round": unit.get("round")}))
-            time.sleep(0.02)
+            time.sleep(FILL_POLL_S)
         for s in ("A", "B"):
             for f in fillers[s]:
                 f.kill()

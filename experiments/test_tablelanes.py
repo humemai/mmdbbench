@@ -587,3 +587,13 @@ def test_the_neighbour_slot_has_no_gap_between_fillers(tmp_path, monkeypatch):
     assert len([p for p in clock.procs if p.cpus == "0-5"]) > 5, "the short cell must have been restarted as a filler many times"
     gap = _gap_of_the_slot(clock.procs, "0-5", a_data.end, b_data.end)
     assert gap / (b_data.end - a_data.end) < 0.02, f"slot A was empty {gap:.3f} s of {b_data.end - a_data.end:.3f} s"
+
+
+def test_the_second_registration_links_the_first_and_keeps_its_constants():
+    v2 = open(os.path.join(TL, "PREREG-parallel-v2.md"), encoding="utf-8").read()
+    assert "`PREREG.md`" in v2 and "evidence-parallel-v2.md" in v2 and "#280" in v2 and "#281" in v2
+    for text in ("`W=3`", "cap of 300 s", "`K_BOUND` 3.2", "floor 0.03", "limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "20261203", "two top-ups", "348406.05", "0.97 to 1.03"):
+        assert text in v2, text
+    assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.SEED, core.MAX_TOPUP) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 20261203, 2)
+    assert "—" not in v2
+    __import__("tl_v2_evidence")  # the evidence script parses and imports; it is run by hand on the result rows

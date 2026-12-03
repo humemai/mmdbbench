@@ -453,7 +453,7 @@ The cells read these, and the row records what ran.
 | `BENCH_TSBS_DIR`, `BENCH_TSBS_LP` | `/data/tsbs`, unset | the directory with `cpu_influx.lp` (`l4`, `ts100`); `BENCH_TSBS_LP` names one file in its place |
 | `BENCH_TS_SETTLE_S`, `BENCH_QITER` | 0, 100 | seconds between the time-series ingest and the first query (the published rows ran 90), and runs per time-series query |
 | `BENCH_LC_DB`, `BENCH_LC_ITERS`, `BENCH_LC_WARMUP` | `/lcdb/lc`, 3, 1 | the lifecycle database, which must be on a disk, and the measured and warm-up cycles (the published rows ran 5 and 2) |
-| `BENCH_CPU_DMA_LATENCY_US` | 0 | `runner.py` only: the idle-exit latency in microseconds it holds for each timed cell; the published rows ran 10 ([CPU idle states](#cpu-idle-states)) |
+| `BENCH_CPU_DMA_LATENCY_US` | none (a paper-tier run refuses to start unset; a sweep-tier run holds 0) | `runner.py` only: the idle-exit latency in microseconds it holds for each timed cell; the published rows ran 10 ([CPU idle states](#cpu-idle-states)) |
 | `BENCH_CPUSET`, `BENCH_DATA` | `0-11`, `experiments/data` | `runner.py` only: the cores of the containers and the corpus root it mounts as `/data` |
 
 The complete list is the `bench_env` tuple in `experiments/runner.py`.

@@ -1,12 +1,25 @@
 """One repetition of one cell: load, build, operating point, timed pass, recall; returns one row (PREREG.md sections 2, 3 and 8)."""
+import dataclasses
 import json
 import os
+import random
 import time
 
 from . import covariates, datasets, scoring
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
+from .schedule import SEED
 
 WORKLOAD = "unfiltered_top10"
+EXACT_QUERIES = 200      # PREREG section 3: an exact-scan arm times a fixed random subset of the queries, the same for every dataset
+EXACT_WARM = 20          # and warms with the first 20 of that subset
+
+
+def exact_scan_subset(n_queries, dataset, count=EXACT_QUERIES, seed=SEED):
+    """The sorted indices of the fixed subset of queries an exact-scan arm runs: drawn by the registered seed and the dataset id, so it is
+    the same in every repetition and every mode, and does not depend on the arm."""
+    if n_queries <= count:
+        return list(range(n_queries))
+    return sorted(random.Random(f"{seed}/exact-subset/{dataset}").sample(range(n_queries), count))
 
 
 def parse_cpus(spec):
@@ -76,6 +89,10 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
         eng_cls.check_metric(spec.engine_metric)
         ds = datasets.load_dataset(ds_id, data_root, n_base=n_base, n_queries=n_queries, smoke_base_file=smoke_base,
                                    smoke_query_file=smoke_query, verify_sha=verify_sha)
+        if eng_cls.breadth_kind is None and not smoke_base and not n_base:
+            idx = exact_scan_subset(len(ds.queries), ds_id)
+            row["query_subset"] = {"of": len(ds.queries), "count": len(idx), "warm": min(EXACT_WARM, len(idx)), "seed": SEED}
+            ds = dataclasses.replace(ds, queries=ds.queries[idx], gt_ids=ds.gt_ids[idx], gt_scores=ds.gt_scores[idx])
         row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
         cfg = Config(spec.dim, spec.engine_metric, len(cpus) if cpus else (os.cpu_count() or 1), mem_gib=mem_gib,
                      cpuset=",".join(map(str, sorted(cpus))) if cpus else None, workdir=workdir, heap=heap)
@@ -105,7 +122,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
         row["calibration_tried"] = point["tried"] or None
         if engine.breadth_kind is not None:
             engine.set_breadth(point["breadth"])
-        run_search_pass(engine, ds.queries)                     # warm pass, untimed
+        run_search_pass(engine, ds.queries[:row["query_subset"]["warm"]] if "query_subset" in row else ds.queries)   # warm pass, untimed
         t0 = time.perf_counter()
         ids, secs = run_search_pass(engine, ds.queries)
         wall = time.perf_counter() - t0

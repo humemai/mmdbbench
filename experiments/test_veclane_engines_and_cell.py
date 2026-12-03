@@ -172,3 +172,38 @@ def test_temperature_gate_waits_then_gives_up():
 def test_parse_cpus():
     assert cell.parse_cpus("0-5,8") == {0, 1, 2, 3, 4, 5, 8}
     assert re.fullmatch(r"\d+-\d+", "6-11")
+
+
+def test_exact_scan_subset_is_fixed_by_the_seed_and_the_dataset_not_by_the_arm():
+    a = cell.exact_scan_subset(5000, "caselaw1536")
+    assert len(a) == len(set(a)) == 200 and a == sorted(a) and 0 <= a[0] and a[-1] < 5000
+    assert a == cell.exact_scan_subset(5000, "caselaw1536") and a != cell.exact_scan_subset(5000, "wiki768")
+    assert a != cell.exact_scan_subset(5000, "caselaw1536", seed=1)
+    assert cell.exact_scan_subset(150, "sift1m") == list(range(150))
+
+
+def test_an_exact_scan_arm_times_a_fixed_subset_of_200_queries_with_a_warm_pass_of_20(tmp_path, monkeypatch):
+    rng = np.random.default_rng(3)
+    base, q = rng.normal(size=(300, 8)).astype("f4"), rng.normal(size=(1000, 8)).astype("f4")
+    gt = np.stack([np.sort(scoring.exact_scores_matrix("l2sq", base, x))[:100] for x in q]).astype("f4")
+    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], id="toy4", dim=8, n_base=300, n_queries=1000)
+    ds = datasets.Dataset(spec, base, q, np.zeros((1000, 100), "u4"), gt, 300, "published", [])
+    monkeypatch.setitem(datasets.SPECS, "toy4", spec)
+    monkeypatch.setattr(datasets, "load_dataset", lambda *a, **k: ds)
+    calls = []
+
+    class Exact(FakeEngine):
+        arm = "fake_scan"
+        breadth_kind = None
+
+        def search(self, q, k):
+            calls.append(q.tobytes())
+            return list(np.argsort(scoring.exact_scores_matrix("l2sq", self.base, q), kind="stable")[:k])
+
+    monkeypatch.setitem(engines.ENGINES, "fake_scan", Exact)
+    monkeypatch.setattr(cell, "ENGINES", engines.ENGINES)
+    r = cell.run_cell("fake_scan", "toy4", 1, "solo", str(tmp_path), str(tmp_path / "w"), None)
+    idx = cell.exact_scan_subset(1000, "toy4")
+    assert r["outcome"] == "reached" and r["n_queries"] == 200 and r["recall10"] == 1.0 and r["operating_breadth"] is None
+    assert r["query_subset"] == {"of": 1000, "count": 200, "warm": 20, "seed": 20261203}
+    assert len(calls) == 20 + 200 and calls[20:] == [q[i].tobytes() for i in idx] and calls[:20] == calls[20:40]

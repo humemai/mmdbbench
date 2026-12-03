@@ -2211,6 +2211,56 @@ def _declare_absence(table_id, backend, column, kind, why):
         _DECLARED_ABSENCES[table_id].append(rec)
 
 
+MIN_ENGINES_PER_SCALE = 2     # a size is published when this many engines have a valid row there (#239)
+
+
+def _engine_name(entry):
+    """The engine of an entry: every ArcadeDB arm is one engine, and a comparator is its label without the parenthesis ("PostgreSQL (tuned)" is PostgreSQL)."""
+    return "ArcadeDB" if entry.get("is_arcadedb") else str(entry.get("backend", "")).split(" (")[0].strip()
+
+
+def _has_valid_row(entry):
+    """An entry is a valid row when at least one of its metrics carries a value (a metric dict with a median counts only when the median is not None)."""
+    for v in (entry.get("metrics") or {}).values():
+        if isinstance(v, dict):
+            if v.get("median") is not None:
+                return True
+        elif v not in (None, ""):
+            return True
+    return False
+
+
+def _publishable_scales(entries, minimum=MIN_ENGINES_PER_SCALE):
+    """(entries at published sizes, sorted withheld sizes). A size is published when `minimum` engines have a valid row there; nothing refers to one engine."""
+    engines = collections.defaultdict(set)
+    for e in entries:
+        if _has_valid_row(e):
+            engines[e["scale"]].add(_engine_name(e))
+    published = {sc for sc, names in engines.items() if len(names) >= minimum}
+    shown = [e for e in entries if e["scale"] in published]
+    return shown, sorted({e["scale"] for e in entries} - published)
+
+
+def _declare_absent_engines(table_id, shown):
+    """At a published size that has no ArcadeDB entry (the sizes the 2026-11 rule withheld), declare every engine with no entry there as absent.
+
+    The reason is never guessed: a failed, censored or unexpressible cell is declared by its own statement, so this names the engines with
+    no entry at all and says what is known: the frozen set holds no valid row for them at that size. Absences at other sizes keep the
+    declarations they already have, so a table that the 2026-11 rule published unchanged is exported unchanged."""
+    sizes = {}
+    for e in shown:
+        if not any(x.get("is_arcadedb") and x["scale"] == e["scale"] for x in shown):
+            sizes.setdefault(e["scale"], str(e.get("scale_label") or e["scale"]))
+    have = collections.defaultdict(set)
+    for e in shown:
+        have[_engine_name(e)].add(e["scale"])
+    said = {(a["backend"], a["column"]) for a in _DECLARED_ABSENCES[table_id]}
+    for name, scales in sorted(have.items()):
+        for sc, label in sorted(sizes.items()):
+            if sc not in scales and (name, None) not in said:
+                _declare_absence(table_id, name, None, "not measured", f"{name} has no valid row at {label} in this run.")
+
+
 def _declare_missing_builds(tables):
     """A build with no row where the other build has one is printed as not measured, never left out.
 
@@ -8738,22 +8788,14 @@ def main() -> int:
                 entries = [e for e in entries if e["scale"] != "small" or e["backend_key"] in bench_common.DENSE_PQ_ARMS]
                 entries.extend(_mps)
         if entries:
-            # A scale where the comparators have rows and ArcadeDB does not
-            # reads as "ArcadeDB could not do this tier", which is a claim the
-            # absence of a row must never be allowed to make on our behalf.
-            # It happens legitimately: the dense 10M rows exist but ran on
-            # 26.8.1.dev3, and releases-only (DECISIONS #42) keeps dev builds
-            # out of the frozen set, so the tier has no publishable ArcadeDB
-            # number until the next release re-pin.
-            #
-            # Only scales where our engine is also present are published. The
-            # withheld ones are recorded rather than dropped quietly, so the
-            # page can say why and so this file cannot silently start hiding
-            # a tier we did badly at.
-            ours = {e["scale"] for e in entries if e["is_arcadedb"]}
-            theirs = {e["scale"] for e in entries if not e["is_arcadedb"]}
-            withheld = sorted(theirs - ours)
-            shown = [e for e in entries if e["scale"] in ours] if ours else entries
+            # WHAT THE PAGE PUBLISHES AT A SIZE (humemai/mmdbbench#239, decided 2026-12-03). MMDBBench is independent and every
+            # engine is a peer, so no one engine's participation gates what is published: a size is published when at least
+            # two engines have a valid row there. An engine without a row at a published size is declared, with a reason
+            # (_declare_absent_engines, called below). The 2026-11 rule published only the sizes where an ArcadeDB arm also had a row.
+            shown, withheld = _publishable_scales(entries)
+            if not shown:
+                print(f"  {lane}: no size has two engines with a valid row; the table is not published", file=sys.stderr)
+                continue
             tables.append({
                 "id": lane,
                 "title": spec["title"],
@@ -8765,12 +8807,11 @@ def main() -> int:
                             if lane != "l3d" else _dense_columns(spec, src_lane)),
                 "withheld_scales": withheld,
                 "withheld_reason": (
-                    "Comparator rows exist at these sizes but ArcadeDB's were "
-                    "measured on a pre-release build, which this project does "
-                    "not publish. They return at the next release re-pin."
+                    f"Fewer than {MIN_ENGINES_PER_SCALE} engines have a valid row at these sizes, so they are not shown."
                 ) if withheld else None,
                 "entries": shown,
             })
+            _declare_absent_engines(lane, shown)
 
     # _embedded_vs_tables() is NOT exported. It builds the SciPy paper's three
     # one-process tables (tabular/graph/vector over Stack Exchange), and they

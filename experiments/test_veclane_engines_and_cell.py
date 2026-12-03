@@ -46,6 +46,14 @@ def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
     assert args.count("-c") == 6 and engines.PG_IMAGE in args
 
 
+@pytest.mark.parametrize("gib", [6, 24, 48])
+def test_pgvector_shared_memory_holds_the_maintenance_work_mem_the_parallel_build_asks_for(gib):
+    """The parallel HNSW build takes a shared memory segment of maintenance_work_mem in /dev/shm (64 MB by default in a container)."""
+    args = engines.PgVector(engines.Config(768, "ip", 6, mem_gib=gib, cpuset="0-5", run_id="t")).docker_args()
+    mwm = int(next(a for a in args if a.startswith("maintenance_work_mem=")).split("=")[1].removesuffix("GB"))
+    assert args[args.index("--shm-size") + 1] == f"{mwm + 1}g" and mwm + 1 < gib
+
+
 def test_every_arm_offers_the_metric_of_the_datasets_it_runs_or_says_cannot():
     for arm in engines.SCHEDULED:
         assert engines.ENGINES[arm].metrics <= {"ip", "l2", "cosine"}

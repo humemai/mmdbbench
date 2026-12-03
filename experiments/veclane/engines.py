@@ -253,7 +253,10 @@ class PgVector(Engine):
 
     def docker_args(self):
         gib = self.cfg.mem_gib
-        a = ["docker", "run", "-d", "--rm", "--name", f"veclane-{self.cfg.run_id}", "--memory", f"{gib}g",
+        # /dev/shm of a container is 64 MB by default, and the parallel HNSW build of pgvector asks the server for a shared memory segment of
+        # maintenance_work_mem (12 GiB at the 24 GiB cap): "DiskFull: could not resize shared memory segment". The segment lives in the container's
+        # memory cap, so /dev/shm gets maintenance_work_mem plus 1 GiB. Resource fitting of the documented memory setting, not a tuning knob.
+        a = ["docker", "run", "-d", "--rm", "--name", f"veclane-{self.cfg.run_id}", "--memory", f"{gib}g", "--shm-size", f"{gib // 2 + 1}g",
              "-e", "POSTGRES_PASSWORD=veclane", "-p", "127.0.0.1::5432"]
         if self.cfg.cpuset:
             a += ["--cpuset-cpus", self.cfg.cpuset]

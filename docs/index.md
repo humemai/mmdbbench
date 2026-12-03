@@ -1,6 +1,6 @@
 # MMDBBench
 
-MMDBBench is an open benchmark of multi-model databases: databases that serve tables, time series, documents, graphs, key-values, and vectors from one storage engine. Specialist databases built for a single model run the same tasks as per-model baselines, so a reader can see what one engine gives up or gains against the engine built for that job. Tasks are written in SQL, Cypher, and each engine's native language, and run on x86 Linux. MMDBBench runs the same tasks on the same machine with published settings, records every result with the exact engine version
+MMDBBench is an open, independent benchmark of databases that serve several data models: tables, time series, documents, graphs, key-values, and vectors. Multi-model databases and the single-model databases built for each model run the same tasks as peers, so a reader can see how each engine does on each task, however it is built. Tasks are written in SQL, Cypher, and each engine's native language, and run on x86 Linux. MMDBBench runs the same tasks on the same machine with published settings, records every result with the exact engine version
 that produced it, and keeps the history, so a number can always be traced and a change can always be seen.
 
 !!! note "Status"

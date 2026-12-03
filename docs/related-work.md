@@ -12,7 +12,7 @@ None of the four lists vectors or time series among its data models.
 ## What MMDBBench does differently
 
 - It adds vectors and time series to the models a multi-model engine serves.
-- It runs a specialist database for each model as a baseline, so the question is what one engine gains or gives up against a specialist, not only how two multi-model systems compare.
+- It runs multi-model and single-model databases on the same tasks as peers, so the question is how each design does on each task, not only how two multi-model systems compare.
 - Tasks are written in SQL, Cypher, and each engine's native language, and the answers are checked between engines.
 - It runs on one platform, x86 Linux, with pinned engine versions and published settings.
 - The raw result rows are open: see [Result rows](results-schema.md).

@@ -1,12 +1,12 @@
 {
- "calls_per_commit": 0.0,
- "class": "relaxed",
+ "calls_per_commit": 0.015,
+ "class": "bounded",
  "deployment": "embedded, python process under strace",
- "engine": "arcadedb_embedded",
+ "engine": "sqlite_vec",
  "fs_type_of_data": "ext2/ext3",
  "host": {
   "bwrap": "bubblewrap 0.11.1",
-  "date_utc": "2026-12-04T11:48Z",
+  "date_utc": "2026-12-04T11:19Z",
   "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
   "kernel": "7.0.0-44-generic",
   "perf_event_paranoid": "0",
@@ -14,43 +14,48 @@
   "strace": "strace -- version 6.19",
   "uid": 1000
  },
- "how_set": "JVM argument -Darcadedb.txWalFlush=0",
+ "how_set": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL",
  "n_commits": 1000,
  "probe": {
-  "engine": "arcadedb_embedded",
+  "engine": "sqlite_vec",
   "readback": {
-   "settings_txWalFlush": [
-    {
-     "default": 0,
-     "description": "Flushes the WAL on disk at commit time. It can be 0 = no flush, 1 = flush without metadata and 2 = full flush (fsync)",
-     "key": "arcadedb.txWalFlush",
-     "overridden": false,
-     "value": 0
-    }
-   ],
-   "version": "26.8.1"
+   "fullfsync": 0,
+   "journal_mode": "wal",
+   "sqlite_version": "3.50.4",
+   "synchronous": 1,
+   "synchronous_legend": "0 OFF, 1 NORMAL, 2 FULL, 3 EXTRA",
+   "vec_version": "v0.1.9"
   },
-  "readback_command": "SELECT settings FROM schema:database (the txWalFlush entry)",
-  "rows_after": "{'c': 1020}",
-  "variant": "txWalFlush_0"
+  "readback_command": "PRAGMA journal_mode; PRAGMA synchronous; SELECT vec_version()",
+  "rows_after": 1020,
+  "variant": "bounded"
  },
- "variant": "txWalFlush_0",
+ "variant": "bounded",
  "verdict": {
   "background_per_commit": 0.0,
   "calls_in_the_2s_after_the_last_commit": 0,
-  "net_per_commit": 0.0,
-  "per_commit": 0.0,
+  "net_per_commit": 0.015,
+  "per_commit": 0.015,
   "reading": "none: no durability call at commit"
  },
- "version_pinned": "arcadedb-embedded 26.8.1 (the PyPI wheel, JVM in process)",
+ "version_pinned": "sqlite-vec 0.1.9",
  "windows": {
   "commits": {
-   "counts": {},
+   "counts": {
+    "fsync": 15
+   },
    "dsync_files": {},
    "dsync_opens": 0,
    "dsync_writes": 0,
-   "synced_files": {},
-   "total_sync_calls": 0
+   "synced_files": {
+    "<scratch>/sqlite_vec/data/t.db": {
+     "fsync": 5
+    },
+    "<scratch>/sqlite_vec/data/t.db-wal": {
+     "fsync": 10
+    }
+   },
+   "total_sync_calls": 15
   },
   "idle": {
    "counts": {},

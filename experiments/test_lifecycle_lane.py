@@ -570,11 +570,13 @@ def test_every_engine_of_the_lifecycle_roster_has_a_class_or_a_stub_and_a_settin
 
 
 def test_durability_settings_equal_the_table_of_design_66():
-    # 6.6 now opens with the generated `bounded` tables; this table of the strict settings and the defaults follows them (#353)
-    sec = DESIGN[DESIGN.index("#### The `strict` setting and the engine default"):DESIGN.index("## 7.")]
+    # 6.6 opens with the generated `bounded` tables; the table of the strict settings follows them. It holds the strict setting of each check cell (the engine
+    # default and the old note texts of the kit are no longer in it), so the test compares the engines in order and every strict setting the kit states in full.
+    sec = DESIGN[DESIGN.index("#### The `strict` setting of the check cells"):DESIGN.index("## 7.")]
     rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in sec.splitlines() if ln.startswith("| ") and not ln.startswith("| Engine") and not ln.startswith("|---")]
-    assert [tuple(r) for r in rows] == [(e, default, strict, note) for e, _, default, strict, note, _ in le.DURABILITY]
-    assert "| Engine | Engine default (information, not timed) | Strict (check cell, timed) | Note |" in sec
+    assert [r[0] for r in rows] == [e for e, _, _, _, _, _ in le.DURABILITY] and all(len(r) == 3 for r in rows)
+    assert [(r[0], r[1]) for r, k in zip(rows, le.DURABILITY) if k[3] != "the same"] == [(e, strict) for e, _, _, strict, _, _ in le.DURABILITY if strict != "the same"]
+    assert "| Engine | Strict (check cell, timed) | Note |" in sec
     flags = {k: le.class_flag(k, "strict") for k in le.BY_KEY}
     assert flags["duckdb"] == "stricter" and flags["sqlite"] is None and flags["lancedb"] == "class unreachable" and flags["qdrant"] == "settings not read"
     assert all(flags[k] == "stricter" for k in ("ladybugdb", "neo4j", "chroma"))

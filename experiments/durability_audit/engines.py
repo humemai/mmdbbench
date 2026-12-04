@@ -1,8 +1,8 @@
 """Registry of the audited engines (see audit.py for the README): the pinned image, how each server
-is started inside the sandbox, and the variants (strict, the vendor default where it differs, relaxed).
+is started inside the sandbox, and the variants (strict, the vendor default where it differs, bounded).
 
 Pins are the repository's own (experiments/runner.py, build_images.sh, COMPARATORS.md at the commit of
-the audit). A variant has: name, cls (strict, default or relaxed), how (how the setting is applied), and
+the audit). A variant has: name, cls (strict, default or bounded), how (how the setting is applied), and
 engine-specific start flags. `cmd(spec, variant)` is the command line INSIDE the sandbox.
 """
 
@@ -15,8 +15,8 @@ def _pg_start(bindir, port, flags, extra=()):
 PG_VARIANTS = [
     {"name": "strict", "cls": "strict", "flags": ["-c", "synchronous_commit=on", "-c", "fsync=on"],
      "how": "server flag or postgresql.conf: synchronous_commit=on (the default) with fsync=on (the default)"},
-    {"name": "relaxed", "cls": "relaxed", "flags": ["-c", "synchronous_commit=off"],
-     "how": "server flag or postgresql.conf: synchronous_commit=off (the benchmark's relaxed class)"},
+    {"name": "bounded", "cls": "bounded", "flags": ["-c", "synchronous_commit=off"],
+     "how": "server flag or postgresql.conf: synchronous_commit=off (the benchmark's bounded class)"},
 ]
 
 
@@ -72,7 +72,7 @@ SERVERS = {
                              "--wiredTigerCacheSizeGB", "1", "--nounixsocket"],
         "variants": [
             {"name": "j_true", "cls": "strict", "how": "client write concern {w: 1, j: true} on each write (or the connection string option journal=true)"},
-            {"name": "j_false", "cls": "relaxed", "how": "client write concern {w: 1, j: false}: the benchmark's relaxed class"},
+            {"name": "j_false", "cls": "bounded", "how": "client write concern {w: 1, j: false}: the benchmark's bounded class"},
             {"name": "default_rwc", "cls": "default", "how": "no write concern given: the cluster default (single-node replica set: w: majority)"},
         ],
     },
@@ -88,7 +88,7 @@ SERVERS = {
         ],
     },
     "cratedb": {
-        "image": "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8", "version": "6.4.7 (the amd64 manifest of crate:6.4.7; COMPARATORS.md lists e7bded34 as 6.4.7, which carries 6.4.6)",
+        "image": "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8", "version": "6.4.7 (the amd64 manifest of crate:6.4.7, digest 978bd9be)",
         "uid": 1000, "gid": 1000, "port": 14200, "cwd": "/data", "mounts": [("data", "/data")], "pkgs": [],
         "env": {"PATH": "/crate/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "CRATE_HEAP_SIZE": "512M", "JAVA_HOME": "/crate/jdk"},
         "cmd": lambda s, v: ["/crate/bin/crate", "-Cpath.data=/data/db", "-Cpath.logs=/data/logs", "-Cnetwork.host=127.0.0.1",
@@ -96,7 +96,7 @@ SERVERS = {
                              "-Cnode.store.allow_mmap=false", "-Ccluster.name=audit"],
         "variants": [
             {"name": "request", "cls": "strict", "how": "table setting translog.durability='REQUEST' (the default), in CREATE TABLE ... WITH (...) or ALTER TABLE ... SET (...)"},
-            {"name": "async", "cls": "relaxed", "how": "table setting translog.durability='ASYNC' with translog.sync_interval='5s'"},
+            {"name": "async", "cls": "bounded", "how": "table setting translog.durability='ASYNC' with translog.sync_interval='5s'"},
         ],
     },
     "elasticsearch": {
@@ -108,7 +108,7 @@ SERVERS = {
                              "-E", "xpack.ml.enabled=false", "-E", "node.store.allow_mmap=false", "-E", "ingest.geoip.downloader.enabled=false"],
         "variants": [
             {"name": "request", "cls": "strict", "how": "index setting index.translog.durability=request (the default)"},
-            {"name": "async", "cls": "relaxed", "how": "index settings index.translog.durability=async, index.translog.sync_interval=5s"},
+            {"name": "async", "cls": "bounded", "how": "index settings index.translog.durability=async, index.translog.sync_interval=5s"},
         ],
     },
     "neo4j": {
@@ -144,7 +144,7 @@ SERVERS = {
         "cmd": lambda s, v: ["/surreal", "start", "--bind", "127.0.0.1:18000", "--user", "root", "--pass", "root", "--log", "info", v["path"]],
         "variants": [
             {"name": "sync_every", "cls": "strict", "path": "rocksdb:/data/db?sync=every", "how": "query option sync=every on the datastore path (rocksdb:/data/db?sync=every)"},
-            {"name": "sync_never", "cls": "relaxed", "path": "rocksdb:/data/db?sync=never", "how": "query option sync=never on the datastore path"},
+            {"name": "sync_never", "cls": "bounded", "path": "rocksdb:/data/db?sync=never", "how": "query option sync=never on the datastore path"},
             {"name": "default", "cls": "default", "path": "rocksdb:/data/db", "how": "no option on the datastore path"},
         ],
     },
@@ -169,9 +169,9 @@ SERVERS = {
         "env_variant": lambda v: {"JAVA_OPTS": f"-Darcadedb.server.rootPassword=playwithdata -Darcadedb.server.httpIncomingHost=127.0.0.1 -Darcadedb.server.httpIncomingPort=12480 -Darcadedb.txWalFlush={v['flush']}"},
         "cmd": lambda s, v: ["/home/arcadedb/bin/server.sh"],
         "variants": [
-            {"name": "txWalFlush_1", "cls": "strict", "flush": "1", "how": "JVM property -Darcadedb.txWalFlush=1 (data-only sync of the WAL at commit); also a per-database setting"},
+            {"name": "txWalFlush_1", "cls": "strict", "flush": "1", "how": "JVM property -Darcadedb.txWalFlush=1 (data-only sync of the WAL at commit)"},
             {"name": "txWalFlush_2", "cls": "strict", "flush": "2", "how": "JVM property -Darcadedb.txWalFlush=2 (WAL data and metadata sync at commit)"},
-            {"name": "txWalFlush_0", "cls": "relaxed", "flush": "0", "how": "JVM property -Darcadedb.txWalFlush=0 (no flush at commit)"},
+            {"name": "txWalFlush_0", "cls": "bounded", "flush": "0", "how": "JVM property -Darcadedb.txWalFlush=0 (no flush at commit)"},
         ],
     },
     "redis": {
@@ -180,25 +180,25 @@ SERVERS = {
         "cmd": lambda s, v: ["/usr/local/bin/redis-server", "--port", str(s["port"]), "--bind", "127.0.0.1", "--protected-mode", "no", "--dir", "/data", *v["flags"]],
         "variants": [
             {"name": "aof_always", "cls": "strict", "flags": ["--appendonly", "yes", "--appendfsync", "always"], "how": "config or flags: appendonly yes, appendfsync always"},
-            {"name": "aof_everysec", "cls": "relaxed", "flags": ["--appendonly", "yes", "--appendfsync", "everysec"], "how": "appendonly yes, appendfsync everysec"},
+            {"name": "aof_everysec", "cls": "bounded", "flags": ["--appendonly", "yes", "--appendfsync", "everysec"], "how": "appendonly yes, appendfsync everysec"},
             {"name": "default", "cls": "default", "flags": [], "how": "no flag: appendonly no, RDB snapshots (the image default)"},
         ],
     },
 }
 
 EMBEDDED = {
-    "arcadedb_embedded": {"version": "arcadedb-embedded 26.8.1 (the PyPI wheel, JVM in process)", "pkgs": ["arcadedb-embedded==26.8.1"],
+    "arcadedb-jvm": {"version": "26.8.1, JVM in process (PyPI package arcadedb-embedded==26.8.1)", "pkgs": ["arcadedb-embedded==26.8.1"],
                           "variants": [{"name": "txWalFlush_1", "cls": "strict", "how": "JVM argument -Darcadedb.txWalFlush=1 given to the bindings at database creation"},
                                        {"name": "txWalFlush_2", "cls": "strict", "how": "JVM argument -Darcadedb.txWalFlush=2"},
-                                       {"name": "txWalFlush_0", "cls": "relaxed", "how": "JVM argument -Darcadedb.txWalFlush=0"}]},
+                                       {"name": "txWalFlush_0", "cls": "bounded", "how": "JVM argument -Darcadedb.txWalFlush=0"}]},
     "sqlite": {"version": "the sqlite3 library of the uv Python 3.12 (see the readback)", "pkgs": [],
                "variants": [{"name": "strict", "cls": "strict", "how": "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL"},
                             {"name": "wal_extra", "cls": "strict", "how": "PRAGMA journal_mode=WAL; PRAGMA synchronous=EXTRA"},
-                            {"name": "relaxed", "cls": "relaxed", "how": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL"},
+                            {"name": "bounded", "cls": "bounded", "how": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL"},
                             {"name": "library_default", "cls": "default", "how": "no PRAGMA: journal_mode=DELETE, synchronous=FULL (the compiled defaults)"}]},
     "sqlite_vec": {"version": "sqlite-vec 0.1.9", "pkgs": ["sqlite-vec==0.1.9"],
                    "variants": [{"name": "strict", "cls": "strict", "how": "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL (on the connection that loads sqlite-vec)"},
-                                {"name": "relaxed", "cls": "relaxed", "how": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL"}]},
+                                {"name": "bounded", "cls": "bounded", "how": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL"}]},
     "duckdb": {"version": "2.0.1", "pkgs": ["duckdb==2.0.1"],
                "variants": [{"name": "default", "cls": "strict", "how": "no setting exists: the default is the only configuration"}]},
     "ladybug": {"version": "0.23.1", "pkgs": ["ladybug==0.23.1"],

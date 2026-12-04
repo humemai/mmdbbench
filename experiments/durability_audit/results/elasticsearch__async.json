@@ -1,6 +1,6 @@
 {
  "calls_per_commit": 0.122,
- "class": "relaxed",
+ "class": "bounded",
  "deployment": "server, native under bwrap",
  "engine": "elasticsearch",
  "fs_type_of_data": "ext2/ext3",

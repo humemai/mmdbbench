@@ -303,6 +303,30 @@ $LL plan --data-root $ROOT --work $W --run-name YY.MM && $LL parallel --data-roo
 
 `experiments/lifelane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine and class, and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifelane-smoke`.
 
+## Text search lane: harness and smoke
+
+The harness of the text search lane (BM25 retrieval on BEIR NQ and HotpotQA, the Boolean classes, the hybrid class and the two ingest modes, section 3.7 of [The next design](next-design.md)) is `experiments/textlane`, and its rules are fixed in `experiments/textlane/PREREG-textlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed). A cell is a query class (or a load, or a write cell) in one of the two configurations of the design, the aligned analyzer and the vendor idiom, and, for the cells that write, a durability class. It runs SQLite FTS5 and DuckDB `fts` as reference adapters. A relevance figure (nDCG@10 and recall@100) is computed by our own function from a top-100 run, and the run file is written in TREC format so that `pytrec_eval` or `trec_eval` can check it.
+
+The kit downloads nothing. A BEIR zip that is already on disk is unpacked after its md5 is compared with the one the design records, and the SHA-256 of every file goes into `inputs.json`. The first data root holds BEIR NQ and the Cohere Wikipedia text prefix (the large size adds HotpotQA). The hybrid class needs the published BGE-base-en-v1.5 vectors in a raw float32 layout; the converter is a placeholder, so without them Q8 ends `cannot express`.
+
+```bash
+TX="uv run --no-project --with duckdb==2.0.1 python -I experiments/textlane/tx_cli.py"
+ROOT=$HOME/bench-data/textlane-inputs W=$HOME/bench-data/textlane-study
+$TX make-inputs --data-root $ROOT --zip nq=/path/to/nq.zip --adopt cohere      # md5 checked, nothing downloaded
+$TX check-data --data-root $ROOT --work $W
+$TX prepare --data-root $ROOT --work $W                  # the seeded query lists, the expected sets, the load digest, the write cells' passages
+for b in sqlite duckdb; do for d in nq cohere; do for c in aligned vendor; do
+  $TX load --data-root $ROOT --work $W --backend $b --dataset $d --config $c --mode bulk                              # the state the runs use
+  $TX load --data-root $ROOT --work $W --backend $b --dataset $d --config $c --mode transactional --durability strict # measured beside it, same digest
+  $TX modes --data-root $ROOT --work $W --backend $b --dataset $d --config $c    # untimed: both ingest modes give one state
+  $TX qualify --data-root $ROOT --work $W --backend $b --dataset $d --config $c  # untimed: the form of each class
+done; done; done
+$TX solo --data-root $ROOT --work $W --run-name YY.MM
+$TX plan --data-root $ROOT --work $W --run-name YY.MM && $TX parallel --data-root $ROOT --work $W --run-name YY.MM && $TX analyze --data-root $ROOT --work $W --run-name YY.MM
+```
+
+`experiments/textlane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny synthetic BEIR-shaped data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TX smoke --work $HOME/build-scratch/textlane-smoke`, and `--parallel` also plans and runs the parallel pass.
+
 ## Licences
 
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.

@@ -282,6 +282,27 @@ $KV plan --data-root $ROOT --work $W --run-name YY.MM && $KV parallel --data-roo
 
 `experiments/kvlane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/kvlane-smoke` uses the `tiny` profile, and `--parallel` also plans and runs the parallel pass.
 
+## Lifecycle lane: harness and smoke
+
+The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.11 of [The next design](next-design.md)) is `experiments/lifelane`, and its rules are fixed in `experiments/lifelane/PREREG-lifelane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants L1 to L8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. It runs SQLite (records and attributes; the vector part is `does not apply` without sqlite-vec) and DuckDB when installed. The other engines of the roster have stub classes: their cells are rows that say `not run` and why, with the class flags of 6.6.
+
+```bash
+LL="uv run --no-project --with numpy --with duckdb==2.0.1 python -I experiments/lifelane/ll_cli.py"
+ROOT=$HOME/bench-data/lifelane-inputs W=$HOME/bench-data/lifelane-study
+$LL make-inputs --data-root $ROOT --profile small          # the growth and the kill schedule and inputs.json
+$LL check-data --data-root $ROOT --work $W
+$LL prepare --data-root $ROOT --work $W                    # schedule hashes, operation counts, the digest of the final model state
+$LL engines                                               # the durability settings of 6.6 with the flags the harness derives
+for b in sqlite duckdb; do for w in growth kill; do for d in relaxed strict; do
+  $LL cell --data-root $ROOT --work $W --cell-json "{\"backend\": \"$b\", \"lane\": \"lifecycle\", \"scale\": \"small\", \"workload\": \"$w\", \"durability_class\": \"$d\"}"
+done; done; done
+$LL series --work $W                                      # per-step series and the measurements tables
+$LL solo --data-root $ROOT --work $W --run-name YY.MM
+$LL plan --data-root $ROOT --work $W --run-name YY.MM && $LL parallel --data-root $ROOT --work $W --run-name YY.MM && $LL analyze --data-root $ROOT --work $W --run-name YY.MM
+```
+
+`experiments/lifelane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine and class, and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifelane-smoke`.
+
 ## Licences
 
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.

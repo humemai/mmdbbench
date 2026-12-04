@@ -31,7 +31,6 @@ ROWS = {
         'window': 'OS writeback, no time bound (the settings page lists no flush interval)',
         'fits_1s': 'no',
         'flag': 'none',
-        'default': '`txWalFlush=0`, no flush at commit',
         'strict': '`txWalFlush=1`, data-only sync at every commit',
     },
     'sqlite': {
@@ -40,7 +39,6 @@ ROWS = {
         'window': 'until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate',
         'fits_1s': 'no',
         'flag': 'none',
-        'default': '`synchronous=FULL` (the library default)',
         'strict': 'WAL, `synchronous=FULL`',
     },
     'duckdb': {
@@ -49,8 +47,7 @@ ROWS = {
         'window': 'none: syncs at every commit',
         'fits_1s': 'not applicable',
         'flag': 'stricter than the class',
-        'default': 'fsync at commit, not configurable',
-        'strict': 'the same',
+        'strict': 'fsync at commit, not configurable',
     },
     'ladybugdb': {
         'label': 'LadybugDB',
@@ -58,8 +55,7 @@ ROWS = {
         'window': 'none: syncs at every commit',
         'fits_1s': 'not applicable',
         'flag': 'stricter than the class',
-        'default': 'fsync at commit, not configurable',
-        'strict': 'the same',
+        'strict': 'fsync at commit, not configurable',
     },
     'neo4j': {
         'label': 'Neo4j',
@@ -67,8 +63,7 @@ ROWS = {
         'window': 'none: syncs at every commit',
         'fits_1s': 'not applicable',
         'flag': 'stricter than the class',
-        'default': 'fsync at commit, no setting found in `SHOW SETTINGS`',
-        'strict': 'the same',
+        'strict': 'fsync at commit, no setting found in `SHOW SETTINGS`',
     },
     'postgresql': {
         'label': 'PostgreSQL (all variants)',
@@ -76,7 +71,6 @@ ROWS = {
         'window': '600 ms (3 x `wal_writer_delay` of 200 ms, read back)',
         'fits_1s': 'yes',
         'flag': 'none',
-        'default': '`synchronous_commit=on`',
         'strict': '`synchronous_commit=on`',
     },
     'timescaledb': {
@@ -85,7 +79,6 @@ ROWS = {
         'window': '600 ms (3 x `wal_writer_delay` of 200 ms, read back)',
         'fits_1s': 'yes',
         'flag': 'none',
-        'default': '`synchronous_commit=on`',
         'strict': '`synchronous_commit=on`',
     },
     'mongodb': {
@@ -94,7 +87,6 @@ ROWS = {
         'window': '100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file)',
         'fits_1s': 'yes',
         'flag': 'none',
-        'default': 'no write concern given: a single-node replica set uses `w: majority` with `writeConcernMajorityJournalDefault: true`, already journaled',
         'strict': '`w=1, j=true`',
     },
     'surrealdb_embedded': {
@@ -103,7 +95,6 @@ ROWS = {
         'window': 'not verified (no interval is documented for this version)',
         'fits_1s': 'not verified',
         'flag': 'none',
-        'default': 'SurrealKV, `SURREAL_SYNC_DATA` unset',
         'strict': '`SURREAL_SYNC_DATA=true`',
     },
     'surrealdb_served': {
@@ -112,7 +103,6 @@ ROWS = {
         'window': '1 s (documented: periodic background flush at the given interval); the duration form is not counted in the audit',
         'fits_1s': 'yes',
         'flag': 'none',
-        'default': 'RocksDB, `sync=every` (3.2.6; 1.023 per commit)',
         'strict': '`sync=every`',
     },
     'arangodb': {
@@ -121,7 +111,6 @@ ROWS = {
         'window': '100 ms (`rocksdb.sync-interval`, read back)',
         'fits_1s': 'yes',
         'flag': 'none',
-        'default': '`waitForSync=false` (WAL synced every 100 ms)',
         'strict': '`waitForSync=true`',
     },
     'memgraph': {
@@ -130,7 +119,6 @@ ROWS = {
         'window': '100,000 transactions (`--storage-wal-file-flush-every-n-tx`, read back), no time bound',
         'fits_1s': 'no',
         'flag': 'none',
-        'default': 'WAL on, flush every 100,000 transactions',
         'strict': 'flush every transaction',
     },
     'cratedb': {
@@ -139,7 +127,6 @@ ROWS = {
         'window': '1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s',
         'fits_1s': 'yes',
         'flag': 'none',
-        'default': 'translog `REQUEST`',
         'strict': 'translog `REQUEST`',
     },
     'elasticsearch': {
@@ -148,7 +135,6 @@ ROWS = {
         'window': '1 s (configured; the default is 5 s, the minimum 100 ms); the audit counted the 5 s interval, not 1 s',
         'fits_1s': 'yes',
         'flag': 'none',
-        'default': '`index.translog.durability=request`',
         'strict': '`index.translog.durability=request`',
     },
     'questdb': {
@@ -157,7 +143,6 @@ ROWS = {
         'window': 'OS writeback, no time bound (documented: the operating system writes the data to the disk later)',
         'fits_1s': 'no',
         'flag': 'none',
-        'default': '`cairo.commit.mode=nosync`',
         'strict': '`cairo.commit.mode=sync`',
     },
     'redis': {
@@ -166,7 +151,6 @@ ROWS = {
         'window': "1 s (documented: 'you may lose 1 second of data')",
         'fits_1s': 'yes',
         'flag': 'none',
-        'default': 'no AOF, RDB snapshots',
         'strict': 'AOF `appendfsync always`',
     },
     'chroma': {
@@ -175,8 +159,7 @@ ROWS = {
         'window': 'none: syncs at every commit',
         'fits_1s': 'not applicable',
         'flag': 'stricter than the class',
-        'default': 'fsync at commit, not configurable',
-        'strict': 'the same',
+        'strict': 'fsync at commit, not configurable',
     },
     'lancedb': {
         'label': 'LanceDB',
@@ -184,7 +167,6 @@ ROWS = {
         'window': 'not verified (no sync at commit was counted; no documented background flush)',
         'fits_1s': 'not verified',
         'flag': 'class unreachable',
-        'default': 'no sync at commit, not configurable',
         'strict': 'cannot reach strict',
     },
     'qdrant': {
@@ -193,7 +175,6 @@ ROWS = {
         'window': 'none: about one sync per upsert',
         'fits_1s': 'not applicable',
         'flag': 'stricter than the class',
-        'default': 'its WAL settings are not read yet',
         'strict': '',
     },
 }

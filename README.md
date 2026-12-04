@@ -8,8 +8,6 @@ An open, independent benchmark of databases that serve several data models: tabl
 
 Agent memory is becoming an important workload. An agent keeps what it learns as facts and events (documents and tables), the relations between them (a graph), their meaning (vectors), their words (text), and their time. It asks one database to serve all of these at once, usually in many small collections that change on every turn: a few inserts, then a query right away, with other agents writing next to it. Most benchmarks measure one data model at a time, so the cost of putting them in one engine is not visible. MMDBBench measures multi-model and single-model databases on the same tasks across these models, and it states the settings, versions and hardware of every result.
 
-The benchmark was called DBBench until 2026-11-07. The old URLs for the repository and the project page keep working.
-
 - **Results:** <https://humem.ai/research/mmdbbench>
 - **Documentation:** <https://docs.humem.ai/mmdbbench/> (methodology, engine settings, how to reproduce, how to contribute a correction)
 

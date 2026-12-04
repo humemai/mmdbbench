@@ -289,9 +289,10 @@ def test_capabilities_are_run_or_reported(root, tmp_path):
 # ---------------------------------------------------------------- stubs are rows, never gaps
 
 def test_stub_cells_are_not_run_rows(tmp_path, lanes):
-    a = type("measured", (), {"backends": "mongodb,sqlite", "only": "", "work": str(tmp_path)})()
+    name = sorted(de.STUBS)[0]        # whichever engine of the roster is still a stub
+    a = type("measured", (), {"backends": f"{name},sqlite", "only": "", "work": str(tmp_path)})()
     cs = document_cli.study_cells(a)
-    stub = [(c, f) for c, f in cs if c["backend"] == "mongodb"]
+    stub = [(c, f) for c, f in cs if c["backend"] == name]
     assert len(stub) == 15 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
@@ -370,14 +371,14 @@ def test_prereg_states_the_profile_and_constants():
 
 
 def test_prereg_has_no_results_and_neutral_wording():
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b", PREREG.replace("15 ms", "").replace("10 percent of", "").replace("200 ms", "").replace("600 ms", ""))
+    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b", PREREG.replace("15 ms", "").replace("10 percent of", "").replace("200 ms", "").replace("600 ms", "").replace("100 ms", ""))
     assert "ArcadeDB's gaps" not in PREREG and "\u2014" not in PREREG
     for w in ("D01", "D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b", "D08 to D13"):
         assert w in PREREG, w
 
 
 def test_every_engine_of_the_registration_exists():
-    for name in ("sqlite", "duckdb", "postgresql", "arcadedb_embedded"):
+    for name in ("sqlite", "duckdb", "postgresql", "arcadedb_embedded", "mongodb"):
         assert name in de.ENGINES
     for name in ("MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "Couchbase", "Elasticsearch"):
         assert name in PREREG and name.lower() in {**de.ENGINES, **de.STUBS}
@@ -426,7 +427,7 @@ def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_t
 
 def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6():
     """The rows are never typed: the shared module regenerates them from the design and the PREREG must hold exactly that block."""
-    keys = ["arcadedb", "duckdb", "postgresql", "sqlite", "surrealdb_served"]
+    keys = ["arcadedb", "duckdb", "mongodb", "postgresql", "sqlite", "surrealdb_served"]
     assert bc.generated_block(keys) in PREREG and bc.splice(PREREG, keys) == PREREG
 
 

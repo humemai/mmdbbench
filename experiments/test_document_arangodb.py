@@ -47,7 +47,7 @@ def test_the_check_cell_d02_strict_exists_for_arangodb_small_only():
     assert [c["durability_class"] for c in cs if c["workload"] == "D02"] == ["bounded", "strict"]
     assert len(cs) == 16
     assert not [c for c in dc.cell_list(["arangodb"], "openalex_large") if c["durability_class"] == "strict"]
-    assert not dc.has_check_cell("mongodb", "openalex_small")           # a stub has none
+    assert all(not dc.has_check_cell(n, "openalex_small") for n in de.STUBS)         # a stub has none
 
 
 def test_every_workload_has_a_form_method():

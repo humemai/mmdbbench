@@ -8,7 +8,7 @@
 The next MMDBBench (#118) models its data as tables and compares full PostgreSQL-style SQL with `JOIN`, Cypher, vector search, and text search on them. This document fixes, before any run, what it measures:
 
 - **Standard suites, whole and unchanged, wherever a specification and an answer set exist** (the owner's decision of 2026-11-30): TPC-H, TPC-C, YCSB, LDBC SNB Interactive v2, LDBC SNB BI, LSQB, the ANN-Benchmarks files, the Big-ANN 2023 tracks, BEIR, and TSBS. Each one runs every query its specification lists, with its own parameters, at a small and a large size (the Big-ANN filtered and out-of-distribution tracks define one size, see [Dense vectors](#dense-vectors)).
-- **A written selection rule only for agent memory and cross-model queries**, where no suite exists. The candidates come from the code of five agent-memory frameworks at pinned commits (mem0, Graphiti, Letta, LangMem, Cognee), counted by a published script.
+- **A written selection rule only for cross-model queries**, where no suite exists. The candidates come from the code of five agent-memory frameworks at pinned commits (mem0, Graphiti, Letta, LangMem, Cognee), counted by a published script.
 - **No favouring of any engine**: caps, budgets, and recall targets are fixed numbers or all engines' medians; one rewrite list for all; every (engine, query) pair is reported as one of the seven outcomes of [the method](query-selection.md#outcomes-per-engine-query).
 - **One way of measuring, and a written rule for a difference** (added 2026-12-01, from the review on #118): in-process and served engines are ranked apart ([Deployment classes](#deployment-classes)), the measured quantity and every engine setting are fixed here ([What a cell measures](#what-a-cell-measures)), and a difference is claimed only under [a fixed rule](#when-two-cells-differ), the same for the engines we maintain ([Engines we maintain](#engines-we-maintain)).
 
@@ -29,7 +29,7 @@ The suites are not measurements of real traffic, and running them unchanged does
 | Sparse vectors | Big-ANN 2023 sparse | 6,980 dev queries | 1M | 8,841,823 | shipped ground truth |
 | Full text | BEIR 2.2.0 | the 15 public datasets | 9 under 1M documents | 6 over 1M | qrels (nDCG@10) and a match check |
 | Time series | TSBS | devops 15, iot 13 query types | 100 hosts or trucks | 1,000 | cross-validated reference results |
-| Agent memory, cross-model | the rule below | 9 single and 7 cross-model candidates | per rule | per rule | exact by brute force per tenant (M1, M8, X5); match check (M7); not written yet for the other twelve |
+| Cross-model | the rule below | 7 cross-model candidates | per rule | per rule | exact by brute force for the vector step (X2, X3, X5); not written yet for the rest |
 
 Sizes in the table are *proposed* where the suite does not fix them (TPC-C, YCSB, TSBS); TPC-H's and LDBC's are valid scale factors of those suites (verified: TPC-H Clause 4.1.3.1 lists 1, 10, 30, and up; the LDBC repositories ship SF1 and SF10 data or parameters, see below). Every size follows the decision on #118 of 2026-11-21: every dataset has a small and a large size from the start. Three rows do not fit that sentence yet: the Big-ANN filtered and out-of-distribution tracks define one size (open decision 7), and for ANN-Benchmarks and BEIR the small and the large size are different datasets, not one dataset at two scales.
 
@@ -47,7 +47,7 @@ Where a suite has a specification but no answer set (TPC-H at SF10, LDBC Interac
 
 ## Deployment classes
 
-*Added 2026-12-01, from [the review on #118](https://github.com/humemai/mmdbbench/issues/118#issuecomment-7300937562) (threat 1).* With one serial client and no think time (rule 4), a served engine pays a round trip on every operation that an in-process call does not pay: tens of microseconds over loopback against about one in process. On point operations (YCSB, the TPC-C transactions, IS1 to IS7, M2, M9) that is 10 to 50 times and decides the order; on TPC-H and BI it is under 1 percent (the review's estimates, inference). Without these rules the point-operation tables rank the round trip, in favour of the engines we maintain, which both have an in-process arm.
+*Added 2026-12-01, from [the review on #118](https://github.com/humemai/mmdbbench/issues/118#issuecomment-7300937562) (threat 1).* With one serial client and no think time (rule 4), a served engine pays a round trip on every operation that an in-process call does not pay: tens of microseconds over loopback against about one in process. On point operations (YCSB, the TPC-C transactions, IS1 to IS7) that is 10 to 50 times and decides the order; on TPC-H and BI it is under 1 percent (the review's estimates, inference). Without these rules the point-operation tables rank the round trip, in favour of the engines we maintain, which both have an in-process arm.
 
 - **D1. Two classes.** *In-process*: the engine is a library in the client's process (for example ArcadeDB embedded, DuckDB, SQLite, HumemDB, LadybugDB). *Served*: the client talks to a server process on the same host over a network connection (in the 2026 harness, a server container on the cell's network that shares the cell's cpuset, PROTOCOL.md section 3). A composed stack is served when any of its parts is. Why: the two classes price different work, and only the class says which.
 - **D2. Separate tables or groups.** Every results table shows the two classes as separate tables or as clearly separated groups, every row names its class, and coverage (rule 5) is counted per class. The split holds for every table, the ones where the round trip is small included. Why: no table then needs a judgment about whether it is bound by the round trip.
@@ -78,7 +78,7 @@ Iterations per suite (*proposed*, open decision 17):
 | YCSB A to F | the workload's 1,000,000 operations | 1 | 1,000,000 per workload |
 | Writes from a suite's update data (TPC-H RF1 and RF2, SNB INS1 to INS8 and DEL1 to DEL8, BI batches) | 30 refresh pairs; 30 of each update, in the stream's order; the power test's one batch | 1 | 30, or 1 for the batch |
 | Dense, sparse, and full-text queries | every test or dev query of the set, or the track's runbook | 1 | the query set (for example 10,000 for SIFT) |
-| Memory and cross-model, M1 to M9 and X1 to X7 | 1,000 per query, over the tenants, from a published seed | 1 | 1,000 |
+| Cross-model, X1 to X7 | 1,000 per query, from a published seed | 1 | 1,000 |
 | Null operation (D4) | 1,000 | 1 | 1,000 |
 
 ## Relational analytics: TPC-H 3.0.1
@@ -169,9 +169,9 @@ Recall is the track's own: k = 10 (`default_count()`), with distance ties counte
 - **Answers.** TSBS has none; its `-print-responses` flag exists "so that you can compare across databases that the results are the same" (verified, README). The reference result is PostgreSQL's and DuckDB's agreed output on the generated queries, under LDBC's tolerance (counts exact, sums and averages to eight significant digits).
 - **What changes from 2026.** The 2026 lane ran six operations, three of them adapted and one ours, on one fixed host and window. Here all 28 types run with TSBS's own random hosts and windows from the stated seed.
 
-## Agent memory and cross-model
+## Cross-model
 
-No suite exists. Memory benchmarks (LoCoMo, LongMemEval, MemoryAgentBench) score answers with an LLM judge and report no database operation (see [Agent memory](query-selection.md#agent-memory)). So the candidates come from what memory frameworks issue to their stores, read from their code.
+No suite exists. Memory benchmarks (LoCoMo, LongMemEval, MemoryAgentBench) score answers with an LLM judge and report no database operation (see [Memory frameworks](query-selection.md#memory-frameworks-as-a-source)). So the candidates come from what memory frameworks issue to their stores, read from their code.
 
 ### The rule
 
@@ -183,7 +183,7 @@ No suite exists. Memory benchmarks (LoCoMo, LongMemEval, MemoryAgentBench) score
 - **S6. Order.** By the number of frameworks (descending), then call sites (descending), then the class id. A smaller budget takes a prefix.
 - **S7. Parameters** from the frameworks' own defaults, read in the code (below), taking the median where several set one.
 
-The threshold of S4 and S5 was set after the earlier reading for [Choosing representative queries](query-selection.md#agent-memory) had shown that only Graphiti and Cognee expand a graph, so it is not blind. At three of five, `graph_expand`, `scan`, and every graph pair drop out (the script prints that list with `--min-frameworks 3`). Decided on 2026-11-30: the threshold stays at two of five.
+The threshold of S4 and S5 was set after the earlier reading for [Choosing representative queries](query-selection.md#memory-frameworks-as-a-source) had shown that only Graphiti and Cognee expand a graph, so it is not blind. At three of five, `graph_expand`, `scan`, and every graph pair drop out (the script prints that list with `--min-frameworks 3`). Decided on 2026-11-30: the threshold stays at two of five.
 
 ### The count
 
@@ -249,32 +249,23 @@ What the counts show (verified in the files at the pins, line numbers in the TSV
 
 ### The candidates, as queries
 
-Each candidate becomes one query specification in LDBC's style (prose definition, parameters, result schema, total order, tolerance). The list, in rule order, with parameters from S7:
+The seven cross-model candidates become the queries X1 to X7, each one query specification in LDBC's style (prose definition, parameters, result schema, total order, tolerance). The single-model store classes counted above are the building blocks of these calls and are not timed on their own. The list, in rule order, with parameters from S7:
 
 | Id | From candidate | Query | Parameters (source) |
 |---|---|---|---|
-| M1 | `vec_topk` | top-k by vector within one tenant | k = 10: median of mem0 20, Graphiti 10, LangMem 10, Cognee 5 |
-| M2 | `get` | read memories by id (batch) | batch of 10 ids |
-| M3 | `update` | update one memory's text and vector, and one edge's validity time | Graphiti's `expired_at` and `invalid_at` |
-| M4 | `delete` | delete one memory and its history | |
-| M5 | `insert` | batch insert of a turn's new memories and a history row | batch per turn as generated |
-| M6 | `upsert` | write by key (insert or replace) | LangMem `put`, Graphiti `MERGE` by uuid |
-| M7 | `fts` | BM25 top-k within one tenant | depth 60 (mem0's `max(4 x 10, 60)`, the only framework that fixes one) |
-| M8 | `graph_expand` | neighbourhood of the top-k seeds, 1, 2, and 3 hops, within one tenant | 10 seeds (Cognee), depth up to 3 (Graphiti) |
-| M9 | `scan` | the last N records of one session | N = 10 (mem0 `get_last_messages`) |
-| X1 | record + write | read-before-write turn: point reads, then the turn's writes, in one transaction | M2 then M5 and M3 |
-| X2 | text + vector | fused search: M1 and M7 at depth 60, fused by RRF, top 10 | RRF k = 60 (*proposed*; to be read from Graphiti's `rrf` before freeze) |
-| X3 | vector + write | search-before-write: M1 against existing memories, then M5 or M3 | mem0 `add`, LangMem extraction |
+| X1 | record + write | read-before-write turn: read memories by id (a batch of 10), then the turn's writes, in one transaction: a batch insert of the turn's new memories and a history row, and an update of one memory's text and vector and of one edge's validity time | batch of 10 ids; batch per turn as generated; Graphiti's `expired_at` and `invalid_at` |
+| X2 | text + vector | fused search: a vector top-k and a BM25 top-k at depth 60, fused by RRF, top 10 | k = 10: median of mem0 20, Graphiti 10, LangMem 10, Cognee 5; depth 60 (mem0's `max(4 x 10, 60)`, the only framework that fixes one); RRF k = 60 (*proposed*; to be read from Graphiti's `rrf` before freeze) |
+| X3 | vector + write | search-before-write: a vector top-k against existing memories, then a batch insert or an update | mem0 `add`, LangMem extraction |
 | X4 | record + vector | vector search joined to record reads (history, messages) | |
-| X5 | graph + vector | vector seeds, then M8 | Graphiti, Cognee |
+| X5 | graph + vector | vector seeds, then the neighbourhood of the seeds, 1, 2, and 3 hops | 10 seeds (Cognee), depth up to 3 (Graphiti) |
 | X6 | graph + write | write a turn's nodes and edges with their vectors in one transaction | Cognee `add_data_points`, Graphiti bulk |
 | X7 | record + text | BM25 search joined to record reads | |
 
 Fusion and reranking run in the framework, so X2 times the two store reads and leaves the fusion to the client, the same for every engine. An engine that can fuse in one call may do so under rewrite R7.
 
-**Data.** *Decided on 2026-11-30.* The candidates need conversation records with vectors, tenants, and a graph: LongMemEval's `S` histories (MIT; [LongMemEval](https://github.com/xiaowu0162/LongMemEval)), one tenant per history, one record per turn, vectors computed once with a pinned open embedding model and published with their checksum, and a graph from the conversation's own structure (session to turn, and next-turn edges, as Graphiti's `HAS_EPISODE` and `NEXT_EPISODE` edges). Entity extraction needs an LLM and is out of the first version. Small and large sizes: a published prefix of the tenants and all of them.
+**Data.** The data of the cross-model queries is the corpus of the cross-model lane ([the design](next-design.md#310-cross-model-lane)).
 
-**Answers.** Exact, per tenant: brute-force top-k for M1 and for the seeds of M8 and X5, set equality for M8, and BM25 through the match check of the text lane for M7. The answer checks of M2 to M6, M9, X1 to X4, X6, and X7 are not written yet. They must be before freeze, because under rule 1 no cell counts as answered without one.
+**Answers.** Exact: brute-force top-k for the vector step of X2, X3, and X5, and set equality for the hop of X5. The answer checks of the other queries are not written yet. They must be before freeze, because under rule 1 no cell counts as answered without one.
 
 ## Caps, budgets, and recall targets
 
@@ -283,7 +274,7 @@ Under N5, no threshold refers to one engine.
 - **C1. Cell cap**, fixed per size and equal for every engine (*proposed*: 7,200 s small, 21,600 s large; the 2026 `small` and `medium` tier caps, `runner.TIMEOUT_BY_SCALE`, verified). A cell over the cap is `>cap`. The 2026 cap rule's reference to "the slowest ArcadeDB arm's median" (PROTOCOL.md section 2, shortfall 3) is dropped.
 - **C2. Query budget**: three times the median over all engines' median latency for that query and size, from the first repetition, times the iteration count (K x W of [T4](#what-a-cell-measures); *added 2026-12-01, from the review on #118*, which found the count defined nowhere), the 2026 budget rule (PROTOCOL.md section 2, `derive_budgets.py`). A budget whose engines are fewer than half the roster is withheld and replaced by a fixed 600 s (*proposed*).
 - **C3. Censoring by size** applies to every engine alike: an engine over the cap at the small size of a query is shown censored at the large size without running. This holds only where the large size is the same data at a larger scale, not where the two sizes are different datasets or runbooks (ANN-Benchmarks, BEIR, the streaming track).
-- **C4. Recall target**: recall@10 of at least 0.95 on every vector query (dense, filtered, OOD, streaming, sparse, M1, X2, X3, X4, X5), except where a track defines its own threshold, which is then used (to be read for each Big-ANN track before freeze). Each engine's search breadth is calibrated to the target on held-out queries from a published seed, inside its own cell. A row more than 0.02 below the target is `not reached`, printed with its best recall. `not reached` is not among the seven outcomes of rule 5, and a row between 0.93 and 0.95 is below the stated target but printed with its time: both are open decision 11.
+- **C4. Recall target**: recall@10 of at least 0.95 on every vector query (dense, filtered, OOD, streaming, sparse, X2, X3, X4, X5), except where a track defines its own threshold, which is then used (to be read for each Big-ANN track before freeze). Each engine's search breadth is calibrated to the target on held-out queries from a published seed, inside its own cell. A row more than 0.02 below the target is `not reached`, printed with its best recall. `not reached` is not among the seven outcomes of rule 5, and a row between 0.93 and 0.95 is below the stated target but printed with its time: both are open decision 11.
 - **C5. Repetitions**: n = 5 per cell at the small sizes, solo and in parallel (two slots, side by side, as decided on #118 on 2026-12-02 and set out in [the next design](next-design.md), section 5). The 2026-11 pass used n = 3 solo, as decided on #118 on 2026-11-21 and 2026-11-23, and its rows keep it. What n is at the large size is open ([open decision 8 of the next design](next-design.md)). The decision of 2026-11-23 also sets canary cells at the start, the middle, and the end of the pass as drift control. Which cells they are, and the drift that invalidates a pass, are not written yet.
 
 On C4: the 2026-11 `e2` target is already a fixed 0.95 ("SUPERSEDED 2026-10-25" in `experiments/e2_hybrid.py`; verified). What still refers to one engine is the search breadth, shortfall 4 of [Choosing representative queries](query-selection.md#where-todays-mmdbbench-falls-short): every graph-index arm searches at the `ef` where ArcadeDB embedded reaches 0.95. C4 calibrates each engine's own breadth instead.
@@ -332,13 +323,12 @@ A rewrite not on the list makes the cell `cannot express`, with the text tried. 
 | LDBC Graphalytics | algorithms (BFS, PageRank, WCC, CDLP, LCC, SSSP), not queries; last release 2023-04-12 (verified) |
 | LDBC FinBench | v0.2 is work in progress (verified in its README); revisit at a release |
 | JOB, DSB, Redbench | optimizer stress tests or synthesised workloads, not suites with an answer set per engine family |
-| YCSB production mixes (Cao 2020) | no specification or answer set; the owner's decision limits the selection rule to agent memory and cross-model |
+| YCSB production mixes (Cao 2020) | no specification or answer set; the owner's decision limits the selection rule to cross-model queries |
 | Document-shaped JSON lanes | no suite with a specification and answer set; under #118 the data is table-shaped, and a document store keeps one document per row |
 | The 2026 hand-written queries | ours, not a suite; the 2026 rows stay as history and are not compared with the new host's rows (#118, 2026-11-23) |
 | Lifecycle and restart | operational measurements, not queries; kept as declared measurements outside this list |
 | VIBE, VectorDBBench, BigVectorBench | not read for this draft; VectorDBBench is vendor-sponsored; candidates for modern embedding sizes in a later version |
 | The four non-public BEIR datasets | not downloadable |
-| Entity extraction in the memory lane | needs an LLM in the data generation |
 
 ## Licences and fair use
 
@@ -352,7 +342,6 @@ A rewrite not on the list makes the cell `cannot express`, with the text tried. 
 | BEIR | code Apache-2.0; per dataset in the paper's Appendix E (for example SciFact CC BY-NC 2.0, SCIDOCS GPL-3.0, TREC-COVID a licence agreement; verified) | attribution with the licence named; the NC and GPL sets kept, downloaded from the source, never re-hosted (decided 2026-11-30, below) |
 | MS MARCO | "non-commercial research purposes only" (verified) | as above |
 | TSBS | MIT | attribution |
-| LongMemEval | MIT | attribution |
 | mem0, Graphiti, Letta, Cognee; LangMem | Apache-2.0; MIT | none: we read their code and do not redistribute it |
 
 **Non-commercial and GPL data, decided on 2026-11-30.** MS MARCO, MS Turing, SPLADE, SciFact, and SCIDOCS stay in the instrument, because MMDBBench is free public research and sells nothing. Every page that shows results on a dataset credits the dataset and names its licence, and every dataset is downloaded from its source: MMDBBench never re-hosts the data. This includes the ground truth that ships with a dataset (rule 7).
@@ -361,12 +350,12 @@ The statement for every page that shows these results (*proposed*): "These workl
 
 ## Open decisions
 
-Decisions 1, 2, and 6 were made on 2026-11-30. Each of the others has a recommendation, and all are the owner's to make. Decisions 12 to 21 were added on 2026-12-01 with the review's first three changes, for the choices in them that the review leaves open or that are the owner's.
+Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendation, and all are the owner's to make. Decisions 12 to 21 were added on 2026-12-01 with the review's first three changes, for the choices in them that the review leaves open or that are the owner's.
 
 | # | Decision | Recommendation |
 |---|---|---|
 | 1 | the threshold of S4 and S5 | **decided 2026-11-30:** two of five |
-| 2 | the memory lane's data | **decided 2026-11-30:** LongMemEval `S` (MIT), the graph from the conversation's own structure, no entity extraction in the first version |
+| 2 | the data of the cross-model queries | the corpus of the cross-model lane, [Semantic Scholar Open Data once its Datasets API serves a download, until then Caselaw with the CourtListener citation map](next-design.md#310-cross-model-lane) |
 | 3 | the TPC-C implementation | BenchBase's generator and texts, with its version pinned |
 | 4 | the sizes marked *proposed* (TPC-C, YCSB, TSBS, BEIR split) | as drafted; fix them in the review |
 | 5 | the reference implementations where a suite names none | PostgreSQL and DuckDB |
@@ -399,9 +388,9 @@ Decisions 1, 2, and 6 were made on 2026-11-30. Each of the others has a recommen
 - **8, the part not taken:** open decision 21.
 - **9.** One host: engine order inside a repetition shuffled with a published seed, a drift band for the canary cells (C5), kernel and firmware frozen and read back, versions pinned at a stated date, and a line that the large size fits in memory.
 - **10.** Answer checks that can pass a wrong answer: each reference checked at SF1 against the suite's answer set, a third implementation in another language family where one exists, and one BM25 analyzer specification for BEIR.
-- **11.** The memory lane's inputs: a dated rule that picks the five frameworks, coverage with and without the five candidates that exist only at threshold two, and the unparsed `other` share per framework.
+- **11.** The cross-model classes' inputs: a dated rule that picks the five frameworks, coverage with and without the five candidates that exist only at threshold two, and the unparsed `other` share per framework.
 - **12.** Data that moves or that a company may not use: source, retrieval date, SHA-256, size, and licence per file; a source that disappears makes its cells `not run`; lanes on non-commercial data marked; engine licences read for clauses on publishing benchmark results.
-- **Still inconsistent** (the review's second list): C5 does not name the host and sizes of 2027 (decided: small sizes only until the new host of February 2027, one host for the year); M7's depth 60 against M1's mem0 default of 20 (which gives 80); YCSB's single load against a reload before workload E (unverified); "two independent implementations" against PROTOCOL.md section 2's caution about engines that share a SQL dialect.
+- **Still inconsistent** (the review's second list): C5 does not name the host and sizes of 2027 (decided: small sizes only until the new host of February 2027, one host for the year); X2's depth 60 against the mem0 default of 20 for its vector step (which gives 80); YCSB's single load against a reload before workload E (unverified); "two independent implementations" against PROTOCOL.md section 2's caution about engines that share a SQL dialect.
 
 ## Not verified in this draft
 
@@ -412,7 +401,7 @@ Decisions 1, 2, and 6 were made on 2026-11-30. Each of the others has a recommen
 - Graphiti's RRF constant.
 - The order each suite's specification gives for its queries and writes (T7), to be read per suite before freeze.
 - The sizes behind D1, T3, and T8 (10 to 50 times, 2 to 10 times, 10 to 100 times) are the review's estimates from reasoning, not measurements.
-- The answer checks of twelve of the sixteen memory queries, the canary cells, and the drift band of C5 (not written yet).
+- The answer checks of the cross-model queries other than the vector step and the hop, the canary cells, and the drift band of C5 (not written yet).
 - The SIFT and Deep1B data terms, and a licence for LDBC's generated data.
 - The call graph of S5 is name-based: a function name defined twice merges both bodies, and calls through other objects (`self.store.x`) are matched only by the pattern table, so the per-function classes in the TSV can be wider than one real call. Presence per framework (S4) does not depend on it.
 

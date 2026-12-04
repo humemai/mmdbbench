@@ -291,7 +291,7 @@ The rules (decided on #118, revised on 2026-12-02 after the published files were
 | Size | 768 dimensions (fp32) | 1,536 dimensions (fp32) |
 |---|---|---|
 | small | 1,000,000 vectors, 3.07 GB, published | 1,000,000 vectors, 6.14 GB, published |
-| 3 million (tiervec gate) | 3,000,000 vectors, 9.22 GB, our derivation | 3,000,000 vectors, 18.43 GB, our derivation |
+| medium (tiervec gate) | 3,000,000 vectors, 9.22 GB, our derivation | 3,000,000 vectors, 18.43 GB, our derivation |
 | large | 10,000,000 vectors, 30.72 GB, published | 7,414,023 vectors, 45.55 GB, published (the whole set) |
 
 The 1,536-dimension large set is 45.55 GB of fp32 before any index, so with an index it may not sit in memory on a 61 GB or 64 GB host for every engine. That is reported as it comes, and it is not a design aim any more: the sizes are the published ones.

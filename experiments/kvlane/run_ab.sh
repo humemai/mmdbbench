@@ -3,7 +3,8 @@
 # Phases, in this order, one claim each: inputs, check, load, qualify, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
 # Environment: KV_DATA (the data root: traces/ and inputs.json), KV_WORK (the study folder), KV_RUN (run name, YY.MM), HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11),
 # KV_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), KV_PROFILE (small by default; `inputs` only), KV_BACKENDS, KV_REAL (engines that load and qualify),
-# KV_CLIENTS (comma list of client counts: a PLACEHOLDER until the registration freezes them), KV_ONLY (comma list of workload letters for `solo`), KV_ROUNDS (parallel: A-B).
+# KV_CLIENTS (comma list of client counts: a PLACEHOLDER until the registration freezes them), KV_ONLY (comma list of workload letters for `solo`), KV_ROUNDS (parallel: A-B),
+# KV_CLIENT_MODE (processes, the registered mode and the default; threads is an opt-in that is not used for registered numbers).
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus. Nothing here is started by hand on the mini.
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}

@@ -77,6 +77,62 @@ def all_forms():
     return {k: {"form": k, "outcome": "answered", "tried": []} for k in ke.KINDS}
 
 
+class FaultySession(ke.SQLSession):
+    """A SQLite session with one injected defect. It is a module-level class so that a client process (started with `spawn`, which does not carry a monkeypatch)
+    can open it by name."""
+    fault = None
+
+    def read(self, key):
+        if self.fault == "read_neighbour":
+            return {f: data.value("user1", f) for f in data.FIELDS}
+        if self.fault == "read_error":
+            raise RuntimeError("the engine failed")
+        return super().read(key)
+
+    def update(self, key, fields):
+        if self.fault != "update_dropped":
+            super().update(key, fields)
+
+    def insert(self, key, fields):
+        if self.fault == "insert_error":
+            raise RuntimeError("insert refused")
+        if self.fault != "insert_dropped":
+            super().insert(key, fields)
+
+    def scan(self, start, n):
+        res = super().scan(start, n)
+        if self.fault == "scan_short" and n > 1:
+            return res[:-1]
+        if self.fault == "scan_damaged" and res:
+            k, rec = res[0]
+            res[0] = (k, dict(rec, field7=rec["field7"][:-1] + "~"))
+        return res
+
+
+def faulty_sqlite_session(path, ro, strict, fault):
+    s = ke.sqlite_session(path, ro, strict)
+    s.__class__ = FaultySession
+    s.fault = fault
+    return s
+
+
+class FaultySQLite(ke.KVSQLite):
+    """KVSQLite whose clients open a session with the defect `fault`."""
+
+    def __init__(self, fault, **kw):
+        super().__init__(**kw)
+        self.fault = fault
+
+    def client_spec(self):
+        fn, kw = super().client_spec()
+        return faulty_sqlite_session, dict(kw, fault=self.fault)
+
+
+def faulty_run(study, tmp_path, workload, durability, fault):
+    return _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": workload, "durability_class": durability},
+                eng=FaultySQLite(fault, cpus="0", mem_gb=1, durability="relaxed"))
+
+
 # ---------------------------------------------------------------- the cells are the design page's
 
 def _design_rows():
@@ -374,62 +430,69 @@ def test_a_setting_that_differs_is_not_run(study, tmp_path, lanes, monkeypatch):
     assert r["outcome"] == "not run" and "settings read back differ" in r["error"]
 
 
-def test_a_wrong_answer_is_wrong_not_answered(study, tmp_path, lanes, monkeypatch):
-    cell = lambda w, d: {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": w, "durability_class": d}
+def test_a_wrong_answer_is_wrong_not_answered(study, tmp_path, lanes):
     # a read that returns the record of the neighbouring key
-    monkeypatch.setattr(ke.SQLSession, "read", lambda self, key: {f: data.value("user1", f) for f in data.FIELDS})
-    r = _run(study, tmp_path, cell("C.c1", "-"))
+    r = faulty_run(study, tmp_path, "C.c1", "-", "read_neighbour")
     assert r["outcome"] == "wrong" and "field0" in r["answer_note"]
-    monkeypatch.undo()
     # an update that is acknowledged and not applied
-    monkeypatch.setattr(ke.SQLSession, "update", lambda self, key, fields: None)
     for clients in (1, 2):
-        r = _run(study, tmp_path, cell(f"A.c{clients}", "relaxed"))
-        assert r["outcome"] == "wrong", clients
-    monkeypatch.undo()
+        assert faulty_run(study, tmp_path, f"A.c{clients}", "relaxed", "update_dropped")["outcome"] == "wrong", clients
     # a scan that stops one record short
-    orig = ke.SQLSession.scan
-    monkeypatch.setattr(ke.SQLSession, "scan", lambda self, start, n: orig(self, start, n)[:-1] if n > 1 else orig(self, start, n))
-    r = _run(study, tmp_path, cell("E.c1", "relaxed"))
-    assert r["outcome"] == "wrong"
-    monkeypatch.undo()
+    assert faulty_run(study, tmp_path, "E.c1", "relaxed", "scan_short")["outcome"] == "wrong"
     # an insert that is dropped: the count is wrong at the state check
-    monkeypatch.setattr(ke.SQLSession, "insert", lambda self, key, fields: None)
-    r = _run(study, tmp_path, cell("D.c1", "relaxed"))
-    assert r["outcome"] == "wrong"
+    assert faulty_run(study, tmp_path, "D.c1", "relaxed", "insert_dropped")["outcome"] == "wrong"
 
 
-def test_a_scan_with_a_damaged_edge_record_is_wrong(study, tmp_path, lanes, monkeypatch):
-    orig = ke.SQLSession.scan
-
-    def damaged(self, start, n):
-        res = orig(self, start, n)
-        if res:
-            k, rec = res[0]
-            res[0] = (k, dict(rec, field7=rec["field7"][:-1] + "~"))
-        return res
-    monkeypatch.setattr(ke.SQLSession, "scan", damaged)
-    r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "E.c1", "durability_class": "relaxed"})
+def test_a_scan_with_a_damaged_edge_record_is_wrong(study, tmp_path, lanes):
+    r = faulty_run(study, tmp_path, "E.c1", "relaxed", "scan_damaged")
     assert r["outcome"] == "wrong" and "field7" in r["answer_note"]
 
 
-def test_an_engine_error_is_a_result(study, tmp_path, lanes, monkeypatch):
-    def boom(self, key):
-        raise RuntimeError("the engine failed")
-    monkeypatch.setattr(ke.SQLSession, "read", boom)
-    r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "C.c3", "durability_class": "-"})
+def test_an_engine_error_is_a_result(study, tmp_path, lanes):
+    r = faulty_run(study, tmp_path, "C.c3", "-", "read_error")
     assert r["outcome"] == "error" and "the engine failed" in r["error"]
 
 
-def test_a_failed_client_does_not_hang_the_others(study, tmp_path, lanes, monkeypatch):
-    orig = ke.SQLSession.insert
-
-    def flaky(self, key, fields):
-        raise RuntimeError("insert refused")
-    monkeypatch.setattr(ke.SQLSession, "insert", flaky)
-    r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "D.c3", "durability_class": "relaxed"})
+def test_a_failed_client_does_not_hang_the_others(study, tmp_path, lanes):
+    r = faulty_run(study, tmp_path, "D.c3", "relaxed", "insert_error")
     assert r["outcome"] == "error" and "insert refused" in r["error"]
-    assert orig is not flaky
+
+
+def test_the_registered_mode_is_processes_and_each_client_has_its_own_session(study, tmp_path, lanes, monkeypatch):
+    monkeypatch.delenv(kc.CLIENT_MODE_ENV, raising=False)
+    assert kc.CLIENT_MODES[0] == "processes" and kc.client_mode() == "processes"
+    for c in (1, 3):
+        r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": f"A.c{c}", "durability_class": "relaxed"})
+        assert r["outcome"] == "answered" and r["client_mode"] == "processes" and r["children_cpu_s"] > 0, c
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, "threads")
+    r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.c3", "durability_class": "relaxed"})
+    assert r["outcome"] == "answered" and r["client_mode"] == "threads"
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, "fibers")
+    with pytest.raises(ValueError):
+        kc.client_mode()
+
+
+def test_clients_hold_disjoint_slices_that_cover_the_trace(study):
+    _, root, _, params, _ = study
+    tr = params["traces"]["D"]
+    trace = data.read_trace(os.path.join(root, tr["file"]))
+    oracle = data.Oracle(trace, params["seed"])
+    plans = kc.build_plans(trace, oracle, data.insert_positions(trace), 3)
+    seen = sorted(x[0] for p_ in plans for ph in ("warm", "timed") for x in p_[ph])
+    assert seen == list(range(len(trace))) and all(x[0] < trace.header["warm"] for p_ in plans for x in p_["warm"])
+    assert all(x[0] >= trace.header["warm"] for p_ in plans for x in p_["timed"])
+    assert kc.keys_hash(["a", "b"]) == kc.keys_hash(["a", "b"]) != kc.keys_hash(["ab"])
+
+
+def test_an_engine_with_one_writer_process_cannot_run_writing_clients_as_processes(study, tmp_path, lanes, monkeypatch):
+    class OneWriter(ke.KVSQLite):
+        MULTI_PROCESS_WRITERS = False
+    monkeypatch.delenv(kc.CLIENT_MODE_ENV, raising=False)
+    cell = lambda w, d: {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": w, "durability_class": d}
+    r = _run(study, tmp_path, cell("A.c3", "relaxed"), eng=OneWriter(cpus="0", mem_gb=1))
+    assert r["outcome"] == "cannot express" and "one process to write" in r["error"] and r["metrics"] == {}
+    assert _run(study, tmp_path, cell("C.c3", "-"), eng=OneWriter(cpus="0", mem_gb=1))["outcome"] == "answered"
+    assert _run(study, tmp_path, cell("A.c1", "relaxed"), eng=OneWriter(cpus="0", mem_gb=1))["outcome"] == "answered"
 
 
 # ---------------------------------------------------------------- qualify: forms and outcomes
@@ -605,6 +668,7 @@ def test_prereg_states_the_constants():
         assert needle in PREREG, needle
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
     assert kc.CLIENT_COUNTS == (1, 8, 32) and "1, 8 and 32" in PREREG
+    assert "client mode is processes" in PREREG and "not used for registered numbers" in PREREG and "n=20 per side" in PREREG
     for w, c in kc.BY_ID.items():
         assert f"| {w} |" in PREREG
 

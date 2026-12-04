@@ -2,8 +2,9 @@
 
 An engine is loaded once into a store (`load`, in an ingest mode), then every run calls `open(store, run_dir, writable)` and works on that store: the same
 contract as the table lanes' and the document lanes' engines, whose classes these extend (settings read back from the running engine, clone per writing run).
-What is new is the session: one client is one session, and a run with N clients opens N of them, each in its own thread, so that every client has its own
-connection (SQLite, DuckDB) or its own socket (Redis).
+What is new is the session: one client is one session, and a run with N clients opens N of them, each in its own process (the registered client mode; a
+thread is an opt-in, see `kv_cells.CLIENT_MODES`), so that every client has its own connection (SQLite, DuckDB) or its own socket (Redis). A process opens its
+session from `client_spec()`: a module-level function and its keyword arguments, which is what `spawn` can pass on.
 
 A session has the five operations of YCSB's core workloads and nothing else:
 
@@ -45,6 +46,27 @@ KINDS = ["read", "update", "insert", "scan", "rmw"]
 def read_spec(data_dir):
     with open(os.path.join(data_dir, "inputs.json")) as fh:
         return json.load(fh)
+
+
+def sqlite_session(path, ro, strict):
+    """The session of one SQLite client (in the process that calls it)."""
+    import sqlite3
+    cx = (sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120) if ro else
+          sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120))
+    if not ro:
+        cx.execute(f"PRAGMA synchronous={'FULL' if strict else 'NORMAL'}")
+    return SQLSession(cx)
+
+
+def duckdb_session(path, ro, memory_limit):
+    """The session of one DuckDB client that has its own database instance (a process of its own)."""
+    import duckdb
+    return SQLSession(duckdb.connect(path, read_only=ro, config={"memory_limit": memory_limit}), retry=(duckdb.TransactionException,))
+
+
+def redis_session(url):
+    import redis
+    return RedisSession(redis.Redis.from_url(url))
 
 
 class SQLSession:
@@ -104,6 +126,7 @@ class KVMixin:
     FORMS = {}
     SCAN_CELLS = set()
     STUB = False
+    MULTI_PROCESS_WRITERS = True      # False: the engine lets one process write to the store, so several writing clients cannot be separate processes
     TABLE_DDL = f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})"
 
     @classmethod
@@ -117,6 +140,12 @@ class KVMixin:
 
     def forms_of(self, kind):
         return self.FORMS.get(kind, [kind])
+
+    def release_for_clients(self, mode):
+        """Called before the clients start: an engine whose store one process may open for writing lets go of it here."""
+
+    def reclaim_after_clients(self, mode):
+        """Called after the clients have finished: the run reads the state back through this engine object."""
 
     def index_plan(self):
         return [f"{data.TABLE}({data.KEY_COLUMN}) primary key"]
@@ -223,11 +252,12 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         self.path = os.path.join(run_dir if writable else store, self.FILE)
         self.writable = writable
 
+    def client_spec(self):
+        return sqlite_session, {"path": self.path, "ro": not self.writable, "strict": self.durability == "strict"}
+
     def session(self):
-        cx = self._connect(self.path, ro=not self.writable)
-        if self.writable:
-            cx.execute(f"PRAGMA synchronous={'FULL' if self.durability == 'strict' else 'NORMAL'}")
-        return SQLSession(cx)
+        fn, kw = self.client_spec()
+        return fn(**kw)
 
     def index_plan(self):
         return [f"{data.TABLE}({data.KEY_COLUMN}) primary key (the layout of YCSB's JDBC binding)"]
@@ -295,6 +325,25 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
         return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_mode": self.ingest,
                 "load_durability": {"requested": "none (COPY)" if self.ingest == "bulk" else self.durability, "fsync": "at commit, not configurable"},
                 "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    MULTI_PROCESS_WRITERS = False     # one process opens a DuckDB file for writing; processes may open it read-only side by side
+
+    def open(self, store, run_dir, writable):
+        super().open(store, run_dir, writable)
+        self.writable = writable
+        self.path = os.path.join(run_dir if writable else store, self.FILE)
+
+    def client_spec(self):
+        return duckdb_session, {"path": self.path, "ro": not self.writable, "memory_limit": self.duckdb_memory_limit()}
+
+    def release_for_clients(self, mode):
+        if mode == "processes" and self.writable and self.cx is not None:
+            self.cx.close()           # the clients' process opens the file for writing; this one reads it back afterwards
+            self.cx = None
+
+    def reclaim_after_clients(self, mode):
+        if mode == "processes" and self.writable and self.cx is None:
+            self.cx = self.duckdb.connect(self.path, config={"memory_limit": self.duckdb_memory_limit()})
 
     def session(self):
         cur = self.cx.cursor()
@@ -434,6 +483,17 @@ class KVRedis(tl.Engine):
 
     def expected_settings(self):
         return {"appendonly": "yes" if self.durability == "strict" else "no", **({"appendfsync": "always"} if self.durability == "strict" else {})}
+
+    MULTI_PROCESS_WRITERS = True
+
+    def release_for_clients(self, mode):
+        pass
+
+    def reclaim_after_clients(self, mode):
+        pass
+
+    def client_spec(self):
+        return redis_session, {"url": self.url()}
 
     def session(self):
         return RedisSession(self._connect())

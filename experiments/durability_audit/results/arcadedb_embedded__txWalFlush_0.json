@@ -1,0 +1,72 @@
+{
+ "calls_per_commit": 0.0,
+ "class": "relaxed",
+ "deployment": "embedded, python process under strace",
+ "engine": "arcadedb_embedded",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:48Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "JVM argument -Darcadedb.txWalFlush=0",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "arcadedb_embedded",
+  "readback": {
+   "settings_txWalFlush": [
+    {
+     "default": 0,
+     "description": "Flushes the WAL on disk at commit time. It can be 0 = no flush, 1 = flush without metadata and 2 = full flush (fsync)",
+     "key": "arcadedb.txWalFlush",
+     "overridden": false,
+     "value": 0
+    }
+   ],
+   "version": "26.8.1"
+  },
+  "readback_command": "SELECT settings FROM schema:database (the txWalFlush entry)",
+  "rows_after": "{'c': 1020}",
+  "variant": "txWalFlush_0"
+ },
+ "variant": "txWalFlush_0",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 0.0,
+  "per_commit": 0.0,
+  "reading": "none: no durability call at commit"
+ },
+ "version_pinned": "arcadedb-embedded 26.8.1 (the PyPI wheel, JVM in process)",
+ "windows": {
+  "commits": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

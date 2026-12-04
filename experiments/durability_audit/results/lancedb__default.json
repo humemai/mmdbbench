@@ -1,0 +1,63 @@
+{
+ "calls_per_commit": 0.0,
+ "class": "strict",
+ "deployment": "embedded, python process under strace",
+ "engine": "lancedb",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:20Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "no setting exposed: the default is the only configuration",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "lancedb",
+  "readback": {
+   "lancedb_version": "0.39.0"
+  },
+  "readback_command": "lancedb.__version__ (no durability setting is readable)",
+  "rows_after": 1021,
+  "variant": "default"
+ },
+ "variant": "default",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 0.0,
+  "per_commit": 0.0,
+  "reading": "none: no durability call at commit"
+ },
+ "version_pinned": "0.39.0",
+ "windows": {
+  "commits": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

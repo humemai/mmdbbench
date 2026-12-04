@@ -1,0 +1,10 @@
+{
+  "date_utc": "2026-12-04T11:50Z",
+  "kernel": "7.0.0-44-generic",
+  "ptrace_scope": "1",
+  "perf_event_paranoid": "0",
+  "uid": 1000,
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "strace": "strace -- version 6.19",
+  "bwrap": "bubblewrap 0.11.1"
+}

@@ -1,0 +1,92 @@
+{
+ "calls_per_commit": 0.0,
+ "class": "default",
+ "deployment": "server, native under bwrap",
+ "engine": "redis",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:17Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "no flag: appendonly no, RDB snapshots (the image default)",
+ "image": "redis@sha256:13ad9044b4b2fd2abe4c5aad8c384b0504a71006fa33f023fc68998453a2eeca",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "redis",
+  "readback": {
+   "aof-use-rdb-preamble": [
+    "aof-use-rdb-preamble",
+    "yes"
+   ],
+   "appendfsync": [
+    "appendfsync",
+    "everysec"
+   ],
+   "appendonly": [
+    "appendonly",
+    "no"
+   ],
+   "info_persistence": {
+    "aof_enabled": "0",
+    "aof_last_write_status": "ok",
+    "rdb_last_save_time": "1796383055"
+   },
+   "no-appendfsync-on-rewrite": [
+    "no-appendfsync-on-rewrite",
+    "no"
+   ],
+   "redis_version": [
+    "redis_version:8.10.2"
+   ],
+   "save": [
+    "save",
+    "3600 1 300 100 60 10000"
+   ]
+  },
+  "readback_command": "CONFIG GET appendonly appendfsync save; INFO persistence",
+  "rows_after": ":1020",
+  "variant": "default"
+ },
+ "server_log_tail": "emory=1' for this to take effect.\n2440218:C 04 Dec 2026 11:17:35.020 * oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0Oo\n2440218:C 04 Dec 2026 11:17:35.020 * Redis version=8.10.2, bits=64, commit=00000000, modified=1, pid=2440218, just started\n2440218:C 04 Dec 2026 11:17:35.020 * Configuration loaded\n2440218:M 04 Dec 2026 11:17:35.021 * monotonic clock: POSIX clock_gettime\n2440218:M 04 Dec 2026 11:17:35.022 * Running mode=standalone, port=16379.\n2440218:M 04 Dec 2026 11:17:35.022 * Server initialized\n2440218:M 04 Dec 2026 11:17:35.022 * Ready to accept connections tcp\n2440218:M 04 Dec 2026 11:17:35.022 # WARNING: Redis does not require authentication. Redis will accept connections from any IP address on the configured network interface.\n2440218:signal-handler (1796383064) Received SIGTERM scheduling shutdown...\n2440218:M 04 Dec 2026 11:17:44.409 * User requested shutdown...\n2440218:M 04 Dec 2026 11:17:44.409 * Saving the final RDB snapshot before exiting.\n2440218:M 04 Dec 2026 11:17:44.409 * BGSAVE done, 1020 keys saved, 0 keys skipped, 18336 bytes written.\n2440218:M 04 Dec 2026 11:17:44.430 * DB saved on disk\n2440218:M 04 Dec 2026 11:17:44.430 # Redis is now ready to exit, bye bye...\n",
+ "variant": "default",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 0.0,
+  "per_commit": 0.0,
+  "reading": "none: no durability call at commit"
+ },
+ "version_pinned": "8.12.0",
+ "windows": {
+  "commits": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

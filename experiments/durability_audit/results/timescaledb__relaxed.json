@@ -1,0 +1,85 @@
+{
+ "calls_per_commit": 0.001,
+ "class": "relaxed",
+ "deployment": "server, native under bwrap",
+ "engine": "timescaledb",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:19Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "server flag or postgresql.conf: synchronous_commit=off (the benchmark's relaxed class)",
+ "image": "timescale/timescaledb@sha256:26e20a5e5a7ab6bec7ff217a52ffe21c9f4799603816718b2a573e7be839d8b4",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "timescaledb",
+  "readback": {
+   "commit_delay": "0",
+   "fsync": "on",
+   "full_page_writes": "on",
+   "server_version": "18.6",
+   "synchronous_commit": "off",
+   "synchronous_standby_names": "",
+   "wal_sync_method": "fdatasync",
+   "wal_writer_delay": "200ms"
+  },
+  "readback_command": "SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_sync_method')",
+  "rows_after": 1020,
+  "timescaledb_version": "2.31.0",
+  "variant": "relaxed"
+ },
+ "server_log_tail": "e to administrator command\n2026-12-04 11:19:48.370 UTC [2451196] FATAL:  terminating background worker \"TimescaleDB Background Worker Scheduler\" due to administrator command\n2026-12-04 11:19:48.370 UTC [2451129] LOG:  received smart shutdown request\n2026-12-04 11:19:48.376 UTC [2451129] LOG:  background worker \"TimescaleDB Background Worker Launcher\" (PID 2451141) exited with exit code 1\n2026-12-04 11:19:48.376 UTC [2451129] LOG:  background worker \"logical replication launcher\" (PID 2451142) exited with exit code 1\n2026-12-04 11:19:48.376 UTC [2451129] LOG:  background worker \"TimescaleDB Background Worker Scheduler\" (PID 2451196) exited with exit code 1\n2026-12-04 11:19:48.377 UTC [2451135] LOG:  shutting down\n2026-12-04 11:19:48.382 UTC [2451135] LOG:  checkpoint starting: shutdown immediate\n2026-12-04 11:19:48.534 UTC [2451135] LOG:  checkpoint complete: wrote 395 buffers (2.4%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.032 s, sync=0.092 s, total=0.158 s; sync files=193, longest=0.006 s, average=0.001 s; distance=2882 kB, estimate=2882 kB; lsn=0/1A31828, redo lsn=0/1A31828\n2026-12-04 11:19:48.557 UTC [2451129] LOG:  database system is shut down\n",
+ "variant": "relaxed",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 2,
+  "net_per_commit": 0.001,
+  "per_commit": 0.001,
+  "reading": "none: no durability call at commit"
+ },
+ "version_pinned": "2.31.0 on PostgreSQL 18",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/pg_wal/N": {
+     "fdatasync": 1
+    }
+   },
+   "total_sync_calls": 1
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {
+    "fdatasync": 2
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/pg_wal/N": {
+     "fdatasync": 2
+    }
+   },
+   "total_sync_calls": 2
+  }
+ }
+}

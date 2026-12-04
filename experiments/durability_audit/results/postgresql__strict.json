@@ -1,0 +1,78 @@
+{
+ "calls_per_commit": 1.0,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "postgresql",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:13Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "server flag or postgresql.conf: synchronous_commit=on (the default) with fsync=on (the default)",
+ "image": "postgres@sha256:32f5fdbf4d27ebe0d4552313126a593400f40b21bff207e43617b2305838bce3",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "postgresql",
+  "readback": {
+   "commit_delay": "0",
+   "fsync": "on",
+   "full_page_writes": "on",
+   "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+   "synchronous_commit": "on",
+   "synchronous_standby_names": "",
+   "wal_sync_method": "fdatasync",
+   "wal_writer_delay": "200ms"
+  },
+  "readback_command": "SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_sync_method')",
+  "rows_after": 1020,
+  "variant": "strict"
+ },
+ "server_log_tail": "pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\n2026-12-04 11:13:06.470 UTC [2404728] LOG:  listening on IPv4 address \"127.0.0.1\", port 55432\n2026-12-04 11:13:06.481 UTC [2404728] LOG:  listening on Unix socket \"/tmp/.s.PGSQL.55432\"\n2026-12-04 11:13:06.494 UTC [2404740] LOG:  database system was shut down at 2026-12-04 11:13:06 UTC\n2026-12-04 11:13:06.501 UTC [2404728] LOG:  database system is ready to accept connections\n2026-12-04 11:13:17.281 UTC [2404728] LOG:  received smart shutdown request\n2026-12-04 11:13:17.296 UTC [2404728] LOG:  background worker \"logical replication launcher\" (PID 2404743) exited with exit code 1\n2026-12-04 11:13:17.296 UTC [2404738] LOG:  shutting down\n2026-12-04 11:13:17.302 UTC [2404738] LOG:  checkpoint starting: shutdown immediate\n2026-12-04 11:13:17.371 UTC [2404738] LOG:  checkpoint complete: wrote 42 buffers (0.3%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.024 s, sync=0.018 s, total=0.075 s; sync files=29, longest=0.005 s, average=0.001 s; distance=338 kB, estimate=338 kB; lsn=0/17C8598, redo lsn=0/17C8598\n2026-12-04 11:13:17.392 UTC [2404728] LOG:  database system is shut down\n",
+ "variant": "strict",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.0,
+  "per_commit": 1.0,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "18.7",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1000
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/pg_wal/N": {
+     "fdatasync": 1000
+    }
+   },
+   "total_sync_calls": 1000
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

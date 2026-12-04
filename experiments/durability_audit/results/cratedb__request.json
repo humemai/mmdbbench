@@ -1,0 +1,91 @@
+{
+ "calls_per_commit": 4.0,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "cratedb",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:46Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "table setting translog.durability='REQUEST' (the default), in CREATE TABLE ... WITH (...) or ALTER TABLE ... SET (...)",
+ "image": "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "cratedb",
+  "readback": {
+   "table_translog_settings": [
+    [
+     {
+      "durability": "REQUEST",
+      "flush_threshold_size": 536870912,
+      "sync_interval": 5000
+     }
+    ]
+   ],
+   "version": [
+    [
+     "6.4.7"
+    ]
+   ]
+  },
+  "readback_command": "SELECT settings['translog'] FROM information_schema.tables WHERE table_name = 't'",
+  "rows_after": [
+   [
+    1020
+   ]
+  ],
+  "variant": "request"
+ },
+ "server_log_tail": "4uweixfzHVdPA]\n[2026-12-04T11:47:03,529][INFO ][o.e.c.s.ClusterApplierService] [Ochsenkopf] master node changed {previous [], current [{Ochsenkopf}{rle0WBwHTpSRvIAUqQth4Q}{2S80_8kwRFCfUc51cL25lg}{127.0.0.1}{127.0.0.1:14300}{dm}{http_address=127.0.0.1:14200}]}, term: 1, version: 1, reason: Publication{term=1, version=1}\n[2026-12-04T11:47:03,544][INFO ][o.e.n.Node               ] [Ochsenkopf] started\n[2026-12-04T11:47:03,602][INFO ][o.e.g.GatewayService     ] [Ochsenkopf] recovered [0] indices into cluster_state\n[2026-12-04T11:47:03,632][INFO ][o.e.c.m.MetadataCreateIndexService] [Ochsenkopf] [t/LQiTCOcCQ0OVDr7XTDPOIA] creating index, cause [create-table], shards [1]/[0]\n[2026-12-04T11:47:04,023][INFO ][o.e.c.r.a.AllocationService] [Ochsenkopf] Cluster health status changed from [YELLOW] to [GREEN] (reason: [shards started [[t/LQiTCOcCQ0OVDr7XTDPOIA][0]]]).\n[2026-12-04T11:47:24,184][INFO ][o.e.n.Node               ] [Ochsenkopf] stopping ...\n[2026-12-04T11:47:24,413][INFO ][o.e.n.Node               ] [Ochsenkopf] stopped\n[2026-12-04T11:47:24,413][INFO ][o.e.n.Node               ] [Ochsenkopf] closing ...\n[2026-12-04T11:47:24,455][INFO ][o.e.n.Node               ] [Ochsenkopf] closed\n",
+ "variant": "request",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 4.0,
+  "per_commit": 4.0,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "6.4.7 (the amd64 manifest of crate:6.4.7; COMPARATORS.md lists e7bded34 as 6.4.7, which carries 6.4.6)",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 4000
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/nodes/N/indices/LQiTCOcCQNOVDrNXTDPOIA/N/translog/translog-N.tlog": {
+     "fdatasync": 2000
+    },
+    "/data/db/nodes/N/indices/LQiTCOcCQNOVDrNXTDPOIA/N/translog/translog.ckp": {
+     "fdatasync": 2000
+    }
+   },
+   "total_sync_calls": 4000
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

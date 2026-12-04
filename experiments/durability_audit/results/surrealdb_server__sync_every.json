@@ -1,0 +1,90 @@
+{
+ "calls_per_commit": 1.018,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "surrealdb_server",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:40Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "query option sync=every on the datastore path (rocksdb:/data/db?sync=every)",
+ "image": "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "surrealdb_server",
+  "readback": {
+   "startup_log_sync_lines": [
+    " INFO surrealdb::core::kvs::rocksdb: Sync mode: every transaction commit"
+   ],
+   "version": "surrealdb-3.2.6+20261018.c63e805"
+  },
+  "readback_command": "the server's startup log line `Sync mode: ...`; GET /version",
+  "rows_after": [
+   {
+    "count": 1020
+   }
+  ],
+  "variant": "sync_every"
+ },
+ "server_log_tail": "t users were found. The root user 'root' will be created\n2026-12-04T11:40:58.894565Z  INFO surreal::dbs: Operation succeeded operation=\"initialise_credentials\" attempts=1\n2026-12-04T11:41:00.903588Z  INFO surreal::dbs: Operation succeeded operation=\"Insert node\" attempts=1\n2026-12-04T11:41:00.903720Z  INFO surreal::dbs: Operation succeeded operation=\"Expire nodes\" attempts=1\n2026-12-04T11:41:00.903736Z  INFO surreal::dbs: Operation succeeded operation=\"Remove nodes\" attempts=1\n2026-12-04T11:41:00.916119Z  INFO surrealdb::net: Started web server on 127.0.0.1:18000\n2026-12-04T11:41:00.916235Z  INFO surrealdb::net: Listening for a system shutdown signal.\n2026-12-04T11:41:51.163483Z  WARN surrealdb::net: SIGTERM received. Waiting for a graceful shutdown. A second signal will force an immediate shutdown.\n2026-12-04T11:41:51.163564Z  INFO surrealdb::net: Listening for a system shutdown signal.\n2026-12-04T11:41:51.163989Z  INFO surrealdb::net: Web server stopped. Bye!\n2026-12-04T11:41:51.216207Z  INFO surrealdb::core::kvs::rocksdb: Waiting for in-flight compactions to drain (timeout: 30s)\n2026-12-04T11:41:51.216304Z  INFO surrealdb::core::kvs::rocksdb: Cancelling background work\nGoodbye!\n",
+ "variant": "sync_every",
+ "verdict": {
+  "background_per_commit": 0.013,
+  "calls_in_the_2s_after_the_last_commit": 1,
+  "net_per_commit": 1.005,
+  "per_commit": 1.018,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "3.2.6 (RocksDB)",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1018
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/N.log": {
+     "fdatasync": 1018
+    }
+   },
+   "total_sync_calls": 1018
+  },
+  "idle": {
+   "counts": {
+    "fdatasync": 1
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/N.log": {
+     "fdatasync": 1
+    }
+   },
+   "total_sync_calls": 1
+  },
+  "post": {
+   "counts": {
+    "fdatasync": 1
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/N.log": {
+     "fdatasync": 1
+    }
+   },
+   "total_sync_calls": 1
+  }
+ }
+}

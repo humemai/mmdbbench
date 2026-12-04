@@ -1,0 +1,119 @@
+{
+ "calls_per_commit": 21.164,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "questdb",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:46Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "server property cairo.commit.mode=sync (env QDB_CAIRO_COMMIT_MODE=sync)",
+ "image": "questdb/questdb@sha256:931af4156771ee2948ec2431988c3a93b257487d993f1b74771545c8dce5c23d",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "questdb",
+  "readback": {
+   "commit_mode": [
+    [
+     "cairo.commit.latency",
+     "QDB_CAIRO_COMMIT_LATENCY",
+     "30000000",
+     "default",
+     false,
+     false
+    ],
+    [
+     "cairo.commit.mode",
+     "QDB_CAIRO_COMMIT_MODE",
+     "sync",
+     "env",
+     false,
+     false
+    ],
+    [
+     "cairo.file.async.munmap.enabled",
+     "QDB_CAIRO_FILE_ASYNC_MUNMAP_ENABLED",
+     "false",
+     "default",
+     false,
+     false
+    ],
+    [
+     "cairo.commit.lag",
+     "QDB_CAIRO_COMMIT_LAG",
+     "600000",
+     "default",
+     false,
+     false
+    ]
+   ],
+   "version": [
+    [
+     "Build Information: QuestDB 10.0.1, JDK 25.0.2, Commit Hash 7a391566ac827e0d8c269b91f2415c16b0a32a84"
+    ]
+   ]
+  },
+  "readback_command": "SELECT * FROM (SHOW PARAMETERS) WHERE property_path LIKE 'cairo.commit%'",
+  "rows_after": [
+   [
+    1020
+   ]
+  ],
+  "variant": "sync"
+ },
+ "server_log_tail": " component=engine from=STOPPING to=STOPPED ts=1796384796447285 since=21]\n2026-12-04T11:46:36.447303Z I server-main component=factory-provider from=READY to=STOPPING ts=1796384796447302 since=28571641]\n2026-12-04T11:46:36.447318Z I server-main component=factory-provider from=STOPPING to=STOPPED ts=1796384796447317 since=15]\n2026-12-04T11:46:36.456725Z I i.q.c.p.WriterPool closed [table=sys.column_versions_purge_log, reason=POOL_CLOSED, by=30]\n2026-12-04T11:46:36.474891Z I i.q.c.p.WriterPool closed [table=telemetry_config, reason=POOL_CLOSED, by=30]\n2026-12-04T11:46:36.477919Z I i.q.c.p.WriterPool closed [table=sys.text_import_log, reason=POOL_CLOSED, by=30]\n2026-12-04T11:46:36.478535Z I i.q.c.p.WriterPool closed [table=_query_trace, reason=POOL_CLOSED, by=30]\n2026-12-04T11:46:36.480309Z I i.q.c.p.WriterPool closed [table=sys.posting_seal_purge_log, reason=POOL_CLOSED, by=30]\n2026-12-04T11:46:36.486536Z I i.q.c.p.WriterPool closed [table=sys.telemetry_wal, reason=POOL_CLOSED, by=30]\n2026-12-04T11:46:36.489416Z I i.q.c.p.WriterPool closed [table=t~7, reason=POOL_CLOSED, by=30]\n2026-12-04T11:46:36.495927Z I i.q.c.w.WalWriter closed [table=t~7]\nQuestDB is shutdown.\nQuestDB is shutdown.\n",
+ "variant": "sync",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 46,
+  "net_per_commit": 21.164,
+  "per_commit": 21.164,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "10.0.1",
+ "windows": {
+  "commits": {
+   "counts": {
+    "msync": 21164
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "?": {
+     "msync": 21164
+    }
+   },
+   "total_sync_calls": 21164
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {
+    "msync": 46
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "?": {
+     "msync": 46
+    }
+   },
+   "total_sync_calls": 46
+  }
+ }
+}

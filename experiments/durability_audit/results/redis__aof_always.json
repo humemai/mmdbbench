@@ -1,0 +1,98 @@
+{
+ "calls_per_commit": 1.0,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "redis",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:17Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "config or flags: appendonly yes, appendfsync always",
+ "image": "redis@sha256:13ad9044b4b2fd2abe4c5aad8c384b0504a71006fa33f023fc68998453a2eeca",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "redis",
+  "readback": {
+   "aof-use-rdb-preamble": [
+    "aof-use-rdb-preamble",
+    "yes"
+   ],
+   "appendfsync": [
+    "appendfsync",
+    "always"
+   ],
+   "appendonly": [
+    "appendonly",
+    "yes"
+   ],
+   "info_persistence": {
+    "aof_enabled": "1",
+    "aof_last_write_status": "ok",
+    "rdb_last_save_time": "1796383030"
+   },
+   "no-appendfsync-on-rewrite": [
+    "no-appendfsync-on-rewrite",
+    "no"
+   ],
+   "redis_version": [
+    "redis_version:8.10.2"
+   ],
+   "save": [
+    "save",
+    "3600 1 300 100 60 10000"
+   ]
+  },
+  "readback_command": "CONFIG GET appendonly appendfsync save; INFO persistence",
+  "rows_after": ":1020",
+  "variant": "aof_always"
+ },
+ "server_log_tail": "2437777:M 04 Dec 2026 11:17:10.404 * Running mode=standalone, port=16379.\n2437777:M 04 Dec 2026 11:17:10.406 * Server initialized\n2437777:M 04 Dec 2026 11:17:10.406 * BGSAVE done, 0 keys saved, 0 keys skipped, 89 bytes written.\n2437777:M 04 Dec 2026 11:17:10.412 * Creating AOF base file appendonly.aof.1.base.rdb on server start\n2437777:M 04 Dec 2026 11:17:10.423 * Creating AOF incr file appendonly.aof.1.incr.aof on server start\n2437777:M 04 Dec 2026 11:17:10.423 * Ready to accept connections tcp\n2437777:M 04 Dec 2026 11:17:10.423 # WARNING: Redis does not require authentication. Redis will accept connections from any IP address on the configured network interface.\n2437777:signal-handler (1796383045) Received SIGTERM scheduling shutdown...\n2437777:M 04 Dec 2026 11:17:25.392 * User requested shutdown...\n2437777:M 04 Dec 2026 11:17:25.392 * Calling fsync() on the AOF file.\n2437777:M 04 Dec 2026 11:17:25.402 * Saving the final RDB snapshot before exiting.\n2437777:M 04 Dec 2026 11:17:25.402 * BGSAVE done, 1020 keys saved, 0 keys skipped, 18336 bytes written.\n2437777:M 04 Dec 2026 11:17:25.414 * DB saved on disk\n2437777:M 04 Dec 2026 11:17:25.424 # Redis is now ready to exit, bye bye...\n",
+ "variant": "aof_always",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.0,
+  "per_commit": 1.0,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "8.12.0",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1000
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/appendonlydir/appendonly.aof.N.incr.aof": {
+     "fdatasync": 1000
+    }
+   },
+   "total_sync_calls": 1000
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

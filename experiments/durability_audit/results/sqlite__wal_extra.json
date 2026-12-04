@@ -1,0 +1,76 @@
+{
+ "calls_per_commit": 1.003,
+ "class": "strict",
+ "deployment": "embedded, python process under strace",
+ "engine": "sqlite",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:17Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "PRAGMA journal_mode=WAL; PRAGMA synchronous=EXTRA",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "sqlite",
+  "readback": {
+   "fullfsync": 0,
+   "journal_mode": "wal",
+   "sqlite_version": "3.50.4",
+   "synchronous": 3,
+   "synchronous_legend": "0 OFF, 1 NORMAL, 2 FULL, 3 EXTRA"
+  },
+  "readback_command": "PRAGMA journal_mode; PRAGMA synchronous; SELECT sqlite_version()",
+  "rows_after": 1020,
+  "variant": "wal_extra"
+ },
+ "variant": "wal_extra",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.003,
+  "per_commit": 1.003,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "the sqlite3 library of the uv Python 3.12 (see the readback)",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fsync": 1003
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "<scratch>/sqlite/data/t.db": {
+     "fsync": 1
+    },
+    "<scratch>/sqlite/data/t.db-wal": {
+     "fsync": 1002
+    }
+   },
+   "total_sync_calls": 1003
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

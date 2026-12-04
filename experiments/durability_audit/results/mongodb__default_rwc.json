@@ -1,0 +1,84 @@
+{
+ "calls_per_commit": 1.0,
+ "class": "default",
+ "deployment": "server, native under bwrap",
+ "engine": "mongodb",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:28Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "no write concern given: the cluster default (single-node replica set: w: majority)",
+ "image": "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "mongodb",
+  "readback": {
+   "explicit_write_concern": null,
+   "getDefaultRWConcern": {
+    "defaultReadConcern": {
+     "level": "local"
+    },
+    "defaultWriteConcern": {
+     "w": "majority",
+     "wtimeout": 0
+    }
+   },
+   "version": "9.0.8",
+   "wiredTiger_log_flush_operations_delta": 1078,
+   "wiredTiger_log_sync_operations_delta": 1020,
+   "writeConcernMajorityJournalDefault": true
+  },
+  "readback_command": "db.adminCommand({getDefaultRWConcern:1}); rs.conf().writeConcernMajorityJournalDefault; the write concern of the collection handle; serverStatus().wiredTiger.log",
+  "rows_after": 1021,
+  "variant": "default_rwc"
+ },
+ "server_log_tail": "ctionPoolMillis\":0,\"disposeIdleMongotCursorsMillis\":0,\"shutDownSearchTaskExecutorsMillis\":0,\"shutDownFlowControlTicketHolderMillis\":0,\"shutDownReplicaSetNodeExecutorMillis\":0,\"shutDownAbortExpiredTransactionsThreadMillis\":0,\"shutDownRollbackUnderCachePressureThreadMillis\":0,\"shutDownReplicaSetAwareServicesMillis\":0,\"shutDownReplicationMillis\":0,\"shutDownExternalStateMillis\":3,\"shutDownReplExecutorMillis\":0,\"joinReplExecutorMillis\":0,\"killAllOperationsMillis\":0,\"shutDownOpenTransactionsMillis\":1,\"acquireRSTLMillis\":0,\"shutDownIndexBuildsCoordinatorMillis\":0,\"shutDownReplicaSetMonitorMillis\":0,\"shutDownLogicalTimeValidatorMillis\":0,\"shutDownAndJoinReadWriteConcernDefaultsMillis\":0,\"shutDownTransportLayerMillis\":0,\"shutDownHealthLogMillis\":0,\"shutDownTTLMonitorMillis\":0,\"shutDownStorageEngineMillis\":172,\"shutDownFTDCMillis\":0,\"shutDownFlowControlMillis\":0,\"shutDownOtelMetricsMillis\":0,\"shutDownOtelTracesMillis\":0,\"shutDownReplicaSetNodeExecutorMillis\":1,\"closeLockFileMillis\":0,\"shutDownOCSPMillis\":0,\"shutdownTaskTotalMillis\":190}}}}\n{\"t\":{\"$date\":\"2026-12-04T11:28:20.704+00:00\"},\"s\":\"I\",  \"c\":\"CONTROL\",  \"id\":23138,   \"ctx\":\"SignalHandler\",\"msg\":\"Shutting down\",\"attr\":{\"exitCode\":0}}\n",
+ "variant": "default_rwc",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.0,
+  "per_commit": 1.0,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "9.0.8",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1000
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/journal/WiredTigerLog.N": {
+     "fdatasync": 1000
+    }
+   },
+   "total_sync_calls": 1000
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

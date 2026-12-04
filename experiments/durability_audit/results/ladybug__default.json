@@ -1,0 +1,84 @@
+{
+ "calls_per_commit": 1.0,
+ "class": "strict",
+ "deployment": "embedded, python process under strace",
+ "engine": "ladybug",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:19Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "no setting found: the default is the only configuration",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "ladybug",
+  "readback": {
+   "CALL current_setting('auto_checkpoint') RETURN *": [
+    [
+     "True"
+    ]
+   ],
+   "CALL current_setting('checkpoint_threshold') RETURN *": [
+    [
+     "16777216"
+    ]
+   ],
+   "CALL db_version() RETURN *": [
+    [
+     "0.23.1"
+    ]
+   ],
+   "ladybug_version": "0.23.1"
+  },
+  "readback_command": "CALL db_version(); CALL current_setting('checkpoint_threshold')",
+  "rows_after": 1020,
+  "variant": "default"
+ },
+ "variant": "default",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.0,
+  "per_commit": 1.0,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "0.23.1",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1000
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "<scratch>/ladybug/data/lbdb.wal": {
+     "fdatasync": 1000
+    }
+   },
+   "total_sync_calls": 1000
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

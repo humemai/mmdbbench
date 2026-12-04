@@ -1,0 +1,76 @@
+{
+ "calls_per_commit": 8.008,
+ "class": "strict",
+ "deployment": "embedded, python process under strace",
+ "engine": "chroma",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:26Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "no setting exposed: the default is the only configuration",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "chroma",
+  "readback": {
+   "chroma_sqlite_journal_mode": "delete",
+   "chromadb_version": "1.5.9"
+  },
+  "readback_command": "chromadb.__version__; PRAGMA journal_mode on chroma.sqlite3 (a second connection)",
+  "rows_after": 1020,
+  "variant": "default"
+ },
+ "variant": "default",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 8.008,
+  "per_commit": 8.008,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "1.5.9",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fsync": 8008
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "<scratch>/chroma/data": {
+     "fsync": 2002
+    },
+    "<scratch>/chroma/data/chroma.sqliteN": {
+     "fsync": 2002
+    },
+    "<scratch>/chroma/data/chroma.sqliteN-journal": {
+     "fsync": 4004
+    }
+   },
+   "total_sync_calls": 8008
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

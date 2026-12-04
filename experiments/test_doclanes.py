@@ -73,9 +73,9 @@ def test_open_definitions_are_marked():
 
 def test_cell_list_classes():
     cells = dc.cell_list(["sqlite"], "s")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 23
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 15
     assert sum(1 for c in cells if c["durability_class"] == "-") == 7
-    assert all(c["durability_class"] in ("relaxed", "strict") for c in cells if c["workload"] in dc.WRITES)
+    assert all(c["durability_class"] == "strict" for c in cells if c["workload"] in dc.WRITES)
 
 
 # ---------------------------------------------------------------- comparison rules (design 3.3)
@@ -152,7 +152,7 @@ def test_oracle_matches_a_brute_force_reading(root):
 
 def _prepare(root, tmp_path):
     p, g = data.draw_params(data.files_of(root, "load"), data.files_of(root, "insert"), "tiny", log=lambda *_: None)
-    eng = de.DocSQLite(cpus="0", mem_gb=1, durability="relaxed")
+    eng = de.DocSQLite(cpus="0", mem_gb=1, durability="strict")
     store = str(tmp_path / "store")
     eng.load(root, store)
     return p, g, eng, store
@@ -167,9 +167,9 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
     assert {w: f["outcome"] for w, f in forms.items()} == {w: "answered" for w in forms}
     rows = []
     for c in dc.cell_list(["sqlite"], "s"):
-        e = de.DocSQLite(cpus="0", mem_gb=1, durability="strict" if c["durability_class"] == "strict" else "relaxed")
+        e = de.DocSQLite(cpus="0", mem_gb=1, durability="strict")
         dc.execute(c, e, store, str(tmp_path / ("r" + c["workload"] + c["durability_class"])), forms, p, g, ins, "tiny", "0", lambda row, hard: rows.append(row))
-    assert len(rows) == 23 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
+    assert len(rows) == 15 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
     assert all(r["harness"] == "doclanes/1" and r["metrics"] for r in rows)
     assert {r["workload"] for r in rows if r["scan"]} == {"D11"}
     assert all(set(r["metrics"]) == {"median_ms", "ops_per_s"} for r in rows if r["lane"] == dc.LANE_OLTP)
@@ -224,11 +224,11 @@ def test_stub_cells_are_not_run_rows(tmp_path, lanes):
     a = type("A", (), {"backends": "mongodb,sqlite", "only": "", "work": str(tmp_path)})()
     cs = dl_cli.study_cells(a)
     stub = [(c, f) for c, f in cs if c["backend"] == "mongodb"]
-    assert len(stub) == 23 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
+    assert len(stub) == 15 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in stub)
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
-    assert len(rows) == 23 and {r["outcome"] for r in rows} == {"not run"} and all(r["harness"] == "doclanes/1" for r in rows)
+    assert len(rows) == 15 and {r["outcome"] for r in rows} == {"not run"} and all(r["harness"] == "doclanes/1" for r in rows)
     for name, cls in de.STUBS.items():
         assert cls.STUB and name in dl_cli.BACKENDS
 
@@ -281,7 +281,7 @@ def test_schedule_and_verdicts_over_document_cells(lanes):
 
 def test_table_lanes_are_unchanged_without_setup():
     assert core.LANES == ["tables_olap", "tables_oltp"] and core.is_oltp("x/tables_oltp/s/point_read@-") and not core.is_oltp("x/docs_oltp/s/D01@-")
-    assert core.runs_per_side("x/tables_oltp/s/insert@relaxed") == core.N_RUNS_OLTP and core.runs_per_side("x/tables_olap/s/q01@-") == core.N_RUNS
+    assert core.runs_per_side("x/tables_oltp/s/insert@strict") == core.N_RUNS_OLTP and core.runs_per_side("x/tables_olap/s/q01@-") == core.N_RUNS
 
 
 # ---------------------------------------------------------------- the registration and the code agree

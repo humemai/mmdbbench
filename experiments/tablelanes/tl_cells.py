@@ -21,8 +21,8 @@ OLTP_READ = ["point_read"]
 OLTP_WRITE = ["insert", "update", "delete", "rmw_txn", "rf1", "rf2"]
 
 
-def cell_list(backends, scale, durabilities=("relaxed", "strict")):
-    """Every cell of the study for the given engines. Reads and analytics have no durability class (`-`); writes run at both."""
+def cell_list(backends, scale, durabilities=("strict",)):
+    """Every cell of the study for the given engines. Reads and analytics have no durability class (`-`); writes run in the one class, `strict`."""
     cells = []
     for b in backends:
         for w in OLAP:

@@ -487,7 +487,7 @@ def set_sha(id_list):
 
 def table_digest(rows):
     """An order-independent digest of (id, share, flat text) rows: the sum of the first 16 bytes of SHA-256 of each row, as 32 hex digits. Two loads of one
-    state have one digest whatever the insertion order (design 3.0: the state of the two ingest modes is checked to be the same)."""
+    state have one digest whatever the insertion order (design 3.0: the bulk-loaded state is checked against the oracle's digest)."""
     total, n = 0, 0
     for i, share, flat in rows:
         total = (total + int.from_bytes(hashlib.sha256(f"{i}\x1f{share}\x1f{flat}".encode()).digest()[:16], "big")) % (1 << 128)

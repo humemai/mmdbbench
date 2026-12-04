@@ -93,10 +93,10 @@ def cmd_prepare(a):
 
 
 def cmd_engines(a):
-    print("| engine | relaxed | strict | note | flag in relaxed | flag in strict | runs here |\n|---|---|---|---|---|---|---|")
-    for e, key, rel, strict, note, _ in le.DURABILITY:
+    print("| engine | engine default (information) | strict | note | flag | runs here |\n|---|---|---|---|---|---|")
+    for e, key, default, strict, note, _ in le.DURABILITY:
         runs = "yes" if key in le.ENGINES and not le.ENGINES[key].unavailable_reason() else ("not installed" if key in le.ENGINES else "stub")
-        print(f"| {e} | {rel} | {strict} | {note} | {le.class_flag(key, 'relaxed') or ''} | {le.class_flag(key, 'strict') or ''} | {runs} |")
+        print(f"| {e} | {default} | {strict} | {note} | {le.class_flag(key, 'strict') or ''} | {runs} |")
     return 0
 
 

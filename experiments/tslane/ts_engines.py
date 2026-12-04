@@ -1,17 +1,17 @@
 """Engines of the time-series lane. Two run here, as the reference adapters of the design (3.8: the reference answer is the agreed output of two independent
 implementations, and the two that run in-process with a Python client in this repository are SQLite and DuckDB), on plain tables. They reuse the table
-lanes' engine classes (open of a store or a copy of it, settings read-back, durability classes) and add what the lane needs. Every engine of the design's
+lanes' engine classes (open of a store or a copy of it, settings read-back, the `strict` class) and add what the lane needs. Every engine of the design's
 roster that this harness does not run is a stub whose cells are rows that say `not run` and why.
 
 THE ADAPTER INTERFACE (what the harness calls; `TsBase` documents the defaults):
 
-  load(data_dir, store)                  bulk-load the data into a store for the read cells; returns {build_s, rows, load_mode, bulk_path, store_bytes, indexes}
+  load(data_dir, store)                  bulk-load the data into a store for the read cells; returns {build_s, rows, bulk_path, store_bytes, indexes}
   open(store, run_dir, writable)         a store, a copy of it, or (with `fresh` set) an empty database in `run_dir` for an ingest cell
   settings(), expected_settings()        read back from the running engine, never assumed (design 3.0); `settings_ok()` compares them
-  class_flag()                           None, `stricter` (cannot be turned down) or `class unreachable`: read back onto the row
-  ingest(prep, mode)                     `bulk` or `transactional`; the clock is the caller's. Returns {path, batches, index_build_s, ...}
+  class_flag()                           None, `stricter` (syncs at every commit and cannot be turned down) or `class unreachable`: read back onto the row
+  ingest(prep)                           the documented bulk path; the clock is the caller's. Returns {path, batches, index_build_s, ...}
   bulk_prepare(prep, run_dir)            work a bulk path needs before its clock (writing the file that COPY reads); returns seconds
-  counts(), state_digests()              per-table row count and the order-independent row hash, for the equivalence of the two modes
+  counts(), state_digests()              per-table row count and the order-independent row hash, to check the loaded state against the manifest
   FORMS[query id] -> [method names]      the first is the engine's own form, a later one a named rewrite; the default form is `sql`
   sql(query id, binding)                 the answer of one query as a list of tuples (the SQL text is `sql_text`, published by `print-queries`)
 
@@ -83,14 +83,13 @@ def sql_text(qid, b, fields):
 # ---------------------------------------------------------------- the shared part of an engine
 
 class TsBase:
-    """What the reference adapters share: tables from the schema the data states, indexes, the two ingest modes and the state digests. A subclass names its
+    """What the reference adapters share: tables from the schema the data states, indexes, the bulk load and the state digests. A subclass names its
     SQL types, its bulk path and how it connects (it also inherits the table lanes' engine class for `open`, `settings` and the classes)."""
     FORMS = {}                 # query id -> [method names in the order tried]; default [`sql`]
     SCAN_CELLS = set()         # query ids that run as a scan on this engine
     TYPES = {"i": "BIGINT", "f": "DOUBLE"}
     TAG_TYPE = "TEXT"
     BULK_PATH = ""
-    TXN_PATH = "one transaction per batch, rows inserted with executemany, indexes maintained by every insert"
     fresh = False              # set before `open` by an ingest cell: an empty database in the run directory
     CANNOT = {}                # query id -> reason, for an engine whose documented tooling cannot express a query (design 3.8, CrateDB)
 
@@ -114,7 +113,7 @@ class TsBase:
         return out
 
     def index_plan(self):
-        return ["every measurement: (hostname, time) and (time), created after the load in the bulk mode and before it (so maintained by every insert) in the transactional mode",
+        return ["every measurement: (hostname, time) and (time), created after the load, inside the clock of the load",
                 "no index on the tags other than hostname; the five query types that read all hosts scan the window"]
 
     def create_schema(self, schema, with_indexes):
@@ -136,26 +135,9 @@ class TsBase:
     def bulk_prepare(self, prep, run_dir):
         return 0.0
 
-    def ingest(self, prep, mode, run_dir=None):
+    def ingest(self, prep, run_dir=None):
         schema, batches, _ = prep
-        if mode == "bulk":
-            return self.ingest_bulk(schema, batches, run_dir)
-        if mode == "transactional":
-            return self.ingest_txn(schema, batches)
-        raise ValueError(mode)
-
-    def ingest_txn(self, schema, batches):
-        """The normal write path: one transaction per batch, rows inserted by the engine's own insert statement; the indexes exist and are maintained."""
-        for batch in batches:
-            self.begin()
-            try:
-                for m, rows in batch.items():
-                    self.many(self.insert_sql(m), rows)
-                self.commit()
-            except Exception:
-                self.exec("ROLLBACK")
-                raise
-        return {"path": self.TXN_PATH, "batches": len(batches), "index_build_s": 0.0}
+        return self.ingest_bulk(schema, batches, run_dir)
 
     # -- state
     def counts(self):
@@ -201,7 +183,7 @@ class TsSQLite(TsBase, tl.SQLiteEngine):
         self.sqlite3 = sqlite3
         self.cx = sqlite3.connect(os.path.join(run_dir, self.FILE), isolation_level=None)
         self.cx.execute("PRAGMA journal_mode=WAL")
-        self.cx.execute(f"PRAGMA synchronous={'FULL' if self.durability == 'strict' else 'NORMAL'}")
+        self.cx.execute("PRAGMA synchronous=FULL")            # the strict setting, set explicitly
 
     def ingest_bulk(self, schema, batches, run_dir):
         self.begin()
@@ -224,16 +206,16 @@ class TsSQLite(TsBase, tl.SQLiteEngine):
         self.sqlite3 = sqlite3
         self.cx = sqlite3.connect(path, isolation_level=None)
         self.cx.execute("PRAGMA journal_mode=WAL")
-        self.cx.execute("PRAGMA synchronous=NORMAL")       # the relaxed class's setting; the bulk path takes no class
+        self.cx.execute("PRAGMA synchronous=FULL")         # the strict setting, set explicitly
         t0 = time.time()
         self.create_schema(prep[0], with_indexes=False)
-        info = self.ingest(prep, "bulk")
+        info = self.ingest(prep)
         self.exec("ANALYZE")
         self.exec("PRAGMA wal_checkpoint(TRUNCATE)")
         build = time.time() - t0
         counts = self.counts()
         self.close()
-        return {"build_s": build, "rows": counts, "store_bytes": os.path.getsize(path), "load_mode": "bulk", "bulk_path": info["path"], "indexes": self.index_plan()}
+        return {"build_s": build, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": info["path"], "indexes": self.index_plan()}
 
 
 # ---------------------------------------------------------------- DuckDB
@@ -242,8 +224,6 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
     name = "duckdb"
     FILE = "tslane.duckdb"
     BULK_PATH = "COPY FROM a CSV file written before the clock, indexes created after"
-    TXN_PATH = "one transaction per batch, multi-row INSERT ... VALUES of 500 rows (DuckDB's row-at-a-time insert is not its write path), indexes maintained by every insert"
-    ROWS_PER_STATEMENT = 500
 
     def open(self, store, run_dir, writable):
         if not self.fresh:
@@ -254,15 +234,9 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         os.makedirs(run_dir, exist_ok=True)
         self.cx = duckdb.connect(os.path.join(run_dir, self.FILE), config={"memory_limit": self.duckdb_memory_limit()})
 
-    def many(self, sql, rows):
-        head, n = sql.split(" VALUES ")[0], len(rows[0]) if rows else 0
-        for i in range(0, len(rows), self.ROWS_PER_STATEMENT):
-            chunk = rows[i:i + self.ROWS_PER_STATEMENT]
-            self.cx.execute(f"{head} VALUES " + ",".join(["(" + ",".join(["?"] * n) + ")"] * len(chunk)), [v for r in chunk for v in r])
-
     def class_flag(self):
-        # fsync at commit and no setting to turn it off: strict by construction, so it is stricter than the relaxed class (design 3.0, 6.6)
-        return "stricter" if self.durability == "relaxed" else None
+        # fsync at commit and no setting to turn it off: strict by construction, flagged `stricter` and no change needed (design 3.0, 6.6)
+        return "stricter"
 
     def bulk_prepare(self, prep, run_dir):
         t0 = time.perf_counter()
@@ -301,13 +275,13 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         tmp = os.path.join(store, "csv")
         os.makedirs(tmp, exist_ok=True)
         self.bulk_prepare(prep, tmp)
-        info = self.ingest(prep, "bulk")
+        info = self.ingest(prep)
         self.exec("CHECKPOINT")
         build = time.time() - t0
         counts = self.counts()
         self.close()
         shutil.rmtree(tmp, ignore_errors=True)
-        return {"build_s": build, "rows": counts, "store_bytes": os.path.getsize(path), "load_mode": "bulk", "bulk_path": info["path"], "indexes": self.index_plan()}
+        return {"build_s": build, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": info["path"], "indexes": self.index_plan()}
 
 
 # ---------------------------------------------------------------- the roster's other engines

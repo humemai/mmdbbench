@@ -84,10 +84,10 @@ def test_every_type_is_in_a_row_of_the_designs_table():
 
 def test_cell_list_classes():
     cells = tc.cell_list(["sqlite"], "s")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 18
-    assert sum(1 for c in cells if c["durability_class"] == "-") == 16
-    assert [c["durability_class"] for c in cells if c["workload"] == tc.TXN] == ["relaxed", "strict"]
-    assert [c["durability_class"] for c in cells if c["workload"] == tc.BULK] == ["-"]
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 16
+    assert sum(1 for c in cells if c["durability_class"] == "-") == 15
+    assert [c["durability_class"] for c in cells if c["workload"] == tc.BULK] == ["strict"]
+    assert not hasattr(tc, "TXN") and not any("relaxed" in core.cell_id(c) for c in cells)
     assert {c["lane"] for c in cells if c["workload"] in tc.WRITES} == {tc.LANE_INGEST}
 
 
@@ -271,7 +271,7 @@ def test_ordered_and_set_comparison():
 
 # ---------------------------------------------------------------- an engine end to end (SQLite of the Python build)
 
-def _engine(durability="relaxed"):
+def _engine(durability="strict"):
     return te.TsSQLite(cpus="0", mem_gb=1, durability=durability)
 
 
@@ -285,7 +285,7 @@ def _load(root, tmp_path):
 def test_sqlite_qualifies_and_runs_every_cell(root, prepared, tmp_path, lanes):
     params, golden = prepared
     store, info = _load(root, tmp_path)
-    assert info["load_mode"] == "bulk" and info["rows"] == {m: t["rows"] for m, t in params["tables"].items()} and "executemany" in info["bulk_path"]
+    assert info["rows"] == {m: t["rows"] for m, t in params["tables"].items()} and "executemany" in info["bulk_path"]
     eng = _engine()
     eng.open(store, str(tmp_path / "q"), False)
     eng.fields = params["cpu_fields"]
@@ -294,29 +294,27 @@ def test_sqlite_qualifies_and_runs_every_cell(root, prepared, tmp_path, lanes):
     assert {q: f["outcome"] for q, f in forms.items()} == {q: "answered" for q in tc.QUERIES}
     rows = []
     for c in tc.cell_list(["sqlite"], "s"):
-        e = _engine("strict" if c["durability_class"] == "strict" else "relaxed")
+        e = _engine()
         tc.execute(c, e, store, str(tmp_path / ("r" + c["workload"] + c["durability_class"])), forms, params, golden, data.files_of(root), "tiny", "0",
                    lambda row, hard: rows.append(row))
-    assert len(rows) == 18 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
+    assert len(rows) == 16 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
     assert all(r["harness"] == "tslane/1" and r["metrics"] and r["generator_kind"] == "standin" for r in rows)
     q = [r for r in rows if r["lane"] == tc.LANE_QUERY]
-    assert all(set(r["metrics"]) == {"median_ms"} and r["load_mode"] == "bulk" and r["bindings"] == len(params[r["workload"]]) for r in q)
+    assert all(set(r["metrics"]) == {"median_ms"} and r["load_path"] == "bulk" and r["bindings"] == len(params[r["workload"]]) for r in q)
     ing = {(r["workload"], r["durability_class"]): r for r in rows if r["lane"] == tc.LANE_INGEST}
-    assert set(ing) == {(tc.BULK, "-"), (tc.TXN, "relaxed"), (tc.TXN, "strict")}
-    assert all(set(r["metrics"]) == {"ingest_s"} and r["points"] == sum(t["rows"] for t in params["tables"].values()) for r in ing.values())
+    assert set(ing) == {(tc.BULK, "strict")}
+    r = ing[(tc.BULK, "strict")]
+    assert set(r["metrics"]) == {"ingest_s"} and r["points"] == sum(t["rows"] for t in params["tables"].values())
     # the class is read back from the engine onto the row, not the one asked for
-    assert ing[(tc.TXN, "relaxed")]["durability_readback"]["synchronous"] == "NORMAL" and ing[(tc.TXN, "strict")]["durability_readback"]["synchronous"] == "FULL"
-    assert ing[(tc.BULK, "-")]["durability_readback"]["synchronous"] == "NORMAL" and "takes no durability class" in ing[(tc.BULK, "-")]["durability_note"]
-    assert ing[(tc.TXN, "strict")]["ingest_mode"] == "transactional" and ing[(tc.BULK, "-")]["ingest_mode"] == "bulk"
-    assert ing[(tc.TXN, "strict")]["batches"] == -(-ing[(tc.TXN, "strict")]["points"] // data.PROFILES["tiny"]["batch_points"])
-    assert ing[(tc.BULK, "-")]["index_build_s"] > 0 and ing[(tc.TXN, "relaxed")]["index_build_s"] == 0 and ing[(tc.BULK, "-")]["ingest_path"] != ing[(tc.TXN, "relaxed")]["ingest_path"]
-    assert all(r["durability_flag"] is None for r in ing.values())         # SQLite reaches both classes, nothing to flag
+    assert r["durability_readback"]["synchronous"] == "FULL" and "strict" in r["durability_note"] and "ingest_mode" not in r
+    assert r["index_build_s"] > 0 and "executemany" in r["ingest_path"]
+    assert r["durability_flag"] is None         # SQLite reaches strict, nothing to flag
 
 
-def test_the_two_ingest_modes_give_the_same_state(root, prepared, tmp_path):
+def test_the_bulk_load_gives_the_manifests_state(root, prepared, tmp_path):
     params, _ = prepared
-    m = tc.qualify_modes(lambda d: _engine(d), data.files_of(root), "tiny", params["tables"], str(tmp_path))
-    assert m["modes_equal"] and m["bulk"]["equal_to_manifest"] and m["transactional"]["equal_to_manifest"]
+    m = tc.qualify_load(lambda d: _engine(d), data.files_of(root), "tiny", params["tables"], str(tmp_path))
+    assert m["equal_to_manifest"]
 
 
 def test_a_state_that_differs_is_wrong_not_answered(root, prepared, tmp_path, lanes, monkeypatch):
@@ -366,15 +364,15 @@ def test_sql_names_are_checked_before_they_reach_a_statement():
 
 
 def test_cli_steps_on_a_data_root(root, tmp_path):
-    a = argparse.Namespace(data_root=root, work=str(tmp_path / "w"), cpus="0", mem_gb=1, profile="tiny", backend="sqlite", deep=True, durability="relaxed")
+    a = argparse.Namespace(data_root=root, work=str(tmp_path / "w"), cpus="0", mem_gb=1, profile="tiny", backend="sqlite", deep=True, durability="strict")
     assert ts_cli.cmd_check_data(a) == 0 and ts_cli.cmd_prepare(a) == 0 and ts_cli.cmd_load(a) == 0 and ts_cli.cmd_qualify(a) == 0
     w = a.work
     forms = json.load(open(os.path.join(w, "forms_sqlite.json")))
     assert set(forms) == set(tc.QUERIES) and all(f["outcome"] == "answered" for f in forms.values())
-    modes = json.load(open(os.path.join(w, "modes_sqlite.json")))
-    assert modes["modes_equal"] and "executemany" in modes["bulk_path"]
+    load = json.load(open(os.path.join(w, "load_sqlite.json")))
+    assert load["equal_to_manifest"] and "executemany" in load["bulk_path"]
     dur = json.load(open(os.path.join(w, "durability_sqlite.json")))
-    assert dur["relaxed"]["readback"]["synchronous"] == "NORMAL" and dur["strict"]["readback"]["synchronous"] == "FULL" and dur["fsync_count_check"]["status"] == "not run"
+    assert set(dur) == {"strict", "fsync_count_check"} and dur["strict"]["readback"]["synchronous"] == "FULL" and dur["fsync_count_check"]["status"] == "not run"
     params = json.load(open(os.path.join(w, "params.json")))
     assert params["generator"]["kind"] == "standin" and params["inputs_sha256"] == core.sha256_file(os.path.join(root, "inputs.json"))
     out = str(tmp_path / "q.md")
@@ -395,15 +393,9 @@ def test_check_data_stops_on_a_difference(root, tmp_path):
 
 # ---------------------------------------------------------------- DuckDB: the logic that does not need the package
 
-def test_duckdb_class_flag_and_multi_row_insert_without_the_package():
-    assert te.TsDuckDB(cpus="0", mem_gb=1, durability="relaxed").class_flag() == "stricter"
-    assert te.TsDuckDB(cpus="0", mem_gb=1, durability="strict").class_flag() is None
-    assert te.TsSQLite(cpus="0", mem_gb=1, durability="relaxed").class_flag() is None
-    e = te.TsDuckDB(cpus="0", mem_gb=1)
-    calls = []
-    e.cx = type("Cx", (), {"execute": lambda self, sql, params=None: calls.append((sql, list(params)))})()
-    e.many("INSERT INTO cpu VALUES (?, ?, ?)", [(i, i, i) for i in range(1100)])
-    assert [len(c[1]) for c in calls] == [1500, 1500, 300] and calls[2][0].count("(?,?,?)") == 100 and calls[0][0].startswith("INSERT INTO cpu VALUES (?,?,?),")
+def test_duckdb_class_flag_without_the_package():
+    assert te.TsDuckDB(cpus="0", mem_gb=1, durability="strict").class_flag() == "stricter"
+    assert te.TsSQLite(cpus="0", mem_gb=1, durability="strict").class_flag() is None
 
 
 # ---------------------------------------------------------------- stubs are rows, never gaps
@@ -412,13 +404,13 @@ def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes):
     a = type("A", (), {"backends": "mongodb,cratedb,sqlite", "only": "", "work": str(tmp_path), "profile": "small"})()
     cs = ts_cli.study_cells(a)
     mongo = [(c, f) for c, f in cs if c["backend"] == "mongodb"]
-    assert len(mongo) == 18 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
+    assert len(mongo) == 16 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
     crate = {c["workload"]: f for c, f in cs if c["backend"] == "cratedb"}
     assert {w for w, f in crate.items() if f["outcome"] == "cannot express"} == {"cpu-max-all-1", "cpu-max-all-8", "high-cpu-all"}
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, mongo + [(c, f) for c, f in cs if c["backend"] == "cratedb"])
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
-    assert len(rows) == 36 and all(r["harness"] == "tslane/1" for r in rows)
+    assert len(rows) == 32 and all(r["harness"] == "tslane/1" for r in rows)
     for name, cls in te.STUBS.items():
         assert cls.STUB and name in ts_cli.BACKENDS
     assert "reference text for PostgreSQL" in te.STUBS["postgresql"].reason
@@ -477,7 +469,7 @@ def test_table_lanes_are_unchanged_without_setup():
 def test_prereg_states_the_profile_and_constants():
     p = data.PROFILES["small"]
     assert p == {"scale": 100, "interval": "10s", "K": 5, "batch_points": 10_000}
-    assert "transactions of 10,000 points" in PREREG and "5 bindings" in PREREG and "seed 123" in PREREG and "--scale=100" in PREREG and "--log-interval=10s" in PREREG
+    assert "batches of 10,000 points" in PREREG and "5 bindings" in PREREG and "seed 123" in PREREG and "--scale=100" in PREREG and "--log-interval=10s" in PREREG
     assert "relative 1e-8" in PREREG and data.REL_TOL == 1e-8 and data.SEED == core.SEED == 20261203
     assert "cap of 3600 s" in PREREG and tc.INGEST_CAP_S == 3600
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms", "n=5 per side"):
@@ -487,10 +479,10 @@ def test_prereg_states_the_profile_and_constants():
 
 
 def test_prereg_names_every_cell_class_and_says_what_is_a_stand_in():
-    for q in SMALL_IDS + ["ingest-bulk", "ingest-txn"]:
+    for q in SMALL_IDS + ["ingest-bulk"]:
         assert f"`{q}`" in PREREG, q
-    for needle in ("STAND-IN", "It is not the TSBS generator", "`kind: standin`", "`relaxed`", "`strict`", "`stricter`", "`class unreachable`", "`durability_readback`", "`ingest_path`",
-                   "`fsync_count_check: not run`", "`generator_kind`", "never merged", "`--tsbs-commit`", "gob files", "SQLite and DuckDB"):
+    for needle in ("STAND-IN", "It is not the TSBS generator", "`kind: standin`", "`strict`", "`stricter`", "`class unreachable`", "`durability_readback`", "`ingest_path`",
+                   "`fsync_count_check: not run`", "`generator_kind`", "`--tsbs-commit`", "gob files", "SQLite and DuckDB"):
         assert needle in PREREG, needle
 
 

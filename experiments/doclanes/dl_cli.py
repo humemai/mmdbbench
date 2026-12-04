@@ -61,7 +61,7 @@ def read_json(path, gz=False):
 
 
 def make_engine(name, a, durability=None):
-    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", "relaxed"))
+    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", "strict"))
 
 
 def check(a):
@@ -158,7 +158,7 @@ def cmd_capabilities(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], a, "strict" if cell["durability_class"] == "strict" else "relaxed")
+    eng = make_engine(cell["backend"], a, "strict")
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     params = read_json(p(a.work, "params.json"))

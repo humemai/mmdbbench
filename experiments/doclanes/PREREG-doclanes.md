@@ -23,12 +23,12 @@ Same tuning rules for every engine, fixed here:
 
 | Engine | Stores works as | Class | Settings |
 |---|---|---|---|
-| SQLite (the stock `sqlite3` of the Python build, JSON functions) | a `works(id, doc)` table, `doc` as JSON text | in-process | WAL; `synchronous=NORMAL` relaxed, `FULL` strict |
-| DuckDB 2.0.1 | `works(id, doc JSON)` | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit in both classes |
-| PostgreSQL 18 (container, image pinned by digest) | `works(id, doc jsonb)` | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the budget, the rest as shipped; `synchronous_commit=off` relaxed, `on` strict |
-| ArcadeDB embedded (pinned `arcadedb-jvm` release) | the document type `Work` | in-process | heap 75 percent of the budget; `txWalFlush` 0 relaxed, 1 strict |
+| SQLite (the stock `sqlite3` of the Python build, JSON functions) | a `works(id, doc)` table, `doc` as JSON text | in-process | WAL; `synchronous=FULL` (class `strict`, set explicitly) |
+| DuckDB 2.0.1 | `works(id, doc JSON)` | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit, not configurable (`stricter` by construction) |
+| PostgreSQL 18 (container, image pinned by digest) | `works(id, doc jsonb)` | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the budget, the rest as shipped; `synchronous_commit=on` (class `strict`, set explicitly) |
+| ArcadeDB embedded (pinned `arcadedb-jvm` release) | the document type `Work` | in-process | heap 75 percent of the budget; `txWalFlush=1` (class `strict`, set explicitly) |
 
-- The memory budget, the durability classes and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). A read-back that differs makes the cell `not run`.
+- The memory budget, the one durability class, `strict`, and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). A read-back that differs makes the cell `not run`.
 - Indexes: each engine gets the indexes its own vendor documents for the registered predicates, created after the load, and publishes them (`index_plan()` and the load record). A predicate an engine has no index form for is a scan, and the row says `scan`. No index is added or removed after results are seen. This is the rule of the design (3.3) and of #239.
 - The PostgreSQL language of ArcadeDB does not exist yet, so ArcadeDB runs the forms of its own SQL on the document type. A form that fails on the pinned release is a result (section 4), not a defect of the study.
 - Engines of the design's roster that this harness does not run (MongoDB, SurrealDB, ArangoDB, CrateDB, Couchbase, Elasticsearch) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. DynamoDB and Cosmos DB are documentation-only (design 6.3).
@@ -45,7 +45,7 @@ Every (engine, cell) pair ends in one outcome of the design: `answered`, `rewrit
 
 ## 5. Cells
 
-Cell ids are `backend/lane/scale/workload@durability`. Reads have no durability class; writes run at `relaxed` and `strict`. The definitions are those of the design page (`dl_cells.CELLS` holds them as data); the choices the page leaves open are listed in the pull request and marked in `CELLS`.
+Cell ids are `backend/lane/scale/workload@durability`. Reads have no durability class; writes run in the one class, `strict`. The definitions are those of the design page (`dl_cells.CELLS` holds them as data); the choices the page leaves open are listed in the pull request and marked in `CELLS`.
 
 | cell | lane | what | operations per run | answer check |
 |---|---|---|---|---|

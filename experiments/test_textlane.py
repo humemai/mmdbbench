@@ -54,7 +54,7 @@ def study(tmp_path_factory):
     base = str(tmp_path_factory.mktemp("tx"))
     root, work = os.path.join(base, "data"), os.path.join(base, "work")
     data.write_synthetic(root, "tiny")
-    a = argparse.Namespace(data_root=root, work=work, cpus="0", mem_gb=1, profile="tiny", backend="sqlite", config="aligned", dataset="nq", mode="bulk", durability="relaxed")
+    a = argparse.Namespace(data_root=root, work=work, cpus="0", mem_gb=1, profile="tiny", backend="sqlite", config="aligned", dataset="nq", durability="strict")
     assert tx_cli.cmd_prepare(a) == 0
     for ds in ("nq", "cohere"):
         for cfg in data.CONFIGS:
@@ -71,8 +71,7 @@ def run_cell(study, tmp_path, cls, config="aligned", durability="-", key="nq", e
     a, root, work, params = study
     ds = ds_of(study, key)
     cell = {"backend": "sqlite", "lane": tc.BY_ID[cls]["lane"], "scale": data.DATASETS[key]["scale"], "workload": tc.workload_name(cls, config), "durability_class": durability}
-    eng = eng or te.TextSQLite(cpus="0", mem_gb=1, durability="strict" if durability == "strict" else "relaxed", config=config, dataset=key,
-                               ingest="transactional" if cls == tc.LOAD_TXN else "bulk")
+    eng = eng or te.TextSQLite(cpus="0", mem_gb=1, durability="strict", config=config, dataset=key)
     rows = []
     store = tx_cli.store_of(work, key, "sqlite", config)
     tc.execute(cell, eng, store, str(tmp_path / ("r" + cls + config + durability + key)), forms or all_forms(), ds, "0", lambda row, hard: rows.append(row), runs_dir)
@@ -120,14 +119,15 @@ def test_cell_list_classes_lanes_and_durability():
     ids = [core.cell_id(c) for c in cs]
     assert len(ids) == len(set(ids))
     by = {(tc.split_workload(c["workload"])[0], c["durability_class"]) for c in cs}
-    assert {("Q2", "-"), ("Q8", "-"), ("load-bulk", "-"), ("load-txn", "relaxed"), ("load-txn", "strict"), ("insert-batch", "relaxed"), ("Q9", "strict")} <= by
+    assert {("Q2", "-"), ("Q8", "-"), ("load-bulk", "-"), ("insert-batch", "strict"), ("Q9", "strict")} <= by
+    assert not any(w == "load-txn" for w, _ in by) and {d for _, d in by} == {"-", "strict"}
     assert not any(c["durability_class"] != "-" for c in cs if c["lane"] == tc.LANE_QUERY) and not any(w == "Q1" for w, _ in by)
     assert {c["lane"] for c in cs} == {tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE}
     assert {tc.split_workload(c["workload"])[1] for c in cs} == {"aligned", "vendor"}
     cs2 = tc.cell_list(["sqlite"], "cohere_text")
     assert {tc.split_workload(c["workload"])[0] for c in cs2 if c["lane"] == tc.LANE_QUERY} == {"Q1", "Q3", "Q4", "Q5", "Q6", "Q7"}
     assert all(tc.is_write(c) == (c["lane"] != tc.LANE_QUERY) for c in cs + cs2)
-    assert all(not tc.is_write(c) or c["durability_class"] in ("-", "relaxed", "strict") for c in cs)
+    assert all(not tc.is_write(c) or c["durability_class"] in ("-", "strict") for c in cs)
 
 
 # ---------------------------------------------------------------- the tokenizer and the loader
@@ -316,20 +316,17 @@ def test_load_records_state_and_the_index_step(study, cfg):
         info = json.load(open(os.path.join(tx_cli.store_of(work, key, "sqlite", cfg), "load.json")))
         assert info["digest_ok"] and info["rows"] == {"docs": params["datasets"][key]["documents"]} and info["config"] == cfg
         assert info["load_s"] > 0 and info["index_build_s"] >= 0 and info["build_s"] == pytest.approx(info["load_s"] + info["index_build_s"])
-        assert info["ingest_mode"] == "bulk" and info["load_durability"]["synchronous"] == "OFF" and "none (bulk path)" == info["load_durability"]["requested"]
+        assert "ingest_mode" not in info and info["ingest_path"] == "executemany in one transaction" and info["load_durability"]["synchronous"] == "FULL"
+        assert info["load_durability"]["requested"].startswith("none (bulk path)")
 
 
-def test_load_modes_give_one_state(study, tmp_path):
+def test_the_bulk_load_gives_the_oracles_state(study):
     a, root, work, params = study
     want = params["datasets"]["nq"]["digest"]
-    mk = lambda dur, mode: te.TextSQLite(cpus="0", mem_gb=1, durability=dur, ingest=mode, config="aligned", dataset="nq")
-    r = tc.qualify_modes(mk, root, "nq", want, str(tmp_path))
-    assert r["modes_equal"] and r["bulk"]["equal_to_oracle"] and r["transactional"]["equal_to_oracle"]
     assert data.expected_digest(os.path.join(root, "nq", data.CORPUS)) == want
-    b = argparse.Namespace(**dict(vars(a), mode="transactional", durability="strict"))
-    assert tx_cli.cmd_load(b) == 0 and os.path.isdir(os.path.join(work, "store", "nq", "sqlite.aligned.transactional.strict"))
-    info = json.load(open(os.path.join(work, "store", "nq", "sqlite.aligned.transactional.strict", "load.json")))
-    assert info["load_durability"] == {"requested": "strict", "synchronous": "FULL"} and info["ingest_mode"] == "transactional"
+    info = json.load(open(os.path.join(work, "store", "nq", "sqlite.aligned", "load.json")))
+    assert info["digest_ok"] and info["digest"] == want["digest"] and info["digest_rows"] == want["rows"]
+    assert not hasattr(tx_cli, "cmd_modes") and not hasattr(tc, "qualify_modes") and not hasattr(te, "INGEST_MODES")
 
 
 @pytest.mark.parametrize("cls,key", [("Q2", "nq"), ("Q1", "cohere"), ("Q3", "cohere"), ("Q4", "cohere"), ("Q5", "cohere"), ("Q6", "cohere"), ("Q7", "cohere")])
@@ -365,34 +362,31 @@ def test_a_scored_class_carries_relevance_and_a_run_file(study, tmp_path, lanes)
     assert again["trec_run_sha256"] == row["trec_run_sha256"] and len(os.listdir(runs)) == 1
 
 
-def test_load_cells_report_both_modes_apart(study, tmp_path, lanes):
+def test_the_load_cell_is_one_bulk_load_with_the_engine_strict(study, tmp_path, lanes):
     bulk = run_cell(study, tmp_path, tc.LOAD_BULK)
-    relaxed = run_cell(study, tmp_path, tc.LOAD_TXN, durability="relaxed")
-    strict = run_cell(study, tmp_path, tc.LOAD_TXN, durability="strict")
-    for r in (bulk, relaxed, strict):
-        assert r["outcome"] == "answered" and r["answer_ok"] and r["docs"] == 200 and r["metrics"] == {"build_s": r["build_s"]}
-        assert r["load_s"] > 0 and r["index_build_s"] >= 0 and r["build_s"] >= r["load_s"] + r["index_build_s"] - 1e-6
-    assert bulk["ingest_mode"] == "bulk" and "takes no durability class" in bulk["durability_note"] and bulk["load_durability"]["synchronous"] == "OFF"
-    assert relaxed["ingest_mode"] == strict["ingest_mode"] == "transactional" and relaxed["ingest_path"] == strict["ingest_path"]
-    assert relaxed["load_durability"]["synchronous"] == "NORMAL" and strict["load_durability"]["synchronous"] == "FULL"
-    assert strict["durability_readback"]["synchronous"] == "FULL" and relaxed["settings"]["synchronous"] == "NORMAL"
+    assert bulk["outcome"] == "answered" and bulk["answer_ok"] and bulk["docs"] == 200 and bulk["metrics"] == {"build_s": bulk["build_s"]}
+    assert bulk["load_s"] > 0 and bulk["index_build_s"] >= 0 and bulk["build_s"] >= bulk["load_s"] + bulk["index_build_s"] - 1e-6
+    assert "ingest_mode" not in bulk and bulk["ingest_path"] == "executemany in one transaction"
+    assert "takes no durability class" in bulk["durability_note"] and bulk["load_durability"]["synchronous"] == "FULL"
+    assert bulk["durability_readback"]["synchronous"] == "FULL" and bulk["settings"]["synchronous"] == "FULL"
+    assert not hasattr(tc, "LOAD_TXN") and "load-txn" not in tc.BY_ID
 
 
 @pytest.mark.parametrize("cfg", data.CONFIGS)
 def test_write_cells_check_the_state(study, tmp_path, lanes, cfg):
-    for d in ("relaxed", "strict"):
+    for d in ("strict",):
         b = run_cell(study, tmp_path, tc.INSERT_BATCH, cfg, d)
         q = run_cell(study, tmp_path, tc.Q9, cfg, d)
         assert b["outcome"] == q["outcome"] == "answered" and b["answer_ok"] and q["answer_ok"], (b.get("answer_note"), q.get("answer_note"))
         assert b["docs_inserted"] == 40 and b["ops"] == 3 and b["warm_ops"] == 1 and q["docs_inserted"] == 12 and q["warm_ops"] == 1 and q["ops"] == 11
-        assert set(b["metrics"]) == {"median_ms", "ops_per_s"} and set(q["metrics"]) == {"median_ms"} and b["settings"]["synchronous"] == ("FULL" if d == "strict" else "NORMAL")
+        assert set(b["metrics"]) == {"median_ms", "ops_per_s"} and set(q["metrics"]) == {"median_ms"} and b["settings"]["synchronous"] == "FULL"
 
 
 def test_a_write_cell_does_not_change_the_store(study, tmp_path, lanes):
     a, root, work, params = study
     store = tx_cli.store_of(work, "nq", "sqlite", "aligned")
     before = core.sha256_file(os.path.join(store, te.TextSQLite.FILE))
-    run_cell(study, tmp_path, tc.INSERT_BATCH, "aligned", "relaxed")
+    run_cell(study, tmp_path, tc.INSERT_BATCH, "aligned", "strict")
     assert core.sha256_file(os.path.join(store, te.TextSQLite.FILE)) == before
 
 
@@ -417,7 +411,7 @@ def test_a_wrong_answer_is_wrong_not_answered(study, tmp_path, lanes, monkeypatc
 
 def test_a_wrong_load_state_is_wrong(study, tmp_path, lanes, monkeypatch):
     orig = te.TextSQLite.prepare_rows
-    monkeypatch.setattr(te.TextSQLite, "prepare_rows", lambda self, prep, mode, d: orig(self, prep[:-1], mode, d))
+    monkeypatch.setattr(te.TextSQLite, "prepare_rows", lambda self, prep, d: orig(self, prep[:-1], d))
     row = run_cell(study, tmp_path, tc.LOAD_BULK)
     assert row["outcome"] == "wrong" and "differ from the oracle" in row["answer_note"]
 
@@ -565,9 +559,8 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     assert [f["outcome"] for c, f in tx_cli.study_cells(a2)] == ["not run", "not run"]
 
 
-def test_duckdb_is_flagged_stricter_in_the_relaxed_class():
-    assert te.TextDuckDB(durability="relaxed").class_flag() == "stricter" and te.TextDuckDB(durability="strict").class_flag() is None
-    assert te.TextSQLite(durability="relaxed").class_flag() is None
+def test_duckdb_is_flagged_stricter_in_the_strict_class():
+    assert te.TextDuckDB(durability="strict").class_flag() == "stricter" and te.TextSQLite(durability="strict").class_flag() is None
 
 
 def duckdb_ready():
@@ -606,7 +599,6 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
     assert tx_cli.cmd_capabilities(a) == 0 and "bm25_params cannot" in capsys.readouterr().out
     caps = json.load(open(os.path.join(work, "capabilities_sqlite.aligned.json")))
     assert caps["bm25_params"]["status"] == "cannot" and caps["analyzer_choice"]["status"] == "works" and caps["fusion"]["status"] == "cannot"
-    assert tx_cli.cmd_modes(a) == 0 and "modes equal" in capsys.readouterr().out
     assert tx_cli.cmd_check_data(a) == 0          # a damaged data root stops every step before a row exists:
     copy = str(tmp_path / "root")
     shutil.copytree(root, copy)
@@ -665,14 +657,14 @@ def test_schedule_and_verdicts_over_text_cells(lanes):
 
 
 def test_table_lanes_are_unchanged_without_setup():
-    assert core.LANES == ["tables_olap", "tables_oltp"] and not core.is_oltp("x/text_write/s/Q9.aligned@relaxed")
-    assert core.runs_per_side("x/tables_oltp/s/insert@relaxed") == core.N_RUNS_OLTP
+    assert core.LANES == ["tables_olap", "tables_oltp"] and not core.is_oltp("x/text_write/s/Q9.aligned@strict")
+    assert core.runs_per_side("x/tables_oltp/s/insert@strict") == core.N_RUNS_OLTP
 
 
 def test_setup_names_the_lanes_and_the_driver(lanes):
     assert core.HARNESS == "textlane/1" and core.LANES == [tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE] and driver.CLI.endswith("tx_cli.py")
-    assert core.is_oltp("x/text_write/s/Q9.aligned@relaxed") and not core.is_oltp("x/text_query/s/Q2.aligned@-") and not core.is_oltp("x/text_load/s/load-bulk.aligned@-")
-    assert core.runs_per_side("x/text_query/s/Q2.aligned@-") == core.N_RUNS == 5 and core.runs_per_side("x/text_write/s/Q9.aligned@relaxed") == core.N_RUNS_OLTP
+    assert core.is_oltp("x/text_write/s/Q9.aligned@strict") and not core.is_oltp("x/text_query/s/Q2.aligned@-") and not core.is_oltp("x/text_load/s/load-bulk.aligned@-")
+    assert core.runs_per_side("x/text_query/s/Q2.aligned@-") == core.N_RUNS == 5 and core.runs_per_side("x/text_write/s/Q9.aligned@strict") == core.N_RUNS_OLTP
 
 
 # ---------------------------------------------------------------- the registration and the code agree
@@ -680,8 +672,8 @@ def test_setup_names_the_lanes_and_the_driver(lanes):
 def test_prereg_states_the_constants():
     assert data.SEED == core.SEED == 20261203 and data.WARM_SHARE == 0.10
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms",
-                   "nDCG@10", "recall@100", "`relaxed`", "`strict`", "`bulk`", "`transactional`", "PLACEHOLDER", "UNVERIFIED", "## 12. Placeholders and unverified statements",
-                   "aligned", "vendor idiom", "`cannot express`", "reciprocal rank fusion", "[^\\W_]+", "transactions of 1,000 passages", "pytrec_eval", "`stricter`"):
+                   "nDCG@10", "recall@100", "`strict`", "one class", "bulk-load path", "PLACEHOLDER", "UNVERIFIED", "## 12. Placeholders and unverified statements",
+                   "aligned", "vendor idiom", "`cannot express`", "reciprocal rank fusion", "[^\\W_]+", "pytrec_eval", "`stricter`"):
         assert needle in PREREG, needle
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
     assert data.TOKEN_RE.pattern == r"[^\W_]+" and tc.INGEST_CAP_S == 3600 and "3,600 s" in PREREG

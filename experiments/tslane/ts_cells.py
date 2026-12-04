@@ -1,12 +1,11 @@
 """The cells of the time-series lane (design 3.8: TSBS `devops`, the 15 query types whole, and the load) as data, and the executor of one run.
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`tl_core.cell_id`). The workload of a query cell is the TSBS
-id (`single-groupby-1-1-1`, ...). The load is two workloads that are never merged (design 3.0, "Ingest modes for the initial load"):
+id (`single-groupby-1-1-1`, ...). The load is one workload (design 3.0, "One load path for the initial load"):
 
-  ingest-bulk   the engine's documented bulk path, once, in the setting that path uses (read back onto the row; the row says the path takes no class)
-  ingest-txn    batches through the normal write path, at both durability classes (`relaxed` and `strict`), the class read back from the engine onto the row
+  ingest-bulk   the engine's documented bulk path, once, with the engine configured `strict` explicitly (the setting is read back onto the row)
 
-Queries have no class (`-`). The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is
+The load is the one write cell of the lane, so it is registered in the one class, `strict`. Queries have no class (`-`). The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is
 listed in the pull request, not decided silently.
 """
 import os
@@ -27,8 +26,7 @@ import tl_core as core  # noqa: E402
 HARNESS = "tslane/1"
 LANE_QUERY, LANE_INGEST = "ts_query", "ts_ingest"
 INGEST_CAP_S = 3600        # one load; the cap of a query execution is the shared 300 s (core.CAP_S). Equal for every engine; a decision to confirm (PREREG section 11)
-BULK, TXN = "ingest-bulk", "ingest-txn"
-MODES = {BULK: "bulk", TXN: "transactional"}
+BULK = "ingest-bulk"
 TIER = {1: "A (recency), D (the query)", 2: "A (shape), D", 3: "D", 4: "A (breadth), D", 5: "D", 6: "D, design only"}
 LOGICAL = {   # design 3.8 table, one row per TSBS id, in the TSBS words
     "single-groupby-1-1-1": "maximum of 1 cpu reading per minute for 1 random host over 1 hour",
@@ -63,12 +61,10 @@ for _q, _s in data.QUERIES.items():
 CELLS += [
     (BULK, LANE_INGEST, "write", "load, bulk", "load the generated data through the engine's documented bulk path, indexes included in the time",
      "state: row count and an order-independent row hash per table equal the manifest's", "D", "the path of each engine is named on its row; the read cells run on this state"),
-    (TXN, LANE_INGEST, "write", "load, transactional", "load the same data in transactions of 10,000 points through the normal write path, indexes maintained",
-     "state: the same count and hash per table", "D", "the batch size is TSBS's loader default; the indexes exist before the load (maintained by each insert) so that their cost is inside the time"),
 ]
 BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "tier", "question"), c)) for c in CELLS}
 QUERIES = data.QUERY_IDS
-INGEST = [BULK, TXN]
+INGEST = [BULK]
 WRITES = set(INGEST)
 
 
@@ -76,14 +72,12 @@ def scale_name(profile):
     return f"devops_{profile}"
 
 
-def cell_list(backends, scale, durabilities=("relaxed", "strict")):
+def cell_list(backends, scale):
     out = []
     for b in backends:
         for w in QUERIES:
             out.append({"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": w, "durability_class": "-"})
-        out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": "-"})
-        for d in durabilities:
-            out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": TXN, "durability_class": d})
+        out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": "strict"})
     return out
 
 
@@ -143,13 +137,12 @@ def run_query(eng, cell, form, params, golden, row, on_cap, cap_s=core.CAP_S, w=
 def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
     """One load into an empty database. The file is read and batched before the clock (as the 26.12 lane), so are the schema and, for a bulk path that reads
     a file, that file. The clock covers the inserts or the bulk path and the index build. After it: the counts of the tables against the manifest."""
-    mode = MODES[cell["workload"]]
     batch = data.PROFILES[profile]["batch_points"]
     prep = data.prepare_batches(files, batch)
     schema, batches, counts = prep
     os.makedirs(run_dir, exist_ok=True)
-    row["bulk_prepare_s"] = eng.bulk_prepare(prep, run_dir) if mode == "bulk" else 0.0
-    eng.create_schema(schema, with_indexes=(mode == "transactional"))
+    row["bulk_prepare_s"] = eng.bulk_prepare(prep, run_dir)
+    eng.create_schema(schema, with_indexes=False)
     row["exec_t0"] = time.time()
 
     def fire(now):
@@ -159,18 +152,17 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
 
     with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter())):
         t0 = time.perf_counter()
-        info = eng.ingest(prep, mode, run_dir)
+        info = eng.ingest(prep, run_dir)
         dt = time.perf_counter() - t0
     got = eng.counts()
     want = {m: t["rows"] for m, t in params["tables"].items()}
     ok = got == want
     n = sum(counts.values())
-    row.update({"ingest_mode": mode, "points": n, "batch_points": batch if mode == "transactional" else None, "batches": info.get("batches"), "ingest_path": info.get("path"),
+    row.update({"points": n, "batches": info.get("batches"), "ingest_path": info.get("path"),
                 "index_build_s": info.get("index_build_s"), "ingest_s": dt, "points_per_s": n / dt if dt > 0 else None, "answer_ok": bool(ok),
                 "answer_note": "" if ok else f"table counts {got} differ from the manifest's {want}", "metrics": {"ingest_s": dt}, "median_ms": dt * 1000,
                 "durability_readback": eng.durability_readback(), "durability_flag": eng.class_flag()})
-    if mode == "bulk":
-        row["durability_note"] = "the bulk path takes no durability class: it ran in the engine's relaxed setting, read back in `durability_readback`"
+    row["durability_note"] = "the bulk path commits once at its end: the engine was configured `strict` explicitly, the setting it ran in is read back in `durability_readback`"
     return row
 
 
@@ -192,7 +184,7 @@ def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, cl
         if not f.get("form"):
             row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
             return
-        row.update({"form": f["form"], "form_outcome": f["outcome"], "load_mode": "bulk"})
+        row.update({"form": f["form"], "form_outcome": f["outcome"], "load_path": "bulk"})
         run_query(eng, cell, f["form"], params, golden, row, on_cap)
         row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
@@ -229,24 +221,19 @@ def qualify_query(eng, q, params, golden, classify):
     return {"outcome": outcome, "error": last, "tried": tried}
 
 
-def qualify_modes(make_engine, files, profile, tables, work_dir):
-    """The state of the two ingest modes is the same (design 3.0): load into a fresh database in each mode, then compare per table the count and the
-    order-independent row hash with the manifest's. Untimed; returns {mode: {"digests", "equal"}, "modes_equal"}."""
+def qualify_load(make_engine, files, profile, tables, work_dir):
+    """The state of the bulk load is the manifest's (design 3.0, "One load path"): load into a fresh database by the documented bulk path, then compare per
+    table the count and the order-independent row hash with the manifest's. Untimed; returns {"digests", "equal_to_manifest"}."""
     prep = data.prepare_batches(files, data.PROFILES[profile]["batch_points"])
-    out = {}
-    for mode in ("bulk", "transactional"):
-        eng = make_engine("strict" if mode == "transactional" else "relaxed")
-        eng.fresh = True
-        d = os.path.join(work_dir, "modes-" + mode)
-        eng.open(None, d, True)
-        try:
-            if mode == "bulk":
-                eng.bulk_prepare(prep, d)
-            eng.create_schema(prep[0], with_indexes=(mode == "transactional"))
-            eng.ingest(prep, mode, d)
-            dig = eng.state_digests()
-        finally:
-            eng.close()
-        out[mode] = {"digests": dig, "equal_to_manifest": dig == {m: {"rows": t["rows"], "row_hash": t["row_hash"]} for m, t in tables.items()}}
-    out["modes_equal"] = out["bulk"]["digests"] == out["transactional"]["digests"]
-    return out
+    eng = make_engine("strict")
+    eng.fresh = True
+    d = os.path.join(work_dir, "load-check")
+    eng.open(None, d, True)
+    try:
+        eng.bulk_prepare(prep, d)
+        eng.create_schema(prep[0], with_indexes=False)
+        eng.ingest(prep, d)
+        dig = eng.state_digests()
+    finally:
+        eng.close()
+    return {"digests": dig, "equal_to_manifest": dig == {m: {"rows": t["rows"], "row_hash": t["row_hash"]} for m, t in tables.items()}}

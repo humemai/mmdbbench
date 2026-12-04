@@ -1,14 +1,14 @@
-"""The cells of the text-search lane (design 3.7: query classes Q1 to Q9, the load in two ingest modes) as data, and the executor of one run.
+"""The cells of the text-search lane (design 3.7: query classes Q1 to Q9, the load by the bulk path) as data, and the executor of one run.
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`tl_core.cell_id`). The scale is the dataset (`beir_nq`,
 `beir_hotpotqa`, `cohere_text`). The workload is the class and the configuration of the design (3.7, "Two configurations per engine"): `Q2.aligned`,
 `Q2.vendor`, `load-bulk.aligned`. Lanes:
 
   text_query   Q1 to Q8, read only, no class (`-`); the figure is the latency of the class, the relevance classes also carry nDCG@10 and recall@100
-  text_load    `load-bulk` (the engine's documented bulk path, no class) and `load-txn` (batches through the normal write path, `relaxed` and `strict`): the
-               initial load with the index build counted in, reported per ingest mode and never merged (design 3.0)
+  text_load    `load-bulk` (the engine's documented bulk path, named on the row; the path takes no class, the engine is configured strict and read back): the
+               initial load with the index build counted in (design 3.0, "One load path for the initial load")
   text_write   `insert-batch` (documents added in batches, the index current afterwards) and `Q9` (one document inserted, then the time until it is searchable),
-               each at `relaxed` and `strict`
+               each in the one class `strict` (design 3.0)
 
 The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is listed in PREREG-textlane.md.
 """
@@ -30,8 +30,8 @@ import tl_core as core  # noqa: E402
 HARNESS = "textlane/1"
 LANE_QUERY, LANE_LOAD, LANE_WRITE = "text_query", "text_load", "text_write"
 INGEST_CAP_S = 3600        # one load; the cap of one query execution is the shared 300 s. Equal for every engine; a decision to confirm (PREREG section 12)
-LOAD_BULK, LOAD_TXN, INSERT_BATCH, Q9 = "load-bulk", "load-txn", "insert-batch", "Q9"
-MODES = {LOAD_BULK: "bulk", LOAD_TXN: "transactional"}
+LOAD_BULK, INSERT_BATCH, Q9 = "load-bulk", "insert-batch", "Q9"
+STRICT = "strict"          # the one registered durability class (design 3.0)
 CAPABILITIES = ["bm25_params", "analyzer_choice", "fusion"]
 
 # id, lane, kind, name, logical definition (design 3.7), how the answer is compared, tier, question (None when the page is complete)
@@ -56,8 +56,6 @@ CELLS = [
      "needs the published BGE-base-en-v1.5 vectors (not in this task) and an adapter with a vector top-k; otherwise `cannot express`"),
     (LOAD_BULK, LANE_LOAD, "write", "load, bulk", "load the corpus through the engine's documented bulk path, the index build counted in the time",
      "state: document count and an order-independent digest equal the oracle's", "D", "the path of each engine is named on its row"),
-    (LOAD_TXN, LANE_LOAD, "write", "load, transactional", "load the corpus in transactions of 1,000 documents through the normal write path, the index build counted in the time",
-     "state: the same count and digest", "D", "1,000 is the batch of the document lanes' D03; the index exists before the load and is maintained by each insert"),
     (INSERT_BATCH, LANE_WRITE, "write", "insert in batches, index current", "insert new passages in batches, so that they are searchable when the call returns or after a rebuild",
      "state: count is before plus inserted and every inserted marker is found once", "D", "the new passages are copies of seeded corpus passages with a new id and a marker token (the scored corpus is never altered)"),
     (Q9, LANE_WRITE, "write", "insert, then time until searchable", "insert one passage, then poll for its marker until a search returns it",
@@ -65,7 +63,7 @@ CELLS = [
 ]
 BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "tier", "question"), c)) for c in CELLS}
 QUERY_CLASSES = [c for c in data.CLASS_OPS]
-LOAD = [LOAD_BULK, LOAD_TXN]
+LOAD = [LOAD_BULK]
 WRITE = [INSERT_BATCH, Q9]
 WRITES = set(LOAD + WRITE)
 
@@ -79,7 +77,7 @@ def split_workload(name):
     return cls, cfg
 
 
-def cell_list(backends, scale, durabilities=("relaxed", "strict"), configs=data.CONFIGS):
+def cell_list(backends, scale, configs=data.CONFIGS):
     out = []
     classes = data.DATASETS[data.BY_SCALE[scale]]["classes"]
     for b in backends:
@@ -87,9 +85,8 @@ def cell_list(backends, scale, durabilities=("relaxed", "strict"), configs=data.
             for c in classes:
                 out.append({"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": workload_name(c, cfg), "durability_class": "-"})
             out.append({"backend": b, "lane": LANE_LOAD, "scale": scale, "workload": workload_name(LOAD_BULK, cfg), "durability_class": "-"})
-            for w, lane in ((LOAD_TXN, LANE_LOAD), (INSERT_BATCH, LANE_WRITE), (Q9, LANE_WRITE)):
-                for d in durabilities:
-                    out.append({"backend": b, "lane": lane, "scale": scale, "workload": workload_name(w, cfg), "durability_class": d})
+            for w in (INSERT_BATCH, Q9):
+                out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": workload_name(w, cfg), "durability_class": STRICT})
     return out
 
 
@@ -220,10 +217,9 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
 
 def run_load(eng, cell, ds, run_dir, row, emit):
     """One load into an empty database. The documents are read and prepared before the clock (as the time-series lane's load, and for a bulk path that reads a
-    file, that file). The clock covers the inserts or the bulk path and the index build. After it: the count and digest against the oracle's."""
-    mode = MODES[split_workload(cell["workload"])[0]]
+    file, that file). The clock covers the bulk path and the index build. After it: the count and digest against the oracle's."""
     prep = data.prep_docs(ds["corpus"])
-    rows = eng.prepare_rows(prep, mode, run_dir)
+    rows = eng.prepare_rows(prep, run_dir)
     row["exec_t0"] = time.time()
 
     def fire(now):
@@ -233,16 +229,15 @@ def run_load(eng, cell, ds, run_dir, row, emit):
 
     with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter())):
         t0 = time.perf_counter()
-        info = eng.ingest_rows(rows, mode, run_dir)
+        info = eng.ingest_rows(rows, run_dir)
         dt = time.perf_counter() - t0
     dig = eng.digest()
     want = ds["digest"]
     ok = dig == want
-    row.update({"ingest_mode": mode, "docs": len(prep), "ingest_path": info["path"], "load_s": info["load_s"], "index_build_s": info["index_build_s"], "build_s": dt,
+    row.update({"docs": len(prep), "ingest_path": info["path"], "load_s": info["load_s"], "index_build_s": info["index_build_s"], "build_s": dt,
                 "docs_per_s": len(prep) / dt if dt > 0 else None, "answer_ok": bool(ok), "answer_note": "" if ok else f"count and digest {dig} differ from the oracle's {want}",
                 "metrics": {"build_s": dt}, "median_ms": dt * 1000, "load_durability": info["load_durability"], "durability_readback": eng.durability_readback()})
-    if mode == "bulk":
-        row["durability_note"] = "the bulk path takes no durability class: it ran in the engine's relaxed setting, read back in `load_durability`"
+    row["durability_note"] = "the bulk path takes no durability class: the engine was configured strict, the setting read back in `load_durability`"
     return row
 
 
@@ -390,27 +385,3 @@ def capability_rows(eng):
         except Exception as e:
             out[cap] = {"status": "error" if not eng.is_syntax_error(e) else "cannot", "error": f"{type(e).__name__}: {e}"[:400]}
     return out
-
-
-def qualify_modes(make_engine, data_root, dataset, want, work_dir):
-    """The state of the two ingest modes is the same (design 3.0): load into a fresh database in each mode, then compare the count and the digest with the
-    oracle's. Untimed; returns {mode: {"digest", "equal_to_oracle"}, "modes_equal"}."""
-    prep = data.prep_docs(os.path.join(data_root, dataset, data.CORPUS))
-    out = {}
-    for mode in data_mode_names():
-        eng = make_engine("strict" if mode == "transactional" else "relaxed", mode)
-        eng.fresh = True
-        d = os.path.join(work_dir, "modes-" + mode)
-        eng.open(None, d, True)
-        try:
-            eng.ingest_rows(eng.prepare_rows(prep, mode, d), mode, d)
-            dig = eng.digest()
-        finally:
-            eng.close()
-        out[mode] = {"digest": dig, "equal_to_oracle": dig == want}
-    out["modes_equal"] = out["bulk"]["digest"] == out["transactional"]["digest"]
-    return out
-
-
-def data_mode_names():
-    return ("bulk", "transactional")

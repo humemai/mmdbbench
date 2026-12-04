@@ -113,7 +113,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", required=True)
     ap.add_argument("--path", required=True)
-    ap.add_argument("--durability", default="relaxed")
+    ap.add_argument("--durability", default="strict", choices=("strict",))
     ap.add_argument("--seed", type=int, default=data.SEED)
     ap.add_argument("--dim", type=int, default=16)
     a = ap.parse_args(argv)

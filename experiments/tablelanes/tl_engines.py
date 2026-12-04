@@ -43,7 +43,9 @@ class Engine:
     ph = "?"
     has_txn = True
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="relaxed"):
+    def __init__(self, cpus="0-5", mem_gb=6, durability="strict"):
+        if durability != "strict":
+            raise ValueError(f"durability class {durability!r} is not registered: the one class of the next run is 'strict' (design 3.0)")
         self.cpus, self.mem_gb, self.durability = cpus, mem_gb, durability
         self.cx = None
         self.extra = {}
@@ -141,7 +143,7 @@ class SQLiteEngine(Engine):
                 os.remove(path + suffix)
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute("PRAGMA synchronous=OFF")   # the load only; the runs set their class
+        cx.execute("PRAGMA synchronous=OFF")   # the bulk load only; every run sets `strict` (FULL) explicitly
         t0 = time.time()
         counts = {}
         for t in tpch.LOAD_ORDER:
@@ -165,7 +167,8 @@ class SQLiteEngine(Engine):
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path)}
+        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path),
+                "ingest_path": "batched `executemany` INSERT, one transaction per table (SQLite has no bulk-load tool), `synchronous=OFF` for the load"}
 
     def open(self, store, run_dir, writable):
         import sqlite3
@@ -178,7 +181,7 @@ class SQLiteEngine(Engine):
             self.cx.execute("PRAGMA journal_mode=WAL")
         else:
             self.cx = sqlite3.connect(f"file:{src}?mode=ro", uri=True, isolation_level=None)
-        self.cx.execute(f"PRAGMA synchronous={'FULL' if self.durability == 'strict' else 'NORMAL'}")
+        self.cx.execute("PRAGMA synchronous=FULL")
         self.sqlite3 = sqlite3
 
     def close(self):
@@ -195,7 +198,7 @@ class SQLiteEngine(Engine):
                 "journal_mode": c.execute("PRAGMA journal_mode").fetchone()[0].upper(), "cache_size": c.execute("PRAGMA cache_size").fetchone()[0]}
 
     def expected_settings(self):
-        return {"synchronous": "FULL" if self.durability == "strict" else "NORMAL"}
+        return {"synchronous": "FULL"}
 
     def query(self, sql):
         return self.cx.execute(sql).fetchall()
@@ -242,7 +245,8 @@ class DuckDBEngine(Engine):
             cx.execute(f"CREATE {'UNIQUE ' if uniq else ''}INDEX {tpch.index_name(t, cols, uniq)} ON {t} ({', '.join(cols)})")
         cx.execute("CHECKPOINT")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path)}
+        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path),
+                "ingest_path": "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path)"}
 
     def open(self, store, run_dir, writable):
         import duckdb
@@ -359,7 +363,7 @@ class PostgresEngine(Engine):
         import json
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": PG_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": counts, "volume": vol}
+        return {"build_s": time.time() - t0, "rows": counts, "volume": vol, "ingest_path": "`COPY ... FROM PROGRAM` (PostgreSQL's documented bulk-load path), server flags as shipped for the load"}
 
     def open(self, store, run_dir, writable):
         import json
@@ -370,8 +374,7 @@ class PostgresEngine(Engine):
                             PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
-        sync = "on" if self.durability == "strict" else "off"
-        cx0 = self._start(self.run_vol, None, ("-c", f"synchronous_commit={sync}"))
+        cx0 = self._start(self.run_vol, None, ("-c", "synchronous_commit=on"))
         cx0.close()
         self.cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
 
@@ -418,7 +421,7 @@ class PostgresEngine(Engine):
 
     def expected_settings(self):
         sb, ec = self.memory_mb()
-        return {"synchronous_commit": "on" if self.durability == "strict" else "off", "fsync": "on",
+        return {"synchronous_commit": "on", "fsync": "on",
                 "shared_buffers": self._pg_size(sb), "effective_cache_size": self._pg_size(ec)}
 
     def query(self, sql):
@@ -452,7 +455,7 @@ class ArcadeEngine(Engine):
         return _arcadedb_import.load()
 
     def _kw(self):
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.bc.arcade_jvm_args(cls=self.durability)}}
+        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.bc.arcade_jvm_args(cls="strict")}}
 
     def load(self, data_dir, store):
         arcadedb = self._lib()
@@ -483,7 +486,7 @@ class ArcadeEngine(Engine):
         for t, cols, uniq in tpch.INDEXES:
             db.command("sql", f"CREATE INDEX ON {t} ({', '.join(cols)}) {'UNIQUE' if uniq else 'NOTUNIQUE'}")
         db.close()
-        return {"build_s": time.time() - t0, "rows": counts}
+        return {"build_s": time.time() - t0, "rows": counts, "ingest_path": "`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), class `strict` set explicitly"}
 
     def open(self, store, run_dir, writable):
         arcadedb = self._lib()

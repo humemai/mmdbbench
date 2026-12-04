@@ -1,12 +1,12 @@
 # Pre-registration: the time-series lane, small size, solo and parallel
 
-Status: written before the first run of the harness on the study's data and before any timed row. Refs #118 (design, section 3.8 of `docs/next-design.md`, and 3.0 for the durability classes and the ingest modes), #239 (no choice that favours one engine), #195 (parallel method), #254 (run names). It contains no figure from any result. A constant changed after the first timed row makes it another study. It follows the document lanes' registration (`experiments/doclanes/PREREG-doclanes.md`) and the table lanes' (`experiments/tablelanes/PREREG.md`, `PREREG-parallel-v2.md`, `PREREG-parallel-v3.md`) and says what is the same and what is new; every rule of those files that this file does not replace holds here, and the code that runs the passes is theirs (imported, not copied).
+Status: written before the first run of the harness on the study's data and before any timed row. Refs #118 (design, section 3.8 of `docs/next-design.md`, and 3.0 for the durability class and the load path), #239 (no choice that favours one engine), #195 (parallel method), #254 (run names). It contains no figure from any result. A constant changed after the first timed row makes it another study. It follows the document lanes' registration (`experiments/doclanes/PREREG-doclanes.md`) and the table lanes' (`experiments/tablelanes/PREREG.md`, `PREREG-parallel-v2.md`, `PREREG-parallel-v3.md`) and says what is the same and what is new; every rule of those files that this file does not replace holds here, and the code that runs the passes is theirs (imported, not copied).
 
 Rows of this study are never pooled with rows of another study.
 
 ## 1. Question
 
-For each cell of the time-series lane (the 15 TSBS `devops` query types, and the load in two ingest modes) on TSBS data at the small size: what is its figure when it runs alone, and does a parallel run (two cells at once, each on half of the performance cores) give the same figure within a bound fixed from the anchor runs of the pass? Engines are compared inside the lane and only in the lane's own table. No figure of this study ranks the time-series lane against another lane.
+For each cell of the time-series lane (the 15 TSBS `devops` query types, and the load by the engine's bulk path) on TSBS data at the small size: what is its figure when it runs alone, and does a parallel run (two cells at once, each on half of the performance cores) give the same figure within a bound fixed from the anchor runs of the pass? Engines are compared inside the lane and only in the lane's own table. No figure of this study ranks the time-series lane against another lane.
 
 ## 2. Data
 
@@ -25,8 +25,8 @@ Same tuning rules for every engine, fixed here:
 
 | Engine | Stores the data as | Class | Settings |
 |---|---|---|---|
-| SQLite (the stock `sqlite3` of the Python build) | one table per measurement, tags as text, `time` as epoch seconds, readings as integer or real | in-process | WAL; `synchronous=NORMAL` relaxed, `FULL` strict |
-| DuckDB 2.0.1 | the same tables | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit in both classes, not configurable |
+| SQLite (the stock `sqlite3` of the Python build) | one table per measurement, tags as text, `time` as epoch seconds, readings as integer or real | in-process | WAL; `synchronous=FULL`, set explicitly (strict) |
+| DuckDB 2.0.1 | the same tables | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit, not configurable (strict by construction, flagged `stricter`) |
 
 - The memory budget and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). A read-back that differs makes the cell `not run`.
 - The layout is denormalised: the tag columns are inline in each table, where TSBS's PostgreSQL loader keeps them in a `tags` table joined by `tags_id`. None of the 15 queries reads a tag other than `hostname`.
@@ -35,11 +35,11 @@ Same tuning rules for every engine, fixed here:
 - The reference answer of the design is the agreed output of two independent implementations, PostgreSQL and DuckDB. The two that run in-process with a Python client in this repository are SQLite and DuckDB, and this kit takes the agreement of those two with the oracle as the check until the PostgreSQL container adapter is written. PostgreSQL's cells are stubs until then.
 - Engines of the design's roster that this harness does not run (PostgreSQL, ArangoDB, ArcadeDB embedded and server, CrateDB, MongoDB, QuestDB, Redis, SurrealDB embedded and server, TimescaleDB) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. CrateDB's `cpu-max-all-1`, `cpu-max-all-8` and `high-cpu-all` are `cannot express` with the reason of the design (its generator exits with an error), and the row says so.
 
-### Durability classes and ingest modes (design 3.0)
+### Durability class and load path (design 3.0)
 
-- Every cell that writes runs in two classes, `relaxed` (the engine's default or cheapest setting) and `strict` (every acknowledged commit synced before it is acknowledged), and the real setting is read back from the running engine onto the row (`durability_readback`), not the one asked for. An engine that is stricter than the class by construction is flagged `stricter` in the relaxed class (`durability_flag`), and an engine that cannot reach a class is `class unreachable`, not left out.
-- The load runs in two modes that are never merged. `ingest-bulk` is the engine's documented bulk path, run once, labelled with the path it used (`ingest_path`) and read back in the relaxed setting; the row says that the path takes no class. `ingest-txn` loads in transactions of 10,000 points (TSBS's loader default) through the normal write path and runs in both classes. Index build time is counted in both modes: in the bulk mode the indexes are built after the load, inside the clock (`index_build_s` is its share); in the transactional mode they exist before the load and every insert maintains them, so their cost is inside the time by construction.
-- Before any timing, `qualify` loads each mode into a fresh database and checks that both give the same state: the row count and the row hash of every table equal the manifest's, and each other. The read cells run on the bulk state and their rows say `load_mode: bulk`.
+- Every cell that writes runs in one class, `strict` (every acknowledged commit is on stable storage before it is acknowledged), configured explicitly for each engine from the strict column of design 6.6 and never left at the engine's default. The real setting is read back from the running engine onto the row (`durability_readback`), not the one asked for. An engine that is stricter than strict by construction is flagged `stricter` (`durability_flag`) and needs no change, and an engine that cannot reach strict is `class unreachable`, shown and not left out. The engine's own default is not timed.
+- The load runs by one path. `ingest-bulk` is the engine's documented bulk path, run once, labelled with the path it used (`ingest_path`), with the engine configured `strict` and the setting read back onto the row. The transactional write path is not a second load here: the lane has no insert query of TSBS to time. Index build time is counted in the load: the indexes are built after the data is in, inside the clock (`index_build_s` is its share).
+- Before any timing, `qualify` loads the data by the bulk path into a fresh database and checks that the state is the manifest's: the row count and the row hash of every table. The read cells run on the bulk state and their rows say `load_path: bulk`.
 - The count of `fsync` and `fdatasync` calls against commits (design 3.0, the proof that `strict` is strict) needs a tracer on the host. This kit does not have it: `qualify` writes `fsync_count_check: not run` and the step is done on the host before any figure is published.
 
 ## 4. Forms and outcomes
@@ -54,7 +54,7 @@ Every (engine, cell) pair ends in one outcome of the design: `answered`, `rewrit
 
 ## 5. Cells
 
-Cell ids are `backend/lane/scale/workload@durability`. Query cells have no class; the load runs as described in section 3. The definitions are those of the design page (`ts_data.QUERIES` and `ts_cells.CELLS` hold them as data); the choices the page leaves open are listed in the pull request and marked in `CELLS`.
+Cell ids are `backend/lane/scale/workload@durability`. Query cells have no class; the load is the one write cell and is registered in the class `strict`, as described in section 3. The definitions are those of the design page (`ts_data.QUERIES` and `ts_cells.CELLS` hold them as data); the choices the page leaves open are listed in the pull request and marked in `CELLS`.
 
 | cell | lane | what | per run | answer check |
 |---|---|---|---|---|
@@ -74,7 +74,6 @@ Cell ids are `backend/lane/scale/workload@durability`. Query cells have no class
 | `lastpoint` | query | the last reading of each host | 1 binding | rows by key |
 | `groupby-orderby-limit` | query | the last 5 per-minute maxima of `usage_user` before a random end | 5 bindings | rows in order |
 | `ingest-bulk` | ingest | the load through the documented bulk path | 1 load | counts and row hashes |
-| `ingest-txn` | ingest | the load in transactions of 10,000 points | 1 load per class | counts and row hashes |
 
 - The 15 types are TSBS's whole `devops` query set. The `iot` use case is not run. A downsample and a read while ingest runs are not added (design 3.8: the lane runs the suite unmodified).
 - Answer columns: the bucket (epoch seconds) and the aggregates for the grouped types, `hostname`, `time` and the ten `cpu` readings for `high-cpu-*` and `lastpoint` (the tag columns other than `hostname` are not part of the answer; the design leaves this open).
@@ -117,7 +116,7 @@ No figure here is a row of a run until its own registration says so. Nothing abo
 1. n per side is 5 for every cell (the design page says n=5 for every cell; the document lanes' 20 for their OLTP cells does not apply, because a load is one long run).
 2. Bindings: 5 per query type (1 for `lastpoint`), as the document lanes' 5 per read cell; windows start on a multiple of the log interval; the readings of a query are a seeded choice of the 10 cpu readings.
 3. The cap of a load is 3600 s for every engine; the cap of a query execution is the shared 300 s.
-4. The batch of the transactional load is 10,000 points, TSBS's loader default; the bulk path of each engine is its documented one (SQLite: `executemany` in one transaction, because its Python client has no loader; DuckDB: `COPY` from a CSV file). The transactional form of DuckDB is a multi-row `INSERT ... VALUES` of 500 rows, because its row-at-a-time insert is not its write path.
+4. The bulk path of each engine is its documented one (SQLite: `executemany` in one transaction, because its Python client has no loader; DuckDB: `COPY` from a CSV file), and the file is read in batches of 10,000 points, TSBS's loader default. The engine is configured `strict` before the load, so the commit at the end of the load is a synced one.
 5. The layout is denormalised, one table per measurement; indexes as in section 3.
 6. The reference is the agreement of SQLite and DuckDB with the oracle, until a PostgreSQL adapter exists.
 7. The tolerance for averages is a relative 1e-8, read from the design's "eight significant digits".

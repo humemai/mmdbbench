@@ -72,7 +72,7 @@ def cmd_prepare(a):
 
 
 def make_engine(name, a):
-    return engines.ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=getattr(a, "durability", "relaxed"))
+    return engines.ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=getattr(a, "durability", "strict"))
 
 
 def cmd_load(a):
@@ -164,7 +164,7 @@ def _load_ctx(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], argparse.Namespace(cpus=a.cpus, mem_gb=a.mem_gb, durability="strict" if cell["durability_class"] == "strict" else "relaxed"))
+    eng = make_engine(cell["backend"], argparse.Namespace(cpus=a.cpus, mem_gb=a.mem_gb, durability="strict"))
     qs = tpch.load_queries(os.path.join(a.data_root, "queries-validation")) if cell["lane"] == cells.LANE_OLAP else None
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}

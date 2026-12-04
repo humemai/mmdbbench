@@ -4,7 +4,7 @@
   make-inputs  generate the request traces of workloads A to F for a profile into a data root, with `inputs.json` (bytes and SHA-256 of every trace)
   check-data   verify the data root against its SHA-256 manifest
   prepare      read the traces back, check them against the manifest and write `params.json` (trace hashes, operation counts, the digest of the load)
-  load         load one engine once into a store, in an ingest mode (bulk or transactional), and check the digest of the loaded table
+  load         load one engine once into a store by its documented bulk path, and check the digest of the loaded table
   integrity    untimed: every record of a loaded store against the data-integrity template, and its digest against the load's
   qualify      untimed: pick each operation's form per engine and check its answer (writes forms_<engine>.json)
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (tl_driver, tl_core, tl_analyze), over these cells
@@ -59,7 +59,10 @@ def read_json(path):
 
 
 def make_engine(name, a, durability=None):
-    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", "relaxed"), ingest=getattr(a, "mode", "bulk")) \
+    durability = durability or getattr(a, "durability", "strict")
+    if durability != "strict":
+        raise SystemExit(f"durability class {durability!r} is not registered: the only class is `strict` (design 3.0); pass `strict` or leave the option out")
+    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability) \
         if not getattr(ENGINES[name], "STUB", False) else ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb)
 
 
@@ -119,13 +122,13 @@ def cmd_load(a):
     if why:
         print(f"{a.backend}: skipped, {why}")
         return 0
-    # the state the runs use is the bulk load; another mode (and class) is loaded beside it, measured and checked to give the same digest
-    store = p(a.work, "store", a.backend if a.mode == "bulk" else f"{a.backend}.{a.mode}.{a.durability}")
+    # the state the runs use is the bulk load, checked against the digest the generator gives
+    store = p(a.work, "store", a.backend)
     info = eng.load(a.data_root, store)
     info["digest_ok"] = info.get("digest") == params["load_digest"]["digest"] and info.get("digest_rows") == params["load_digest"]["rows"]
     info.update({"backend": a.backend, "scale": kc.SCALE, "inputs_sha256": params["inputs_sha256"], "ts_utc": core.now_utc()})
     json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
-    print(a.backend, a.mode, "loaded in", round(info["build_s"], 1), "s", info["rows"], "digest", "equal to the oracle's" if info["digest_ok"] else "DIFFERS")
+    print(a.backend, "loaded by", info["ingest_path"], "in", round(info["build_s"], 1), "s", info["rows"], "digest", "equal to the oracle's" if info["digest_ok"] else "DIFFERS")
     return 0 if info["digest_ok"] else 1
 
 
@@ -178,7 +181,7 @@ def cmd_qualify(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], a, "strict" if cell["durability_class"] == "strict" else "relaxed")
+    eng = make_engine(cell["backend"], a, "strict")
     forms = read_json(p(a.work, f"forms_{cell['backend']}.json")) if os.path.exists(p(a.work, f"forms_{cell['backend']}.json")) else {}
     params = read_json(p(a.work, "params.json"))
     letter, _ = kc.split_workload(cell["workload"])
@@ -307,7 +310,7 @@ def cmd_smoke(a):
     data.write_inputs(root, a.profile)
     sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, profile=a.profile, solo_cpus=a.cpus, slot_a=a.slot_a,
                              slot_b=a.slot_b, nice=19, run_name="smoke", allow_foreign=True, gate_wait_s=1, backends=a.backends, only=a.only, reps=1, rounds="",
-                             allow_problems=True, clients=a.clients, mode="bulk", durability="relaxed")
+                             allow_problems=True, clients=a.clients, durability="strict")
     os.makedirs(sub.work)
     cmd_check_data(sub)
     if cmd_prepare(sub):
@@ -371,8 +374,8 @@ def parser():
     s.add_argument("--seed", type=int, default=data.SEED); s.set_defaults(f=cmd_make_inputs)
     s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
-    s = sub.add_parser("load"); common(s); backend(s); s.add_argument("--mode", default="bulk", choices=ke.INGEST_MODES)
-    s.add_argument("--durability", default="relaxed", choices=("relaxed", "strict"), help="the class of a transactional load (a bulk load takes none)"); s.set_defaults(f=cmd_load)
+    s = sub.add_parser("load"); common(s); backend(s)
+    s.add_argument("--durability", default="strict", choices=("strict",), help="the one registered class; the engine is configured to it explicitly and read back"); s.set_defaults(f=cmd_load)
     s = sub.add_parser("integrity"); common(s); backend(s); s.set_defaults(f=cmd_integrity)
     s = sub.add_parser("qualify"); common(s); backend(s); s.set_defaults(f=cmd_qualify)
     s = sub.add_parser("run-one"); common(s)

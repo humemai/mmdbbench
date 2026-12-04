@@ -1,6 +1,6 @@
 # Pre-registration: the key-value lane, small size, solo and parallel
 
-Status: written before the first run of the harness and before any timed row. Refs #118 (design, section 3.9 of `docs/next-design.md`, with 3.0 for the durability classes and the ingest modes, 6.1 for the roster and 6.6 for the durability settings), #239 (no choice that favours one engine), #195 (parallel method), #254 (run names). It contains no figure from any result. A constant changed after the first timed row makes it another study. It follows the document lanes' registration (`experiments/doclanes/PREREG-doclanes.md`) and through it the table lanes' (`experiments/tablelanes/PREREG.md`, `PREREG-parallel-v2.md`, `PREREG-parallel-v3.md`) and says what is the same and what is new; every rule of those files that this file does not replace holds here, and the code that runs the passes is theirs (imported, not copied).
+Status: written before the first run of the harness and before any timed row. Refs #118 (design, section 3.9 of `docs/next-design.md`, with 3.0 for the durability class and the load path, 6.1 for the roster and 6.6 for the durability settings), #239 (no choice that favours one engine), #195 (parallel method), #254 (run names). It contains no figure from any result. A constant changed after the first timed row makes it another study. It follows the document lanes' registration (`experiments/doclanes/PREREG-doclanes.md`) and through it the table lanes' (`experiments/tablelanes/PREREG.md`, `PREREG-parallel-v2.md`, `PREREG-parallel-v3.md`) and says what is the same and what is new; every rule of those files that this file does not replace holds here, and the code that runs the passes is theirs (imported, not copied).
 
 Rows of this study are never pooled with rows of another study.
 
@@ -8,7 +8,7 @@ Items marked PLACEHOLDER are values that the design leaves open. They are parame
 
 ## 1. Question
 
-For each cell of the key-value lane (YCSB workloads A to F at a registered client count, in a durability class where the workload writes): what is its latency and throughput when it runs alone, and does a parallel run (two cells at once, each on half of the performance cores) give the same figure within a bound fixed from the anchor runs of the pass? Engines are compared inside the lane and only in the lane's own table. In-process and served engines are separate deployment classes and are never merged (design 3.9). No figure of this study ranks the key-value lane against another lane, and none predicts a production cache (design 3.9, "Evidence").
+For each cell of the key-value lane (YCSB workloads A to F at a registered client count, in the durability class `strict` where the workload writes): what is its latency and throughput when it runs alone, and does a parallel run (two cells at once, each on half of the performance cores) give the same figure within a bound fixed from the anchor runs of the pass? Engines are compared inside the lane and only in the lane's own table. In-process and served engines are separate deployment classes and are never merged (design 3.9). No figure of this study ranks the key-value lane against another lane, and none predicts a production cache (design 3.9, "Evidence").
 
 ## 2. Data
 
@@ -25,11 +25,11 @@ Same tuning rules for every engine, fixed here:
 
 | Engine | Stores records as | Class | Settings |
 |---|---|---|---|
-| SQLite (the stock `sqlite3` of the Python build) | one table `usertable(ycsb_key TEXT PRIMARY KEY, field0 ... field9 TEXT)`, the layout of the YCSB JDBC binding | in-process | WAL; `synchronous=NORMAL` relaxed, `FULL` strict; one connection per client, autocommit |
-| DuckDB 2.0.1 (when the package is installed) | the same table | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit in both classes, so the relaxed class is flagged `stricter` (design 3.0, 6.6); one cursor per client |
-| Redis (an adapter; skipped when no server answers at `KV_REDIS_URL`) | a hash per record and a sorted set of the keys with all scores 0, so that `ZRANGEBYLEX` is the ordered range read | served | relaxed `appendonly no` (RDB snapshots), strict `appendonly yes` with `appendfsync always` (design 6.6); set with `CONFIG SET` and read back; every run starts from a server emptied and loaded again inside `open`, outside the clock |
+| SQLite (the stock `sqlite3` of the Python build) | one table `usertable(ycsb_key TEXT PRIMARY KEY, field0 ... field9 TEXT)`, the layout of the YCSB JDBC binding | in-process | WAL; `synchronous=FULL` (strict), set explicitly; one connection per client, autocommit |
+| DuckDB 2.0.1 (when the package is installed) | the same table | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit, not configurable, so it is flagged `stricter` (strict by construction; design 3.0, 6.6); one cursor per client |
+| Redis (an adapter; skipped when no server answers at `KV_REDIS_URL`) | a hash per record and a sorted set of the keys with all scores 0, so that `ZRANGEBYLEX` is the ordered range read | served | strict: `appendonly yes` with `appendfsync always` (design 6.6), set explicitly with `CONFIG SET` and read back (its default, `appendonly no` with RDB snapshots, is not timed); every run starts from a server emptied and loaded again inside `open`, outside the clock |
 
-- The durability classes and the read-back of every setting are those of the table lanes (`PREREG.md` section 3) and of design 6.6. A read-back that differs makes the cell `not run`. Redis loses everything since the last snapshot at a kill in its relaxed class; this study does not kill a process (that is the lifecycle lane).
+- The durability class (`strict` only) and the read-back of every setting are those of the table lanes (`PREREG.md` section 3) and of design 6.6: each engine is configured to its strict setting explicitly, never left at its default. A read-back that differs makes the cell `not run`. This study does not kill a process (that is the lifecycle lane).
 - Indexes: each engine gets the index its own vendor documents for the registered access, created at the load, and publishes it (`index_plan()` and the load record). The only access paths are the key and, for workload E, the key order. No index is added or removed after results are seen. This is the rule of the design (3.0) and of #239.
 - Engines of the design's roster (6.1) that this harness does not run (ArangoDB, ArcadeDB, CrateDB, MongoDB, PostgreSQL, SurrealDB) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. An engine whose package or server is missing in the environment gets the same rows with that reason.
 - The check that strict means one sync per commit (a count of `fsync` and `fdatasync` calls against commits in a short untimed pass, design 3.0) is not built in this harness yet. Until it is, a strict class is shown as read back from the engine and not as verified. PLACEHOLDER.
@@ -45,7 +45,7 @@ Every (engine, workload) pair ends in one outcome of the design: `answered`, `re
 
 ## 5. Cells
 
-Cell ids are `backend/lane/scale/workload@durability`, and the workload part carries the client count: `A.c8` is workload A with 8 clients. The lane is `kv`. Workload C only reads and has no durability class (`-`); the other five write and run at `relaxed` and `strict`. The mixes and distributions are those of the design table (`kv_cells.CELLS` and `kv_data.WORKLOADS` hold them; a test compares them with the page).
+Cell ids are `backend/lane/scale/workload@durability`, and the workload part carries the client count: `A.c8` is workload A with 8 clients. The lane is `kv`. Workload C only reads and has no durability class (`-`); the other five write and run in the one class, `strict`. The mixes and distributions are those of the design table (`kv_cells.CELLS` and `kv_data.WORKLOADS` hold them; a test compares them with the page).
 
 | cell | mix | distribution | operations per run | answer check |
 |---|---|---|---|---|
@@ -75,7 +75,7 @@ A run is one fresh process (for a served engine one fresh server state), pinned 
 - Latency: the median, p95 and p99 over all timed operations, and the same per operation type (`per_op`). Throughput: timed operations over the longest active time of a client, where a client's active time is its span minus the time it spent outside the clock (payloads and waiting). Warm-up operations and timed operations are two phases with a barrier between them.
 - Decision metrics: `median_ms` and `ops_per_s`, as the OLTP cells of the other lanes.
 - A run has no cold execution and no cap per query. The cap of 300 s of the table lanes applies to one operation through the watchdog of the shared envelope.
-- Covariates, the host-state record, foreign CPU and the `foreign_top` names are those of the table lanes. The row also carries the client count, the form, the ingest mode of the store, the class flag (`stricter`) where it applies, and the hash of the trace.
+- Covariates, the host-state record, foreign CPU and the `foreign_top` names are those of the table lanes. The row also carries the client count, the form, the load path of the store (`ingest_path`), the class flag (`stricter`) where it applies, and the hash of the trace.
 
 ## 7. Solo pass
 
@@ -102,9 +102,9 @@ Applied by the harness before any timing (at `qualify` and at `load`) and again 
 - Scans: the keys are ascending, none is below the start key, there are at most N, and the first and the last record of the result are checked in full (YCSB checks no scan; checking every record of a scan costs about 150 microseconds in Python, which at 1,000,000 operations is hours per run). A single client must also get exactly the keys the table holds at that point of the trace. Several clients must get at least as many keys as the loaded keys at or above the start key allow, since inserts are concurrent.
 - A `wrong` cell gets a written harness audit before anything is published.
 
-## 10. Ingest modes (design 3.0)
+## 10. Load path (design 3.0)
 
-Every engine loads in two modes and the load is reported per mode and never merged. `bulk` is the engine's documented bulk-load path, timed on its own and labelled with the path it used (SQLite: one transaction of batches with `synchronous=OFF`; DuckDB: `COPY` from a CSV file; Redis: a pipeline), and takes no class; the row says so and gives the setting read back. `transactional` loads in batches of 1,000 records through the normal write path and runs in both durability classes. Index build time is counted in both modes. Before any timing the state that each mode produces is checked: row count and an order-independent digest (the sum of a SHA-256 prefix of every row) must equal the digest that `prepare` computed from the generator, so a read cell does not depend on the mode. The runs read the bulk-loaded store; the other modes load beside it and are measured as their own ingest rows.
+Every engine loads by one path, the engine's documented bulk-load path, timed on its own and named on the row (`ingest_path`: SQLite, one transaction of batches of 5,000 with `synchronous=FULL` set explicitly; DuckDB, `COPY` from a CSV file; Redis, a pipeline of 1,000 records per execute). The engine is configured `strict` and the setting is read back onto the row. There is no second, transactional load: the transactional write path is measured by the update, insert and read-modify-write cells of workloads A, B, D, E and F. Index build time is counted in the load. Before any timing the state that the load produces is checked: row count and an order-independent digest (the sum of a SHA-256 prefix of every row) must equal the digest that `prepare` computed from the generator. The runs read the bulk-loaded store.
 
 ## 11. Decisions of the harness author, and placeholders, to confirm before the freeze
 

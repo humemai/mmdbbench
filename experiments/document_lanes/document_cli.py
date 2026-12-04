@@ -14,7 +14,7 @@
   smoke        every step on a tiny data root: every cell once per engine, then the cells and outcomes table
 
 Run with the engines' packages in one environment, for example
-  uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' python -I document_lanes/document_cli.py ...
+  uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' --with python-arango==8.3.8 python -I document_lanes/document_cli.py ...
 """
 import argparse
 import gzip
@@ -162,7 +162,10 @@ def cmd_durability(a):
     """Untimed: per class, the setting read back from the opened engine and the durability calls per commit under a tracer (design 3.0). In-process engines;
     the document engines are the table engines with another schema, so the probe is theirs."""
     os.makedirs(a.work, exist_ok=True)
-    out = dc.tcells.durability_check(a.backend, a.cpus, a.work, a.commits)
+    if de.ENGINES[a.backend].klass == "served":      # a served engine's calls are counted on the server side (experiments/durability_audit), not under this tracer
+        out = {"status": "not run", "reason": f"{a.backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer"}
+    else:
+        out = dc.tcells.durability_check(a.backend, a.cpus, a.work, a.commits)
     json.dump(out, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
     return 1 if any(not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed" for v in out.values() if isinstance(v, dict)) else 0
 

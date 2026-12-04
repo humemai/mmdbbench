@@ -75,6 +75,14 @@ ARGS = {
 CHECK_WORKLOAD = "D02"
 
 
+def has_check_cell(backend, scale):
+    """The check cell is small size only, for an engine class of this lane that has a relaxed setting to compare with. The class is asked here, not in the table
+    lanes' registry: an engine that is not a table-lane engine (ArangoDB) has no class there. A stub has no check cell."""
+    import document_engines as de
+    cls = de.ENGINES.get(backend)
+    return cls.has_check_cell() and not scale.endswith("_large") if cls is not None else tcells.has_check_cell(backend, scale)
+
+
 def cell_list(backends, scale):
     """Every cell for the given engines: reads have no class (`-`), writes run at `bounded`, and D02 also at `strict` for an engine that has a relaxed setting
     to compare with (an engine that is stricter than the class, or a stub, has only the one cell)."""
@@ -84,7 +92,7 @@ def cell_list(backends, scale):
             out.append({"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"})
         for w in OLTP_WRITE:
             out.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": tengines.CLASS_BOUNDED})
-            if w == CHECK_WORKLOAD and tcells.has_check_cell(b, scale):
+            if w == CHECK_WORKLOAD and has_check_cell(b, scale):
                 out.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": tengines.CLASS_STRICT})
     return out
 

@@ -380,7 +380,7 @@ def test_every_engine_of_the_registration_exists():
     for name in ("sqlite", "duckdb", "postgresql", "arcadedb_embedded"):
         assert name in de.ENGINES
     for name in ("MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "Couchbase", "Elasticsearch"):
-        assert name in PREREG and name.lower() in de.STUBS
+        assert name in PREREG and name.lower() in {**de.ENGINES, **de.STUBS}
 
 
 # ---------------------------------------------------------------- durability: the class `bounded` and the D02 check cell (design 3.0 and 6.6, #354)

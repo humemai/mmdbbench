@@ -9,6 +9,8 @@
   qualify      untimed: pick each operation's form per engine and check its answer (writes forms_<engine>.json)
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (tl_driver, tl_core, tl_analyze), over these cells
   run-one      (internal) one run in this process, prints one ROW line
+
+A client of a timed run is a process (spawn), one engine session each; `--client-mode threads` is an opt-in that is not used for registered numbers.
   smoke        every step on a tiny data root: every cell once per engine, then the cells and outcomes table
 
 Run with the engines' packages in one environment, for example
@@ -334,6 +336,11 @@ def cmd_smoke(a):
     return 0
 
 
+def client_mode_arg(sp):
+    sp.add_argument("--client-mode", choices=kc.CLIENT_MODES, default=None,
+                    help=f"how a client runs (default: {kc.CLIENT_MODES[0]}, or ${kc.CLIENT_MODE_ENV}). threads is an opt-in and is not used for registered numbers")
+
+
 def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -344,6 +351,7 @@ def parser():
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
         sp.add_argument("--clients", default=",".join(str(c) for c in kc.CLIENT_COUNTS), help="the client counts of the cells (a placeholder until registered)")
+        client_mode_arg(sp)
         if study:
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of workload letters to keep (smoke)")
@@ -376,6 +384,7 @@ def parser():
     s = sub.add_parser("smoke"); s.add_argument("--work", required=True); s.add_argument("--backends", default=",".join(BACKENDS))
     s.add_argument("--profile", default="tiny", choices=sorted(data.PROFILES)); s.add_argument("--cpus", default="0-5"); s.add_argument("--slot-a", default="0-2")
     s.add_argument("--slot-b", default="3-5"); s.add_argument("--mem-gb", type=int, default=2); s.add_argument("--clients", default="1,4")
+    client_mode_arg(s)
     s.add_argument("--only", default="", help="comma list of workload letters to keep"); s.add_argument("--parallel", action="store_true")
     s.set_defaults(f=cmd_smoke)
     return ap
@@ -384,6 +393,9 @@ def parser():
 def main(argv=None):
     setup()
     a = parser().parse_args(argv)
+    if getattr(a, "client_mode", None):
+        os.environ[kc.CLIENT_MODE_ENV] = a.client_mode      # the run-one child processes of the drivers inherit it
+    kc.client_mode()                                         # an unknown value stops here, not in the middle of a pass
     return a.f(a)
 
 

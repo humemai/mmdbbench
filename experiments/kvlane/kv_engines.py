@@ -17,7 +17,7 @@ A session has the five operations of YCSB's core workloads and nothing else:
 `FORMS` maps an operation to the methods tried in order, as in the document lanes; the first with a right answer wins, a later one is a `rewrite`. An engine whose
 session has no ordered range read raises NotImplementedError from `scan`, and workload E ends `cannot express` with what was tried.
 
-Engines that run here:   sqlite (the stock `sqlite3`), duckdb (when installed), both as one keyed table `usertable(ycsb_key, field0 ... field9)`, the layout of
+Engines that run here:   sqlite (the stock `sqlite3`), duckdb (when installed; `duckdb_threads` is its row set with thread clients), both as one keyed table `usertable(ycsb_key, field0 ... field9)`, the layout of
                          YCSB's JDBC binding; redis (an adapter that is skipped when no server answers).
 Engines of the roster that this harness does not run are stubs: their cells are rows with outcome `not run` and the reason, never a missing row.
 """
@@ -126,6 +126,7 @@ class KVMixin:
     FORMS = {}
     SCAN_CELLS = set()
     STUB = False
+    CLIENT_MODE = None                # None: the global client mode (`kv_cells.client_mode`); an engine class may fix its own
     MULTI_PROCESS_WRITERS = True      # False: the engine lets one process write to the store, so several writing clients cannot be separate processes
     TABLE_DDL = f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})"
 
@@ -350,6 +351,14 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
         return SQLSession(cur, retry=(self.duckdb.TransactionException,))
 
 
+class KVDuckDBThreads(KVDuckDB):
+    """DuckDB with its clients as threads of one process, each with its own cursor of one database instance. This is how DuckDB is used in process, and DuckDB
+    releases the GIL while a statement runs. It is its own row set (backend `duckdb_threads`, `client_mode` threads on every row): its rows are never merged
+    with the process-mode rows of `duckdb` or ranked against them or against another engine's process-mode rows."""
+    name = "duckdb_threads"
+    CLIENT_MODE = "threads"
+
+
 # ---------------------------------------------------------------- Redis (an adapter; skipped when no server answers)
 
 class RedisSession:
@@ -537,6 +546,6 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVRedis)}
+ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis)}
 STUBS = {n: _stub(n, k) for n, k in (("postgresql", "served"), ("arcadedb_embedded", "in-process"), ("mongodb", "served"), ("surrealdb", "served"),
                                      ("arangodb", "served"), ("cratedb", "served"))}

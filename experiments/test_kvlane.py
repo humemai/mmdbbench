@@ -490,7 +490,7 @@ def test_an_engine_with_one_writer_process_cannot_run_writing_clients_as_process
     monkeypatch.delenv(kc.CLIENT_MODE_ENV, raising=False)
     cell = lambda w, d: {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": w, "durability_class": d}
     r = _run(study, tmp_path, cell("A.c3", "relaxed"), eng=OneWriter(cpus="0", mem_gb=1))
-    assert r["outcome"] == "cannot express" and "one process to write" in r["error"] and r["metrics"] == {}
+    assert r["outcome"] == "cannot express" and "one process to write" in r["error"] and r["metrics"] == {} and r["client_mode"] == "processes" and r["clients"] == 3
     assert _run(study, tmp_path, cell("C.c3", "-"), eng=OneWriter(cpus="0", mem_gb=1))["outcome"] == "answered"
     assert _run(study, tmp_path, cell("A.c1", "relaxed"), eng=OneWriter(cpus="0", mem_gb=1))["outcome"] == "answered"
 
@@ -578,9 +578,32 @@ def test_duckdb_runs_when_installed(study, tmp_path, lanes):
     info = e.load(root, str(tmp_path / "duck"))
     assert info["digest"] == params["load_digest"]["digest"]
     forms = {k: {"form": k, "outcome": "answered"} for k in ke.KINDS}
-    r = _run((a, root, work, params, str(tmp_path / "duck")), tmp_path, {"backend": "duckdb", "lane": kc.LANE, "scale": "s", "workload": "F.c3", "durability_class": "relaxed"},
-             eng=ke.KVDuckDB(cpus="0", mem_gb=1), forms=forms)
-    assert r["outcome"] == "answered" and r["class_flag"] == "stricter"
+    st = (a, root, work, params, str(tmp_path / "duck"))
+    cell = lambda b, w, d: {"backend": b, "lane": kc.LANE, "scale": "s", "workload": w, "durability_class": d}
+    # the registered mode: processes. One writer process per file: writing clients cannot run, one client and the read-only workload do
+    r = _run(st, tmp_path, cell("duckdb", "F.c3", "relaxed"), eng=ke.KVDuckDB(cpus="0", mem_gb=1), forms=forms)
+    assert r["outcome"] == "cannot express" and "duckdb_threads" in r["error"] and r["metrics"] == {}
+    r = _run(st, tmp_path, cell("duckdb", "F.c1", "relaxed"), eng=ke.KVDuckDB(cpus="0", mem_gb=1), forms=forms)
+    assert r["outcome"] == "answered" and r["class_flag"] == "stricter" and r["client_mode"] == "processes"
+    r = _run(st, tmp_path, cell("duckdb", "C.c3", "-"), eng=ke.KVDuckDB(cpus="0", mem_gb=1), forms=forms)
+    assert r["outcome"] == "answered" and r["client_mode"] == "processes"
+    # the DuckDB-only row set: threads of one process, with writing clients
+    for w, d in (("F.c3", "relaxed"), ("A.c3", "strict"), ("E.c3", "relaxed"), ("C.c3", "-")):
+        r = _run(st, tmp_path, cell("duckdb_threads", w, d), eng=ke.KVDuckDBThreads(cpus="0", mem_gb=1, durability="strict" if d == "strict" else "relaxed"), forms=forms)
+        assert r["outcome"] == "answered" and r["client_mode"] == "threads" and r["clients"] == 3, (w, r.get("error"), r.get("answer_note"))
+
+
+def test_the_duckdb_thread_row_set_is_its_own_engine(monkeypatch):
+    monkeypatch.delenv(kc.CLIENT_MODE_ENV, raising=False)
+    t, d = ke.KVDuckDBThreads(), ke.KVDuckDB()
+    assert ke.ENGINES["duckdb_threads"] is ke.KVDuckDBThreads and t.name == "duckdb_threads" != d.name
+    assert kc.mode_of(t) == "threads" and kc.mode_of(d) == "processes" and kc.mode_of(ke.KVSQLite()) == "processes"
+    assert d.MULTI_PROCESS_WRITERS is False and t.class_flag() == ke.KVDuckDB(durability="relaxed").class_flag()
+    assert t.FILE == d.FILE and t.unavailable_reason() == d.unavailable_reason()
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, "threads")           # the global opt-in does not turn the process row sets into the thread row set, or the reverse
+    assert kc.mode_of(t) == "threads" and kc.mode_of(d) == "threads"
+    cells = kc.cell_list(["duckdb", "duckdb_threads"], "s", (1, 8))
+    assert len({core.cell_id(c) for c in cells}) == len(cells)
 
 
 # ---------------------------------------------------------------- the command line steps
@@ -669,6 +692,7 @@ def test_prereg_states_the_constants():
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
     assert kc.CLIENT_COUNTS == (1, 8, 32) and "1, 8 and 32" in PREREG
     assert "client mode is processes" in PREREG and "not used for registered numbers" in PREREG and "n=20 per side" in PREREG
+    assert "`duckdb_threads`" in PREREG and "never merged with the process-mode rows" in PREREG and "| DuckDB threads |" in PREREG
     for w, c in kc.BY_ID.items():
         assert f"| {w} |" in PREREG
 

@@ -28,7 +28,7 @@ Same tuning rules for every engine, fixed here:
 | PostgreSQL 18 (container, image pinned by digest) | `works(id, doc jsonb)` | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the budget, the rest as shipped; `synchronous_commit=on` (class `strict`, set explicitly) |
 | ArcadeDB embedded (pinned `arcadedb-jvm` release) | the document type `Work` | in-process | heap 75 percent of the budget; `txWalFlush=1` (class `strict`, set explicitly) |
 
-- The memory budget, the one durability class, `strict`, and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). A read-back that differs makes the cell `not run`.
+- The memory budget, the one durability class, `bounded` (D02 also runs once at `strict`, the check cell), and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). Durability class: the next run's class is `bounded`, with a small `strict` check cell per write lane (design 3.0 and 6.6, #353). The engine rows of this file still name the `strict` settings of the earlier registration until the kit follows (#354); where they differ, the design wins and this file is edited first. A read-back that differs makes the cell `not run`.
 - Indexes: each engine gets the indexes its own vendor documents for the registered predicates, created after the load, and publishes them (`index_plan()` and the load record). A predicate an engine has no index form for is a scan, and the row says `scan`. No index is added or removed after results are seen. This is the rule of the design (3.3) and of #239.
 - The PostgreSQL language of ArcadeDB does not exist yet, so ArcadeDB runs the forms of its own SQL on the document type. A form that fails on the pinned release is a result (section 4), not a defect of the study.
 - Engines of the design's roster that this harness does not run (MongoDB, SurrealDB, ArangoDB, CrateDB, Couchbase, Elasticsearch) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. DynamoDB and Cosmos DB are documentation-only (design 6.3).
@@ -45,7 +45,7 @@ Every (engine, cell) pair ends in one outcome of the design: `answered`, `rewrit
 
 ## 5. Cells
 
-Cell ids are `backend/lane/scale/workload@durability`. Reads have no durability class; writes run in the one class, `strict`. The definitions are those of the design page (`document_cells.CELLS` holds them as data); the choices the page leaves open are listed in the pull request and marked in `CELLS`.
+Cell ids are `backend/lane/scale/workload@durability`. Reads have no durability class; writes run in the one class, `bounded`. The definitions are those of the design page (`document_cells.CELLS` holds them as data); the choices the page leaves open are listed in the pull request and marked in `CELLS`.
 
 | cell | lane | what | operations per run | answer check |
 |---|---|---|---|---|

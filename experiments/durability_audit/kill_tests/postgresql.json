@@ -1,0 +1,12 @@
+{
+  "acked": 59573,
+  "engine": "postgresql",
+  "image": "postgres:18.7",
+  "lost": 2096,
+  "seconds_of_writes": 3.0,
+  "setting": "synchronous_commit=off, fsync=on, wal_writer_delay at its default",
+  "survived_max_id": 57477,
+  "survived_rows": 57477,
+  "version": "18.7 (Debian 18.7-1.pgdg13+5)",
+  "what": "kill -9 of the database process (the container for a served engine); the operating system stays up, so this is not a power-loss test"
+}

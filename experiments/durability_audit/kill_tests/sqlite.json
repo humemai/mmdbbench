@@ -1,0 +1,11 @@
+{
+  "acked": 88458,
+  "engine": "sqlite",
+  "lost": 0,
+  "seconds_of_writes": 3.0,
+  "setting": "journal_mode=WAL, synchronous=NORMAL",
+  "survived_max_id": 88458,
+  "survived_rows": 88458,
+  "version": "3.50.4",
+  "what": "kill -9 of the database process (the container for a served engine); the operating system stays up, so this is not a power-loss test"
+}

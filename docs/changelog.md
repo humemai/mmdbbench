@@ -4,6 +4,8 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
+OpenAlex on Hugging Face, 2026-12-05 ([#337](https://github.com/humemai/mmdbbench/issues/337)): both sizes of the document dataset (small 1,000,000 works, large 4,197,423 works, release 2026-10-14) are published, CC0, as the public dataset [humemai/mmdbbench-openalex](https://huggingface.co/datasets/humemai/mmdbbench-openalex) with the id lists and a `SHA256SUMS` file; the upload was verified file by file against the checksums.
+
 Data decisions, 2026-12-05: the TPC-C data comes from our own seeded generator, written from the specification (ours, not TPC-certified, not BenchBase), with the twelve consistency conditions as the integrity check and a published seed and per-file SHA-256; the TPC-C driver is ours in `experiments/table_lanes`. Graph OLTP runs LDBC SNB Interactive v1 with its published substitution parameters and update streams (IC1 to IC14, IS1 to IS7, INS1 to INS8, no deletes); BI and LSQB are unchanged. The reasons are in [Decisions](decisions.md).
 
 Kits, key-value and lifecycle ([#354](https://github.com/humemai/mmdbbench/issues/354)): the two kits register `bounded` as the class of every timed write cell and `strict` as the check cell (workload A for key-value, the `kill` workload for lifecycle), set and read back per engine; ArcadeDB (server, `arcadedb`, `arcadedb-jvm`) and HumemDB are real engines of the key-value kit; INV2 is judged per class.

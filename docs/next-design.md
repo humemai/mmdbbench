@@ -41,7 +41,7 @@ There are twelve lanes, each its own section of the page, and they are never ran
 | Table OLAP | scans, aggregates and joins of one to three tables; time to answer | TPC-H SF1 / SF10 | TPC-H Q1 to Q22 whole |
 | Document OLTP | read by key, insert, partial update of a nested value, upsert, delete; latency and throughput | OpenAlex works, seeded subset, about 1M / up to about 4M (3M if records average about 12 KB) | D01 to D07 |
 | Document OLAP | filtered scans, range, nested and array filters, group and aggregate; time to answer | the same OpenAlex subset | D08 to D13 |
-| Graph OLTP | point reads, short multi-hop reads, inserts and deletes, concurrent clients; latency and throughput | LDBC SNB at SF1 / SF10 | LDBC SNB Interactive v2 (IC, IS, INS, DEL), whole ([3.5](#35-graph-lanes)) |
+| Graph OLTP | point reads, short multi-hop reads, inserts, concurrent clients; latency and throughput | LDBC SNB at SF1 / SF10 | LDBC SNB Interactive v1 (IC, IS, INS), whole ([3.5](#35-graph-lanes)) |
 | Graph OLAP | multi-hop and pattern queries over the whole graph; time to answer | LDBC SNB BI and LSQB at SF1 / SF10 | LDBC SNB BI and LSQB, whole ([3.5](#35-graph-lanes)) |
 | Vector | nearest-neighbour search, with and without filters | Caselaw single-vector set (1,536 dimensions) and Cohere Wikipedia (768), 1M, 3M and the published large size | logical vector queries and the shared manifest of [tiervec#338](https://github.com/humemai/tiervec/issues/338) |
 | Text search | BM25 retrieval, Boolean classes and hybrid; relevance and latency | BEIR NQ (small, scored) and HotpotQA (large, scored); Cohere Wikipedia text on the published prefixes, unscored | BEIR queries; classes from search benchmarks and framework code ([3.7](#37-text-search-lane)) |
@@ -152,6 +152,16 @@ The first table is the disclosure that makes the comparison honest, and a table 
 
 We use TPC's `dbgen` source and not a reimplementation. The kit is the official TPC-H tools 3.0.1 from tpc.org, and `dbgen` is built unmodified from a copy of it: no source patch is needed, and the output keeps the original trailing `|` delimiter. The output was checked at SF1: 8,661,245 rows, equal to the specification for every one of the eight tables; 22 of 22 query answers equal the kit's reference answers (run in DuckDB); 2,973 of 2,973 reference data lines appear byte for byte in the output; and the update sets from `dbgen -U 150` match the reference update lines (26,741 of 26,741 lines of the kit's `u1`, `u75` and `u150` chunks). The 3.0.1 output equals the 2.17.3 output of the `gregrahn/tpch-kit` we first used: the SHA-256 of all eight SF1 tables is the same ([8.3](#83-to-verify-before-the-run)). A faster reimplementation exists but we could not check its claim of byte-identical output, and the documentation of another generator reportedly notes small differences from the specification (*to verify before the run*).
 
+|  | TPC-C 5.11.0 |
+|---|---|
+| Source | our own seeded generator, written from the TPC-C specification (Clause 4.2 schema and cardinalities per warehouse). It is labelled as ours: not TPC-certified, not BenchBase |
+| Licence | the specification only; no TPC tool is used and nothing is downloaded. Every TPC-C table says its results are not comparable to TPC Benchmark Results, and the generated data is not re-hosted: we publish the generator, the seed and the checksums |
+| Small / large | 10 warehouses / 100 warehouses (proposed in the [draft](preregistration-draft.md#relational-transactions-tpc-c-5110)) |
+| Seed and checksums | a seed published in the manifest, and the SHA-256 of every output file listed per file in the manifest; the load constant C_LOAD is recorded in the manifest |
+| Integrity | the twelve consistency conditions of Clause 3.3.2, checked on the generated data and again after every cell |
+
+BenchBase is not used for the data. Its loader stamps four columns with `System.currentTimeMillis()` and its loader threads share a static `RandomGenerator(0)`, so it cannot give a published checksum without a patch, and a patched copy is no longer unmodified. The TPC-C transaction driver (the parameter streams, the mix and the run constant C_RUN) is ours too and lives in `experiments/table_lanes`.
+
 **Queries.** Transactions follow TPC-C as in the [draft](preregistration-draft.md#relational-transactions-tpc-c-5110) (New-Order, Payment, Order-Status, Delivery, Stock-Level), plus the TPC-H refresh functions RF1 (insert) and RF2 (delete). The 26.12 `oltp` cells run six operations on the TPC-H tables (new-order, payment, insert, read, update, delete), and the same operation classes continue.
 
 | # | Logical query | Source | Evidence |
@@ -257,13 +267,13 @@ Three capabilities are reported as works or cannot with the statement and not ti
 
 ### 3.5 Graph lanes
 
-The graph work is two lanes that share one set of data files: graph OLTP runs LDBC SNB Interactive v2, and graph OLAP runs SNB BI and LSQB. They have their own tables on the page and are never ranked against each other, as for tables and documents.
+The graph work is two lanes that share one set of data files: graph OLTP runs LDBC SNB Interactive v1, and graph OLAP runs SNB BI and LSQB. They have their own tables on the page and are never ranked against each other, as for tables and documents.
 
 **Datasets**
 
-|  | LDBC SNB (Interactive v2, BI) | LSQB |
+|  | LDBC SNB (Interactive v1, BI) | LSQB |
 |---|---|---|
-| Source | the pre-generated SF1 and SF10 data sets of the BI benchmark and the Interactive v2 update streams, with the published parameter files. At SF1 the Interactive v2 data set is the BI initial snapshot plus the update streams, as the Interactive v2 repository says. The large files are on the LDBC mirror; the update streams, factor tables and BI parameters are on `repository.surf.nl` (the old SURF addresses are dead) | the `ldbc/lsqb` download scripts, relational (merged foreign keys) and graph (projected foreign keys) forms |
+| Source | the pre-generated SF1 and SF10 data sets of Interactive v1 with its published update streams and published substitution parameters, and the pre-generated data sets and parameters of the BI benchmark. Interactive v2 is not used: its substitution parameters are not published pre-generated (they need `paramgen` from the v2 driver), and its own README says audited runs are currently possible only with Interactive v1.x. No parameter generator is built. The large files are on the LDBC mirror; the update streams, factor tables and BI parameters are on `repository.surf.nl` (the old SURF addresses are dead) | the `ldbc/lsqb` download scripts, relational (merged foreign keys) and graph (projected foreign keys) forms |
 | Licence | the data carry the named "LDBC Data set license" (2022/03/15); code Apache-2.0, specification CC BY 4.0. The data licence does not license the words "LDBC benchmark" for results. We download from the source and never re-host. | data: the same LDBC Data set licence; code Apache-2.0 |
 | Small / large | SF1 / SF10 | SF1 / SF10 |
 | Checksums | the MD5 lists of the BI SF1 initial snapshot, parameters and factor tables are recorded beside our SHA-256 (2,286 files match, 0 differ); the SURF record of the Interactive v1 SF1 tarball gives its MD5, and the SHA-256 of the tarball equals that of the data the 2026 runs used | our SHA-256; `expected-output.csv` holds the counts per query |
@@ -274,22 +284,22 @@ The SF1 sizes, as counted: the Interactive v1 SF1 set has 3,181,724 vertices and
 
 Changes from 2026: the graph lane is split into graph OLTP and graph OLAP, as the 26.12 tables `l2` and `l2olap` already were; the synthetic graph generator stops being a headline dataset, and its rows stay as history under run 26.12; the lanes stop projecting to persons and `KNOWS` only; LSQB Q6 and Q9 run at both sizes and show `>cap` where nobody finishes; the generator version and file hashes are pinned.
 
-**Queries.** Whole suites. Graph OLTP runs LDBC SNB Interactive v2 (IC1 to IC13, IC14v2, IS1 to IS7, INS1 to INS8, DEL1 to DEL8). Graph OLAP runs SNB BI (BI1 to BI20 in 28 variants) and LSQB Q1 to Q9. The classes below say which ids matter most for readers and which lane runs each.
+**Queries.** Whole suites. Graph OLTP runs LDBC SNB Interactive v1 (IC1 to IC14, IS1 to IS7, INS1 to INS8). Graph OLAP runs SNB BI (BI1 to BI20 in 28 variants) and LSQB Q1 to Q9. The classes below say which ids matter most for readers and which lane runs each.
 
 | # | Lane | Logical query | Suite ids | Source | Evidence |
 |---|---|---|---|---|---|
 | 1 | OLTP | neighbour lookup: one node and its neighbours (1 hop) | IS1, IS3 | survey: neighbourhood queries in 57.3% of 89 users; TAO trace is 99.7% reads | survey (existence), measured (read share) |
-| 2 | OLTP | shortest path between two nodes | IC13, IC14v2 | survey: 48.3% | survey |
+| 2 | OLTP | shortest path between two nodes | IC13, IC14 | survey: 48.3% | survey |
 | 3 | OLTP | variable-length reachability | none; IC1 is the nearest | survey: 30.3%; 24% of Wikidata queries use property paths | survey |
 | 4 | OLAP | subgraph pattern match (star, chain, triangle) | LSQB Q1 to Q9 | survey: 37.1%; most Wikidata queries are stars | survey, designed |
 | 5 | OLTP | 2 to 3 hop expansion with a property filter | IC1 | FinBench follows up to three hops; Graphiti up to depth 3 | designed |
 | 6 | OLAP (BI), OLTP (IC3 to IC9) | aggregation over neighbours | BI, IC3 to IC9 | designed suites | designed |
-| 7 | OLTP | insert node and edge, batch | INS1 to INS8 | TAO writes are 0.211% of requests; SNB v2 inserts about 20% of its operations | measured (share varies 0.2% to 20%), designed |
-| 8 | OLTP | delete node or edge | DEL1 to DEL8 | SNB v2 deletes 0.2% | designed |
+| 7 | OLTP | insert node and edge, batch | INS1 to INS8 | TAO writes are 0.211% of requests; Interactive v1 pairs one complex read with about 2.74 updates at SF1 (inference from Table 6.1 of the specification, see [query selection](query-selection.md#graph)) | measured (TAO share), designed |
+| 8 | OLTP | delete node or edge | none; Interactive v1 has no deletes | none | designed |
 
-Evidence: `survey` for the ranking of rows 1 to 4; `measured` only for the read and write shares of one social graph (TAO); `designed` for rows 5 to 8 and for the shapes of every suite. No log of real Cypher or Gremlin queries exists. Row 3 has no dedicated suite query: a bounded variable-length pattern is a proposal, not a decision ([8.2](#82-open-questions)).
+Evidence: `survey` for the ranking of rows 1 to 4; `measured` only for the read and write shares of one social graph (TAO); `designed` for rows 5 to 8 and for the shapes of every suite. No log of real Cypher or Gremlin queries exists. Row 3 has no dedicated suite query: a bounded variable-length pattern is a proposal, not a decision ([8.2](#82-open-questions)). Row 8 has none either, and graph OLTP times no delete.
 
-**Who runs what.** Graph and multi-model engines run Cypher or their native graph language; SQL engines run the suite's SQL reference where one exists. Graph OLTP reports latency and throughput at registered client counts, as in [3.1](#31-table-oltp), and its INS and DEL operations run in the `bounded` class ([3.0](#30-what-every-lane-shares)). Graph OLAP is read-only, reports time to answer and needs no classes. **Answers.** LSQB: the published expected counts. At SF1 they are Q1 221,636,419; Q2 1,085,627; Q3 753,570; Q4 14,836,038; Q5 13,824,510; Q6 1,668,134,320; Q7 26,190,133; Q8 6,907,213; Q9 1,596,153,418, for queries Q1 to Q9 in SQL and Cypher. No published reference results exist for Interactive v2 at any size or for BI at SF1 (the only published BI output is a validation file from Umbra at SF10), so for those the expected answers are produced by us and cross-checked across engines: we run the suite's own cross-validation of its Cypher and PostgreSQL references at SF1 and SF10 before any timed run and publish the agreed file; BI at SF10 is also compared with the published validation file. **Cannot run.** A query that no engine finishes within the cap stays as a censored column (`>cap`) and is not removed.
+**Who runs what.** Graph and multi-model engines run Cypher or their native graph language; SQL engines run the suite's SQL reference where one exists. Graph OLTP reports latency and throughput at registered client counts, as in [3.1](#31-table-oltp), and its INS operations run in the `bounded` class ([3.0](#30-what-every-lane-shares)). Graph OLAP is read-only, reports time to answer and needs no classes. **Answers.** LSQB: the published expected counts. At SF1 they are Q1 221,636,419; Q2 1,085,627; Q3 753,570; Q4 14,836,038; Q5 13,824,510; Q6 1,668,134,320; Q7 26,190,133; Q8 6,907,213; Q9 1,596,153,418, for queries Q1 to Q9 in SQL and Cypher. No published reference results are used for Interactive v1 at any size or for BI at SF1 (the only published BI output is a validation file from Umbra at SF10), so for those the expected answers are produced by us and cross-checked across engines: we cross-check the Cypher and PostgreSQL references at SF1 and SF10 before any timed run and publish the agreed file; BI at SF10 is also compared with the published validation file. **Cannot run.** A query that no engine finishes within the cap stays as a censored column (`>cap`) and is not removed.
 
 ### 3.6 Vector lane
 
@@ -616,7 +626,7 @@ The same eight logical classes recur across the lanes, which is why one N can be
 | get one record by key | primary-key read | D01 | IS1 point read | fetch by id |
 | insert one or a batch | `INSERT`, `COPY` | D02, D03 | INS1 to INS8 | insert batch |
 | update one record by key | `UPDATE` by key | D04, D05 | property update | update a vector |
-| delete by key | `DELETE` | D07 | DEL1 to DEL8 | delete, then search |
+| delete by key | `DELETE` | D07 | none (Interactive v1 has no deletes) | delete, then search |
 | filtered scan, then aggregate | TPC-H Q1, Q6 | D12 | LSQB aggregates | filtered top-k |
 | top-k by score or order | `ORDER BY ... LIMIT` | D08 | top-k friends | vector top-k |
 | range scan by key or time | range, `BETWEEN` | D09 | n/a | n/a |

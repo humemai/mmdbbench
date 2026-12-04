@@ -597,6 +597,8 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (DocSQLite, DocDuckDB, DocPostgres, DocArcade)}
+from document_engine_arangodb import DocArango  # noqa: E402  (its own file: the engine classes that are not table-lane engines live beside it)
+
+ENGINES = {c.name: c for c in (DocSQLite, DocDuckDB, DocPostgres, DocArcade, DocArango)}
 STUBS = {n: _stub(n, k) for n, k in (("mongodb", "served"), ("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"),
-                                     ("couchbase", "served"), ("elasticsearch", "served"))}
+                                     ("couchbase", "served"), ("elasticsearch", "served")) if n not in ENGINES}

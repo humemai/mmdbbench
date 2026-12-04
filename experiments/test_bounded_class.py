@@ -25,7 +25,7 @@ def page_rows():
             tabs.append(cur)
             cur = []
     tabs.append(cur) if cur else None
-    i = DESIGN.index("#### The `strict` setting and the engine default")
+    i = DESIGN.index("#### The `strict` setting of the check cells")
     strict = []
     for ln in DESIGN[i:].splitlines():
         if ln.startswith("|"):
@@ -39,7 +39,7 @@ def test_the_rows_are_the_pages_own_words_in_the_pages_order():
     t1, t2, st = page_rows()
     assert len(t1) == len(t2) == len(st) == len(bc.ROWS) == 19
     for (key, r), a, b, s in zip(bc.ROWS.items(), t1, t2, st):
-        assert r == {"label": a[0], "bounded": a[1], "window": b[1], "fits_1s": b[2], "flag": b[4], "default": s[1], "strict": s[2]}, key
+        assert r == {"label": a[0], "bounded": a[1], "window": b[1], "fits_1s": b[2], "flag": b[4], "strict": s[1]}, key
         assert a[0] == b[0] and a[0].split(" (")[0] == s[0].split(" (")[0], key
 
 

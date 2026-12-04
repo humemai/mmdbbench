@@ -49,7 +49,8 @@ Durability of each engine of the study, in the words of design 6.6 (generated fr
 
 - Indexes: each engine gets the indexes its own vendor documents for the registered predicates, created after the load, and publishes them (`index_plan()` and the load record). A predicate an engine has no index form for is a scan, and the row says `scan`. No index is added or removed after results are seen. This is the rule of the design (3.3) and of #239.
 - The PostgreSQL language of ArcadeDB does not exist yet, so ArcadeDB runs the forms of its own SQL on the document type. A form that fails on the pinned release is a result (section 4), not a defect of the study.
-- Engines of the design's roster that this harness does not run (ArangoDB, CrateDB, Couchbase, Elasticsearch) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. DynamoDB and Cosmos DB are documentation-only (design 6.3).
+- Engines of the design's roster that this harness does not run (ArangoDB, CrateDB, Couchbase) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. DynamoDB and Cosmos DB are documentation-only (design 6.3).
+- Elasticsearch runs from its own class (`document_engine_elasticsearch.py`, a container of the pinned image and the `elasticsearch` client): one native form per cell, `bounded` as `index.translog.durability=async` with `sync_interval=1s`, the check cell as `request`, and every setting in COMPARATORS.md ("Elasticsearch in the document lanes").
 
 ## 4. Forms and outcomes
 

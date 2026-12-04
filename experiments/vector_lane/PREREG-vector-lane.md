@@ -78,3 +78,31 @@ A data, anchor or solo run is invalid and is not read when any of these holds: t
 ## 8. Rows
 
 One row per repetition, in the repository's result-row schema (`docs/results-schema.md`): `backend`, `lane` (`vectors`), `scale` (`small`), `workload`, `rep`, `engine_version` (and the image digest for a container), `mem_cap`, `error`, plus the fields of this lane: dataset, metric, count, dimension, `k`, target, tolerance, breadth kind and value, recall@10, outcome, latency percentiles, throughput, ingest and index seconds, mode (`solo`, `anchor` or `parallel`), slot, pair id and neighbour.
+
+## 9. Durability class and load path (design 3.0 and 6.6)
+
+- The cell of this lane is a search, which commits nothing, so its `durability_class` is `-`. Its initial load is the engine's documented bulk path and takes no class of its own: each engine is opened in the class `bounded` (the default of the next run), with the setting of design 6.6 set explicitly where the engine starts or opens and never left at the engine's default, and the setting is READ BACK from the running engine before anything is timed. A read-back that differs from what the class asks makes the row an error. The row says what ran: `durability_class_engine`, the setting asked in the words of 6.6 (`durability_setting`), the setting read back (`durability_readback`), the loss window and whether it is within 1 s (`loss_window`, `loss_window_fits_1s`), the engine's row of 6.6 (`durability_design_row`) and the flag (`durability_flag`: `stricter` or `class unreachable`).
+- ArcadeDB, native and JVM build: `-Darcadedb.txWalFlush=0` passed when the engine starts (the `jvm_args` of the `arcadedb-jvm` wheel, which the native build turns into `ARCADEDB_NATIVE_ISOLATE_ARGS`), read back with `SELECT settings FROM schema:database` after the database exists. The flag is set at the start, so no `ALTER DATABASE` is involved; a read-back right after an `ALTER` would not be proof (6.6). DuckDB: no relaxed setting exists, so the one cell runs at its only setting and is flagged `stricter`; the row carries the `duckdb_settings()` entries for the write-ahead log, sync and checkpoint. sqlite-vec: WAL and `synchronous=NORMAL`, read back with `PRAGMA journal_mode` and `PRAGMA synchronous`. pgvector: `-c synchronous_commit=off -c fsync=on` on the server's command line, read back with `current_setting`.
+- The `strict` setting of each engine is in the table below and is the setting of the class `strict` (`Config(durability="strict")`): `txWalFlush=1`, `synchronous=FULL`, `synchronous_commit=on`. This cut has no write cell to run in it. The insert and delete cells of the lane (rows 5 and 6 of the table of design 3.6) are not built, so there is no `bounded` write cell and no `strict` check cell (the check cell of this lane is the insert); both come with those cells. Until then the class applies to the load, and a page built from this lane's rows has no "What strict costs" table for it.
+- The count of `fsync` and `fdatasync` calls against commits (design 3.0) is not built for this lane: the load is a bulk path with few commits, so a count per commit says nothing about it. The counts of 6.6 for the same settings come from the durability audit.
+- Milvus has no row in 6.6 and is not in this cut; it gets a row when the registration of its lane freezes (design 8.3, item 20). Qdrant, Chroma, LanceDB and the engines of the roster without an adapter in this cut (ArangoDB, LadybugDB, MongoDB, Redis) are in the table with the words of 6.6, for the day their adapters are written: nothing here is run for them.
+
+Durability of each engine of the vector roster that has a row in design 6.6, in its words. The class is comparable, not identical.
+
+<!-- BEGIN GENERATED: durability rows (experiments/bounded_class.py, from design 6.6) -->
+
+| Engine (design 6.6) | `bounded` setting (timed) | Loss window | Within 1 s | `strict` setting (check cell) | Flag |
+|---|---|---|---|---|---|
+| ArangoDB | `waitForSync=false` (collection), `rocksdb.sync-interval` at its default | 100 ms (`rocksdb.sync-interval`, read back) | yes | `waitForSync=true` | none |
+| ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | OS writeback, no time bound (the settings page lists no flush interval) | no | `txWalFlush=1`, data-only sync at every commit | none |
+| Chroma | none: no relaxed setting exposed | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| DuckDB | none: no relaxed setting | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| LadybugDB | none: no relaxed setting found | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| LanceDB | none: class unreachable, to be confirmed with its maintainers | not verified (no sync at commit was counted; no documented background flush) | not verified | none: one cell only | class unreachable |
+| MongoDB | write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100 | 100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file) | yes | `w=1, j=true` | none |
+| PostgreSQL (all variants) | `synchronous_commit=off`, `fsync=on` | 600 ms (3 x `wal_writer_delay` of 200 ms, read back) | yes | `synchronous_commit=on` | none |
+| Qdrant | none: no relaxed setting found | none: about one sync per upsert | not applicable | none: one cell only | stricter than the class |
+| Redis | `appendonly yes`, `appendfsync everysec` | 1 s (documented: 'you may lose 1 second of data') | yes | AOF `appendfsync always` | none |
+| SQLite (also under sqlite-vec) | WAL, `synchronous=NORMAL` | until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate | no | WAL, `synchronous=FULL` | none |
+
+<!-- END GENERATED: durability rows -->

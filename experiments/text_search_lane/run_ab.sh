@@ -43,6 +43,7 @@ case "$OUT" in
                for c in ${CONFIGS//,/ }; do
                  cli qualify "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c"
                  cli capabilities "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c"
+                 cli durability "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c"
                done
              done
            done ;;

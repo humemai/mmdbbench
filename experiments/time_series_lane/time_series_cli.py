@@ -7,7 +7,9 @@
   prepare      draw the seeded bindings of the 15 query types and compute the expected answers (the oracle)
   print-queries  the SQL text of each query type for the first binding (the text that is published beside the reference answers)
   load         bulk-load one engine once into a store (the state the read cells run on)
-  qualify      untimed: pick each query's form per engine and check its answer; check that the bulk-loaded state equals the manifest; read back the strict class
+  qualify      untimed: pick each query's form per engine and check its answer; check that the bulk-loaded state equals the manifest; at each class (`bounded`, and
+               `strict` for an engine that has a setting that loosens the commit) read back the setting from the running engine and count the `fsync` and `fdatasync` calls against
+               commits in a short pass of single-row inserts under `strace` (writes durability_<engine>.json; `not run` where no tracer runs)
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (table_driver, table_core, table_analyze), over these cells
   run-one      (internal) one run in this process, prints one ROW line
   smoke        every step on a tiny stand-in data root: every cell once per engine, then the cells and outcomes table
@@ -36,6 +38,11 @@ import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 
+EXP = os.path.dirname(HERE)
+if EXP not in sys.path:
+    sys.path.insert(0, EXP)
+import bounded_class as bc  # noqa: E402
+
 
 def setup():
     """Tell the shared harness this lane family before anything reads a cell id: rows say time_series_lane/1, no lane is an OLTP lane (design: n=5 for every cell),
@@ -60,9 +67,11 @@ def read_json(path, gz=False):
 
 
 def make_engine(name, a, durability=None):
-    durability = durability or getattr(a, "durability", "strict")
-    if durability != "strict":
-        raise SystemExit(f"durability class {durability!r} is not registered: the only class is `strict` (design 3.0); pass `strict` or leave the option out")
+    durability = durability or getattr(a, "durability", bc.DEFAULT_CLASS)
+    try:
+        bc.check_class(durability)
+    except ValueError as e:
+        raise SystemExit(str(e))
     return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability)
 
 
@@ -162,6 +171,48 @@ def classify(eng):
     return lambda e: "syntax" if eng.is_syntax_error(e) else "error"
 
 
+CHILD = """
+import json, sys, time
+sys.path[:0] = {paths!r}
+import time_series_engines as te
+e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r})
+e.fresh = True
+e.open(None, {run_dir!r}, True)
+e.cx.execute("CREATE TABLE ck (x INTEGER)")
+t0 = time.time()
+for i in range({n}):
+    e.cx.execute("INSERT INTO ck VALUES (1)")
+t1 = time.time()
+print(json.dumps({{"t0": t0, "t1": t1}}))
+e.close()
+"""
+
+
+def durability_record(a, commits=300):
+    """Per class (design 3.0): the setting read back from the running engine, and the durability calls per commit counted under a tracer in a short untimed pass of
+    single-row autocommit inserts through the engine's own connection. Returns ({class: record}, ok). `ok` is False when a read-back differs or a count fails its
+    rule; a tracer that cannot run is `not run` with its reason, never a pass."""
+    out, ok_all = {}, True
+    key = data.ENGINE_DESIGN_ROW.get(a.backend)
+    for cls in [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(key) else []):
+        run = p(a.work, "run", f"dur-{a.backend}-{cls}")
+        e = make_engine(a.backend, a, cls)
+        e.fresh = True
+        e.open(None, run, True)
+        ok, bad = e.settings_ok()
+        fields = e.durability_fields()
+        e.close()
+        shutil.rmtree(run, ignore_errors=True)
+        counted = bc.count_sync_calls(CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits), commits, run + "-trace", cpus=a.cpus)
+        check = bc.sync_check_for(key, cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
+        out[cls] = {"settings_ok": ok, "differs": bad, "readback": fields["durability_readback"], "row_fields": fields, "sync_count": counted, "sync_check": check}
+        ok_all = ok_all and ok and check["status"] != "failed"
+        for d in ("-traced", "-trace"):
+            shutil.rmtree(run + d, ignore_errors=True)
+        print(a.backend, cls, "settings read back", "ok" if ok else f"DIFFER {bad}", "|", check["status"], check.get("calls_per_commit", ""), check.get("reason", ""))
+    return out, ok_all
+
+
 def cmd_qualify(a):
     params = read_json(p(a.work, "params.json"))
     golden = read_json(p(a.work, "golden.json.gz"), gz=True)
@@ -190,22 +241,15 @@ def cmd_qualify(a):
     load["bulk_path"] = eng.BULK_PATH
     json.dump(load, open(p(a.work, f"load_{a.backend}.json"), "w"), indent=1)
     print(a.backend, "bulk load: equal to the manifest" if load["equal_to_manifest"] else "BULK LOAD DIFFERS FROM THE MANIFEST")
-    dur = {}
-    e = make_engine(a.backend, a, "strict")
-    e.fresh = True
-    e.open(None, p(a.work, "run", f"dur-{a.backend}-strict"), True)
-    ok, bad = e.settings_ok()
-    dur["strict"] = {"readback": e.durability_readback(), "settings_ok": ok, "differs": bad}
-    e.close()
-    dur["fsync_count_check"] = {"status": "not run", "reason": "design 3.0 counts fsync and fdatasync calls against commits with a tracer on the host, in a short untimed pass; this kit has no tracer"}
+    dur, dur_ok = durability_record(a)
     json.dump(dur, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)
-    return 0 if load["equal_to_manifest"] else 1
+    return 0 if load["equal_to_manifest"] and dur_ok else 1
 
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], a, "strict")
+    eng = make_engine(cell["backend"], a, bc.class_of_cell(cell["durability_class"]))     # a read-only cell has no class: its engine is opened in the default
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     params = read_json(p(a.work, "params.json"))
@@ -253,12 +297,15 @@ def cmd_solo(a):
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
-    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs], reps=a.reps)
+    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs if not tc.is_check_cell(c)], reps=a.reps)
+    check = [(c, bool(f.get("form"))) for c, f in cs if tc.is_check_cell(c)]
+    if check:       # the `strict` check cells: solo, n=3, never in the parallel pass (design 3.0)
+        driver.solo_pass(ctx, check, reps=tc.CHECK_REPS)
     return 0
 
 
 def cmd_plan(a):
-    rows = core.read_rows(p(a.work, "rows.jsonl"))
+    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)]       # the check cells are not part of the parallel pass
     sched = core.build_schedule(analyze.solo_stats(rows))
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -270,7 +317,7 @@ def cmd_plan(a):
 
 def cmd_parallel(a):
     sched = read_json(p(a.work, "schedule.json"))
-    cs = [c for c, f in study_cells(a)]
+    cs = [c for c, f in study_cells(a) if not tc.is_check_cell(c)]
     ctx = mkctx(a)
     ctx["claim_cpus"] = f"{a.slot_a},{a.slot_b}"
     rounds = None
@@ -282,7 +329,7 @@ def cmd_parallel(a):
 
 
 def cmd_analyze(a):
-    rows = core.read_rows(p(a.work, "rows.jsonl"))
+    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)]       # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"))
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)

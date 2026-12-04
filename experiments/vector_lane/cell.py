@@ -6,6 +6,7 @@ import random
 import time
 
 from . import covariates, datasets, scoring
+from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
 
@@ -52,7 +53,7 @@ def save_oppoint(path, cell, point):
 def base_row(arm, ds_id, rep, mode, extra):
     spec = datasets.SPECS[ds_id]
     row = {"backend": arm, "lane": "vector", "scale": spec.size if not extra.get("smoke") else "smoke",
-           "workload": WORKLOAD, "rep": rep, "mode": mode, "dataset": ds_id, "metric": spec.engine_metric,
+           "workload": WORKLOAD, "durability_class": "-", "rep": rep, "mode": mode, "dataset": ds_id, "metric": spec.engine_metric,
            "score_metric": spec.score_metric, "dim": spec.dim, "k": scoring.K, "target": scoring.TARGET, "tolerance": spec.tol,
            "slot": os.environ.get("VECLANE_SLOT"), "pair": os.environ.get("VECLANE_PAIR"),
            "neighbour": os.environ.get("VECLANE_NEIGHBOUR"), "role": os.environ.get("VECLANE_ROLE", "data"), "error": None}
@@ -71,7 +72,7 @@ def run_search_pass(engine, queries, k=scoring.K):
 
 
 def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="16g", calibrate=False,
-             oppoints_path=None, smoke_base=None, smoke_query=None, n_base=None, n_queries=None, verify_sha=False, extra=None):
+             oppoints_path=None, smoke_base=None, smoke_query=None, n_base=None, n_queries=None, verify_sha=False, extra=None, durability=bc.DEFAULT_CLASS):
     extra = dict(extra or {})
     if smoke_base or n_base:
         extra["smoke"] = True
@@ -95,7 +96,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
             ds = dataclasses.replace(ds, queries=ds.queries[idx], gt_ids=ds.gt_ids[idx], gt_scores=ds.gt_scores[idx])
         row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
         cfg = Config(spec.dim, spec.engine_metric, len(cpus) if cpus else (os.cpu_count() or 1), mem_gib=mem_gib,
-                     cpuset=",".join(map(str, sorted(cpus))) if cpus else None, workdir=workdir, heap=heap)
+                     cpuset=",".join(map(str, sorted(cpus))) if cpus else None, workdir=workdir, heap=heap, durability=durability)
         engine = eng_cls(cfg)
         engine.open()
         engine.load(ds.base)

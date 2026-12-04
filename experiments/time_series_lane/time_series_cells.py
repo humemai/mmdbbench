@@ -3,9 +3,11 @@
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`table_core.cell_id`). The workload of a query cell is the TSBS
 id (`single-groupby-1-1-1`, ...). The load is one workload (design 3.0, "One load path for the initial load"):
 
-  bulk-load   the engine's documented bulk path, once, with the engine configured `strict` explicitly (the setting is read back onto the row)
+  bulk-load   the engine's documented bulk path, once, with the engine configured in its class explicitly (the setting is read back onto the row)
 
-The load is the one write cell of the lane, so it is registered in the one class, `strict`. Queries have no class (`-`). The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is
+The load is the one write cell of the lane (the ingest), so it is registered in the class `bounded` (design 3.0) and, at the small size, once more in the class
+`strict`: the check cell `bulk-load@strict`, solo, n=3, never in the parallel pass, beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
+Queries have no class (`-`). The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is
 listed in the pull request, not decided silently.
 """
 import os
@@ -15,9 +17,11 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
-for p_ in (HERE, TL):
+for p_ in (HERE, TL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
+
+import bounded_class as bc  # noqa: E402
 
 import time_series_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
@@ -72,12 +76,28 @@ def scale_name(profile):
     return f"devops_{profile}"
 
 
+CHECK_REPS = 3             # the `strict` check cell runs solo, n=3
+CHECK_SCALES = tuple(scale_name(p) for p in ("small", "smoke", "micro"))      # the small size and the two test profiles; a large profile has no check cell
+
+
+def check_cell_applies(backend, scale):
+    """The `strict` check cell: at the small size, for an engine that has a setting that loosens the commit (a `stricter` engine has only the one cell)."""
+    return scale in CHECK_SCALES and bc.has_check_cell(data.ENGINE_DESIGN_ROW.get(backend))
+
+
+def is_check_cell(cell):
+    """A cell or a row of the `strict` class: solo only, never in the parallel pass."""
+    return cell.get("durability_class") == bc.STRICT
+
+
 def cell_list(backends, scale):
     out = []
     for b in backends:
         for w in QUERIES:
             out.append({"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": w, "durability_class": "-"})
-        out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": "strict"})
+        out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.BOUNDED})
+        if check_cell_applies(b, scale):
+            out.append({"backend": b, "lane": LANE_INGEST, "scale": scale, "workload": BULK, "durability_class": bc.STRICT})
     return out
 
 
@@ -162,13 +182,16 @@ def run_ingest(eng, cell, params, run_dir, files, profile, row, emit):
                 "index_build_s": info.get("index_build_s"), "ingest_s": dt, "points_per_s": n / dt if dt > 0 else None, "answer_ok": bool(ok),
                 "answer_note": "" if ok else f"table counts {got} differ from the manifest's {want}", "metrics": {"ingest_s": dt}, "median_ms": dt * 1000,
                 "durability_readback": eng.durability_readback(), "durability_flag": eng.class_flag()})
-    row["durability_note"] = "the bulk path commits once at its end: the engine was configured `strict` explicitly, the setting it ran in is read back in `durability_readback`"
+    row["durability_note"] = (f"the bulk path commits once at its end: the engine was configured `{eng.durability}` explicitly, the setting it ran in is read back in "
+                              "`durability_readback`")
     return row
 
 
 def execute(cell, eng, store, run_dir, forms, params, golden, files, profile, claim_cpus, emit):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
     wl = cell["workload"]
+    if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
+        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
     eng.fresh = is_write(cell)
     eng.fields = params["cpu_fields"]
 
@@ -225,7 +248,7 @@ def qualify_load(make_engine, files, profile, tables, work_dir):
     """The state of the bulk load is the manifest's (design 3.0, "One load path"): load into a fresh database by the documented bulk path, then compare per
     table the count and the order-independent row hash with the manifest's. Untimed; returns {"digests", "equal_to_manifest"}."""
     prep = data.prepare_batches(files, data.PROFILES[profile]["batch_points"])
-    eng = make_engine("strict")
+    eng = make_engine(bc.DEFAULT_CLASS)
     eng.fresh = True
     d = os.path.join(work_dir, "load-check")
     eng.open(None, d, True)

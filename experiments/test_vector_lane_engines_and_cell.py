@@ -43,7 +43,8 @@ def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
     args = engines.PgVector(engines.Config(8, "l2", 6, mem_gib=24, cpuset="0-5", run_id="t")).docker_args()
     assert args[args.index("--cpuset-cpus") + 1] == "0-5" and args[args.index("--memory") + 1] == "24g"
     assert "shared_buffers=6GB" in args and "maintenance_work_mem=12GB" in args and "effective_cache_size=18GB" in args
-    assert args.count("-c") == 6 and engines.PG_IMAGE in args
+    assert args.count("-c") == 6 + 2 and engines.PG_IMAGE in args      # six resource settings, and the two settings of the class (`synchronous_commit`, `fsync`), set explicitly (#354)
+    assert "synchronous_commit=off" in args and "fsync=on" in args
 
 
 @pytest.mark.parametrize("gib", [6, 24, 48])
@@ -207,3 +208,123 @@ def test_an_exact_scan_arm_times_a_fixed_subset_of_200_queries_with_a_warm_pass_
     assert r["outcome"] == "reached" and r["n_queries"] == 200 and r["recall10"] == 1.0 and r["operating_breadth"] is None
     assert r["query_subset"] == {"of": 1000, "count": 200, "warm": 20, "seed": 20261203}
     assert len(calls) == 20 + 200 and calls[20:] == [q[i].tobytes() for i in idx] and calls[:20] == calls[20:40]
+
+
+# ---------------------------------------------------------------- the class `bounded` and the `strict` setting (design 3.0 and 6.6, #354)
+
+import bounded_class as bc  # noqa: E402
+
+
+def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
+    assert engines.Config(8, "l2", 1).durability == "bounded" and engines.Config(8, "l2", 1, durability="strict").durability == "strict"
+    for bad in ("loose", "none", ""):
+        with pytest.raises(ValueError, match="bounded"):
+            engines.Config(8, "l2", 1, durability=bad)
+    assert engines.SqliteVec(engines.Config(8, "l2", 1)).durability == "bounded"
+
+
+def test_every_scheduled_arm_names_its_row_in_design_6_6():
+    assert {a: engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} == {"arcadedb_native": "arcadedb", "arcadedb_jvm": "arcadedb", "duckdb_vss": "duckdb",
+                                                                           "sqlite_vec": "sqlite", "pgvector": "postgresql"}
+    assert all(engines.ENGINES[a].DESIGN_ROW in bc.ROWS for a in engines.SCHEDULED) and engines.Tiervec.DESIGN_ROW is None
+    assert bc.flag_of(engines.DuckVSS.DESIGN_ROW) == "stricter" and all(bc.flag_of(engines.ENGINES[a].DESIGN_ROW) is None for a in engines.SCHEDULED if a != "duckdb_vss")
+
+
+def _fake_sqlite_vec(monkeypatch):
+    import importlib.metadata
+    import sys
+    import types
+    monkeypatch.setitem(sys.modules, "sqlite_vec", types.SimpleNamespace(load=lambda cx: None))
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "0.test")
+
+
+@pytest.mark.parametrize("cls,sync", (("bounded", "NORMAL"), ("strict", "FULL")))
+def test_sqlite_vec_sets_the_class_explicitly_and_reads_it_back(tmp_path, monkeypatch, cls, sync):
+    _fake_sqlite_vec(monkeypatch)
+    e = engines.SqliteVec(engines.Config(8, "l2", 1, workdir=str(tmp_path), durability=cls))
+    try:
+        e.open()
+    except AttributeError:
+        pytest.skip("this Python's sqlite3 has no load-extension support")
+    try:
+        assert e.durability_readback() == {"journal_mode": "WAL", "synchronous": sync}
+        f = e.row_fields()
+        assert f["durability_class_engine"] == cls and f["durability_readback"]["synchronous"] == sync and f["durability_setting"] == f"WAL, `synchronous={sync}`"
+        assert (f["loss_window"], f["loss_window_fits_1s"]) == bc.window_of("sqlite", cls) and f["durability_flag"] is None
+        e.cx.execute("PRAGMA synchronous=FULL" if cls == "bounded" else "PRAGMA synchronous=NORMAL")      # a setting that changed after the open is caught
+        with pytest.raises(RuntimeError, match="not the class"):
+            e.verify_durability()
+    finally:
+        e.close()
+
+
+@pytest.mark.parametrize("cls,flag", (("bounded", "off"), ("strict", "on")))
+def test_pgvector_starts_the_server_with_the_class_set_explicitly_and_checks_the_read_back(cls, flag):
+    e = engines.PgVector(engines.Config(8, "l2", 4, durability=cls))
+    argv = e.docker_args()
+    i = argv.index(f"synchronous_commit={flag}")
+    assert argv[i - 1] == "-c" and "fsync=on" in argv and ("synchronous_commit=on" in argv) == (cls == "strict")
+
+    class Cur:
+        def __init__(self, row):
+            self.row = row
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql):
+            assert "current_setting('synchronous_commit')" in sql and "wal_writer_delay" in sql
+
+        def fetchone(self):
+            return self.row
+
+    e.cx = type("Cx", (), {"cursor": lambda self: Cur((flag, "on", "200ms"))})()
+    assert e.verify_durability() == {"synchronous_commit": flag, "fsync": "on", "wal_writer_delay": "200ms"}
+    other = "on" if flag == "off" else "off"
+    e.cx = type("Cx", (), {"cursor": lambda self: Cur((other, "on", "200ms"))})()       # the server answers another setting: no row is timed
+    with pytest.raises(RuntimeError, match="not the class"):
+        e.verify_durability()
+
+
+@pytest.mark.parametrize("cls,flush", (("bounded", 0), ("strict", 1)))
+def test_arcadedb_passes_txwalflush_at_process_start_and_reads_it_back(tmp_path, monkeypatch, cls, flush):
+    import sys
+    import types
+    import _arcadedb_import
+    import bench_common
+    seen = {}
+
+    class FakeDb:
+        def close(self):
+            pass
+
+    def create_database(path, jvm_kwargs=None):
+        seen["kwargs"] = jvm_kwargs
+        return FakeDb()
+
+    monkeypatch.setattr(_arcadedb_import, "load", lambda: types.SimpleNamespace(create_database=create_database))
+    monkeypatch.setattr(_arcadedb_import, "backend", lambda: "jvm")
+    monkeypatch.setattr(_arcadedb_import, "dist_version", lambda: "0.test")
+    monkeypatch.setattr(bench_common, "engine_database_settings", lambda db: {"arcadedb.txWalFlush": str(seen["answer"])})
+    e = engines.ArcadeJvm(engines.Config(8, "l2", 1, workdir=str(tmp_path), durability=cls))
+    seen["answer"] = flush
+    e.open()
+    assert seen["kwargs"]["jvm_args"] == f"-Darcadedb.txWalFlush={flush}" and e.durability_readback()["txWalFlush"] == flush
+    f = e.durability_fields()
+    assert f["durability_setting"] == ("`txWalFlush=1`, data-only sync at every commit" if cls == "strict" else f["durability_setting"]) and f["durability_flag"] is None
+    assert (f["loss_window"], f["loss_window_fits_1s"]) == bc.window_of("arcadedb", cls)
+    seen["answer"] = 1 - flush          # the engine answers the other setting (for example a JVM that was already running): the cell is an error, nothing is timed
+    e2 = engines.ArcadeJvm(engines.Config(8, "l2", 1, workdir=str(tmp_path / "b"), durability=cls))
+    with pytest.raises(RuntimeError, match="not the class"):
+        e2.open()
+
+
+def test_a_cell_row_says_the_class_the_engine_ran_in(toy):
+    r = run(toy, calibrate=True)
+    assert r["durability_class"] == "-"                                # the cell is a search: it commits nothing
+    assert r["durability_class_engine"] == "bounded" and r["durability_setting"] == "no row in design 6.6" and r["loss_window"] == "not verified"
+    assert r["durability_flag"] is None and "error" in r["durability_readback"]        # a test engine has no read-back: the row says so, it does not invent one
+    assert run(toy, durability="strict", calibrate=True)["durability_class_engine"] == "strict"

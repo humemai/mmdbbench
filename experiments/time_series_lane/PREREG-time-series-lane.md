@@ -25,8 +25,8 @@ Same tuning rules for every engine, fixed here:
 
 | Engine | Stores the data as | Class | Settings |
 |---|---|---|---|
-| SQLite (the stock `sqlite3` of the Python build) | one table per measurement, tags as text, `time` as epoch seconds, readings as integer or real | in-process | WAL; `synchronous=FULL`, set explicitly (strict) |
-| DuckDB 2.0.1 | the same tables | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit, not configurable (strict by construction, flagged `stricter`) |
+| SQLite (the stock `sqlite3` of the Python build) | one table per measurement, tags as text, `time` as epoch seconds, readings as integer or real | in-process | WAL; `synchronous=NORMAL` at `bounded` and `synchronous=FULL` at the `strict` check cell, set explicitly and read back |
+| DuckDB 2.0.1 | the same tables | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit, not configurable (no setting that loosens the commit, flagged `stricter`) |
 
 - The memory budget and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). A read-back that differs makes the cell `not run`.
 - The layout is denormalised: the tag columns are inline in each table, where TSBS's PostgreSQL loader keeps them in a `tags` table joined by `tags_id`. None of the 15 queries reads a tag other than `hostname`.
@@ -37,10 +37,31 @@ Same tuning rules for every engine, fixed here:
 
 ### Durability class and load path (design 3.0)
 
-- Every cell that writes runs in one class, `bounded` (no sync at commit, a background flush, the engine's loss window disclosed), configured explicitly for each engine from the `bounded` table of design 6.6 and never left at the engine's default; the ingest also runs once at `strict` in the check cell. Durability class: the next run's class is `bounded`, with a small `strict` check cell per write lane (design 3.0 and 6.6, #353). The engine rows of this file still name the `strict` settings of the earlier registration until the kit follows (#354); where they differ, the design wins and this file is edited first. The real setting is read back from the running engine onto the row (`durability_readback`), not the one asked for. An engine that is stricter than the class by construction is flagged `stricter` (`durability_flag`) and needs no change, and an engine that cannot reach the class is `class unreachable`, shown and not left out. The engine's own default is not timed.
-- The load runs by one path. `bulk-load` is the engine's documented bulk path, run once, labelled with the path it used (`ingest_path`), with the engine configured `strict` and the setting read back onto the row. The transactional write path is not a second load here: the lane has no insert query of TSBS to time. Index build time is counted in the load: the indexes are built after the data is in, inside the clock (`index_build_s` is its share).
+- Every cell that writes runs in one class, `bounded` (no sync at commit, a background flush, the engine's loss window disclosed), configured explicitly for each engine from the `bounded` table of design 6.6 and never left at the engine's default; the ingest also runs once at `strict` in the check cell, `bulk-load@strict`: at the small size only, solo with n=3, never in the parallel pass, beside its `bounded` twin. An engine flagged `stricter` has only its one `bounded` cell. The settings of each engine are in the table below, generated from 6.6. The real setting is read back from the running engine onto the row (`durability_readback`), not the one asked for. An engine that is stricter than the class by construction is flagged `stricter` (`durability_flag`) and needs no change, and an engine that cannot reach the class is `class unreachable`, shown and not left out. The engine's own default is not timed.
+- The load runs by one path. `bulk-load` is the engine's documented bulk path, run once, labelled with the path it used (`ingest_path`), with the engine configured `bounded` and the setting read back onto the row. The transactional write path is not a second load here: the lane has no insert query of TSBS to time. Index build time is counted in the load: the indexes are built after the data is in, inside the clock (`index_build_s` is its share).
 - Before any timing, `qualify` loads the data by the bulk path into a fresh database and checks that the state is the manifest's: the row count and the row hash of every table. The read cells run on the bulk state and their rows say `load_path: bulk`.
-- The count of `fsync` and `fdatasync` calls against commits (design 3.0, the proof that `strict` is strict) needs a tracer on the host. This kit does not have it: `qualify` writes `fsync_count_check: not run` and the step is done on the host before any figure is published.
+- The check of the class (design 3.0) is a count of `fsync` and `fdatasync` calls against commits in a short untimed pass of single-row autocommit inserts through the engine's own connection, under `strace`: at `bounded` the calls per commit must be well under one, at `strict` at least one. `qualify` runs it for the engines that run in-process here (SQLite and DuckDB) and writes `durability_<engine>.json` with the setting read back at each class and the count; where no tracer runs the file says `not run` and why, and nothing is shown as checked. An engine flagged `stricter` (DuckDB) is held to the strict rule, because it has no other setting. The load itself commits once at its end, so the count is taken on the single-row pass and not on the load. The roster's engines that run in a server are stubs and have no count in this kit.
+
+Durability of each engine of the roster, in the words of design 6.6. This lane's roster has no Elasticsearch. A cell that says `not verified` in 6.6 says so here and on the page. The ingest is one cell (`bulk-load`), so each engine has one `bounded` cell and, unless it is flagged `stricter`, one `strict` check cell.
+
+<!-- BEGIN GENERATED: durability rows (experiments/bounded_class.py, from design 6.6) -->
+
+| Engine (design 6.6) | `bounded` setting (timed) | Loss window | Within 1 s | `strict` setting (check cell) | Flag |
+|---|---|---|---|---|---|
+| ArangoDB | `waitForSync=false` (collection), `rocksdb.sync-interval` at its default | 100 ms (`rocksdb.sync-interval`, read back) | yes | `waitForSync=true` | none |
+| ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | OS writeback, no time bound (the settings page lists no flush interval) | no | `txWalFlush=1`, data-only sync at every commit | none |
+| CrateDB | `translog.durability='ASYNC'`, `translog.sync_interval='1s'` | 1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s | yes | translog `REQUEST` | none |
+| DuckDB | none: no relaxed setting | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| MongoDB | write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100 | 100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file) | yes | `w=1, j=true` | none |
+| PostgreSQL (all variants) | `synchronous_commit=off`, `fsync=on` | 600 ms (3 x `wal_writer_delay` of 200 ms, read back) | yes | `synchronous_commit=on` | none |
+| QuestDB | `cairo.commit.mode=nosync` (the vendor default; `async` is not counted) | OS writeback, no time bound (documented: the operating system writes the data to the disk later) | no | `cairo.commit.mode=sync` | none |
+| Redis | `appendonly yes`, `appendfsync everysec` | 1 s (documented: 'you may lose 1 second of data') | yes | AOF `appendfsync always` | none |
+| SQLite (also under sqlite-vec) | WAL, `synchronous=NORMAL` | until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate | no | WAL, `synchronous=FULL` | none |
+| SurrealDB embedded | `SURREAL_SYNC_DATA` unset (SurrealKV, SDK 2.0.0, core 2.3.10) | not verified (no interval is documented for this version) | not verified | `SURREAL_SYNC_DATA=true` | none |
+| SurrealDB served | RocksDB path option `sync=1s` (a duration; `never` is the counted variant) | 1 s (documented: periodic background flush at the given interval); the duration form is not counted in the audit | yes | `sync=every` | none |
+| TimescaleDB | `synchronous_commit=off`, as PostgreSQL | 600 ms (3 x `wal_writer_delay` of 200 ms, read back) | yes | `synchronous_commit=on` | none |
+
+<!-- END GENERATED: durability rows -->
 
 ## 4. Forms and outcomes
 
@@ -116,7 +137,7 @@ No figure here is a row of a run until its own registration says so. Nothing abo
 1. n per side is 5 for every cell (the design page says n=5 for every cell; the document lanes' 20 for their OLTP cells does not apply, because a load is one long run).
 2. Bindings: 5 per query type (1 for `lastpoint`), as the document lanes' 5 per read cell; windows start on a multiple of the log interval; the readings of a query are a seeded choice of the 10 cpu readings.
 3. The cap of a load is 3600 s for every engine; the cap of a query execution is the shared 300 s.
-4. The bulk path of each engine is its documented one (SQLite: `executemany` in one transaction, because its Python client has no loader; DuckDB: `COPY` from a CSV file), and the file is read in batches of 10,000 points, TSBS's loader default. The engine is configured `strict` before the load, so the commit at the end of the load is a synced one.
+4. The bulk path of each engine is its documented one (SQLite: `executemany` in one transaction, because its Python client has no loader; DuckDB: `COPY` from a CSV file), and the file is read in batches of 10,000 points, TSBS's loader default. The engine is configured in its class before the load (`bounded`, and `strict` in the check cell).
 5. The layout is denormalised, one table per measurement; indexes as in section 3.
 6. The reference is the agreement of SQLite and DuckDB with the oracle, until a PostgreSQL adapter exists.
 7. The tolerance for averages is a relative 1e-8, read from the design's "eight significant digits".

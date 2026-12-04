@@ -5,10 +5,11 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
 `T02.vendor`, `bulk-load.aligned`. Lanes:
 
   text_search_query   T01 to T08, read only, no class (`-`); the figure is the latency of the class, the relevance classes also carry nDCG@10 and recall@100
-  text_search_load    `bulk-load` (the engine's documented bulk path, named on the row; the path takes no class, the engine is configured strict and read back): the
+  text_search_load    `bulk-load` (the engine's documented bulk path, named on the row; the path takes no class, the engine is configured `bounded` and read back): the
                initial load with the index build counted in (design 3.0, "One load path for the initial load")
   text_search_write   `insert-batch` (documents added in batches, the index current afterwards) and `T09` (one document inserted, then the time until it is searchable),
-               each in the one class `strict` (design 3.0)
+               each in the class `bounded` (design 3.0). `T09`, the smallest write operation, also runs once more at the small size in the class `strict`: the check
+               cell `T09.aligned@strict`, solo, n=3, never in the parallel pass, beside its `@bounded` twin. An engine flagged `stricter` has only the one cell.
 
 The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is listed in PREREG-text-search-lane.md.
 """
@@ -27,11 +28,18 @@ import text_search_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
 
+EXP = os.path.dirname(HERE)
+if EXP not in sys.path:
+    sys.path.insert(0, EXP)
+import bounded_class as bc  # noqa: E402
+
 HARNESS = "text_search_lane/1"
 LANE_QUERY, LANE_LOAD, LANE_WRITE = "text_search_query", "text_search_load", "text_search_write"
 INGEST_CAP_S = 3600        # one load; the cap of one query execution is the shared 300 s. Equal for every engine; a decision to confirm (PREREG section 12)
 LOAD_BULK, INSERT_BATCH, T09 = "bulk-load", "insert-batch", "T09"
-STRICT = "strict"          # the one registered durability class (design 3.0)
+BOUNDED, STRICT = bc.BOUNDED, bc.STRICT      # the class of every timed write, and the check cell's class (design 3.0)
+CHECK_CELL = T09           # the smallest write operation of the lane
+CHECK_REPS = 3             # the check cell runs solo, n=3
 CAPABILITIES = ["bm25_params", "analyzer_choice", "fusion"]
 
 # id, lane, kind, name, logical definition (design 3.7), how the answer is compared, evidence, question (None when the page is complete)
@@ -77,6 +85,20 @@ def split_workload(name):
     return cls, cfg
 
 
+def design_row(backend):
+    return data.ENGINE_DESIGN_ROW.get(backend)
+
+
+def check_cell_applies(backend, scale):
+    """The `strict` check cell: at the small size of the check dataset, for an engine that has a setting that loosens the commit (`stricter` has only one cell)."""
+    return scale == data.CHECK_SCALE and bc.has_check_cell(design_row(backend))
+
+
+def is_check_cell(cell):
+    """A cell or a row of the `strict` class: solo only, never in the parallel pass."""
+    return cell.get("durability_class") == STRICT
+
+
 def cell_list(backends, scale, configs=data.CONFIGS):
     out = []
     classes = data.DATASETS[data.BY_SCALE[scale]]["classes"]
@@ -86,7 +108,9 @@ def cell_list(backends, scale, configs=data.CONFIGS):
                 out.append({"backend": b, "lane": LANE_QUERY, "scale": scale, "workload": workload_name(c, cfg), "durability_class": "-"})
             out.append({"backend": b, "lane": LANE_LOAD, "scale": scale, "workload": workload_name(LOAD_BULK, cfg), "durability_class": "-"})
             for w in (INSERT_BATCH, T09):
-                out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": workload_name(w, cfg), "durability_class": STRICT})
+                out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": workload_name(w, cfg), "durability_class": BOUNDED})
+            if cfg == data.CONFIGS[0] and check_cell_applies(b, scale):
+                out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": workload_name(CHECK_CELL, cfg), "durability_class": STRICT})
     return out
 
 
@@ -237,7 +261,7 @@ def run_load(eng, cell, ds, run_dir, row, emit):
     row.update({"docs": len(prep), "ingest_path": info["path"], "load_s": info["load_s"], "index_build_s": info["index_build_s"], "build_s": dt,
                 "docs_per_s": len(prep) / dt if dt > 0 else None, "answer_ok": bool(ok), "answer_note": "" if ok else f"count and digest {dig} differ from the oracle's {want}",
                 "metrics": {"build_s": dt}, "median_ms": dt * 1000, "load_durability": info["load_durability"], "durability_readback": eng.durability_readback()})
-    row["durability_note"] = "the bulk path takes no durability class: the engine was configured strict, the setting read back in `load_durability`"
+    row["durability_note"] = f"the bulk path takes no durability class: the engine was configured `{eng.durability}`, the setting read back in `load_durability`"
     return row
 
 
@@ -293,6 +317,8 @@ def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=Non
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row). `ds` is the dataset's entry of params.json
     plus the paths `dir`, `corpus` and the vector files."""
     cls, config = split_workload(cell["workload"])
+    if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
+        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
     eng.fresh = is_load(cell)
 
     def body(row, on_cap):

@@ -50,11 +50,11 @@ Same tuning rules for every engine, fixed here. The design's two configurations 
 | SQLite (the stock `sqlite3` of the Python build) | `fts5(id UNINDEXED, share UNINDEXED, contents, tokenize='unicode61 remove_diacritics 0')` | `fts5(id UNINDEXED, share UNINDEXED, title, text, tokenize='porter unicode61')`; FTS5 has no stop word list | `bm25()` with k1 1.2 and b 0.75 fixed in the source, not settable | in-process |
 | DuckDB 2.0.1 `fts` (when the package and the extension are available) | `create_fts_index` with `stemmer='none'`, `stopwords='none'`, `ignore='[^\p{L}\p{N}]+'`, `strip_accents=0`, `lower=1` | the defaults of `create_fts_index` on `title` and `text` (Porter, English stop words, ASCII letters only) | `match_bm25(..., k := 1.2, b := 0.75)` per query (aligned), its defaults (vendor idiom) | in-process |
 
-- The memory budget, the pinned cpus, the durability classes and the read-back of every setting are those of the table lanes (`PREREG.md` section 3) and of design 6.6. A read-back that differs makes the cell `not run`. DuckDB flushes at commit and has no setting to turn that off, so it is flagged `stricter` in the one class, `bounded` (design 3.0, 6.6). Durability class: the next run's class is `bounded`, with a small `strict` check cell per write lane (design 3.0 and 6.6, #353). The engine rows of this file still name the `strict` settings of the earlier registration until the kit follows (#354); where they differ, the design wins and this file is edited first.
+- The memory budget, the pinned cpus, the durability classes and the read-back of every setting are those of the table lanes (`PREREG.md` section 3) and of design 6.6. A read-back that differs makes the cell `not run`. DuckDB flushes at commit and has no setting to turn that off, so it is flagged `stricter` in the one class, `bounded` (design 3.0, 6.6). Durability class: the class of every timed write is `bounded`, with a small `strict` check cell per write lane (design 3.0 and 6.6). The settings of each engine are in section 10, generated from 6.6.
 - Indexes: each engine gets the index its own vendor documents for text search, created at the load, and publishes it (`index_plan()` and the load record). No index is added or removed after results are seen (design 3.0, #239).
 - A query is a binding, a list of terms and an operator built by one program, and each engine writes its own statement from it (design 3.7). The exact statement text lives in the adapter (`text_search_engines.py`) and is printed by the row's form and the engine's `ANALYZER` record; a statement text per cell is not stored in the row yet (PLACEHOLDER).
 - Engines of the design's roster (6.1) that this harness does not run (Elasticsearch, ArcadeDB, ArangoDB, MongoDB Search and `$text`, Neo4j, CrateDB, SurrealDB, PostgreSQL) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. PostgreSQL core is shown `partial` and MongoDB `$text` `not BM25` when they join, as the design says (3.7). Their cells are never filled in from documentation by this harness. An engine whose package or extension is missing in the environment gets the same rows with that reason.
-- The check that strict means one sync per commit (a count of `fsync` and `fdatasync` calls against commits in a short untimed pass, design 3.0) is not built in this harness yet. Until it is, a strict class is shown as read back from the engine and not as verified. PLACEHOLDER.
+- The check of the class (design 3.0) is a count of `fsync` and `fdatasync` calls against commits in a short untimed pass of single-document inserts under `strace`: at `bounded` the calls per commit must be well under one, at `strict` at least one. It is the `durability` command, run in the `qualify` phase for the engines that run in-process here (SQLite and DuckDB), and writes `durability_<engine>.json` with the setting read back at each class and the count; where no tracer runs here the file says `not run` and why. An engine flagged `stricter` (DuckDB) is held to the strict rule, because it has no other setting. The roster's engines that run in a server are stubs and have no count in this kit.
 
 ## 4. Forms and outcomes
 
@@ -69,7 +69,7 @@ Every (engine, class) pair ends in one outcome of the design: `answered`, `rewri
 
 ## 5. Cells
 
-Cell ids are `backend/lane/scale/workload@durability`. The scale is the dataset (`beir_nq_small`, `beir_hotpotqa_large`, `cohere_text`) and the workload is the class and the configuration, `T02.aligned`, `T02.vendor`, `bulk-load.aligned`. Queries and the bulk load have no durability class (`-`); the write cells run at `strict`, the one registered class.
+Cell ids are `backend/lane/scale/workload@durability`. The scale is the dataset (`beir_nq_small`, `beir_hotpotqa_large`, `cohere_text`) and the workload is the class and the configuration, `T02.aligned`, `T02.vendor`, `bulk-load.aligned`. Queries and the bulk load have no durability class (`-`); the write cells run at `bounded`. The check cell `T09.aligned@strict` runs the same operation at `strict`, at `beir_nq_small` only, solo with n=3 and never in the parallel pass, beside its `@bounded` twin. An engine flagged `stricter` has only its `@bounded` cell and no `@strict` one.
 
 | cell | lane | datasets | what is timed | answer check |
 |---|---|---|---|---|
@@ -97,7 +97,7 @@ A run is one fresh process pinned by `taskset` to its cpus, as in the table lane
 - A timed execution is one engine call from the binding to the ids as Python values. Checks run after the clock has stopped. The cap of one execution is 300 s through the watchdog of the shared envelope; a cold execution above 60 s leaves one timed execution (`COLD_REDUCE_S`).
 - Load cells: the passages are read and prepared before the clock, and for a bulk path that reads a file, that file is written before the clock. The clock covers the inserts or the bulk path and the index build. The cap of one load is PLACEHOLDER 3,600 s, equal for every engine. The decision metric is `build_s`.
 - Write cells: the first 10 percent of the operations are untimed, then the timed ones, one clock pair per operation. The decision metrics are `median_ms` and, for the batches, `ops_per_s` (passages per second). After the clock the count and every marker are checked.
-- Covariates, the host-state record, foreign CPU and the `foreign_top` names are those of the table lanes. The row also carries the configuration, the analyzer text, the BM25 setting, the ingest path, the form, the class flag (`stricter`) where it applies and the settings read back.
+- Covariates, the host-state record, foreign CPU and the `foreign_top` names are those of the table lanes. The row also carries the configuration, the analyzer text, the BM25 setting, the ingest path, the form, the class flag (`stricter`) where it applies and the settings read back. A row carries its durability class, the setting asked in the words of design 6.6, the setting read back from the running engine, the loss window and whether it is within 1 s (`durability_setting`, `durability_readback`, `loss_window`, `loss_window_fits_1s`).
 - Index size: the load record carries `store_bytes`; it is not a decision metric.
 
 ## 7. Solo pass
@@ -133,8 +133,26 @@ Applied before any timing (at `qualify` and at `load`) and again from every time
 
 ## 10. Durability class and load path (design 3.0)
 
-- Every cell that writes runs in one class, `bounded`: no sync at commit, a background flush, the engine's loss window disclosed; one small write cell also runs at `strict` (the check cell). It is configured explicitly for each engine from the `bounded` table of design 6.6 and the real setting is read back from the running engine onto the row, not the one asked for. Read-only query cells commit nothing and have no class. The write cells here are the incremental inserts and T09.
-- Every engine loads its data by one path, the engine's documented bulk-load path, timed on its own and named on the row (SQLite: `executemany` in one transaction; DuckDB: `COPY` from a CSV file). The path takes no class; the row says so, the engine is configured strict and the setting read back is on the row. The transactional write path is measured by the insert cells (`insert-batch`, T09), not by a second load. Index build time is counted in the load: SQLite's step is the FTS5 `optimize` command after the inserts, DuckDB's is `create_fts_index` after the load.
+- Every cell that writes runs in one class, `bounded`: no sync at commit, a background flush, the engine's loss window disclosed; `T09`, the smallest write operation, also runs at `strict` (the check cell). It is configured explicitly for each engine from the `bounded` table of design 6.6 and the real setting is read back from the running engine onto the row, not the one asked for. Read-only query cells commit nothing and have no class. The write cells here are the incremental inserts and T09.
+- Every engine loads its data by one path, the engine's documented bulk-load path, timed on its own and named on the row (SQLite: `executemany` in one transaction; DuckDB: `COPY` from a CSV file). The path takes no class; the row says so, the engine is configured `bounded` and the setting read back is on the row. The transactional write path is measured by the insert cells (`insert-batch`, T09), not by a second load. Index build time is counted in the load: SQLite's step is the FTS5 `optimize` command after the inserts, DuckDB's is `create_fts_index` after the load.
+
+Durability of each engine of the roster, in the words of design 6.6. MongoDB Search and `$text` are one server and one row. SurrealDB has two rows in 6.6, embedded and served, and its stub does not say which it will be, so its rows say `no row in design 6.6` until its adapter is written. A cell that says `not verified` in 6.6 says so here and on the page.
+
+<!-- BEGIN GENERATED: durability rows (experiments/bounded_class.py, from design 6.6) -->
+
+| Engine (design 6.6) | `bounded` setting (timed) | Loss window | Within 1 s | `strict` setting (check cell) | Flag |
+|---|---|---|---|---|---|
+| ArangoDB | `waitForSync=false` (collection), `rocksdb.sync-interval` at its default | 100 ms (`rocksdb.sync-interval`, read back) | yes | `waitForSync=true` | none |
+| ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | OS writeback, no time bound (the settings page lists no flush interval) | no | `txWalFlush=1`, data-only sync at every commit | none |
+| CrateDB | `translog.durability='ASYNC'`, `translog.sync_interval='1s'` | 1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s | yes | translog `REQUEST` | none |
+| DuckDB | none: no relaxed setting | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| Elasticsearch | `index.translog.durability=async`, `index.translog.sync_interval=1s` | 1 s (configured; the default is 5 s, the minimum 100 ms); the audit counted the 5 s interval, not 1 s | yes | `index.translog.durability=request` | none |
+| MongoDB | write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100 | 100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file) | yes | `w=1, j=true` | none |
+| Neo4j | none: no relaxed setting found | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| PostgreSQL (all variants) | `synchronous_commit=off`, `fsync=on` | 600 ms (3 x `wal_writer_delay` of 200 ms, read back) | yes | `synchronous_commit=on` | none |
+| SQLite (also under sqlite-vec) | WAL, `synchronous=NORMAL` | until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate | no | WAL, `synchronous=FULL` | none |
+
+<!-- END GENERATED: durability rows -->
 
 - Before any timing the state that the load produces is checked: count and an order-independent digest of (id, share, flat text) must equal the digest that `prepare` computed from the corpus (the `load` command does it), so a read cell does not depend on the load.
 
@@ -169,7 +187,7 @@ Placeholders (parameters of the code that the design leaves open; the registrati
 | client counts and throughput with N clients | not built; one client | section 6 |
 | anchor run at k1 0.9 and b 0.4 with the aligned analyzer | not built (design 3.7, "a check, not a third configuration") | none |
 | the `pytrec_eval` and `trec_eval` cross-check | not built; run files are written | section 9 |
-| the fsync count that backs the strict class | not built | section 3 |
+| the fsync count for the engines that run in a server | not built: only the in-process engines are counted | section 3 |
 | the statement text of every cell in its row | not stored | section 3 |
 
 Unverified (this kit could not check them; none is a claim):

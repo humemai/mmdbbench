@@ -1,6 +1,7 @@
 """Engines of the time-series lane. Two run here, as the reference adapters of the design (3.8: the reference answer is the agreed output of two independent
 implementations, and the two that run in-process with a Python client in this repository are SQLite and DuckDB), on plain tables. They reuse the table
-lanes' engine classes (open of a store or a copy of it, settings read-back, the `strict` class) and add what the lane needs. Every engine of the design's
+lanes' engine classes (open of a store or a copy of it, settings read-back) and add what the lane needs, with the durability classes of design 3.0 (`bounded_class`: the
+class `bounded` of every timed write, the `strict` check cell). Every engine of the design's
 roster that this harness does not run is a stub whose cells are rows that say `not run` and why.
 
 THE ADAPTER INTERFACE (what the harness calls; `TsBase` documents the defaults):
@@ -8,7 +9,8 @@ THE ADAPTER INTERFACE (what the harness calls; `TsBase` documents the defaults):
   load(data_dir, store)                  bulk-load the data into a store for the read cells; returns {build_s, rows, bulk_path, store_bytes, indexes}
   open(store, run_dir, writable)         a store, a copy of it, or (with `fresh` set) an empty database in `run_dir` for an ingest cell
   settings(), expected_settings()        read back from the running engine, never assumed (design 3.0); `settings_ok()` compares them
-  class_flag()                           None, `stricter` (syncs at every commit and cannot be turned down) or `class unreachable`: read back onto the row
+  class_flag()                           None, `stricter` (syncs at every commit and cannot be turned down) or `class unreachable`, from design 6.6: read back onto the row
+  durability_fields()                    the class, the setting asked (words of 6.6), the setting read back, the loss window: onto every row
   ingest(prep)                           the documented bulk path; the clock is the caller's. Returns {path, batches, index_build_s, ...}
   bulk_prepare(prep, run_dir)            work a bulk path needs before its clock (writing the file that COPY reads); returns seconds
   counts(), state_digests()              per-table row count and the order-independent row hash, to check the loaded state against the manifest
@@ -34,6 +36,11 @@ for p_ in (HERE, TL):
 
 import time_series_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+
+EXP = os.path.dirname(HERE)
+if EXP not in sys.path:
+    sys.path.insert(0, EXP)
+import bounded_class as bc  # noqa: E402
 
 SAFE = re.compile(r"^[A-Za-z0-9_.\-]+$")
 HOST_COL = "hostname"
@@ -92,9 +99,13 @@ class TsBase:
     BULK_PATH = ""
     fresh = False              # set before `open` by an ingest cell: an empty database in the run directory
     CANNOT = {}                # query id -> reason, for an engine whose documented tooling cannot express a query (design 3.8, CrateDB)
+    DESIGN_ROW = None          # the key of this engine's row in design 6.6 (`bounded_class.ROWS`)
 
-    def __init__(self, *a, **k):
-        super().__init__(*a, **k)
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        """The class is this kit's own rule (`bounded_class.check_class`); the table lanes' constructor is called without a class."""
+        bc.check_class(durability)
+        super().__init__(cpus, mem_gb, **kw)
+        self.durability = durability
         self.schema = None
 
     # -- schema
@@ -161,10 +172,27 @@ class TsBase:
         return getattr(self, "fields", None) or [k for k, _ in self.schema.m["cpu"][1]]
 
     def class_flag(self):
-        return None
+        """None, `stricter` or `class unreachable`, from the Flag column of design 6.6 for this engine's row."""
+        return bc.flag_of(self.DESIGN_ROW)
 
     def durability_readback(self):
         return dict(self.settings(), class_flag=self.class_flag())
+
+    def durability_fields(self):
+        """What the row says about its class: the setting asked (words of 6.6), the setting read back from the running engine (never the one asked for), the loss
+        window of 6.6, and the flag. When the read-back cannot be taken the row says so."""
+        try:
+            back = self.durability_readback()
+        except Exception as e:      # noqa: BLE001
+            back = {"error": f"{type(e).__name__}: {e}"[:200]}
+        out = bc.row_fields(self.DESIGN_ROW, self.durability, back) if self.DESIGN_ROW else bc.not_in_design(self.name)
+        out["durability_readback"] = back
+        out["durability_class_engine"] = self.durability
+        out["durability_flag"] = self.class_flag()
+        return out
+
+    def run_stats(self):
+        return self.durability_fields()
 
 
 # ---------------------------------------------------------------- SQLite
@@ -173,17 +201,26 @@ class TsSQLite(TsBase, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "time_series_lane.sqlite"
     BULK_PATH = "executemany inside one transaction (SQLite has no bulk loader in its Python client), indexes created after"
+    DESIGN_ROW = "sqlite"
+    PRAGMA_SYNC = {bc.BOUNDED: "NORMAL", bc.STRICT: "FULL"}     # design 6.6: WAL with `synchronous=NORMAL` is `bounded`, `synchronous=FULL` is `strict`
 
     def open(self, store, run_dir, writable):
         if not self.fresh:
             super().open(store, run_dir, writable)
-            return
-        import sqlite3
-        os.makedirs(run_dir, exist_ok=True)
-        self.sqlite3 = sqlite3
-        self.cx = sqlite3.connect(os.path.join(run_dir, self.FILE), isolation_level=None)
-        self.cx.execute("PRAGMA journal_mode=WAL")
-        self.cx.execute("PRAGMA synchronous=FULL")            # the strict setting, set explicitly
+        else:
+            import sqlite3
+            os.makedirs(run_dir, exist_ok=True)
+            self.sqlite3 = sqlite3
+            self.cx = sqlite3.connect(os.path.join(run_dir, self.FILE), isolation_level=None)
+            self.cx.execute("PRAGMA journal_mode=WAL")
+        self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")     # the class, set explicitly and read back (`settings`)
+
+    def expected_settings(self):
+        return {"synchronous": self.PRAGMA_SYNC[self.durability]}
+
+    def durability_readback(self):
+        s = self.settings()          # PRAGMA journal_mode; PRAGMA synchronous (design 6.6)
+        return {"synchronous": s["synchronous"], "journal_mode": s["journal_mode"], "class_flag": self.class_flag()}
 
     def ingest_bulk(self, schema, batches, run_dir):
         self.begin()
@@ -206,7 +243,7 @@ class TsSQLite(TsBase, tl.SQLiteEngine):
         self.sqlite3 = sqlite3
         self.cx = sqlite3.connect(path, isolation_level=None)
         self.cx.execute("PRAGMA journal_mode=WAL")
-        self.cx.execute("PRAGMA synchronous=FULL")         # the strict setting, set explicitly
+        self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")         # the class, set explicitly (the load commits once at its end)
         t0 = time.time()
         self.create_schema(prep[0], with_indexes=False)
         info = self.ingest(prep)
@@ -224,6 +261,7 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
     name = "duckdb"
     FILE = "time_series_lane.duckdb"
     BULK_PATH = "COPY FROM a CSV file written before the clock, indexes created after"
+    DESIGN_ROW = "duckdb"
 
     def open(self, store, run_dir, writable):
         if not self.fresh:
@@ -234,9 +272,11 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         os.makedirs(run_dir, exist_ok=True)
         self.cx = duckdb.connect(os.path.join(run_dir, self.FILE), config={"memory_limit": self.duckdb_memory_limit()})
 
-    def class_flag(self):
-        # fsync at commit and no setting to turn it off: strict by construction, flagged `stricter` and no change needed (design 3.0, 6.6)
-        return "stricter"
+    def durability_readback(self):
+        """The read-back of 6.6 (`SELECT name, value FROM duckdb_settings()`, the wal, sync and checkpoint entries) beside the fact that the engine has no setting
+        to turn the sync at commit off (flagged `stricter` by design 6.6)."""
+        rows = self.cx.execute("SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name").fetchall()
+        return {"fsync": "at commit, not configurable", "duckdb_settings": {n: v for n, v in rows}, "class_flag": self.class_flag()}
 
     def bulk_prepare(self, prep, run_dir):
         t0 = time.perf_counter()
@@ -291,6 +331,15 @@ class StubEngine(tl.Engine):
     STUB = True
     reason = "the engine class is a stub: not implemented in this harness"
     FORMS, SCAN_CELLS, CANNOT = {}, set(), {}
+    DESIGN_ROW = None
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        bc.check_class(durability)
+        super().__init__(cpus, mem_gb, **kw)
+        self.durability = durability
+
+    def class_flag(self):
+        return bc.flag_of(self.DESIGN_ROW)
 
     def load(self, data_dir, store):
         raise NotImplementedError(self.reason)
@@ -299,7 +348,7 @@ class StubEngine(tl.Engine):
 
 
 def _stub(name, klass, reason=None, cannot=None):
-    attrs = {"name": name, "klass": klass, "CANNOT": cannot or {}}
+    attrs = {"name": name, "klass": klass, "CANNOT": cannot or {}, "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]}
     if reason:
         attrs["reason"] = reason
     return type("Stub_" + name, (StubEngine,), attrs)

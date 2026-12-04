@@ -101,7 +101,7 @@ DATASETS = [
 # Small-size datasets that have no verified manifest yet. They are listed so the guide is complete; nothing about them is claimed.
 PENDING = [
     {"id": "openalex-works", "name": "OpenAlex works, seeded subset (document lanes)",
-     "state": "release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is not drawn yet"},
+     "state": "release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is drawn and published as the public Hugging Face dataset humemai/mmdbbench-openalex (small 1,000,000 works, large 4,197,423 works, SHA256SUMS included), so a run needs no access to the S3 snapshot"},
     {"id": "sift1m-deep96", "name": "SIFT1M and Deep (96 dimensions), the classic vector rows",
      "state": "sources are the ann-benchmarks files; not in the manifest yet"},
     {"id": "tpcc-small", "name": "TPC-C data (table lanes)",

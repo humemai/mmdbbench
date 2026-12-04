@@ -850,7 +850,7 @@
   {
    "id": "openalex-works",
    "name": "OpenAlex works, seeded subset (document lanes)",
-   "state": "release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is not drawn yet"
+   "state": "release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is drawn and published as the public Hugging Face dataset humemai/mmdbbench-openalex (small 1,000,000 works, large 4,197,423 works, SHA256SUMS included), so a run needs no access to the S3 snapshot"
   },
   {
    "id": "sift1m-deep96",

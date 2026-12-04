@@ -28,11 +28,10 @@ SCALE = "ycsb_small"
 # The client counts of the registration. PLACEHOLDER: the design leaves them open (8.2, question 2) and the numbers here are not registered. They are a
 # parameter of every command (`--clients`), never a constant of a cell.
 CLIENT_COUNTS = (1, 8, 32)
-# What a run checks outside the clock. A record costs about 150 microseconds to check in pure Python, so the checks that YCSB does not do at all are bounded: YCSB's
-# `verifyRow` covers every read and every read-modify-write (all of them are checked here, `VERIFY_EVERY = 1`), but not scans. A scan result is checked for its
-# keys in full (exactly, for one client) and for its first and last records in full.
+# What a run checks after the clock has stopped. A record costs about 150 microseconds to check in pure Python, so the checks that YCSB does not do at all are
+# bounded: YCSB's `verifyRow` covers every read and every read-modify-write (all of them are kept and checked here, `VERIFY_EVERY = 1`; the answers are held in
+# memory until the phase ends), but not scans. A scan result is checked for its keys (exactly, for one client) and for its first and last record in full.
 VERIFY_EVERY = 1
-SCAN_VERIFY = 2
 CLIENT_MODE = "threads"       # in-process clients are threads, one session each (8.2, question 2 asks threads or processes; not decided)
 
 # id, name, mix as the design table states it, distribution, tier, logical queries of the design table it covers
@@ -87,79 +86,88 @@ def workload_forms(forms, letter):
 # ---------------------------------------------------------------- what one run does
 
 class Check:
-    """The answers of one run, checked outside the clock (design 3.9: data integrity before the time counts). One `Check` is shared by the clients of a run."""
+    """The answers of one run, checked after the clock has stopped (design 3.9: data integrity before the time counts). The clients only hold what they got
+    back (`held`); checking in the clients would take the GIL from the clients that are being timed. The check replays the trace in order, so a single client
+    is compared with the state the table had at that position (versions written so far, keys inserted so far)."""
 
     def __init__(self, oracle, single):
-        self.oracle, self.single, self.lock = oracle, single, threading.Lock()
-        self.cur = {}                                    # single client: the version each written field holds now
-        self.live = list(oracle.sorted_initial) if single else None
+        self.oracle, self.single = oracle, single
         self.bad = []
         self.verified = 0
 
     def fail(self, i, why):
-        with self.lock:
-            if len(self.bad) < 5:
-                self.bad.append(f"op {i}: {why}")
+        if len(self.bad) < 5:
+            self.bad.append(f"op {i}: {why}")
 
-    def record(self, i, key, kn, rec):
+    def record(self, i, key, kn, rec, cur):
         if rec is None:
             return self.fail(i, f"{key} was not found")
         allowed = lambda f: self.oracle.allowed(kn, data.FIELDS.index(f))
-        last = (lambda f: self.cur.get((kn, data.FIELDS.index(f)), 0)) if self.single else None
+        last = (lambda f: cur.get((kn, data.FIELDS.index(f)), 0)) if self.single else None
         ok, why = data.check_record(key, rec, self.oracle.seed, allowed, last)
-        with self.lock:
-            self.verified += 1
+        self.verified += 1
         if not ok:
             self.fail(i, f"{key}: {why}")
 
-    def scan(self, i, start, length, res):
-        keys = [k for k, _ in res]
-        if keys != sorted(keys) or any(k < start for k in keys) or len(keys) > length:
+    def scan(self, i, start, length, held, live, cur):
+        n, khash, asc, first, last = held
+        if not asc or n > length or (n and first[0] < start):
             return self.fail(i, f"scan from {start}: keys not ascending, below the start or more than {length}")
         if self.single:
-            want = self.oracle.scan_expected(self.live, start, length)
-            if keys != want:
-                return self.fail(i, f"scan from {start}: {len(keys)} keys differ from the {len(want)} the table holds")
+            want = self.oracle.scan_expected(live, start, length)
+            if n != len(want) or khash != hash(tuple(want)):
+                return self.fail(i, f"scan from {start}: {n} keys differ from the {len(want)} the table holds")
         else:
-            floor = min(length, len(self.oracle.sorted_initial) - bisect.bisect_left(self.oracle.sorted_initial, start))
-            if len(keys) < floor:
-                return self.fail(i, f"scan from {start}: {len(keys)} keys, at least {floor} exist")
-        unknown = [k for k in keys if k not in self.oracle.index]
-        if unknown:
-            return self.fail(i, f"scan returned {unknown[0]}, not a key of the trace")
-        for j in self.scan_picks(len(res)):
-            self.record(i, res[j][0], self.oracle.index[res[j][0]], res[j][1])
+            ini = self.oracle.sorted_initial
+            floor = min(length, len(ini) - bisect.bisect_left(ini, start))
+            if n < floor:
+                return self.fail(i, f"scan from {start}: {n} keys, at least {floor} exist")
+        for k, rec in ((first, last) if n > 1 else (first,)) if n else ():
+            if k not in self.oracle.index:
+                return self.fail(i, f"scan returned {k}, not a key of the trace")
+            self.record(i, k, self.oracle.index[k], rec, cur)
 
-    @staticmethod
-    def scan_picks(n):
-        """The positions of a scan result whose records are checked in full: the first and the last `SCAN_VERIFY // 2` (all when the result is short)."""
-        if n <= SCAN_VERIFY:
-            return range(n)
-        h = max(1, SCAN_VERIFY // 2)
-        return list(range(h)) + list(range(n - h, n))
+    def verify(self, trace, held):
+        """`held`: [(position, answer)] of the timed operations whose answers were kept: the record of a read or read-modify-write, the summary of a scan."""
+        by = dict(held)
+        live = list(self.oracle.sorted_initial) if self.single else None
+        cur = {}
+        names = self.oracle.names
+        for i in range(len(trace)):
+            op, kn, arg, ver = trace.op(i)
+            h = by.get(i)
+            if h is not None:
+                if op == data.SCAN:
+                    self.scan(i, names[kn], arg, h, live, cur)
+                else:
+                    self.record(i, names[kn], kn, h, cur)
+            if self.single:
+                if op == data.UPDATE or op == data.RMW:
+                    cur[(kn, arg)] = ver
+                elif op == data.INSERT:
+                    bisect.insort(live, names[kn])
 
-    def wrote(self, kn, f, ver):
-        if self.single:
-            self.cur[(kn, f)] = ver
 
-    def inserted(self, key):
-        if self.single:
-            bisect.insort(self.live, key)
+def summarize_scan(res):
+    """What is kept of a scan result: its length, a hash of its keys in order, whether they ascend, and its first and last record."""
+    keys = [k for k, _ in res]
+    return (len(res), hash(tuple(keys)), keys == sorted(keys), res[0] if res else None, res[-1] if res else None)
 
 
-def run_phase(sessions, trace, rng, forms, oracle, check, acked, ins_pos, seed, lat):
-    """Replay trace positions `rng` with one thread per session. Returns (wall seconds of the timed span, per-thread active seconds). A thread takes the next
-    position from a shared counter, waits (outside the clock) until the insert an operation depends on is acknowledged, builds its payload and checks its
-    answer outside the clock. Time spent outside the clock is subtracted from the thread's span, so throughput is operations over the longest active span."""
+def run_phase(sessions, trace, rng, forms, oracle, acked, ins_pos, seed, lat, held):
+    """Replay trace positions `rng` with one thread per session. Returns the wall seconds of the span: throughput is operations over the longest active time of
+    a client. A thread takes the next position from a shared counter, waits (outside the clock) until the insert an operation depends on is acknowledged, and
+    builds its payload before the clock starts; the time spent on those two is subtracted from its span. When `held` is a list, the answers of reads,
+    read-modify-writes (every `VERIFY_EVERY`-th) and scans are kept in it for `Check.verify`."""
     pos = iter(range(rng.start, rng.stop))
     nxt = lambda: next(pos, None)
     barrier = threading.Barrier(len(sessions))
-    spans, errors = [0.0] * len(sessions), []
+    spans, errors, lock = [0.0] * len(sessions), [], threading.Lock()
     perf = time.perf_counter
     names = oracle.names
 
     def worker(t):
-        s, excl, mine = sessions[t], 0.0, {k: [] for k in data.OP_NAMES.values()}
+        s, excl, mine, keep = sessions[t], 0.0, {k: [] for k in data.OP_NAMES.values()}, []
         call = {k: getattr(s, forms[k]) for k in forms}
         barrier.wait()
         t_begin = perf()
@@ -196,22 +204,21 @@ def run_phase(sessions, trace, rng, forms, oracle, check, acked, ins_pos, seed, 
                 mine[kind].append(t1 - t0)
                 if op == data.INSERT:
                     acked[i] = 1
-                if (op == data.READ or op == data.RMW) and i % VERIFY_EVERY == 0:
-                    check.record(i, key, kn, res)
-                if op == data.SCAN:
-                    check.scan(i, key, arg, res)
-                if op == data.UPDATE or op == data.RMW:
-                    check.wrote(kn, arg, ver)
-                if op == data.INSERT:
-                    check.inserted(key)
-                excl += (t0 - tp) + (perf() - t1)
+                if held is not None:
+                    if op == data.SCAN:
+                        keep.append((i, summarize_scan(res)))
+                    elif (op == data.READ or op == data.RMW) and i % VERIFY_EVERY == 0:
+                        keep.append((i, res))
+                excl += t0 - tp
         except Exception as e:
             errors.append(e)
             acked_all(acked)
         spans[t] = (perf() - t_begin) - excl
-        with check.lock:
+        with lock:
             for k, v in mine.items():
                 lat[k].extend(v)
+            if held is not None:
+                held.extend(keep)
 
     threads = [threading.Thread(target=worker, args=(t,)) for t in range(len(sessions))]
     for th in threads:
@@ -237,6 +244,7 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
     letter, clients = split_workload(cell["workload"])
     warm, n = trace.header["warm"], len(trace)
     check = Check(oracle, clients == 1)
+    held = []
     sessions = [eng.session() for _ in range(clients)]
     acked = bytearray(n)
     ins_pos = data.insert_positions(trace)
@@ -244,11 +252,12 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
     lat_warm = {k: [] for k in data.OP_NAMES.values()}
     lat = {k: [] for k in data.OP_NAMES.values()}
     try:
-        run_phase(sessions, trace, range(0, warm), kinds, oracle, check, acked, ins_pos, seed, lat_warm)
-        wall = run_phase(sessions, trace, range(warm, n), kinds, oracle, check, acked, ins_pos, seed, lat)
+        run_phase(sessions, trace, range(0, warm), kinds, oracle, acked, ins_pos, seed, lat_warm, None)
+        wall = run_phase(sessions, trace, range(warm, n), kinds, oracle, acked, ins_pos, seed, lat, held)
     finally:
         for s in sessions:
             s.close()
+    check.verify(trace, held)
     ok_run, bad = not check.bad, list(check.bad)
     ok_state, note_state = oracle.check_state(eng.rows(), clients == 1)
     allv = sorted(x for v in lat.values() for x in v)

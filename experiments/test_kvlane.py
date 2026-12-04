@@ -411,7 +411,6 @@ def test_a_scan_with_a_damaged_edge_record_is_wrong(study, tmp_path, lanes, monk
     monkeypatch.setattr(ke.SQLSession, "scan", damaged)
     r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "E.c1", "durability_class": "relaxed"})
     assert r["outcome"] == "wrong" and "field7" in r["answer_note"]
-    assert list(kc.Check.scan_picks(2)) == [0, 1] and kc.Check.scan_picks(100) == [0, 99]
 
 
 def test_an_engine_error_is_a_result(study, tmp_path, lanes, monkeypatch):

@@ -23,12 +23,26 @@ Same tuning rules for every engine, fixed here:
 
 | Engine | Stores works as | Class | Settings |
 |---|---|---|---|
-| SQLite (the stock `sqlite3` of the Python build, JSON functions) | a `works(id, doc)` table, `doc` as JSON text | in-process | WAL; `synchronous=FULL` (class `strict`, set explicitly) |
+| SQLite (the stock `sqlite3` of the Python build, JSON functions) | a `works(id, doc)` table, `doc` as JSON text | in-process | WAL; `synchronous=NORMAL` (class `bounded`, set explicitly; `FULL` at the check cell) |
 | DuckDB 2.0.1 | `works(id, doc JSON)` | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit, not configurable (`stricter` by construction) |
-| PostgreSQL 18 (container, image pinned by digest) | `works(id, doc jsonb)` | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the budget, the rest as shipped; `synchronous_commit=on` (class `strict`, set explicitly) |
-| ArcadeDB embedded (pinned `arcadedb-jvm` release) | the document type `Work` | in-process | heap 75 percent of the budget; `txWalFlush=1` (class `strict`, set explicitly) |
+| PostgreSQL 18 (container, image pinned by digest) | `works(id, doc jsonb)` | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the budget, the rest as shipped; `synchronous_commit=off` and `fsync=on` (class `bounded`, set explicitly; `synchronous_commit=on` at the check cell), `wal_writer_delay` at 200 ms read back |
+| ArcadeDB embedded (pinned `arcadedb-jvm` release) | the document type `Work` | in-process | heap 75 percent of the budget; `txWalFlush=0` (class `bounded`; `1` at the check cell) set as a JVM argument at process start and read from the opened database |
 
-- The memory budget, the one durability class, `bounded` (D02 also runs once at `strict`, the check cell), and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). Durability class: the next run's class is `bounded`, with a small `strict` check cell per write lane (design 3.0 and 6.6, #353). The engine rows of this file still name the `strict` settings of the earlier registration until the kit follows (#354); where they differ, the design wins and this file is edited first. A read-back that differs makes the cell `not run`.
+- The memory budget, the one durability class, `bounded` (D02 also runs once at `strict`, the check cell), and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). The check cell is D02 at `strict` (solo, n=3, small size only, never in the parallel pass) for every engine that has a relaxed setting to compare with; DuckDB has none, has only the `bounded` cell of each write and carries the flag `stricter` (page text `stricter than the class`), and the stub engines have no check cell until their class is written. Every write row carries the class, the setting as read back, the loss window and the flag. The count of durability calls against commits is the untimed `durability` command: per class it reads the setting back and counts the calls per commit under `strace` for the in-process engines, well under one at `bounded` and at least one at `strict` (DuckDB, which is stricter than the class, is held to the strict rule); PostgreSQL is served and is counted on the server side by `experiments/durability_audit`. A read-back that differs makes the cell `not run`.
+
+Durability of each engine of the study, in the words of design 6.6 (generated from it, never typed):
+
+<!-- BEGIN GENERATED: durability rows (experiments/bounded_class.py, from design 6.6) -->
+
+| Engine (design 6.6) | `bounded` setting (timed) | Loss window | Within 1 s | `strict` setting (check cell) | Flag |
+|---|---|---|---|---|---|
+| ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | OS writeback, no time bound (the settings page lists no flush interval) | no | `txWalFlush=1`, data-only sync at every commit | none |
+| DuckDB | none: no relaxed setting | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| PostgreSQL (all variants) | `synchronous_commit=off`, `fsync=on` | 600 ms (3 x `wal_writer_delay` of 200 ms, read back) | yes | `synchronous_commit=on` | none |
+| SQLite (also under sqlite-vec) | WAL, `synchronous=NORMAL` | until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate | no | WAL, `synchronous=FULL` | none |
+
+<!-- END GENERATED: durability rows -->
+
 - Indexes: each engine gets the indexes its own vendor documents for the registered predicates, created after the load, and publishes them (`index_plan()` and the load record). A predicate an engine has no index form for is a scan, and the row says `scan`. No index is added or removed after results are seen. This is the rule of the design (3.3) and of #239.
 - The PostgreSQL language of ArcadeDB does not exist yet, so ArcadeDB runs the forms of its own SQL on the document type. A form that fails on the pinned release is a result (section 4), not a defect of the study.
 - Engines of the design's roster that this harness does not run (MongoDB, SurrealDB, ArangoDB, CrateDB, Couchbase, Elasticsearch) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. DynamoDB and Cosmos DB are documentation-only (design 6.3).

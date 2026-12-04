@@ -11,7 +11,7 @@ cli() { nice -n 19 taskset -c "$CPUS" uv run ${UV_FLAGS:-} --no-project "${PKGS[
 DATA=$W/tpch-smoke
 COMMON=(--data-root "$DATA" --work "$W/study" --manifest "$DATA/inputs.json" --mem-gb "$MEM_GB" --cpus "$CPUS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --nice 19 --allow-foreign --gate-wait-s 1 --run-name smoke)
-ONLY=${ONLY:-q01,q03,q06,q15,point_read,update,tpch_rf1}
+ONLY=${ONLY:-q01,q03,q06,q15,point_read,update,read_modify_write,tpch_rf1}   # read_modify_write also runs the strict check cell
 mkdir -p "$W/study"
 cli smoke-data "${COMMON[@]}" --dbgen-dir "$D"
 cli check-data "${COMMON[@]}"

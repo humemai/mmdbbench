@@ -16,6 +16,7 @@ TL = os.path.join(HERE, "table_lanes")
 if TL not in sys.path:
     sys.path.insert(0, TL)
 
+import bounded_class as bc  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_cells as cells  # noqa: E402
 import table_core as core  # noqa: E402
@@ -52,9 +53,9 @@ def test_the_registered_cells_are_the_cells_of_the_code():
         assert f"`{w}`" in PREREG, w
     assert len(cells.OLAP) == 22 and cells.OLAP[0] == "q01"
     allc = cells.cell_list(["sqlite"], "tpch_small")
-    assert len(allc) == 22 + 1 + 6
+    assert len(allc) == 22 + 1 + 6 + 1     # the check cell is the seventh write cell's twin
     assert {c["durability_class"] for c in allc if c["lane"] == cells.LANE_OLAP} == {"-"}
-    assert {c["durability_class"] for c in allc if c["workload"] == "update"} == {"strict"}
+    assert {c["durability_class"] for c in allc if c["workload"] == "update"} == {"bounded"}
 
 
 def test_the_input_manifest_lists_the_kit_files_and_nothing_else():
@@ -188,7 +189,7 @@ def _stats(n, seed=1, oltp_every=3):
     r = random.Random(seed)
     def cid(i):
         e = ("sqlite", "duckdb")[i % 2]
-        return f"{e}/table_oltp/tpch_small/w{i:02d}@strict" if i % oltp_every == 0 else f"{e}/table_olap/tpch_small/q{i:02d}@-"
+        return f"{e}/table_oltp/tpch_small/w{i:02d}@bounded" if i % oltp_every == 0 else f"{e}/table_olap/tpch_small/q{i:02d}@-"
     return [{"id": cid(i), "rss": r.random(), "io_rate": r.random(), "cores": r.random(), "heat": r.random(), "wall": 0.2 + i * 0.1} for i in range(n)]
 
 
@@ -450,7 +451,7 @@ def _ws():
 @pytest.fixture()
 def sqlite_engine(tmp_path):
     _tiny_data(str(tmp_path / "d"))
-    eng = engines.SQLiteEngine(durability="strict")
+    eng = engines.SQLiteEngine()
     info = eng.load(str(tmp_path / "d"), str(tmp_path / "store"))
     assert info["rows"]["lineitem"] == 10 and info["rows"]["customer"] == 5
     assert "executemany" in info["ingest_path"]
@@ -460,7 +461,7 @@ def sqlite_engine(tmp_path):
 @pytest.mark.parametrize("workload", ["point_read", "insert", "update", "delete", "read_modify_write", "tpch_rf1", "tpch_rf2"])
 def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload):
     eng, store, run = sqlite_engine
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": workload, "durability_class": "strict"}
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": workload, "durability_class": "bounded"}
     eng.open(store, run, cells.is_write(cell))
     row = cells.run_oltp(eng, cell, _ws(), dict(cell))
     eng.close()
@@ -472,7 +473,7 @@ def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload)
 
 def test_a_wrong_state_is_reported_wrong(sqlite_engine):
     eng, store, run = sqlite_engine
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "strict"}
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "bounded"}
     eng.open(store, run, True)
     real = eng.exec
     eng.exec = lambda sql, params=(): None if sql.startswith("UPDATE customer") else real(sql, params)   # a write that does nothing
@@ -484,10 +485,10 @@ def test_a_wrong_state_is_reported_wrong(sqlite_engine):
 def test_read_runs_leave_the_store_untouched_and_write_runs_work_on_a_copy(sqlite_engine, tmp_path):
     eng, store, run = sqlite_engine
     before = core.sha256_file(os.path.join(store, "tpch.sqlite"))
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "delete", "durability_class": "strict"}
-    eng2 = engines.SQLiteEngine(durability="strict")
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "delete", "durability_class": "bounded"}
+    eng2 = engines.SQLiteEngine(durability="bounded")
     eng2.open(store, run, True)
-    assert eng2.settings()["synchronous"] == "FULL" and eng2.settings_ok()[0]
+    assert eng2.settings()["synchronous"] == "NORMAL" and eng2.settings_ok()[0]
     cells.run_oltp(eng2, cell, _ws(), dict(cell))
     eng2.close()
     assert core.sha256_file(os.path.join(store, "tpch.sqlite")) == before
@@ -756,11 +757,277 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
     assert subprocess.run(["bash", os.path.join(out, "run_ab.sh")], capture_output=True, env=dict(os.environ, OUT="nonsense"), cwd=out).returncode == 2
 
 
-def test_only_strict_is_registered(sqlite_engine):
+# ---------------------------------------------------------------- durability: the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
+
+DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
+DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)"}
+
+
+def _design_rows(header_word):
+    """Rows {engine label: [cells]} of the generated table of 6.6 whose header holds `header_word` (the settings table or the loss window table)."""
+    block = DESIGN.split("<!-- BEGIN GENERATED: bounded tables -->")[1].split("<!-- END GENERATED: bounded tables -->")[0]
+    out = {}
+    for table in block.strip().split("\n\n"):
+        lines = table.splitlines()
+        if header_word in lines[0]:
+            for ln in lines[2:]:
+                cols = [c.strip() for c in ln.strip().strip("|").split("|")]
+                out[cols[0]] = cols
+    assert out, header_word
+    return out
+
+
+def _fake_engine(cls, **settings):
+    """An engine whose read-back is the given dict, for the row fields (no engine runs)."""
+    eng = cls()
+    eng.settings = lambda: dict(settings)
+    return eng
+
+
+def test_the_default_class_is_bounded_and_strict_is_the_check_class():
+    assert bc.CLASSES == ("bounded", "strict") and bc.DEFAULT_CLASS == "bounded"
+    for name, cls in engines.ENGINES.items():
+        assert cls().durability == "bounded", name
+        assert cls(durability="strict").durability == "strict", name
+        for bad in ("relaxed", "off", ""):
+            with pytest.raises(ValueError, match="bounded"):
+                cls(durability=bad)
+    assert engines.SQLiteEngine().expected_settings() == {"synchronous": "NORMAL"} and engines.SQLiteEngine.CLASS_SETTINGS["bounded"] == {"journal_mode": "WAL", "synchronous": "NORMAL"}
+    assert engines.SQLiteEngine(durability="strict").expected_settings() == {"synchronous": "FULL"} and engines.SQLiteEngine.CLASS_SETTINGS["strict"] == {"journal_mode": "WAL", "synchronous": "FULL"}
+    pg, pg_strict = engines.PostgresEngine(), engines.PostgresEngine(durability="strict")
+    assert {k: pg.expected_settings()[k] for k in ("synchronous_commit", "fsync", "wal_writer_delay")} == {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"}
+    assert (pg_strict.expected_settings()["synchronous_commit"], pg_strict.expected_settings()["fsync"]) == ("on", "on")
+    assert engines.ArcadeEngine().expected_settings() == {"txWalFlush": 0} and engines.ArcadeEngine(durability="strict").expected_settings() == {"txWalFlush": 1}
+
+
+def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_module_matches_the_page():
+    """The words of 6.6 live in `bounded_class` (whose own test parses the page); the engine classes name their row and add only what they read back."""
+    settings, windows = _design_rows("setting (timed)"), _design_rows("Loss window")
+    for name, cls in engines.ENGINES.items():
+        label = DESIGN_NAME[name]
+        assert bc.ROWS[cls.DESIGN_ROW]["label"] == label, name
+        assert bc.ROWS[cls.DESIGN_ROW]["window"] == windows[label][1] and bc.ROWS[cls.DESIGN_ROW]["fits_1s"] == windows[label][2], name
+        assert cls.has_check_cell() == (bc.flag_of(cls.DESIGN_ROW) is None), name
+    for token in ("synchronous=NORMAL", "synchronous_commit=off", "txWalFlush=0"):
+        assert any(token in row[1] for row in settings.values()), token
+    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True}
+
+
+def test_a_write_row_says_the_class_the_setting_as_read_back_the_window_and_the_flag(sqlite_engine):
     eng, store, run = sqlite_engine
-    for bad in ("relaxed", "off", ""):
-        with pytest.raises(ValueError, match="strict"):
-            engines.SQLiteEngine(durability=bad)
-    assert engines.SQLiteEngine().durability == "strict"
-    assert engines.SQLiteEngine().expected_settings() == {"synchronous": "FULL"}
-    assert all(c["durability_class"] in ("-", "strict") for c in cells.cell_list(["sqlite", "duckdb"], "tpch_small"))
+    rows = {}
+    for klass in ("bounded", "strict"):
+        e = engines.SQLiteEngine(durability=klass)
+        cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": klass}
+        got = []
+        cells.execute(cell, e, store, run + klass, {}, None, _ws(), None, None, "0", lambda row, hard: got.append(row))
+        rows[klass] = got[0]
+    b, st = rows["bounded"], rows["strict"]
+    assert (b["durability_class"], b["durability_readback"]) == ("bounded", {"journal_mode": "WAL", "synchronous": "NORMAL"}) and st["durability_readback"] == {"journal_mode": "WAL", "synchronous": "FULL"}
+    assert b["loss_window"].startswith("until the next WAL checkpoint") and b["loss_window_fits_1s"] == "no" and b["durability_flag"] is None
+    assert st["loss_window"].startswith("none") and st["loss_window_fits_1s"] == "yes" and b["durability_design_row"] == "SQLite (also under sqlite-vec)"
+    assert b["durability_setting"] == "WAL, `synchronous=NORMAL`" and st["durability_setting"] == "WAL, `synchronous=FULL`"
+    assert b["settings_ok"] and st["settings_ok"] and b["outcome"] == st["outcome"] == "answered"
+
+
+def test_a_read_row_has_no_class_and_no_durability_fields(sqlite_engine):
+    eng, store, run = sqlite_engine
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "point_read", "durability_class": "-"}
+    got = []
+    cells.execute(cell, eng, store, run, {}, None, _ws(), None, None, "0", lambda row, hard: got.append(row))
+    assert got[0]["durability_class"] == "-" and "durability_setting" not in got[0] and "loss_window" not in got[0]
+    assert got[0]["settings"]["synchronous"] == "NORMAL"      # a read runs in the one class of the study
+
+
+def test_a_setting_that_did_not_take_makes_the_cell_not_run(sqlite_engine, monkeypatch):
+    eng, store, run = sqlite_engine
+    e = engines.SQLiteEngine(durability="bounded")
+    real = e.settings
+    e.settings = lambda: dict(real(), synchronous="FULL")     # the PRAGMA did not take: the engine answers the strict setting
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "bounded"}
+    got = []
+    cells.execute(cell, e, store, run, {}, None, _ws(), None, None, "0", lambda row, hard: got.append(row))
+    assert got[0]["outcome"] == "not run" and got[0]["settings_ok"] is False and "synchronous" in got[0]["error"]
+    assert got[0]["durability_readback"]["synchronous"] == "FULL"     # the row keeps what the engine answered
+
+
+def test_an_engine_with_no_relaxed_setting_is_flagged_stricter_and_has_one_cell():
+    duck = _fake_engine(engines.DuckDBEngine, fsync="at commit")
+    f = duck.durability_fields()
+    assert f["durability_flag"] == "stricter" and f["durability_class"] == "bounded" and f["loss_window"] == "none: syncs at every commit"
+    assert f["durability_setting"] == "none: no relaxed setting" and f["durability_readback"] == {} and f["loss_window_fits_1s"] == "not applicable"
+    assert not engines.DuckDBEngine.has_check_cell()
+    cs = cells.cell_list(["duckdb"], "tpch_small")
+    assert {c["durability_class"] for c in cs if c["workload"] == "read_modify_write"} == {"bounded"} and len(cs) == 22 + 1 + 6
+
+
+def test_a_class_that_cannot_be_reached_is_flagged_and_has_one_cell():
+    class Unreachable(engines.Engine):
+        name = "unreachable"
+        DESIGN_ROW = "lancedb"        # design 6.6: class unreachable
+    e = Unreachable()
+    e.settings = lambda: {}
+    f = e.durability_fields()
+    assert f["durability_flag"] == "class unreachable" and f["loss_window"].startswith("not verified") and not Unreachable.has_check_cell()
+
+
+def test_the_probe_and_the_sync_count_run_for_the_in_process_engines_and_not_for_a_served_one(tmp_path, monkeypatch):
+    """`durability_check`: the read-back from the opened engine at each class (real SQLite), the count against the rule of the class (a fake tracer here)."""
+    seen = []
+
+    def fake_count(code, commits, workdir, cpus="14,15"):
+        seen.append(("strict" if "durability=\'strict\'" in code or "durability='strict'" in code else "bounded"))
+        return {"calls": 0 if seen[-1] == "bounded" else commits, "commits": commits, "tracer": "fake"}
+    monkeypatch.setattr(bc, "count_sync_calls", fake_count)
+    out = cells.durability_check("sqlite", "0", str(tmp_path), 50, log=lambda *_: None)
+    assert list(out) == ["bounded", "strict"] and seen == ["bounded", "strict"]
+    assert out["bounded"]["row_fields"]["durability_readback"] == {"journal_mode": "WAL", "synchronous": "NORMAL"} and out["strict"]["row_fields"]["durability_readback"]["synchronous"] == "FULL"
+    assert out["bounded"]["settings_ok"] and out["strict"]["settings_ok"] and out["bounded"]["sync_check"]["status"] == out["strict"]["sync_check"]["status"] == "ok"
+    # a bounded setting that did not take (one call per commit) fails the check, and a strict one with no calls and no group commit fails too
+    monkeypatch.setattr(bc, "count_sync_calls", lambda code, commits, workdir, cpus="14,15": {"calls": commits if "'bounded'" in code else 0, "commits": commits})
+    bad = cells.durability_check("sqlite", "0", str(tmp_path), 50, log=lambda *_: None)
+    assert bad["bounded"]["sync_check"]["status"] == "failed" and bad["strict"]["sync_check"]["status"] == "failed"
+    assert not engines.ENGINES["duckdb"].has_check_cell()        # stricter: one class, held to the strict rule (the child needs the duckdb package, which CI does not install)
+    assert cells.durability_check("postgresql", "0", str(tmp_path), 50, log=lambda *_: None)["status"] == "not run"
+
+
+def test_the_durability_command_exists_in_both_kits():
+    import table_cli
+    assert table_cli.parser().parse_args(["durability", "--work", "/w", "--backend", "sqlite"]).cmd == "durability"
+
+
+def test_the_check_cell_is_read_modify_write_at_strict_for_engines_with_a_relaxed_setting_at_the_small_size_only():
+    for b in ("sqlite", "postgresql", "arcadedb_embedded"):
+        cs = cells.cell_list([b], "tpch_small")
+        assert [c["durability_class"] for c in cs if c["workload"] == "read_modify_write"] == ["bounded", "strict"], b
+        assert [c["workload"] for c in cs if c["durability_class"] == "strict"] == ["read_modify_write"], b
+        assert core.is_check_cell(core.cell_id([c for c in cs if c["durability_class"] == "strict"][0]))
+        assert len({core.cell_id(c) for c in cs}) == len(cs)
+    assert [c["durability_class"] for c in cells.cell_list(["sqlite"], "tpch_sf0.01")] == [c["durability_class"] for c in cells.cell_list(["sqlite"], "tpch_small")]    # the smoke scale has the cell
+    assert not [c for c in cells.cell_list(["sqlite"], "tpch_large") if c["durability_class"] == "strict"]
+
+
+def _solo_row(cid, i):
+    backend, lane, scale, rest = cid.split("/")
+    workload, klass = rest.split("@")
+    return {"backend": backend, "lane": lane, "scale": scale, "workload": workload, "durability_class": klass, "mode": "solo", "role": "data", "valid": True, "outcome": "answered",
+            "metrics": {"median_ms": 10.0 + i, "ops_per_s": 100.0 - i}, "wall_s": 1.0 + i, "maxrss_mib": 10.0 + i, "cpu_s": 1.0, "io_blocks": 1}
+
+
+def test_the_check_cell_is_never_scheduled_in_the_parallel_pass(tmp_path):
+    import argparse
+    import table_cli
+    ids = [f"{e}/table_oltp/tpch_small/w{i:02d}@bounded" for i, e in enumerate(("sqlite", "duckdb") * 8)] + [f"{e}/table_olap/tpch_small/q{i:02d}@-" for i, e in enumerate(("sqlite", "duckdb") * 10)]
+    ids.append("sqlite/table_oltp/tpch_small/read_modify_write@strict")
+    for i, cid in enumerate(ids):
+        core.append_row(str(tmp_path / "rows.jsonl"), _solo_row(cid, i))
+    assert table_cli.cmd_plan(argparse.Namespace(work=str(tmp_path), allow_problems=True)) in (0, 1)
+    sched = json.load(open(tmp_path / "schedule.json"))
+    assert len(sched["classes"]) == len(ids) - 1 and "read_modify_write@strict" not in json.dumps(sched)
+    assert [s["id"] for s in core.schedulable([{"id": i} for i in ids])] == ids[:-1]
+
+
+def test_the_check_cell_runs_solo_three_times_and_the_other_cells_five(tmp_path, monkeypatch):
+    runs = []
+
+    class FakeRun:
+        def __init__(self, cell, *a, **k):
+            self.cell = cell
+        def poll(self):
+            return True
+        def finish(self, ctx):
+            runs.append(core.cell_id(self.cell))
+            return dict(self.cell, outcome="answered")
+    monkeypatch.setattr(driver, "Run", FakeRun)
+    monkeypatch.setattr(driver, "judge", lambda row, ctx: None)
+    monkeypatch.setattr(driver, "record", lambda ctx, row, reason: row)
+    cs = [(c, True) for c in cells.cell_list(["sqlite"], "tpch_small") if c["workload"] in ("read_modify_write", "update")]
+    driver.solo_pass({"solo_cpus": "0"}, cs, log=lambda *_: None, check_reps=core.CHECK_RUNS)
+    assert {cid: runs.count(cid) for cid in set(runs)} == {"sqlite/table_oltp/tpch_small/read_modify_write@strict": core.CHECK_RUNS, "sqlite/table_oltp/tpch_small/read_modify_write@bounded": core.N_RUNS,
+                                                          "sqlite/table_oltp/tpch_small/update@bounded": core.N_RUNS}
+    assert core.CHECK_RUNS == 3
+    # the table lanes' own command passes the check count
+    assert "check_reps=core.CHECK_RUNS" in open(os.path.join(TL, "table_cli.py")).read()
+
+
+def test_the_server_flag_of_postgresql_follows_the_class(monkeypatch, tmp_path):
+    started = []
+
+    class Cx:
+        def close(self):
+            pass
+
+    class Psy:
+        @staticmethod
+        def connect(**kw):
+            return Cx()
+
+    class Done:
+        returncode = 0
+        stdout = ""
+    (tmp_path / "store").mkdir()
+    (tmp_path / "store" / "store.json").write_text(json.dumps({"volume": "v"}))
+    monkeypatch.setattr(engines, "_sh", lambda *a, **k: Done())
+    monkeypatch.setattr(engines.subprocess, "run", lambda *a, **k: Done())
+    for klass, want in (("bounded", "off"), ("strict", "on")):
+        e = engines.PostgresEngine(durability=klass)
+        e.psycopg = Psy
+        e.port = 1
+        e._start = lambda vol, data_dir=None, flags=(): started.append(flags) or Cx()
+        e.open(str(tmp_path / "store"), str(tmp_path / "run"), True)
+        assert started[-1] == ("-c", f"synchronous_commit={want}"), klass
+
+
+def test_the_arcadedb_flag_follows_the_class_and_the_setting_is_read_from_the_opened_database():
+    import bench_common
+    for klass, flush in (("bounded", 0), ("strict", 1)):
+        e = engines.ArcadeEngine(durability=klass)
+        e.bc = bench_common
+        assert f"-Darcadedb.txWalFlush={flush}" in e._kw()["jvm_kwargs"]["jvm_args"], klass
+
+        class Row:
+            def get(self, k):
+                return [{"key": "arcadedb.txWalFlush", "value": str(flush)}]
+
+        class Res:
+            def first(self):
+                return Row()
+
+        class Db:
+            def query(self, lang, sql):
+                assert "schema:database" in sql
+                return Res()
+        e.db = Db()
+        assert e.tx_wal_flush() == flush and e.settings_ok()[0], klass
+    wrong = engines.ArcadeEngine(durability="bounded")
+    wrong.bc = bench_common
+    wrong.db = Db()      # answers 1 (the strict setting) at the class bounded
+    assert wrong.settings_ok() == (False, {"txWalFlush": (1, 0)})
+    assert "ALTER DATABASE arcadedb" not in open(os.path.join(TL, "table_engines.py")).read()     # a read-back right after ALTER is not proof (design 6.6)
+
+
+def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6():
+    """The rows are never typed: the shared module regenerates them from the design and the PREREG must hold exactly that block."""
+    keys = ["arcadedb", "duckdb", "postgresql", "sqlite"]
+    assert bc.generated_block(keys) in PREREG and bc.splice(PREREG, keys) == PREREG
+
+
+def test_the_registration_names_the_bounded_settings_the_check_cell_and_the_flag():
+    for token in ("`synchronous=NORMAL` (class `bounded`", "`synchronous_commit=off` and `fsync=on` (class `bounded`", "`txWalFlush=0` (class `bounded`", "`read_modify_write` at `strict`", "`stricter`", "loss window"):
+        assert token in PREREG, token
+    assert "#354" not in PREREG and "still name the `strict` settings" not in PREREG and "class `strict`, set explicitly" not in PREREG
+
+
+def test_an_engine_class_that_declares_no_durability_puts_no_durability_fields_on_a_row(tmp_path):
+    """The other kits build on these classes and on `run_envelope`; an engine class that states nothing about its settings must not get the fields of this kit."""
+    class Quiet(engines.Engine):
+        name = "quiet"
+        def open(self, store, run_dir, writable):
+            pass
+        def version(self):
+            return "quiet 1"
+    assert not Quiet.declares_durability() and engines.SQLiteEngine.declares_durability() and engines.DuckDBEngine.declares_durability()
+    got = []
+    cell = {"backend": "quiet", "lane": "x", "scale": "s", "workload": "w", "durability_class": "strict"}
+    cells.run_envelope(cell, Quiet(durability="strict"), str(tmp_path), str(tmp_path / "r"), "0", lambda row, hard: got.append(row), True, lambda row, on_cap: None)
+    assert got[0]["settings_ok"] is True and "durability_setting" not in got[0] and "durability_flag" not in got[0] and got[0]["durability_class"] == "strict"

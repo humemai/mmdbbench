@@ -4,7 +4,7 @@ durability class) and only change what they store and how they answer the thirte
   sqlite, duckdb, postgresql   documents as a JSON column (`works(id, doc)`), the JSON functions of the engine; baselines by design (3.3)
   arcadedb_embedded            a document type `Work` with the document API forms of SQL that the pinned release has (no PostgreSQL-style SQL yet)
 
-The same tuning rules hold for every engine: the memory budget of the cell in the vendor's proportion, the durability class `strict` set explicitly, and the indexes the vendor
+The same tuning rules hold for every engine: the memory budget of the cell in the vendor's proportion, the durability class `bounded` set explicitly (D02 also runs once at `strict`, the check cell), and the indexes the vendor
 documents for the registered predicates, created after the load (`index_plan()` names them; a predicate with no index form is a scan and the cell says so).
 Engines that exist in the design's roster but are not implemented here are stubs whose cells end `not run` with that reason, never a missing row.
 
@@ -457,7 +457,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         db.command("sql", "CREATE INDEX ON Work (type, publication_year) NOTUNIQUE")
         db.command("sql", "CREATE INDEX ON Work (cited_by_count) NOTUNIQUE")
         db.close()
-        return {"build_s": time.time() - t0, "rows": {"works": n}, "indexes": self.index_plan(), "ingest_path": "`insert_many(parallel=True)` batches of 2,000 (the engine's batch insert API), class `strict` set explicitly"}
+        return {"build_s": time.time() - t0, "rows": {"works": n}, "indexes": self.index_plan(), "ingest_path": f"`insert_many(parallel=True)` batches of 2,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly"}
 
     def present_ids(self, ids):
         out = []

@@ -13,7 +13,10 @@ import threading
 import time
 
 import table_core as core
+import table_engines as engines   # puts experiments/ on sys.path
 import table_tpch as tpch
+
+import bounded_class as bc  # noqa: E402
 
 LANE_OLAP, LANE_OLTP = "table_olap", "table_oltp"
 OLAP = [f"q{n:02d}" for n in range(1, 23)]
@@ -21,8 +24,13 @@ OLTP_READ = ["point_read"]
 OLTP_WRITE = ["insert", "update", "delete", "read_modify_write", "tpch_rf1", "tpch_rf2"]
 
 
-def cell_list(backends, scale, durabilities=("strict",)):
-    """Every cell of the study for the given engines. Reads and analytics have no durability class (`-`); writes run in the one class, `strict`."""
+# The lane's smallest write operation also runs once at `strict`, solo and at the small size only, beside its `bounded` twin (design 3.0, the check cell).
+CHECK_WORKLOAD = "read_modify_write"
+
+
+def cell_list(backends, scale):
+    """Every cell of the study for the given engines. Reads and analytics have no durability class (`-`); writes run in the one class, `bounded`, and the check
+    workload also at `strict` for an engine that has a relaxed setting to compare with (an engine that is stricter than the class has only the one cell)."""
     cells = []
     for b in backends:
         for w in OLAP:
@@ -30,9 +38,72 @@ def cell_list(backends, scale, durabilities=("strict",)):
         for w in OLTP_READ:
             cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": "-"})
         for w in OLTP_WRITE:
-            for d in durabilities:
-                cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": d})
+            cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": engines.CLASS_BOUNDED})
+            if w == CHECK_WORKLOAD and has_check_cell(b, scale):
+                cells.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": engines.CLASS_STRICT})
     return cells
+
+
+# The count of durability calls against commits (design 3.0), untimed: a child process commits `n` single rows under a tracer. In-process engines only;
+# a served engine is counted on the server side by experiments/durability_audit.
+SYNC_CHILD = """
+import json, sys, time
+sys.path[:0] = {paths!r}
+import table_engines as te
+e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r})
+e.probe_open({run_dir!r})
+t0 = time.time()
+for i in range({n}):
+    e.probe_commit(i)
+t1 = time.time()
+print(json.dumps({{"t0": t0, "t1": t1}}))
+e.close()
+"""
+
+
+READ_CHILD = """
+import json, sys
+sys.path[:0] = {paths!r}
+import table_engines as te
+e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r})
+e.probe_open({run_dir!r})
+ok, bad = e.settings_ok()
+print(json.dumps({{"settings_ok": ok, "differs": {{k: [str(x) for x in v] for k, v in bad.items()}}, "row_fields": e.durability_fields()}}, default=str))
+e.close()
+"""
+
+
+def durability_check(backend, cpus, work, commits=300, log=print):
+    """Per class of the engine (`bounded`, and `strict` when it has a check cell): the setting read back from the opened engine, and the durability calls per
+    commit counted under `strace` against the rule of that class. Untimed. Each step is a process of its own (a JVM takes its settings once). Returns
+    {class: {...}}, or {"status": "not run", "reason"} for an engine that is not in-process."""
+    import shutil
+    import subprocess
+    cls_of = engines.ENGINES[backend]
+    paths = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+    out = {}
+    for cls in [bc.BOUNDED] + ([bc.STRICT] if cls_of.has_check_cell() else []):
+        base = os.path.join(work, "run", f"dur-{backend}-{cls}")
+        shutil.rmtree(base, ignore_errors=True)
+        r = subprocess.run(["nice", "-n", "19", sys.executable, "-I", "-c", READ_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-read")], capture_output=True, text=True)
+        lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
+        if r.returncode or not lines:
+            if "NotImplementedError" in r.stderr:
+                return {"status": "not run", "reason": f"{backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer"}
+            return {"status": "not run", "reason": ("the read-back child failed: " + r.stderr[-400:]).strip()}
+        got = json.loads(lines[-1])
+        counted = bc.count_sync_calls(SYNC_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-traced", n=commits), commits, base + "-trace", cpus=cpus)
+        check = bc.sync_check_for(cls_of.DESIGN_ROW, cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
+        out[cls] = dict(got, sync_count=counted, sync_check=check)
+        log(backend, cls, "settings read back", "ok" if got["settings_ok"] else f"DIFFER {got['differs']}", "|", check["status"], check.get("calls_per_commit", ""), check.get("reason", ""))
+        for d in ("-read", "-traced", "-trace"):
+            shutil.rmtree(base + d, ignore_errors=True)
+    return out
+
+
+def has_check_cell(backend, scale):
+    """The check cell is small size only, and only for an engine class that is registered and has a relaxed setting."""
+    return backend in engines.ENGINES and engines.ENGINES[backend].has_check_cell() and not scale.endswith("_large")
 
 
 def is_write(cell):
@@ -350,6 +421,7 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
     close and the row. `body` fills `row` (outcome, metrics, exec_t0) and may call `on_cap(now)` for the watchdog. Used by experiments/document_lanes too."""
     row = dict(cell)
     row.update({"harness": harness or core.HARNESS, "ts_utc": core.now_utc(), "durability_class": cell["durability_class"], "pid": os.getpid()})
+    cell_class = cell["durability_class"]
     cov = Cov(claim_cpus)
     cov.start()
     t_start = time.time()
@@ -367,6 +439,9 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         row["engine_class"] = eng.klass
         row["settings"] = eng.settings()
         ok, bad = eng.settings_ok()
+        if cell_class != "-" and eng.declares_durability():
+            # a write row says what the engine ran at: the class, the setting as read back, the loss window and the flag (design 3.0, 6.6)
+            row.update(eng.durability_fields())
         row["settings_ok"] = ok
         if not ok:
             row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})

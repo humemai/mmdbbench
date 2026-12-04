@@ -28,6 +28,7 @@ MAX_TOPUP = 2
 CLASSES = ("memory", "disk", "compute", "heat", "light")
 HIGHER_IS_BETTER = ("ops_per_s",)
 N_RUNS = 5
+CHECK_RUNS = 3   # the strict check cell runs solo, n=3, and is not part of the parallel pass (design 3.0)
 ANCHOR_MAX_S = 15 * 60
 # PREREG-pass-2: table OLTP runs 20 per side, the A/A control takes two cells per engine and lane (the solo wall time nearest one second),
 # the gate after round 1 stops the pass when the neighbour slot is empty for more than 15 ms (median) between two fillers.
@@ -50,6 +51,16 @@ def use_lanes(lanes, oltp_lanes):
 
 def is_oltp(cell_id):
     return any(f"/{lane}/" in cell_id for lane in OLTP_LANES)
+
+
+def is_check_cell(cell_id):
+    """The `strict` check cell of a write lane: solo only, n=3, never scheduled in the parallel pass."""
+    return cell_id.endswith("@strict")
+
+
+def schedulable(stats):
+    """The solo figures the parallel schedule is built from: every cell but the check cells (a lane's `plan` command calls this before `build_schedule`)."""
+    return [s for s in stats if not is_check_cell(s["id"])]
 
 
 # ---------------------------------------------------------------- files and rows

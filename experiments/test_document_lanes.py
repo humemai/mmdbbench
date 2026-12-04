@@ -13,10 +13,11 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 DL = os.path.join(HERE, "document_lanes")
 TL = os.path.join(HERE, "table_lanes")
-for p_ in (DL, TL):
+for p_ in (HERE, DL, TL):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import bounded_class as bc  # noqa: E402
 import document_cells as dc  # noqa: E402
 import document_cli  # noqa: E402
 import document_data as data  # noqa: E402
@@ -73,9 +74,11 @@ def test_open_definitions_are_marked():
 
 def test_cell_list_classes():
     cells = dc.cell_list(["sqlite"], "s")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 15
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 16     # 15 cells and the check cell D02@strict
     assert sum(1 for c in cells if c["durability_class"] == "-") == 7
-    assert all(c["durability_class"] == "strict" for c in cells if c["workload"] in dc.WRITES)
+    assert all(c["durability_class"] == "bounded" for c in cells if c["workload"] in dc.WRITES and c["workload"] != "D02")
+    assert [c["durability_class"] for c in cells if c["workload"] == "D02"] == ["bounded", "strict"]
+    assert [c["workload"] for c in cells if c["durability_class"] == "strict"] == ["D02"]
 
 
 # ---------------------------------------------------------------- comparison rules (design 3.3)
@@ -152,7 +155,7 @@ def test_oracle_matches_a_brute_force_reading(root):
 
 def _prepare(root, tmp_path):
     p, g = data.draw_params(data.files_of(root, "load"), data.files_of(root, "insert"), "smoke", log=lambda *_: None)
-    eng = de.DocSQLite(cpus="0", mem_gb=1, durability="strict")
+    eng = de.DocSQLite(cpus="0", mem_gb=1)
     store = str(tmp_path / "store")
     eng.load(root, store)
     return p, g, eng, store
@@ -167,11 +170,16 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
     assert {w: f["outcome"] for w, f in forms.items()} == {w: "answered" for w in forms}
     rows = []
     for c in dc.cell_list(["sqlite"], "s"):
-        e = de.DocSQLite(cpus="0", mem_gb=1, durability="strict")
+        e = de.DocSQLite(cpus="0", mem_gb=1, durability="bounded" if c["durability_class"] == "-" else c["durability_class"])
         dc.execute(c, e, store, str(tmp_path / ("r" + c["workload"] + c["durability_class"])), forms, p, g, ins, "smoke", "0", lambda row, hard: rows.append(row))
-    assert len(rows) == 15 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
+    assert len(rows) == 16 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
     assert all(r["harness"] == "document_lanes/1" and r["metrics"] for r in rows)
     assert {r["workload"] for r in rows if r["scan"]} == {"D11"}
+    d02 = {r["durability_class"]: r for r in rows if r["workload"] == "D02"}
+    assert d02["bounded"]["durability_setting"] == bc.setting_of("sqlite", "bounded") and d02["strict"]["durability_setting"] == bc.setting_of("sqlite", "strict")
+    assert "NORMAL" in d02["bounded"]["durability_setting"] and "FULL" in d02["strict"]["durability_setting"]
+    assert d02["bounded"]["durability_flag"] is None and d02["bounded"]["loss_window_fits_1s"] == "no" and d02["strict"]["durability_readback"]["synchronous"] == "FULL"
+    assert all("durability_setting" not in r for r in rows if r["durability_class"] == "-")
     assert all(set(r["metrics"]) == {"median_ms", "ops_per_s"} for r in rows if r["lane"] == dc.LANE_OLTP)
 
 
@@ -260,7 +268,9 @@ def _fake_rows(cells, anchors=6):
 
 
 def test_schedule_and_verdicts_over_document_cells(lanes):
-    cells = [c for c in dc.cell_list(["sqlite", "duckdb"], "s")]
+    every = dc.cell_list(["sqlite", "duckdb"], "s")
+    cells = [c for c in every if c["durability_class"] != "strict"]     # the check cell has solo rows only and is not part of the parallel pass
+    assert len(every) == len(cells) + 1
     stats = [{"id": core.cell_id(c), "rss": float(i % 7), "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
@@ -299,7 +309,7 @@ def test_prereg_states_the_profile_and_constants():
 
 
 def test_prereg_has_no_results_and_neutral_wording():
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b", PREREG.replace("15 ms", "").replace("10 percent of", ""))
+    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b", PREREG.replace("15 ms", "").replace("10 percent of", "").replace("200 ms", "").replace("600 ms", ""))
     assert "ArcadeDB's gaps" not in PREREG and "\u2014" not in PREREG
     for w in ("D01", "D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b", "D08 to D13"):
         assert w in PREREG, w
@@ -310,3 +320,56 @@ def test_every_engine_of_the_registration_exists():
         assert name in de.ENGINES
     for name in ("MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "Couchbase", "Elasticsearch"):
         assert name in PREREG and name.lower() in de.STUBS
+
+
+# ---------------------------------------------------------------- durability: the class `bounded` and the D02 check cell (design 3.0 and 6.6, #354)
+
+def test_every_document_engine_runs_bounded_by_default_with_the_settings_of_6_6():
+    import table_engines as tl
+    assert {n: c().durability for n, c in de.ENGINES.items()} == {n: "bounded" for n in de.ENGINES}
+    assert de.DocSQLite().expected_settings() == {"synchronous": "NORMAL"} and de.DocSQLite(durability="strict").expected_settings()["synchronous"] == "FULL"
+    assert de.DocPostgres().expected_settings()["synchronous_commit"] == "off" and de.DocPostgres(durability="strict").expected_settings()["synchronous_commit"] == "on"
+    assert de.DocArcade().expected_settings() == {"txWalFlush": 0} and de.DocArcade(durability="strict").expected_settings() == {"txWalFlush": 1}
+    for name, doc, table in (("sqlite", de.DocSQLite, tl.SQLiteEngine), ("postgresql", de.DocPostgres, tl.PostgresEngine), ("arcadedb_embedded", de.DocArcade, tl.ArcadeEngine), ("duckdb", de.DocDuckDB, tl.DuckDBEngine)):
+        assert doc.DESIGN_ROW == table.DESIGN_ROW and doc.CLASS_SETTINGS == table.CLASS_SETTINGS and doc.has_check_cell() == table.has_check_cell(), name
+    with pytest.raises(ValueError, match="bounded"):
+        de.DocSQLite(durability="relaxed")
+
+
+def test_duckdb_is_flagged_stricter_and_has_no_check_cell_and_a_stub_has_none_either():
+    e = de.DocDuckDB()
+    assert e.durability_flag() == "stricter" and not de.DocDuckDB.has_check_cell()
+    for name in de.ENGINES:
+        cs = dc.cell_list([name], "openalex_small")
+        assert ("strict" in {c["durability_class"] for c in cs}) == (name != "duckdb"), name
+    for name, stub in de.STUBS.items():
+        assert not stub.has_check_cell(), name
+        assert {c["durability_class"] for c in dc.cell_list([name], "openalex_small")} == {"-", "bounded"}, name
+    assert not [c for c in dc.cell_list(["sqlite"], "openalex_large") if c["durability_class"] == "strict"]
+
+
+def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_times(tmp_path, lanes):
+    import argparse
+    ids = [f"{e}/document_oltp/openalex_small/D0{i % 5 + 2}@bounded" for i, e in enumerate(("sqlite", "duckdb") * 8)] + [f"{e}/document_olap/openalex_small/D{i + 8:02d}@-" for i, e in enumerate(("sqlite", "duckdb") * 10)]
+    ids = sorted(set(ids)) + ["sqlite/document_oltp/openalex_small/D02@strict"]
+    for i, cid in enumerate(ids):
+        backend, lane, scale, rest = cid.split("/")
+        workload, klass = rest.split("@")
+        core.append_row(str(tmp_path / "rows.jsonl"), {"backend": backend, "lane": lane, "scale": scale, "workload": workload, "durability_class": klass, "mode": "solo", "role": "data", "valid": True,
+                                                       "outcome": "answered", "metrics": {"median_ms": 10.0 + i, "ops_per_s": 100.0 - i}, "wall_s": 1.0 + i, "maxrss_mib": 1.0 + i, "cpu_s": 1.0, "io_blocks": 1})
+    document_cli.cmd_plan(argparse.Namespace(work=str(tmp_path), allow_problems=True))
+    sched = json.load(open(tmp_path / "schedule.json"))
+    assert "D02@strict" not in json.dumps(sched) and len(sched["classes"]) == len(ids) - 1
+    assert "check_reps=core.CHECK_RUNS" in open(os.path.join(DL, "document_cli.py")).read()
+
+
+def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6():
+    """The rows are never typed: the shared module regenerates them from the design and the PREREG must hold exactly that block."""
+    keys = ["arcadedb", "duckdb", "postgresql", "sqlite"]
+    assert bc.generated_block(keys) in PREREG and bc.splice(PREREG, keys) == PREREG
+
+
+def test_prereg_names_the_bounded_settings_the_check_cell_and_the_flag():
+    for token in ("`synchronous=NORMAL` (class `bounded`", "`synchronous_commit=off` and `fsync=on` (class `bounded`", "`txWalFlush=0` (class `bounded`", "D02 at `strict`", "`stricter`", "loss window"):
+        assert token in PREREG, token
+    assert "#354" not in PREREG and "still name the `strict` settings" not in PREREG and "class `strict`, set explicitly" not in PREREG

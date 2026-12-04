@@ -30,6 +30,8 @@ Durability class, 2026-12-04 ([#353](https://github.com/humemai/mmdbbench/issues
 
 Durability class in the kits of the text search, time series and vector lanes, 2026-12-04 ([#354](https://github.com/humemai/mmdbbench/issues/354)): the three kits register `bounded` for every timed write with the settings of section 6.6 of the design, read back onto each row with the loss window and the flag, and `strict` as the solo check cell; the registrations say so. Nothing of the next run was timed.
 
+Durability class in the table and document lane kits, 2026-12-04 ([#354](https://github.com/humemai/mmdbbench/issues/354)): the kits of `table_lanes` and `document_lanes` run every write cell at `bounded` (SQLite `synchronous=NORMAL`, PostgreSQL `synchronous_commit=off`, ArcadeDB `txWalFlush=0`), read the setting back onto the row with its loss window and flag, and run `read_modify_write` and D02 once at `strict` as the check cell, solo and outside the parallel pass. DuckDB has no relaxed setting and carries the flag `stricter`.
+
 Load, 2026-12-04 ([#327](https://github.com/humemai/mmdbbench/issues/327)): the initial load of every lane uses the engine's bulk-load path only, named on the row; the transactional load cells and the two ingest modes are gone. Reasoning in [Decisions](decisions.md).
 
 ## 2026-11 (the instrument of run 26.12)

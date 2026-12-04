@@ -18,7 +18,9 @@ The harness of its vector lane at the small size is built and pre-registered (`e
 
 Wording pass, 2026-12-03 ([#118](https://github.com/humemai/mmdbbench/issues/118)): the design documents list engines in alphabetical order, and name what each engine cannot run per engine instead of as one engine's gaps. No result, number or rule changed. A second pass ([#293](https://github.com/humemai/mmdbbench/issues/293)) does the same for the README, the docs index, related work, the citation file and the reading guide: multi-model and single-model databases are peers, with no baseline framing.
 
-Lanes, 2026-12-04 ([#306](https://github.com/humemai/mmdbbench/issues/306)): the next run has eleven lanes. The agent memory lane is dropped, with LongMemEval and its 16 queries, and the table lanes run TPC-H and TPC-C only, without OpenAlex flattened to tables. The reasons are in [Decisions](decisions.md). The cross-model, lifecycle and document lanes are unchanged.
+Lanes, 2026-12-04 ([#306](https://github.com/humemai/mmdbbench/issues/306)): the next run has eleven lanes (twelve after the entry below, which splits the graph lane). The agent memory lane is dropped, with LongMemEval and its 16 queries, and the table lanes run TPC-H and TPC-C only, without OpenAlex flattened to tables. The reasons are in [Decisions](decisions.md). The cross-model, lifecycle and document lanes are unchanged.
+
+Ids, graph lanes and durability, 2026-12-04 ([#308](https://github.com/humemai/mmdbbench/issues/308)): the document query ids are contiguous per lane (OLTP D01 to D07, OLAP D08 to D13; old D08 to D11 are now D04 to D07, old D04 to D07 are now D08 to D11). The graph lane is split into graph OLTP and graph OLAP, so the next run has twelve lanes, not eleven. Every write cell runs in two durability classes and the initial load in two ingest modes, `bulk` and `transactional`. The reasons are in [Decisions](decisions.md).
 
 ## 2026-11 (the instrument of run 26.12)
 

@@ -10,7 +10,7 @@ that produced it, and keeps the history, so a number can always be traced and a 
 
 ## Lanes
 
-The lanes of the 26.12 run. The next run groups its lanes by the shape of the data and the workload (table OLTP, table OLAP, document OLTP, document OLAP, graph, vector, text search, time series, key-value, cross-model, lifecycle); see [The next design](next-design.md).
+The lanes of the 26.12 run. The next run groups its lanes by the shape of the data and the workload (table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle); see [The next design](next-design.md).
 
 | lane | what it measures |
 |---|---|

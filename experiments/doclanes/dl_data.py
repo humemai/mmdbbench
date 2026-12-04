@@ -3,7 +3,7 @@
 Layout of a data root (the `inputs.json` manifest lists every file with its bytes and SHA-256, `check-data` verifies them):
 
     load/*.jsonl.gz     the works that are loaded into every engine (the small size, as published by the sampling kit, records byte for byte)
-    insert/*.jsonl.gz   works that are NOT in the loaded set (the next ranks of the same seeded pool), the source of D02, D03 and D10 inserts
+    insert/*.jsonl.gz   works that are NOT in the loaded set (the next ranks of the same seeded pool), the source of D02, D03 and D06 inserts
 
 The oracle is plain Python over the same files, so an engine's answer is never compared with another engine's answer.
 """
@@ -20,13 +20,13 @@ OA_STATUS = ["gold", "green", "hybrid", "bronze", "closed", "diamond"]
 
 # Sizes of the timed cells. `small` is the size of the registration; `tiny` is the smoke and the tests, and its rows are never data of a study.
 PROFILES = {
-    "small": {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d11a_ops": 20},
-    "tiny": {"K": 3, "ops": 20, "batch": 8, "batches": 3, "d11a_ops": 3},
-    "micro": {"K": 1, "ops": 1, "batch": 1, "batches": 1, "d11a_ops": 1},   # the kit's 6-work smoke pool: smoke only
+    "small": {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20},
+    "tiny": {"K": 3, "ops": 20, "batch": 8, "batches": 3, "d07a_ops": 3},
+    "micro": {"K": 1, "ops": 1, "batch": 1, "batches": 1, "d07a_ops": 1},   # the kit's 6-work smoke pool: smoke only
 }
 WARM_SHARE = 0.10
-D11A_TARGET = (10, 30)       # works matched by one D11 predicate (design 3.3)
-LIMITS = {"D04": 20, "D05": 100, "D06": 100, "D07": 100, "D13": 100}
+D07A_TARGET = (10, 30)       # works matched by one D07 predicate (design 3.3)
+LIMITS = {"D08": 20, "D09": 100, "D10": 100, "D11": 100, "D13": 100}
 REL_TOL = 1e-9
 
 
@@ -39,8 +39,8 @@ def sizes(profile):
     p = PROFILES[profile]
     keys = p["ops"] + warm_of(p["ops"])
     batch_total = (p["batches"] + warm_of(p["batches"])) * p["batch"]
-    first = max(keys, batch_total)      # the insert works of D02 and D03 are the first of the set; D10's absent keys are the next ones, never the same
-    return {"keys": keys, "inserts": first, "absent": keys // 2 + 1, "insert_set": first + keys // 2 + 1, "d11a": p["d11a_ops"] + warm_of(p["d11a_ops"])}
+    first = max(keys, batch_total)      # the insert works of D02 and D03 are the first of the set; D06's absent keys are the next ones, never the same
+    return {"keys": keys, "inserts": first, "absent": keys // 2 + 1, "insert_set": first + keys // 2 + 1, "d07a": p["d07a_ops"] + warm_of(p["d07a_ops"])}
 
 
 # ---------------------------------------------------------------- files
@@ -154,22 +154,22 @@ class TopN:
 def apply_op(cell, op, doc):
     """The oracle's state of a work after one write: what a read of the whole document must return (None: the work is gone)."""
     d = json.loads(json.dumps(doc))
-    if cell == "D08a":
+    if cell == "D04a":
         d.setdefault("open_access", {})["oa_status"] = op["status"]
         d["cited_by_count"] = op["cited_by_count"]
-    elif cell == "D08b":
+    elif cell == "D04b":
         d["authorships"][op["i"]]["is_corresponding"] = op["value"]
-    elif cell == "D09":
+    elif cell == "D05":
         d["keywords"].append(op["keyword"])
         d["cited_by_count"] = (d.get("cited_by_count") or 0) + 1
-    elif cell == "D10":
+    elif cell == "D06":
         d["cited_by_count"], d["type"] = op["cited_by_count"], op["type"]
-    elif cell == "D11b":
+    elif cell == "D07b":
         return None
     return d
 
 
-def new_work_for_d10(op):
+def new_work_for_d06(op):
     """The work an upsert creates when the key is absent: the key and the two listed fields, nothing else (a question of the PR, design 3.3)."""
     return {"id": op["key"], "cited_by_count": op["cited_by_count"], "type": op["type"]}
 
@@ -210,14 +210,14 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     by one seeded generator per query, so the same files and seed give the same parameters. Pass 2 computes the expected answer of every read binding.
     """
     p, n = PROFILES[profile], sizes(profile)
-    rngs = {q: random.Random(f"{seed}/{q}") for q in ("D01", "D08a", "D08b", "D09", "D10", "D11b", "bind")}
+    rngs = {q: random.Random(f"{seed}/{q}") for q in ("D01", "D04a", "D04b", "D05", "D06", "D07b", "bind")}
     res = {
         "D01": _reservoir(rngs["D01"], n["keys"], lambda d: True),
-        "D08a": _reservoir(rngs["D08a"], n["keys"], lambda d: True),
-        "D08b": _reservoir(rngs["D08b"], n["keys"], lambda d: bool(d.get("authorships"))),
-        "D09": _reservoir(rngs["D09"], n["keys"], lambda d: isinstance(d.get("keywords"), list) and len(d["keywords"]) > 0),
-        "D10": _reservoir(rngs["D10"], n["keys"], lambda d: True),
-        "D11b": _reservoir(rngs["D11b"], n["keys"], lambda d: True),
+        "D04a": _reservoir(rngs["D04a"], n["keys"], lambda d: True),
+        "D04b": _reservoir(rngs["D04b"], n["keys"], lambda d: bool(d.get("authorships"))),
+        "D05": _reservoir(rngs["D05"], n["keys"], lambda d: isinstance(d.get("keywords"), list) and len(d["keywords"]) > 0),
+        "D06": _reservoir(rngs["D06"], n["keys"], lambda d: True),
+        "D07b": _reservoir(rngs["D07b"], n["keys"], lambda d: True),
     }
     type_year, status_year, topics, doi, cbc = {}, {}, {}, {}, {}
     cbc_by_ty = {}
@@ -252,8 +252,8 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         return _pick(b, keep, k)
 
     params = {"seed": seed, "profile": profile, "works": total, "K": K, "limits": LIMITS}
-    params["D04"] = [{"type": t, "year": y} for t, y in popular(type_year, K, 20)]
-    # D05: a window of 2 percent of the works by rank of cited_by_count, from a seeded start
+    params["D08"] = [{"type": t, "year": y} for t, y in popular(type_year, K, 20)]
+    # D09: a window of 2 percent of the works by rank of cited_by_count, from a seeded start
     vals = sorted(cbc.items())
     cum, run = [], 0
     for v, c in vals:
@@ -267,20 +267,20 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         q = b.random() * 0.9
         lo, hi = at(q), at(q + 0.02)
         ranges.append({"lo": lo, "hi": hi if hi > lo else lo + 1})
-    params["D05"] = ranges
-    params["D06"] = [{"status": s, "year": y} for s, y in popular(status_year, K, 20)]
-    params["D07"] = [{"topic": t} for t in popular(topics, K, 5)]
+    params["D09"] = ranges
+    params["D10"] = [{"status": s, "year": y} for s, y in popular(status_year, K, 20)]
+    params["D11"] = [{"topic": t} for t in popular(topics, K, 5)]
     params["D12"] = [{}]
     params["D13"] = [{"prefix": x} for x in popular(doi, K, 5)]
-    # D11a: (year, type, cited_by_count >= C) with C chosen so that 10 to 30 works match; combinations used once
-    d11a, used = [], set()
+    # D07a: (year, type, cited_by_count >= C) with C chosen so that 10 to 30 works match; combinations used once
+    d07a, used = [], set()
     combos = sorted(cbc_by_ty)
     b.shuffle(combos)
     for key in combos:
-        if len(d11a) >= n["d11a"]:
+        if len(d07a) >= n["d07a"]:
             break
         vs = sorted(cbc_by_ty[key], reverse=True)
-        lo, hi = D11A_TARGET
+        lo, hi = D07A_TARGET
         pick = None
         for m in range(min(len(vs), hi), 0, -1):    # the largest count <= hi whose cut value keeps the count in range
             c = vs[m - 1]
@@ -291,23 +291,23 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
                     break
         if pick and key not in used:
             used.add(key)
-            d11a.append({"year": key[1], "type": key[0], "cbc_min": pick[0]})
-    params["D11a"] = d11a
-    if len(d11a) < n["d11a"]:
-        log(f"D11a: only {len(d11a)} predicates of {n['d11a']} (too few (type, year) combinations at this size)")
+            d07a.append({"year": key[1], "type": key[0], "cbc_min": pick[0]})
+    params["D07a"] = d07a
+    if len(d07a) < n["d07a"]:
+        log(f"D07a: only {len(d07a)} predicates of {n['d07a']} (too few (type, year) combinations at this size)")
     # keys and values of the write cells
     golden = {}
-    for q in ("D01", "D08a", "D08b", "D09", "D10", "D11b"):
+    for q in ("D01", "D04a", "D04b", "D05", "D06", "D07b"):
         its = res[q].items()
         params[q] = {"keys": [i for i, _ in its]}
         for i, d in its:
             golden[i] = d
     wr = random.Random(f"{seed}/values")
-    params["D08a"]["ops"] = [{"key": k, "status": wr.choice(OA_STATUS), "cited_by_count": wr.randrange(0, 10000)} for k in params["D08a"]["keys"]]
-    params["D08b"]["ops"] = [{"key": k, "i": 0, "value": not bool(golden[k]["authorships"][0].get("is_corresponding"))} for k in params["D08b"]["keys"]]
-    params["D09"]["ops"] = [{"key": k, "keyword": {"id": f"https://openalex.org/keywords/bench-{j}", "display_name": f"bench keyword {j}", "score": 0.5}}
-                            for j, k in enumerate(params["D09"]["keys"])]
-    # D10: half the keys exist (reservoir), half are absent (works of the insert set that are not loaded)
+    params["D04a"]["ops"] = [{"key": k, "status": wr.choice(OA_STATUS), "cited_by_count": wr.randrange(0, 10000)} for k in params["D04a"]["keys"]]
+    params["D04b"]["ops"] = [{"key": k, "i": 0, "value": not bool(golden[k]["authorships"][0].get("is_corresponding"))} for k in params["D04b"]["keys"]]
+    params["D05"]["ops"] = [{"key": k, "keyword": {"id": f"https://openalex.org/keywords/bench-{j}", "display_name": f"bench keyword {j}", "score": 0.5}}
+                            for j, k in enumerate(params["D05"]["keys"])]
+    # D06: half the keys exist (reservoir), half are absent (works of the insert set that are not loaded)
     absent = []
     for j, (i, _, _) in enumerate(iter_docs(insert_files)):
         if j >= n["inserts"]:
@@ -316,65 +316,65 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
             break
     if len(absent) < n["absent"]:
         raise SystemExit(f"the insert set holds {n['inserts'] + len(absent)} works, {n['insert_set']} are needed")
-    existing = params["D10"]["keys"]
+    existing = params["D06"]["keys"]
     ops10 = []
     for j in range(n["keys"]):
         k = absent.pop() if j % 2 == 1 and absent else existing[j]
         ops10.append({"key": k, "cited_by_count": wr.randrange(0, 10000), "type": wr.choice(["article", "book-chapter", "dataset", "preprint"]),
                       "exists": k in golden and k == existing[j]})
-    params["D10"]["ops"] = ops10
-    params["D11b"]["ops"] = [{"key": k} for k in params["D11b"]["keys"]]
-    # pass 2: expected answers of the read bindings and the matches of D11a
+    params["D06"]["ops"] = ops10
+    params["D07b"]["ops"] = [{"key": k} for k in params["D07b"]["keys"]]
+    # pass 2: expected answers of the read bindings and the matches of D07a
     exp = expected_reads(load_files, params)
     params["expected"] = exp
-    params["expected_d11a"] = exp.pop("D11a")
+    params["expected_d07a"] = exp.pop("D07a")
     log(f"pass 2 done; {len(golden)} golden works")
     return params, golden
 
 
 def expected_reads(load_files, params):
-    """The oracle: expected answers per read cell and binding (plain Python over the loaded works), and the ids each D11a predicate matches."""
+    """The oracle: expected answers per read cell and binding (plain Python over the loaded works), and the ids each D07a predicate matches."""
     K = params
-    d04 = {}
-    for j, b in enumerate(K["D04"]):
-        d04.setdefault((b["type"], b["year"]), []).append(j)
-    d06 = {}
-    for j, b in enumerate(K["D06"]):
-        d06.setdefault(b["status"], []).append(j)
-    d07 = {}
-    for j, b in enumerate(K["D07"]):
-        d07.setdefault(b["topic"], []).append(j)
+    d08 = {}
+    for j, b in enumerate(K["D08"]):
+        d08.setdefault((b["type"], b["year"]), []).append(j)
+    d10 = {}
+    for j, b in enumerate(K["D10"]):
+        d10.setdefault(b["status"], []).append(j)
+    d11 = {}
+    for j, b in enumerate(K["D11"]):
+        d11.setdefault(b["topic"], []).append(j)
     d13 = {}
     for j, b in enumerate(K["D13"]):
         assert b["prefix"] == "/".join(b["prefix"].split("/")[:4]) + "/", "the oracle handles registrant prefixes"
         d13.setdefault(b["prefix"], []).append(j)
-    t04 = [TopN(LIMITS["D04"]) for _ in K["D04"]]
-    t05 = [TopN(LIMITS["D05"]) for _ in K["D05"]]
-    t06 = [TopN(LIMITS["D06"]) for _ in K["D06"]]
-    t07 = [TopN(LIMITS["D07"]) for _ in K["D07"]]
+    t04 = [TopN(LIMITS["D08"]) for _ in K["D08"]]
+    t05 = [TopN(LIMITS["D09"]) for _ in K["D09"]]
+    t06 = [TopN(LIMITS["D10"]) for _ in K["D10"]]
+    t07 = [TopN(LIMITS["D11"]) for _ in K["D11"]]
     t13 = [TopN(LIMITS["D13"]) for _ in K["D13"]]
     grp = {}
-    d11 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D11a"])}
-    m11 = [[] for _ in K["D11a"]]
+    d07 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D07a"])}
+    m11 = [[] for _ in K["D07a"]]
     for i, d, _ in iter_docs(load_files):
         t, y, c = d.get("type"), d.get("publication_year"), d.get("cited_by_count")
         if t is not None and y is not None:
-            for j in d04.get((t, y), ()):
+            for j in d08.get((t, y), ()):
                 t04[j].add((-(c if c is not None else -1), i))
-            hit = d11.get((y, t))
+            hit = d07.get((y, t))
             if hit and c is not None and c >= hit[1]:
                 m11[hit[0]].append(i)
         if c is not None:
-            for j, b in enumerate(K["D05"]):
+            for j, b in enumerate(K["D09"]):
                 if b["lo"] <= c < b["hi"]:
                     t05[j].add(i)
         s = g(d, "open_access", "oa_status")
         if s is not None and y is not None:
-            for j in d06.get(s, ()):
-                if y >= K["D06"][j]["year"]:
+            for j in d10.get(s, ()):
+                if y >= K["D10"][j]["year"]:
                     t06[j].add((i, c))
         for tp in {x.get("id") for x in (d.get("topics") or []) if isinstance(x, dict)}:
-            for j in d07.get(tp, ()):
+            for j in d11.get(tp, ()):
                 t07[j].add(i)
         r_ = doi_registrant(d)
         if r_ in d13:
@@ -385,13 +385,13 @@ def expected_reads(load_files, params):
             a[0] += 1
             a[1] += c or 0
     out = {
-        "D04": [[i for _, i in t.a] for t in t04],
-        "D05": [t.a for t in t05],
-        "D06": [[{"id": i, "oa_status": K["D06"][j]["status"], "cited_by_count": c} for i, c in t.a] for j, t in enumerate(t06)],
-        "D07": [t.a for t in t07],
+        "D08": [[i for _, i in t.a] for t in t04],
+        "D09": [t.a for t in t05],
+        "D10": [[{"id": i, "oa_status": K["D10"][j]["status"], "cited_by_count": c} for i, c in t.a] for j, t in enumerate(t06)],
+        "D11": [t.a for t in t07],
         "D12": [[{"type": t, "count": a[0], "sum": a[1], "avg": a[1] / a[0]} for t, a in sorted(grp.items())]],
         "D13": [t.a for t in t13],
-        "D11a": m11,
+        "D07a": m11,
     }
     return out
 

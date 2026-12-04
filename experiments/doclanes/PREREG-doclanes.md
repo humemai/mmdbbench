@@ -11,7 +11,7 @@ For each cell of the two document lanes (document OLTP and document OLAP) on a s
 ## 2. Data
 
 - OpenAlex works, release `2026-10-14`, CC0 1.0, as published by the snapshot: one JSON object per line, no field dropped, explicit `null` values kept. The sample is the sampling kit's (a stable function of the work `id`: rank by `SHA-256(seed + id)`, the lowest ranks); the small size is its first K ranks and the insert set is the next ranks of the same pool. The kit's id list, file hashes and manifest are published with it.
-- A data root has `load/` (the small size, loaded into every engine) and `insert/` (works that are not loaded, the source of D02, D03 and D10 inserts), and `inputs.json` with the bytes and SHA-256 of every file. `check-data` verifies it before any `prepare`, `load` or run; a difference stops the study before a row exists.
+- A data root has `load/` (the small size, loaded into every engine) and `insert/` (works that are not loaded, the source of D02, D03 and D06 inserts), and `inputs.json` with the bytes and SHA-256 of every file. `check-data` verifies it before any `prepare`, `load` or run; a difference stops the study before a row exists.
 - Keys are the work `id` as a string in every engine.
 - Parameters are drawn by `prepare` by one seeded program (seed 20261203) from the loaded works: a seeded reservoir per write cell for keys, and bindings from the values that occur in the data. The expected answer of every read binding is computed by plain Python over the same files (the oracle), never by another engine. The parameters, the expected answers and the original records of the touched keys are written to `params.json` and `golden.json.gz`, and their SHA-256 is recorded in the manifest before the first timed row.
 - Sizes follow the design: the small size only in this study. The count of works is fixed after one measurement of record size and index overhead on the real subset, before any engine sees the data (design 3.0); this file does not fix it.
@@ -52,13 +52,13 @@ Cell ids are `backend/lane/scale/workload@durability`. Reads have no durability 
 | D01 | OLTP | read by key | 1000 | each document equals the loaded record |
 | D02 | OLTP | insert one work | 1000 | read back by D01 equals the input |
 | D03 | OLTP | insert a batch of 1000 works in one transaction | 10 batches | count of the ids and a checksum of the ids |
-| D08a | OLTP | set `open_access.oa_status` and `cited_by_count` | 1000 | the whole document equals the oracle's |
-| D08b | OLTP | set `authorships[i].is_corresponding` | 1000 | the whole document equals the oracle's |
-| D09 | OLTP | append to `keywords`, add 1 to `cited_by_count` | 1000 | the whole document equals the oracle's |
-| D10 | OLTP | upsert by key (half the keys exist) | 1000 | the whole document: listed fields set, others kept; absent keys created |
-| D11a | OLTP | delete by filter on `publication_year`, `type`, `cited_by_count` | 20 predicates | matched count equals the oracle's, none of the matched works remain, the count of the others unchanged |
-| D11b | OLTP | delete by key | 1000 | the work is gone, the count of the others unchanged |
-| D04 to D07, D12, D13 | OLAP | the six read queries of the design | 5 bindings (1 for D12) | the answer equals the oracle's |
+| D04a | OLTP | set `open_access.oa_status` and `cited_by_count` | 1000 | the whole document equals the oracle's |
+| D04b | OLTP | set `authorships[i].is_corresponding` | 1000 | the whole document equals the oracle's |
+| D05 | OLTP | append to `keywords`, add 1 to `cited_by_count` | 1000 | the whole document equals the oracle's |
+| D06 | OLTP | upsert by key (half the keys exist) | 1000 | the whole document: listed fields set, others kept; absent keys created |
+| D07a | OLTP | delete by filter on `publication_year`, `type`, `cited_by_count` | 20 predicates | matched count equals the oracle's, none of the matched works remain, the count of the others unchanged |
+| D07b | OLTP | delete by key | 1000 | the work is gone, the count of the others unchanged |
+| D08 to D13 | OLAP | the six read queries of the design | 5 bindings (1 for D12) | the answer equals the oracle's |
 
 - Before the timed operations, 10 percent of the number of operations (at least 1) run untimed on disjoint keys, as in the table lanes. Keys are distinct inside a cell. Each write cell runs on a fresh copy of the stored load.
 - The answer of a write is the state: after the clock stops, every touched work is read back by key and compared, and the counts are compared (design 3.3).
@@ -101,4 +101,4 @@ No figure here is a row of a run until its own registration says so. Nothing abo
 
 1. n per side is 5 for OLAP and 20 for OLTP, as the table lanes; the design page says n=5 for every cell.
 2. The parameter and size constants that the design page leaves open are set as in section 5: 5 bindings per read cell, 1000 operations per OLTP cell, a batch of 1000 works. The list of open definitions is in the pull request.
-3. D08 and D11 have two parameter sets each; they are cells of their own (D08a and D08b, D11a and D11b), so each has its own verdict.
+3. D04 and D07 have two parameter sets each; they are cells of their own (D04a and D04b, D07a and D07b), so each has its own verdict.

@@ -284,8 +284,8 @@
   },
   {
    "id": "ldbc-snb-sf1",
-   "name": "LDBC SNB SF1 (graph lane)",
-   "use": "graph lane, small size: Interactive v1 SF1 data and updates, the factor tables, BI parameters and the BI SF1 data",
+   "name": "LDBC SNB SF1 (graph lanes)",
+   "use": "graph lanes, small size: Interactive v1 SF1 data and updates, the factor tables, BI parameters and the BI SF1 data",
    "how": "download",
    "licence": "LDBC Data set license (2022/03/15): no use of the words LDBC benchmark for results; see licence/ldbc-data-set-license.txt; LDBC terms; ours",
    "files": [
@@ -389,8 +389,8 @@
   },
   {
    "id": "lsqb-sf1",
-   "name": "LSQB SF1 (graph lane, subgraph matching)",
-   "use": "graph lane, small size: the nine LSQB queries at SF1",
+   "name": "LSQB SF1 (graph OLAP lane, subgraph matching)",
+   "use": "graph OLAP lane, small size: the nine LSQB queries at SF1",
    "how": "download; the queries and the expected output are in the git repository ldbc/lsqb",
    "source_repo": "https://github.com/ldbc/lsqb at commit 3e455f6255cb",
    "licence": "Apache-2.0 (code); data: LDBC Data set license (SURF record 0g90h-rvh36 lists it); Apache-2.0; ours",

@@ -104,9 +104,9 @@ make CC="gcc -std=gnu89 -fcommon" MACHINE=LINUX DATABASE=ORACLE WORKLOAD=TPCH
 DSS_PATH=../.. ./dbgen -v -f -s 1
 ```
 
-#### LDBC SNB SF1 (graph lane)
+#### LDBC SNB SF1 (graph lanes)
 
-- Used for: graph lane, small size: Interactive v1 SF1 data and updates, the factor tables, BI parameters and the BI SF1 data.
+- Used for: graph lanes, small size: Interactive v1 SF1 data and updates, the factor tables, BI parameters and the BI SF1 data.
 - How: download.
 - Licence: LDBC Data set license (2022/03/15): no use of the words LDBC benchmark for results; see licence/ldbc-data-set-license.txt; LDBC terms; ours.
 
@@ -123,9 +123,9 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 | `ldbc-snb-sf1/output-sf10-validation-umbra.tar.zst` | [URL](https://datasets.ldbcouncil.org/bi-pre-audit/output-sf10-validation-umbra.tar.zst) | 333,971 | `b491c73deb27c53cb8a98a57c06f3fa7d71a298f1b7a34c5a80d076f7bc93dd6` |
 | `ldbc-snb-sf1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst` | [URL](https://datasets.ldbcouncil.org/interactive-v1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst) | 204,910,419 | `1fc17c19426c2ea04e4b2119b28a8813323b8d0b4f7a6731bb7b8445dd9cf707` |
 
-#### LSQB SF1 (graph lane, subgraph matching)
+#### LSQB SF1 (graph OLAP lane, subgraph matching)
 
-- Used for: graph lane, small size: the nine LSQB queries at SF1.
+- Used for: graph OLAP lane, small size: the nine LSQB queries at SF1.
 - How: download; the queries and the expected output are in the git repository ldbc/lsqb.
 - Licence: Apache-2.0 (code); data: LDBC Data set license (SURF record 0g90h-rvh36 lists it); Apache-2.0; ours.
 - Queries and expected output: https://github.com/ldbc/lsqb at commit 3e455f6255cb.

@@ -599,8 +599,9 @@ def _stub(name, klass):
 
 from document_engine_arangodb import DocArango  # noqa: E402  (its own file: the engine classes that are not table-lane engines live beside it)
 from document_engine_mongodb import DocMongoDB  # noqa: E402  (the same; it takes DocBase from this module, so it is imported here)
+from document_engine_elasticsearch import DocElasticsearch  # noqa: E402
 
-ENGINES = {c.name: c for c in (DocSQLite, DocDuckDB, DocPostgres, DocArcade, DocArango, DocMongoDB)}
+ENGINES = {c.name: c for c in (DocSQLite, DocDuckDB, DocPostgres, DocArcade, DocArango, DocMongoDB, DocElasticsearch)}
 STUBS = {n: _stub(n, k) for n, k in (("mongodb", "served"), ("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"),
                                      ("couchbase", "served"), ("elasticsearch", "served")) if n not in ENGINES}
 

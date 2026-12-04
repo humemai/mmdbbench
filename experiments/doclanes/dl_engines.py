@@ -8,7 +8,7 @@ The same tuning rules hold for every engine: the memory budget of the cell in th
 documents for the registered predicates, created after the load (`index_plan()` names them; a predicate with no index form is a scan and the cell says so).
 Engines that exist in the design's roster but are not implemented here are stubs whose cells end `not run` with that reason, never a missing row.
 
-A form is a method of the engine (`d08b`, `d08b_rewrite`, ...) named in `FORMS`; the first one that answers right wins (`qualify`), a later one is a `rewrite`.
+A form is a method of the engine (`d04b`, `d04b_rewrite`, ...) named in `FORMS`; the first one that answers right wins (`qualify`), a later one is a `rewrite`.
 Every form returns Python values: a work as a dict (a JSON text is parsed inside the form, so the parse is inside the clock for every engine).
 """
 import json
@@ -82,7 +82,7 @@ class DocBase:
 class DocSQLite(DocBase, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "works.sqlite"
-    SCAN_CELLS = {"D07"}
+    SCAN_CELLS = {"D11"}
     REPLACE_STMT = "UPDATE works SET doc = ? WHERE id = ?"
     FORMS = {}
 
@@ -91,7 +91,7 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
 
     def index_plan(self):
         return ["works(id) primary key", "works(type, publication_year, cited_by_count) expression index", "works(cited_by_count) expression index",
-                "works(open_access.oa_status, publication_year) expression index", "works(ids.doi) expression index", "D07: no index form (scan)"]
+                "works(open_access.oa_status, publication_year) expression index", "works(ids.doi) expression index", "D11: no index form (scan)"]
 
     def load(self, data_dir, store):
         import sqlite3
@@ -142,19 +142,19 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
             self.cx.execute("ROLLBACK")
             raise
 
-    def d04(self, t, y):
+    def d08(self, t, y):
         return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE {self.j('$.type')} = ? AND {self.j('$.publication_year')} = ? "
                                               f"ORDER BY {self.j('$.cited_by_count')} DESC, id LIMIT 20", (t, y))]
 
-    def d05(self, lo, hi):
+    def d09(self, lo, hi):
         return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE {self.j('$.cited_by_count')} >= ? AND {self.j('$.cited_by_count')} < ? ORDER BY id LIMIT 100", (lo, hi))]
 
-    def d06(self, s, y):
+    def d10(self, s, y):
         return [{"id": r[0], "oa_status": r[1], "cited_by_count": r[2]} for r in self.cx.execute(
             f"SELECT id, {self.j('$.open_access.oa_status')}, {self.j('$.cited_by_count')} FROM works "
             f"WHERE {self.j('$.open_access.oa_status')} = ? AND {self.j('$.publication_year')} >= ? ORDER BY id LIMIT 100", (s, y))]
 
-    def d07(self, t):
+    def d11(self, t):
         return [r[0] for r in self.cx.execute("SELECT id FROM works WHERE EXISTS (SELECT 1 FROM json_each(works.doc, '$.topics') j WHERE json_extract(j.value, '$.id') = ?) "
                                               "ORDER BY id LIMIT 100", (t,))]
 
@@ -165,24 +165,24 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
     def d13(self, prefix):
         return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE {self.j('$.ids.doi')} GLOB ? ORDER BY id LIMIT 100", (prefix + "*",))]
 
-    def d08a(self, key, status, cbc):
+    def d04a(self, key, status, cbc):
         self.cx.execute("UPDATE works SET doc = json_set(doc, '$.open_access.oa_status', ?, '$.cited_by_count', ?) WHERE id = ?", (status, cbc, key))
 
-    def d08b(self, key, i, value):
+    def d04b(self, key, i, value):
         self.cx.execute(f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', json(?)) WHERE id = ?", ("true" if value else "false", key))
 
-    def d09(self, key, keyword):
+    def d05(self, key, keyword):
         self.cx.execute(f"UPDATE works SET doc = json_set(json_insert(doc, '$.keywords[#]', json(?)), '$.cited_by_count', {self.j('$.cited_by_count')} + 1) WHERE id = ?",
                         (json.dumps(keyword), key))
 
-    def d10(self, key, cbc, t):
+    def d06(self, key, cbc, t):
         self.cx.execute("INSERT INTO works VALUES (?, json_object('id', ?, 'cited_by_count', ?, 'type', ?)) "
                         "ON CONFLICT (id) DO UPDATE SET doc = json_set(doc, '$.cited_by_count', ?, '$.type', ?)", (key, key, cbc, t, cbc, t))
 
-    def d11a(self, y, t, c):
+    def d07a(self, y, t, c):
         return self.cx.execute(f"DELETE FROM works WHERE {self.j('$.publication_year')} = ? AND {self.j('$.type')} = ? AND {self.j('$.cited_by_count')} >= ?", (y, t, c)).rowcount
 
-    def d11b(self, key):
+    def d07b(self, key):
         return self.cx.execute("DELETE FROM works WHERE id = ?", (key,)).rowcount
 
     def replace_doc(self, key, doc):
@@ -200,13 +200,13 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
 class DocDuckDB(DocBase, tl.DuckDBEngine):
     name = "duckdb"
     FILE = "works.duckdb"
-    SCAN_CELLS = {"D04", "D05", "D06", "D07", "D13"}   # no index on an expression of a JSON column (design 6.3: binder error)
+    SCAN_CELLS = {"D08", "D09", "D10", "D11", "D13"}   # no index on an expression of a JSON column (design 6.3: binder error)
     REPLACE_STMT = "UPDATE works SET doc = ? WHERE id = ?"
-    # D08b: DuckDB has no function that sets an array element in place; `json_set` is tried first (the error is the evidence), then a rewrite in the client.
-    FORMS = {"D08b": ["d08b", "d08b_rewrite"], "D09": ["d09", "d09_rewrite"]}
+    # D04b: DuckDB has no function that sets an array element in place; `json_set` is tried first (the error is the evidence), then a rewrite in the client.
+    FORMS = {"D04b": ["d04b", "d04b_rewrite"], "D05": ["d05", "d05_rewrite"]}
 
     def index_plan(self):
-        return ["works(id) primary key", "no index on a JSON path: DuckDB 2.0.1 refuses an expression of a JSON column in an index (design 6.3), so D04 to D07 and D13 are scans"]
+        return ["works(id) primary key", "no index on a JSON path: DuckDB 2.0.1 refuses an expression of a JSON column in an index (design 6.3), so D08 to D11 and D13 are scans"]
 
     def load(self, data_dir, store):
         import duckdb
@@ -250,17 +250,17 @@ class DocDuckDB(DocBase, tl.DuckDBEngine):
     CBC = "CAST(doc->>'$.cited_by_count' AS BIGINT)"
     YEAR = "CAST(doc->>'$.publication_year' AS BIGINT)"
 
-    def d04(self, t, y):
+    def d08(self, t, y):
         return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE doc->>'$.type' = ? AND {self.YEAR} = ? ORDER BY {self.CBC} DESC, id LIMIT 20", [t, y]).fetchall()]
 
-    def d05(self, lo, hi):
+    def d09(self, lo, hi):
         return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE {self.CBC} >= ? AND {self.CBC} < ? ORDER BY id LIMIT 100", [lo, hi]).fetchall()]
 
-    def d06(self, s, y):
+    def d10(self, s, y):
         return [{"id": r[0], "oa_status": r[1], "cited_by_count": r[2]} for r in self.cx.execute(
             f"SELECT id, doc->>'$.open_access.oa_status', {self.CBC} FROM works WHERE doc->>'$.open_access.oa_status' = ? AND {self.YEAR} >= ? ORDER BY id LIMIT 100", [s, y]).fetchall()]
 
-    def d07(self, t):
+    def d11(self, t):
         return [r[0] for r in self.cx.execute("SELECT id FROM works WHERE list_contains(from_json(json_extract(doc, '$.topics[*].id'), '[\"VARCHAR\"]'), ?) ORDER BY id LIMIT 100", [t]).fetchall()]
 
     def d12(self):
@@ -270,10 +270,10 @@ class DocDuckDB(DocBase, tl.DuckDBEngine):
     def d13(self, prefix):
         return [r[0] for r in self.cx.execute("SELECT id FROM works WHERE starts_with(doc->>'$.ids.doi', ?) ORDER BY id LIMIT 100", [prefix]).fetchall()]
 
-    def d08a(self, key, status, cbc):
+    def d04a(self, key, status, cbc):
         self.cx.execute("UPDATE works SET doc = json_merge_patch(doc, ?) WHERE id = ?", [json.dumps({"open_access": {"oa_status": status}, "cited_by_count": cbc}), key])
 
-    def d08b(self, key, i, value):
+    def d04b(self, key, i, value):
         self.cx.execute(f"UPDATE works SET doc = json_set(doc, '$.authorships[{int(i)}].is_corresponding', ?) WHERE id = ?", [value, key])
 
     def _rewrite(self, key, fn):
@@ -281,27 +281,27 @@ class DocDuckDB(DocBase, tl.DuckDBEngine):
         fn(d)
         self.cx.execute("UPDATE works SET doc = ? WHERE id = ?", [json.dumps(d), key])
 
-    def d08b_rewrite(self, key, i, value):
+    def d04b_rewrite(self, key, i, value):
         self._rewrite(key, lambda d: d["authorships"][int(i)].__setitem__("is_corresponding", value))
 
-    def d09(self, key, keyword):
+    def d05(self, key, keyword):
         self.cx.execute("UPDATE works SET doc = json_merge_patch(doc, json_object('keywords', to_json(list_append(CAST(json_extract(doc, '$.keywords') AS JSON[]), CAST(? AS JSON))), "
                         f"'cited_by_count', {self.CBC} + 1)) WHERE id = ?", [json.dumps(keyword), key])
 
-    def d09_rewrite(self, key, keyword):
+    def d05_rewrite(self, key, keyword):
         def f(d):
             d["keywords"].append(keyword)
             d["cited_by_count"] = (d.get("cited_by_count") or 0) + 1
         self._rewrite(key, f)
 
-    def d10(self, key, cbc, t):
+    def d06(self, key, cbc, t):
         self.cx.execute("INSERT INTO works VALUES (?, json_object('id', ?, 'cited_by_count', ?, 'type', ?)) "
                         "ON CONFLICT (id) DO UPDATE SET doc = json_merge_patch(works.doc, ?)", [key, key, cbc, t, json.dumps({"cited_by_count": cbc, "type": t})])
 
-    def d11a(self, y, t, c):
+    def d07a(self, y, t, c):
         return int(self.cx.execute(f"DELETE FROM works WHERE {self.YEAR} = ? AND doc->>'$.type' = ? AND {self.CBC} >= ?", [y, t, c]).fetchone()[0])
 
-    def d11b(self, key):
+    def d07b(self, key):
         return int(self.cx.execute("DELETE FROM works WHERE id = ?", [key]).fetchone()[0])
 
     def replace_doc(self, key, doc):
@@ -367,17 +367,17 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         with self.cx.transaction(), self.cx.cursor() as cur:
             cur.executemany("INSERT INTO works VALUES (%s, %s::jsonb)", [(d["id"], json.dumps(d)) for d in docs])
 
-    def d04(self, t, y):
+    def d08(self, t, y):
         return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE doc->>'type' = %s AND {self.YEAR} = %s ORDER BY {self.CBC} DESC, id LIMIT 20", (t, y)).fetchall()]
 
-    def d05(self, lo, hi):
+    def d09(self, lo, hi):
         return [r[0] for r in self.cx.execute(f"SELECT id FROM works WHERE {self.CBC} >= %s AND {self.CBC} < %s ORDER BY id LIMIT 100", (lo, hi)).fetchall()]
 
-    def d06(self, s, y):
+    def d10(self, s, y):
         return [{"id": r[0], "oa_status": r[1], "cited_by_count": r[2]} for r in self.cx.execute(
             f"SELECT id, doc->'open_access'->>'oa_status', {self.CBC} FROM works WHERE doc->'open_access'->>'oa_status' = %s AND {self.YEAR} >= %s ORDER BY id LIMIT 100", (s, y)).fetchall()]
 
-    def d07(self, t):
+    def d11(self, t):
         return [r[0] for r in self.cx.execute("SELECT id FROM works WHERE doc->'topics' @> %s::jsonb ORDER BY id LIMIT 100", (json.dumps([{"id": t}]),)).fetchall()]
 
     def d12(self):
@@ -388,25 +388,25 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         esc = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return [r[0] for r in self.cx.execute("SELECT id FROM works WHERE doc->'ids'->>'doi' LIKE %s ORDER BY id LIMIT 100", (esc + "%",)).fetchall()]
 
-    def d08a(self, key, status, cbc):
+    def d04a(self, key, status, cbc):
         self.cx.execute("UPDATE works SET doc = jsonb_set(jsonb_set(doc, '{open_access,oa_status}', %s::jsonb), '{cited_by_count}', %s::jsonb) WHERE id = %s",
                         (json.dumps(status), json.dumps(cbc), key))
 
-    def d08b(self, key, i, value):
+    def d04b(self, key, i, value):
         self.cx.execute(f"UPDATE works SET doc = jsonb_set(doc, '{{authorships,{int(i)},is_corresponding}}', %s::jsonb) WHERE id = %s", (json.dumps(value), key))
 
-    def d09(self, key, keyword):
+    def d05(self, key, keyword):
         self.cx.execute("UPDATE works SET doc = jsonb_set(jsonb_set(doc, '{keywords}', (doc->'keywords') || %s::jsonb), '{cited_by_count}', to_jsonb(((doc->>'cited_by_count')::bigint) + 1)) "
                         "WHERE id = %s", (json.dumps([keyword]), key))
 
-    def d10(self, key, cbc, t):
+    def d06(self, key, cbc, t):
         self.cx.execute("INSERT INTO works VALUES (%s, jsonb_build_object('id', %s::text, 'cited_by_count', %s::bigint, 'type', %s::text)) "
                         "ON CONFLICT (id) DO UPDATE SET doc = works.doc || %s::jsonb", (key, key, cbc, t, json.dumps({"cited_by_count": cbc, "type": t})))
 
-    def d11a(self, y, t, c):
+    def d07a(self, y, t, c):
         return self.cx.execute(f"DELETE FROM works WHERE {self.YEAR} = %s AND doc->>'type' = %s AND {self.CBC} >= %s", (y, t, c)).rowcount
 
-    def d11b(self, key):
+    def d07b(self, key):
         return self.cx.execute("DELETE FROM works WHERE id = %s", (key,)).rowcount
 
     def replace_doc(self, key, doc):
@@ -423,13 +423,13 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 class DocArcade(DocBase, tl.ArcadeEngine):
     name = "arcadedb_embedded"
     TABLE = "Work"
-    SCAN_CELLS = {"D06", "D07", "D13"}
+    SCAN_CELLS = {"D10", "D11", "D13"}
     REPLACE_STMT = "UPDATE Work CONTENT {json} WHERE id = ?"
-    FORMS = {"D08b": ["d08b", "d08b_rewrite"], "D09": ["d09", "d09_rewrite"], "D10": ["d10", "d10_rewrite"]}
+    FORMS = {"D04b": ["d04b", "d04b_rewrite"], "D05": ["d05", "d05_rewrite"], "D06": ["d06", "d06_rewrite"]}
 
     def index_plan(self):
         return ["Work.id unique", "Work(type, publication_year) notunique", "Work.cited_by_count notunique",
-                "no index on a nested path or an array of maps on this build (design 6.3): D06, D07 and D13 are scans"]
+                "no index on a nested path or an array of maps on this build (design 6.3): D10, D11 and D13 are scans"]
 
     def load(self, data_dir, store):
         arcadedb = self._lib()
@@ -501,17 +501,17 @@ class DocArcade(DocBase, tl.ArcadeEngine):
             self.db.rollback()
             raise
 
-    def d04(self, t, y):
+    def d08(self, t, y):
         return [r["id"] for r in self._rows("SELECT id FROM Work WHERE type = ? AND publication_year = ? ORDER BY cited_by_count DESC, id LIMIT 20", t, y)]
 
-    def d05(self, lo, hi):
+    def d09(self, lo, hi):
         return [r["id"] for r in self._rows("SELECT id FROM Work WHERE cited_by_count >= ? AND cited_by_count < ? ORDER BY id LIMIT 100", lo, hi)]
 
-    def d06(self, s, y):
+    def d10(self, s, y):
         return [{"id": r["id"], "oa_status": r["oa_status"], "cited_by_count": r["cited_by_count"]} for r in self._rows(
             "SELECT id, open_access.oa_status AS oa_status, cited_by_count FROM Work WHERE open_access.oa_status = ? AND publication_year >= ? ORDER BY id LIMIT 100", s, y)]
 
-    def d07(self, t):
+    def d11(self, t):
         return [r["id"] for r in self._rows("SELECT id FROM Work WHERE topics CONTAINS (id = ?) ORDER BY id LIMIT 100", t)]
 
     def d12(self):
@@ -522,38 +522,38 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         esc = prefix.replace("%", "\\%").replace("_", "\\_")
         return [r["id"] for r in self._rows("SELECT id FROM Work WHERE ids.doi LIKE ? ORDER BY id LIMIT 100", esc + "%")]
 
-    def d08a(self, key, status, cbc):
+    def d04a(self, key, status, cbc):
         self._cmd("UPDATE Work SET open_access.oa_status = ?, cited_by_count = ? WHERE id = ?", status, cbc, key)
 
-    def d08b(self, key, i, value):
+    def d04b(self, key, i, value):
         self._cmd(f"UPDATE Work SET authorships[{int(i)}].is_corresponding = ? WHERE id = ?", value, key)
 
-    def d08b_rewrite(self, key, i, value):
+    def d04b_rewrite(self, key, i, value):
         a = self.d01(key)["authorships"]
         a[int(i)]["is_corresponding"] = value
         self._cmd("UPDATE Work SET authorships = ? WHERE id = ?", a, key)
 
-    def d09(self, key, keyword):
+    def d05(self, key, keyword):
         self._cmd("UPDATE Work SET cited_by_count = cited_by_count + 1, keywords = keywords + ? WHERE id = ?", [keyword], key)
 
-    def d09_rewrite(self, key, keyword):
+    def d05_rewrite(self, key, keyword):
         d = self.d01(key)
         self._cmd("UPDATE Work SET keywords = ?, cited_by_count = ? WHERE id = ?", d["keywords"] + [keyword], (d.get("cited_by_count") or 0) + 1, key)
 
-    def d10(self, key, cbc, t):
+    def d06(self, key, cbc, t):
         self._cmd("UPDATE Work SET cited_by_count = ?, type = ? UPSERT WHERE id = ?", cbc, t, key)
 
-    def d10_rewrite(self, key, cbc, t):
+    def d06_rewrite(self, key, cbc, t):
         if self._rows("SELECT id FROM Work WHERE id = ?", key):
             self._cmd("UPDATE Work SET cited_by_count = ?, type = ? WHERE id = ?", cbc, t, key)
         else:
             self._cmd("INSERT INTO Work CONTENT " + json.dumps({"id": key, "cited_by_count": cbc, "type": t}))
 
-    def d11a(self, y, t, c):
+    def d07a(self, y, t, c):
         r = self._cmd("DELETE FROM Work WHERE publication_year = ? AND type = ? AND cited_by_count >= ?", y, t, c)
         return int(next(iter(r[0].values()))) if r else 0
 
-    def d11b(self, key):
+    def d07b(self, key):
         r = self._cmd("DELETE FROM Work WHERE id = ?", key)
         return int(next(iter(r[0].values()))) if r else 0
 

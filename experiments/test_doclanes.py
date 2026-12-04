@@ -53,22 +53,22 @@ def test_cells_match_the_design_table():
     ids = re.findall(r"^\| (D\d\d) \| ([^|]+) \|", DESIGN, flags=re.M)
     design = {i: n.strip() for i, n in ids}
     assert sorted(design) == [f"D{n:02d}" for n in range(1, 14)]
-    mine = {c["id"].rstrip("ab") if c["id"] in ("D08a", "D08b", "D11a", "D11b") else c["id"] for c in dc.BY_ID.values()}
+    mine = {c["id"].rstrip("ab") if c["id"] in ("D04a", "D04b", "D07a", "D07b") else c["id"] for c in dc.BY_ID.values()}
     assert mine == set(design)
     for cid, c in dc.BY_ID.items():
-        if cid not in ("D08a", "D08b", "D11a", "D11b", "D02", "D03"):
+        if cid not in ("D04a", "D04b", "D07a", "D07b", "D02", "D03"):
             assert design[cid] == c["name"], cid
-    # the page's own split: D01 to D03 and D08 to D11 are OLTP, D04 to D07, D12 and D13 are OLAP
-    m = re.search(r"D01 to D03 and D08 to D11 are OLTP, D04 to D07, D12 and D13 are OLAP", DESIGN)
+    # the page's own split: D01 to D07 are OLTP, D08 to D13 are OLAP
+    m = re.search(r"D01 to D07 are OLTP, D08 to D13 are OLAP", DESIGN)
     assert m
     oltp = {c["id"][:3] for c in dc.BY_ID.values() if c["lane"] == dc.LANE_OLTP}
-    assert oltp == {"D01", "D02", "D03", "D08", "D09", "D10", "D11"}
-    assert {c["id"] for c in dc.BY_ID.values() if c["lane"] == dc.LANE_OLAP} == {"D04", "D05", "D06", "D07", "D12", "D13"}
+    assert oltp == {"D01", "D02", "D03", "D04", "D05", "D06", "D07"}
+    assert {c["id"] for c in dc.BY_ID.values() if c["lane"] == dc.LANE_OLAP} == {"D08", "D09", "D10", "D11", "D12", "D13"}
 
 
 def test_open_definitions_are_marked():
     marked = [c["id"] for c in dc.BY_ID.values() if c["question"]]
-    assert {"D02", "D08a", "D08b", "D09", "D10", "D11a", "D05", "D07", "D13"} <= set(marked)
+    assert {"D02", "D04a", "D04b", "D05", "D06", "D07a", "D09", "D11", "D13"} <= set(marked)
 
 
 def test_cell_list_classes():
@@ -125,22 +125,22 @@ def test_params_are_seeded_and_complete(root):
     p2, g2 = data.draw_params(data.files_of(root, "load"), data.files_of(root, "insert"), "tiny", log=lambda *_: None)
     assert json.dumps(p1, sort_keys=True) == json.dumps(p2, sort_keys=True) and g1 == g2
     n = data.sizes("tiny")
-    for w in ("D01", "D08a", "D08b", "D09", "D10", "D11b"):
+    for w in ("D01", "D04a", "D04b", "D05", "D06", "D07b"):
         assert len(set(p1[w]["keys"])) == n["keys"]
-    assert len(p1["expected"]["D04"]) == len(p1["D04"]) == data.PROFILES["tiny"]["K"]
-    assert all(len(x) <= 20 for x in p1["expected"]["D04"]) and all(len(x) <= 100 for x in p1["expected"]["D05"])
-    assert sum(1 for o in p1["D10"]["ops"] if o["exists"]) in range(n["keys"] // 2 - 1, n["keys"] // 2 + 3)
-    assert all(o["key"] in g1 for o in p1["D10"]["ops"] if o["exists"])
+    assert len(p1["expected"]["D08"]) == len(p1["D08"]) == data.PROFILES["tiny"]["K"]
+    assert all(len(x) <= 20 for x in p1["expected"]["D08"]) and all(len(x) <= 100 for x in p1["expected"]["D09"])
+    assert sum(1 for o in p1["D06"]["ops"] if o["exists"]) in range(n["keys"] // 2 - 1, n["keys"] // 2 + 3)
+    assert all(o["key"] in g1 for o in p1["D06"]["ops"] if o["exists"])
 
 
 def test_oracle_matches_a_brute_force_reading(root):
     p, _ = data.draw_params(data.files_of(root, "load"), data.files_of(root, "insert"), "tiny", log=lambda *_: None)
     ws = [d for _, d, _ in data.iter_docs(data.files_of(root, "load"))]
-    b = p["D04"][0]
+    b = p["D08"][0]
     want = sorted((w for w in ws if w["type"] == b["type"] and w["publication_year"] == b["year"]), key=lambda w: (-w["cited_by_count"], w["id"]))[:20]
-    assert p["expected"]["D04"][0] == [w["id"] for w in want]
-    t = p["D07"][0]["topic"]
-    assert p["expected"]["D07"][0] == sorted(w["id"] for w in ws if t in [x["id"] for x in w["topics"]])[:100]
+    assert p["expected"]["D08"][0] == [w["id"] for w in want]
+    t = p["D11"][0]["topic"]
+    assert p["expected"]["D11"][0] == sorted(w["id"] for w in ws if t in [x["id"] for x in w["topics"]])[:100]
     by_type = {}
     for w in ws:
         by_type.setdefault(w["type"], []).append(w["cited_by_count"])
@@ -171,7 +171,7 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
         dc.execute(c, e, store, str(tmp_path / ("r" + c["workload"] + c["durability_class"])), forms, p, g, ins, "tiny", "0", lambda row, hard: rows.append(row))
     assert len(rows) == 23 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
     assert all(r["harness"] == "doclanes/1" and r["metrics"] for r in rows)
-    assert {r["workload"] for r in rows if r["scan"]} == {"D07"}
+    assert {r["workload"] for r in rows if r["scan"]} == {"D11"}
     assert all(set(r["metrics"]) == {"median_ms", "ops_per_s"} for r in rows if r["lane"] == dc.LANE_OLTP)
 
 
@@ -179,7 +179,7 @@ def test_a_wrong_answer_is_wrong_not_answered(root, tmp_path, lanes, monkeypatch
     p, g, eng, store = _prepare(root, tmp_path)
     ins = data.files_of(root, "insert")
     forms = {}
-    for wl, broken in (("D04", lambda self, t, y: []), ("D08a", lambda self, key, s, c: None), ("D11b", lambda self, key: 0)):
+    for wl, broken in (("D08", lambda self, t, y: []), ("D04a", lambda self, key, s, c: None), ("D07b", lambda self, key: 0)):
         monkeypatch.setattr(de.DocSQLite, wl.lower(), broken)
         forms[wl] = {"form": wl.lower(), "outcome": "answered"}
         rows = []
@@ -188,7 +188,7 @@ def test_a_wrong_answer_is_wrong_not_answered(root, tmp_path, lanes, monkeypatch
         assert rows[0]["outcome"] == "wrong", (wl, rows[0])
     e = de.DocSQLite(cpus="0", mem_gb=1)
     e.open(store, str(tmp_path / "w2"), True)
-    q = dc.qualify_cell(e, "D04", p, g, ins, "tiny", lambda x: "error")
+    q = dc.qualify_cell(e, "D08", p, g, ins, "tiny", lambda x: "error")
     assert q["outcome"] == "wrong"
     e.close()
 
@@ -198,13 +198,13 @@ def test_a_form_that_does_not_parse_is_cannot_express_and_a_second_form_is_a_rew
     ins = data.files_of(root, "insert")
     eng.open(store, str(tmp_path / "q"), True)
     classify = lambda e: "syntax" if eng.is_syntax_error(e) else "error"
-    monkeypatch.setattr(de.DocSQLite, "d09_bad", lambda self, key, kw: self.cx.execute("UPDATE works SETT x"), raising=False)
-    monkeypatch.setitem(de.DocSQLite.FORMS, "D09", ["d09_bad"])
-    f = dc.qualify_cell(eng, "D09", p, g, ins, "tiny", classify)
-    assert f["outcome"] == "cannot express" and "syntax error" in f["error"] and f["tried"][0]["form"] == "d09_bad"
-    monkeypatch.setitem(de.DocSQLite.FORMS, "D09", ["d09_bad", "d09"])
-    f = dc.qualify_cell(eng, "D09", p, g, ins, "tiny", classify)
-    assert f["outcome"] == "rewrite" and f["form"] == "d09"
+    monkeypatch.setattr(de.DocSQLite, "d05_bad", lambda self, key, kw: self.cx.execute("UPDATE works SETT x"), raising=False)
+    monkeypatch.setitem(de.DocSQLite.FORMS, "D05", ["d05_bad"])
+    f = dc.qualify_cell(eng, "D05", p, g, ins, "tiny", classify)
+    assert f["outcome"] == "cannot express" and "syntax error" in f["error"] and f["tried"][0]["form"] == "d05_bad"
+    monkeypatch.setitem(de.DocSQLite.FORMS, "D05", ["d05_bad", "d05"])
+    f = dc.qualify_cell(eng, "D05", p, g, ins, "tiny", classify)
+    assert f["outcome"] == "rewrite" and f["form"] == "d05"
     eng.close()
 
 
@@ -288,10 +288,10 @@ def test_table_lanes_are_unchanged_without_setup():
 
 def test_prereg_states_the_profile_and_constants():
     p = data.PROFILES["small"]
-    assert p == {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d11a_ops": 20}
+    assert p == {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20}
     assert "| D01 | OLTP | read by key | 1000 |" in PREREG and "| D03 | OLTP | insert a batch of 1000 works in one transaction | 10 batches |" in PREREG
     assert "20 predicates" in PREREG and "5 bindings" in PREREG and "10 percent of the number of operations" in PREREG and data.WARM_SHARE == 0.10
-    assert data.D11A_TARGET == (10, 30) and data.SEED == core.SEED == 20261203
+    assert data.D07A_TARGET == (10, 30) and data.SEED == core.SEED == 20261203
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms"):
         assert needle in PREREG, needle
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
@@ -301,7 +301,7 @@ def test_prereg_states_the_profile_and_constants():
 def test_prereg_has_no_results_and_neutral_wording():
     assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b", PREREG.replace("15 ms", "").replace("10 percent of", ""))
     assert "ArcadeDB's gaps" not in PREREG and "\u2014" not in PREREG
-    for w in ("D01", "D02", "D03", "D08a", "D08b", "D09", "D10", "D11a", "D11b", "D04 to D07, D12, D13"):
+    for w in ("D01", "D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b", "D08 to D13"):
         assert w in PREREG, w
 
 

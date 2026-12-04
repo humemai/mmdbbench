@@ -27,25 +27,25 @@ CELLS = [
     ("D02", LANE_OLTP, "write", "insert one", "insert one new work, taken from outside the loaded subset", "state: read back by D01 equals the input", "B, D",
      "the source of the new works is the next ranks of the seeded pool beyond the loaded size (the page says 'a proposal')"),
     ("D03", LANE_OLTP, "write", "insert batch", "insert 1,000 new works in one call or one transaction", "state: count of the ids and a checksum of their ids", "B", None),
-    ("D08a", LANE_OLTP, "write", "partial update, top-level and nested", "for key K set `open_access.oa_status` and `cited_by_count`, siblings unchanged",
-     "state: the whole document read back", "B", "the page has one cell D08 with two parameter sets; here each set is a cell, so each has its own verdict"),
-    ("D08b", LANE_OLTP, "write", "partial update, element of an array", "for key K set `authorships[i].is_corresponding` for one element", "state: the whole document read back", "D",
+    ("D04a", LANE_OLTP, "write", "partial update, top-level and nested", "for key K set `open_access.oa_status` and `cited_by_count`, siblings unchanged",
+     "state: the whole document read back", "B", "the page has one cell D04 with two parameter sets; here each set is a cell, so each has its own verdict"),
+    ("D04b", LANE_OLTP, "write", "partial update, element of an array", "for key K set `authorships[i].is_corresponding` for one element", "state: the whole document read back", "D",
      "which element i (here the first) and the new value (here the flipped one) are not defined"),
-    ("D09", LANE_OLTP, "write", "array append and increment", "for key K append one element to `keywords` and add 1 to `cited_by_count` in one update",
+    ("D05", LANE_OLTP, "write", "array append and increment", "for key K append one element to `keywords` and add 1 to `cited_by_count` in one update",
      "state: the whole document read back", "C", "the shape of the appended element is not defined (here an object like the existing keywords)"),
-    ("D10", LANE_OLTP, "write", "upsert by key", "for a key that exists in half the cases, set `cited_by_count` and `type`, creating the work if absent",
+    ("D06", LANE_OLTP, "write", "upsert by key", "for a key that exists in half the cases, set `cited_by_count` and `type`, creating the work if absent",
      "state: the whole document; listed fields set, others kept", "B",
      "what 'creating the work' creates (here: `id`, `cited_by_count` and `type` only) and where the absent keys come from (here: works of the insert set)"),
-    ("D11a", LANE_OLTP, "write", "delete by filter", "delete the works matching a predicate on `publication_year`, `type` and `cited_by_count` chosen to match 10 to 30 works",
+    ("D07a", LANE_OLTP, "write", "delete by filter", "delete the works matching a predicate on `publication_year`, `type` and `cited_by_count` chosen to match 10 to 30 works",
      "matched count, then state: none of the matched works remain, others unchanged", "B",
      "the predicate form (here: year equal, type equal, `cited_by_count` at least C) and the target count at small sizes with few combinations"),
-    ("D11b", LANE_OLTP, "write", "delete by key", "second parameter set of D11: delete by key", "state: the work is gone, others unchanged", "B", "see D08a: a cell per parameter set"),
-    ("D04", LANE_OLAP, "read", "equality filter, ranked", "works with `type` T and `publication_year` Y, by `cited_by_count` descending then id, first 20", "ordered list of ids", "B", None),
-    ("D05", LANE_OLAP, "read", "numeric range", "works with `cited_by_count` from LO (included) to HI (excluded), by id, first 100", "ordered list of ids", "B",
+    ("D07b", LANE_OLTP, "write", "delete by key", "second parameter set of D07: delete by key", "state: the work is gone, others unchanged", "B", "see D04a: a cell per parameter set"),
+    ("D08", LANE_OLAP, "read", "equality filter, ranked", "works with `type` T and `publication_year` Y, by `cited_by_count` descending then id, first 20", "ordered list of ids", "B", None),
+    ("D09", LANE_OLAP, "read", "numeric range", "works with `cited_by_count` from LO (included) to HI (excluded), by id, first 100", "ordered list of ids", "B",
      "how LO and HI are drawn (here: a window of 2 percent of the works by rank of `cited_by_count`)"),
-    ("D06", LANE_OLAP, "read", "nested filter, nested projection", "works with `open_access.oa_status` S and `publication_year` at least Y, by id, first 100; return `id`, `oa_status` and `cited_by_count`",
+    ("D10", LANE_OLAP, "read", "nested filter, nested projection", "works with `open_access.oa_status` S and `publication_year` at least Y, by id, first 100; return `id`, `oa_status` and `cited_by_count`",
      "ordered list of three-field objects", "D", None),
-    ("D07", LANE_OLAP, "read", "array membership", "works whose `topics` contain the identifier T, by id, first 100", "ordered list of ids", "D",
+    ("D11", LANE_OLAP, "read", "array membership", "works whose `topics` contain the identifier T, by id, first 100", "ordered list of ids", "D",
      "`topics` or `concepts` is fixed at freeze (here `topics`)"),
     ("D12", LANE_OLAP, "read", "group and aggregate", "per `type`: count, `sum(cited_by_count)`, `avg(cited_by_count)`, by `type`", "ordered rows; count and sum exact, average within 1e-9 relative", "C, D", None),
     ("D13", LANE_OLAP, "read", "prefix or regex filter", "works whose DOI (inside `ids`) starts with a given prefix, anchored, by id, first 100", "ordered list of ids", "C",
@@ -53,8 +53,8 @@ CELLS = [
 ]
 BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "tier", "question"), c)) for c in CELLS}
 OLTP_READ = ["D01"]
-OLTP_WRITE = ["D02", "D03", "D08a", "D08b", "D09", "D10", "D11a", "D11b"]
-OLAP = ["D04", "D05", "D06", "D07", "D12", "D13"]
+OLTP_WRITE = ["D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b"]
+OLAP = ["D08", "D09", "D10", "D11", "D12", "D13"]
 WRITES = set(OLTP_WRITE)
 
 # Capabilities (design 3.3 and 3.4): reported as works or cannot with the statement, never timed.
@@ -62,11 +62,11 @@ CAPABILITIES = ["replace_document", "txn_rollback", "nested_distinct", "join_lik
 
 ARGS = {
     "D01": lambda o: (o,), "D02": lambda o: (o,), "D03": lambda o: (o,),
-    "D04": lambda o: (o["type"], o["year"]), "D05": lambda o: (o["lo"], o["hi"]), "D06": lambda o: (o["status"], o["year"]),
-    "D07": lambda o: (o["topic"],), "D12": lambda o: (), "D13": lambda o: (o["prefix"],),
-    "D08a": lambda o: (o["key"], o["status"], o["cited_by_count"]), "D08b": lambda o: (o["key"], o["i"], o["value"]),
-    "D09": lambda o: (o["key"], o["keyword"]), "D10": lambda o: (o["key"], o["cited_by_count"], o["type"]),
-    "D11a": lambda o: (o["year"], o["type"], o["cbc_min"]), "D11b": lambda o: (o["key"],),
+    "D08": lambda o: (o["type"], o["year"]), "D09": lambda o: (o["lo"], o["hi"]), "D10": lambda o: (o["status"], o["year"]),
+    "D11": lambda o: (o["topic"],), "D12": lambda o: (), "D13": lambda o: (o["prefix"],),
+    "D04a": lambda o: (o["key"], o["status"], o["cited_by_count"]), "D04b": lambda o: (o["key"], o["i"], o["value"]),
+    "D05": lambda o: (o["key"], o["keyword"]), "D06": lambda o: (o["key"], o["cited_by_count"], o["type"]),
+    "D07a": lambda o: (o["year"], o["type"], o["cbc_min"]), "D07b": lambda o: (o["key"],),
 }
 
 
@@ -117,8 +117,8 @@ def ops_of(wl, params, profile, insert_files):
         docs = insert_docs(insert_files, n["inserts"])
         b = p["batch"]
         ops, k = [docs[i * b:(i + 1) * b] for i in range(p["batches"] + data.warm_of(p["batches"]))], p["batches"]
-    elif wl == "D11a":
-        ops, k = params["D11a"], p["d11a_ops"]
+    elif wl == "D07a":
+        ops, k = params["D07a"], p["d07a_ops"]
     else:
         ops, k = params[wl]["ops"], p["ops"]
     w = data.warm_of(k)
@@ -126,7 +126,7 @@ def ops_of(wl, params, profile, insert_files):
 
 
 def check_state(eng, wl, params, golden, ops, before, counts):
-    """(ok, note) from reads taken after the clock stopped (design 3.3: the answer of a write is the state). `counts` are the matched counts of D11a."""
+    """(ok, note) from reads taken after the clock stopped (design 3.3: the answer of a write is the state). `counts` are the matched counts of D07a."""
     if wl == "D02":
         miss = [d["id"] for d in ops if not data.equal(eng.d01(d["id"]), d)]
         return not miss, f"{len(miss)} works read back differ" if miss else ""
@@ -135,23 +135,23 @@ def check_state(eng, wl, params, golden, ops, before, counts):
         have = eng.present_ids(ids)
         ok = len(have) == len(ids) and data.ids_checksum(have) == data.ids_checksum(ids)
         return ok, "" if ok else f"{len(have)} of {len(ids)} ids present"
-    if wl == "D11a":
-        want = [len(params["expected_d11a"][j]) for j in range(len(ops))]
+    if wl == "D07a":
+        want = [len(params["expected_d07a"][j]) for j in range(len(ops))]
         got = [int(c) for c in counts]
-        left = eng.present_ids([i for j in range(len(ops)) for i in params["expected_d11a"][j]])
+        left = eng.present_ids([i for j in range(len(ops)) for i in params["expected_d07a"][j]])
         ok = got == want and not left and eng.count() == before - sum(want)
         return ok, "" if ok else f"matched {got} expected {want}, {len(left)} matched works remain"
     bad = []
     for op in ops:
-        if wl == "D10":
+        if wl == "D06":
             base = golden.get(op["key"]) if op["exists"] else None
-            want = data.apply_op("D10", op, base) if base is not None else data.new_work_for_d10(op)
+            want = data.apply_op("D06", op, base) if base is not None else data.new_work_for_d06(op)
         else:
             want = data.apply_op(wl, op, golden[op["key"]])
         if not data.equal(eng.d01(op["key"]), want):
             bad.append(op["key"])
     n_after = eng.count()
-    ok = not bad and (wl != "D11b" or n_after == before - len(ops)) and (wl != "D10" or n_after == before + sum(1 for o in ops if not o["exists"]))
+    ok = not bad and (wl != "D07b" or n_after == before - len(ops)) and (wl != "D06" or n_after == before + sum(1 for o in ops if not o["exists"]))
     return ok, "" if ok else f"{len(bad)} works differ from the oracle; count {n_after} (before {before})"
 
 
@@ -252,10 +252,10 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
             elif wl == "D01":
                 key = params["D01"]["keys"][0]
                 ok, note = data.equal(call(eng, form, wl, key), golden[key]), ""
-            elif wl == "D11a":
-                pred = params["D11a"][k] if k < len(params["D11a"]) else params["D11a"][-1]
+            elif wl == "D07a":
+                pred = params["D07a"][k] if k < len(params["D07a"]) else params["D07a"][-1]
                 n = call(eng, form, wl, pred)
-                ok, note = int(n) == len(params["expected_d11a"][min(k, len(params["D11a"]) - 1)]), f"matched {n}"
+                ok, note = int(n) == len(params["expected_d07a"][min(k, len(params["D07a"]) - 1)]), f"matched {n}"
             else:
                 warm, timed = ops_of(wl, params, profile, insert_files)
                 pool = warm + timed
@@ -271,7 +271,7 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                     ids = [d["id"] for d in op]
                     ok, note = len(eng.present_ids(ids)) == len(ids), ""
                 else:
-                    want = (data.new_work_for_d10(op) if wl == "D10" and not op["exists"] else
+                    want = (data.new_work_for_d06(op) if wl == "D06" and not op["exists"] else
                             data.apply_op(wl, op, pre) if pre is not None else None)
                     ok, note = data.equal(eng.d01(op["key"]), want), ""
             tried.append({"form": form, "status": "ok" if ok else "wrong", "note": note})

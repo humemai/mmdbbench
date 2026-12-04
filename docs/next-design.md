@@ -808,7 +808,7 @@ The `strict` setting of each engine, as the repository's harness sets it explici
 | Redis | no AOF, RDB snapshots | AOF `appendfsync always` | RDB loses everything since the last snapshot at a kill |
 | Chroma | fsync at commit, not configurable | the same | strict by construction |
 | LanceDB | no sync at commit, not configurable | cannot reach strict | `class unreachable` |
-| Qdrant | its WAL settings are not read yet |  | needed for the composed stack |
+| Qdrant | its WAL settings are not read yet | | needed for the composed stack |
 
 The default column is information and is never timed. SQLite, PostgreSQL and CrateDB are corrected to the vendor default, which is already the strict setting (set explicitly all the same); the other entries of that column are the settings this table listed before and are *to verify against each vendor's documentation and a read-back* ([8.3](#83-to-verify-before-the-run)).
 

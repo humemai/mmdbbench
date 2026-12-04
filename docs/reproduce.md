@@ -414,6 +414,16 @@ The smoke of every step, at scale factor 0.01 and in seconds, on the cpus you gi
 CPUS=12-15 experiments/tablelanes/smoke.sh "$HOME/bench-data/tablelanes-smoke" "$KIT"
 ```
 
+### tablelanes/openalex: the OpenAlex works as tables
+
+The table lanes run the canonical OpenAlex subset in table shape, flattened by our own program (`experiments/tablelanes/openalex`; the mapping, table by table, is `MAPPING.md` there, generated from the code). `flatten` writes one deterministic file per table and a manifest with the SHA-256 of every file, then runs the equivalence check against the JSON subset and fails on a mismatch. `smoke` loads the tables into SQLite, DuckDB, PostgreSQL and ArcadeDB embedded (its three forms: plain, links, edges), runs the check on each engine's own tables and every logical query once, and prints the outcome of each row on each engine. Nothing in it is timed. Without `--subset` it reads the 120-work fixture of the repository; give it the directory of a pool or of the small size to run on that.
+
+```bash
+nice -n 19 taskset -c 12-15 uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' \
+    python -I experiments/tablelanes/openalex/oa_cli.py smoke --subset "$SUBSET_DIR"
+uv run python -I experiments/tablelanes/openalex/oa_cli.py flatten --subset "$SUBSET_DIR" --out "$OUT_DIR"
+```
+
 ### l6 and e4: the lanes that need a server container
 
 These two lanes have no command that runs in one process, because what they measure needs a server container. `l6_restart.py` stops and starts its server's container through the Docker socket, and times the clean shutdown and the restart until the server answers the same read as before. `e4_decomp.py` runs the same query embedded, over HTTP to a server inside the same process, and over HTTP to the server container the runner starts and passes to it in `BENCH_SERVER_HOST`. Both run through `runner.py` like every served cell (next section), with Docker, the images that `build_images.sh` builds and, for ArcadeDB, a server image built from the engine commit of the wheel.

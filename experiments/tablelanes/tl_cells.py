@@ -325,30 +325,9 @@ def run_oltp(eng, cell, ws, row):
 # ---------------------------------------------------------------- one run
 
 def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir, claim_cpus, emit):
-    """Run one cell once. `emit(row)` receives the finished row (also called by the watchdog with an over-cap row)."""
-    row = dict(cell)
-    row.update({"harness": core.HARNESS, "ts_utc": core.now_utc(), "durability_class": cell["durability_class"], "pid": os.getpid()})
-    cov = Cov(claim_cpus)
-    cov.start()
-    t_start = time.time()
-    state_box = {}
-    def on_cap(now):
-        row.update({"outcome": "over cap", "cap_s": core.CAP_S, "error": f"one execution passed the cap of {core.CAP_S} s; the run was stopped", "valid": True,
-                    "metrics": {}})
-        row.update(state_box)
-        emit(row, hard=True)
-    try:
-        t0 = time.perf_counter()
-        eng.open(store, run_dir, is_write(cell))
-        row["open_s"] = time.perf_counter() - t0
-        row["engine_version"] = eng.version()
-        row["engine_class"] = eng.klass
-        row["settings"] = eng.settings()
-        ok, bad = eng.settings_ok()
-        row["settings_ok"] = ok
-        if not ok:
-            row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
-        elif cell["lane"] == LANE_OLAP:
+    """Run one table cell once. `emit(row)` receives the finished row (also called by the watchdog with an over-cap row)."""
+    def body(row, on_cap):
+        if cell["lane"] == LANE_OLAP:
             row["exec_t0"] = time.time()
             n = int(cell["workload"][1:])
             f = forms.get(cell["workload"], {})
@@ -363,6 +342,36 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
             row["exec_t0"] = time.time()
             row.update(run_oltp(eng, cell, ws, row))
             row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
+    return run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
+
+
+def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, harness=None):
+    """The part of a run every lane family shares: covariates, open, settings read-back, the cell's own `body(row, on_cap)`, errors as results, stats,
+    close and the row. `body` fills `row` (outcome, metrics, exec_t0) and may call `on_cap(now)` for the watchdog. Used by experiments/doclanes too."""
+    row = dict(cell)
+    row.update({"harness": harness or core.HARNESS, "ts_utc": core.now_utc(), "durability_class": cell["durability_class"], "pid": os.getpid()})
+    cov = Cov(claim_cpus)
+    cov.start()
+    t_start = time.time()
+    state_box = {}
+    def on_cap(now):
+        row.update({"outcome": "over cap", "cap_s": core.CAP_S, "error": f"one execution passed the cap of {core.CAP_S} s; the run was stopped", "valid": True,
+                    "metrics": {}})
+        row.update(state_box)
+        emit(row, hard=True)
+    try:
+        t0 = time.perf_counter()
+        eng.open(store, run_dir, writable)
+        row["open_s"] = time.perf_counter() - t0
+        row["engine_version"] = eng.version()
+        row["engine_class"] = eng.klass
+        row["settings"] = eng.settings()
+        ok, bad = eng.settings_ok()
+        row["settings_ok"] = ok
+        if not ok:
+            row.update({"outcome": "not run", "error": f"settings read back differ: {bad}", "metrics": {}})
+        else:
+            body(row, on_cap)
     except SystemExit:
         raise
     except Exception as e:   # a failure is a result: the error text goes into the row

@@ -64,14 +64,14 @@ def anchor_drift(rows):
         ix = core.run_index(r["metrics"])
         if ix is not None:
             per.setdefault(core.cell_id(r), []).append(ix)
-    ratios = {"all": [], "tables_olap": [], "tables_oltp": []}
+    ratios = {"all": [], **{lane: [] for lane in core.LANES}}
     for cid, v in per.items():
         k = len(v) // 2
         if k < 2:
             continue
         ratio = math.exp(statistics.mean(v[-k:]) - statistics.mean(v[:k]))
         ratios["all"].append(ratio)
-        for lane in ("tables_olap", "tables_oltp"):
+        for lane in core.LANES:
             if f"/{lane}/" in cid:
                 ratios[lane].append(ratio)
     return {k: core.aa_control(v) for k, v in ratios.items() if v or k == "all"}
@@ -121,7 +121,7 @@ def verdicts(rows, classes=None):
         p_idx = [x for x in (core.run_index(r["metrics"]) for r in p) if x is not None]
         s_idx = [x for x in (core.run_index(r["metrics"]) for r in solo.get(cid, [])) if x is not None]
         caps = sum(1 for r in rows if core.cell_id(r) == cid and r.get("mode") in ("parallel",) and r.get("outcome") == "over cap" and r.get("role") == "data")
-        if "/tables_oltp/" in cid:
+        if core.is_oltp(cid):
             v, ratio, iv, why = core.verdict_oltp(p_idx, a_idx, caps)
         else:
             pm = {}
@@ -153,7 +153,7 @@ def table(v):
         def fmt(d):
             return ", ".join(f"{m} {x:.4g}" for m, x in d.items()) if d else "n/a"
         ratio = "n/a" if c["ratio"] is None else f"{c['ratio']:.3f}"
-        bound = "n/a" if c["bound"] is None or "/tables_oltp/" in cid else f"{c['bound']:.1%}"
+        bound = "n/a" if c["bound"] is None or core.is_oltp(cid) else f"{c['bound']:.1%}"
         lines.append(f"| `{cid}` | {fmt(c['solo_median'])} | {fmt(c['anchor_median'])} | {fmt(c['parallel_median'])} | {ratio} | {bound} | {c['verdict']}{' (aa unclean)' if c['aa_unclean'] else ''} |")
     out = "\n".join(lines) + "\n"
     def aa_text(name, d):

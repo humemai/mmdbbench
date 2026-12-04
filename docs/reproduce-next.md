@@ -224,6 +224,29 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 <!-- datasets-table:end -->
 
+## Document lanes: harness and smoke
+
+The harness of document OLTP and document OLAP (D01 to D13 of [The next design](next-design.md)) is `experiments/doclanes`, and its rules are fixed in `experiments/doclanes/PREREG-doclanes.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. It runs SQLite, DuckDB and PostgreSQL on JSON columns, and ArcadeDB on its document type. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+
+The data is the sampling kit's small size (the loaded works) and the next ranks of its pool (the insert set). Nothing is downloaded or re-hosted here. `make-inputs` links the small size, extracts the insert set and writes `inputs.json` with the SHA-256 of every file, and `check-data` stops on a difference.
+
+```bash
+DL="uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.9 python -I experiments/doclanes/dl_cli.py"
+KIT=$HOME/bench-data/openalex-works ROOT=$HOME/bench-data/doclanes-inputs W=$HOME/bench-data/doclanes-study
+$DL make-inputs --data-root $ROOT --small $KIT/small --pool $KIT/pool --ids $KIT/pool_ids.tsv.gz --k 1000000 --n-insert 12000
+$DL check-data --data-root $ROOT --work $W
+$DL prepare --data-root $ROOT --work $W                  # seeded parameters, the oracle's answers, the records of the touched keys
+for b in sqlite duckdb postgresql arcadedb_embedded; do
+  $DL load --data-root $ROOT --work $W --backend $b
+  $DL qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each cell, checked against the oracle
+  $DL capabilities --data-root $ROOT --work $W --backend $b     # untimed: works or cannot, with the statement
+done
+$DL solo --data-root $ROOT --work $W --run-name YY.MM
+$DL plan --data-root $ROOT --work $W --run-name YY.MM && $DL parallel --data-root $ROOT --work $W --run-name YY.MM && $DL analyze --data-root $ROOT --work $W --run-name YY.MM
+```
+
+`experiments/doclanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$DL smoke --work $HOME/build-scratch/doclanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root made from the kit's six-work smoke pool. `--parallel` also plans and runs the parallel pass.
+
 ## Licences
 
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.

@@ -1,0 +1,309 @@
+"""The cells of the document lanes (design 3.3 and 3.4, queries D01 to D13) as data, and the executor of one run.
+
+A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`tl_core.cell_id`). Reads have no durability class (`-`),
+writes run at `relaxed` and `strict`. The logical definitions below are the design page's own words; a definition the page leaves open is marked
+`question` and listed in the pull request, not decided here.
+"""
+import os
+import statistics
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TL = os.path.join(os.path.dirname(HERE), "tablelanes")
+if TL not in sys.path:
+    sys.path.insert(0, TL)
+
+import dl_data as data  # noqa: E402
+import tl_cells as tcells  # noqa: E402
+import tl_core as core  # noqa: E402
+
+HARNESS = "doclanes/1"
+LANE_OLTP, LANE_OLAP = "docs_oltp", "docs_olap"
+
+# id, lane, kind, name, logical definition (design page), how the answer is compared, tier, question (None when the page is complete)
+CELLS = [
+    ("D01", LANE_OLTP, "read", "read by key", "the whole work with `id` K", "one document, or empty", "B, D", None),
+    ("D02", LANE_OLTP, "write", "insert one", "insert one new work, taken from outside the loaded subset", "state: read back by D01 equals the input", "B, D",
+     "the source of the new works is the next ranks of the seeded pool beyond the loaded size (the page says 'a proposal')"),
+    ("D03", LANE_OLTP, "write", "insert batch", "insert 1,000 new works in one call or one transaction", "state: count of the ids and a checksum of their ids", "B", None),
+    ("D08a", LANE_OLTP, "write", "partial update, top-level and nested", "for key K set `open_access.oa_status` and `cited_by_count`, siblings unchanged",
+     "state: the whole document read back", "B", "the page has one cell D08 with two parameter sets; here each set is a cell, so each has its own verdict"),
+    ("D08b", LANE_OLTP, "write", "partial update, element of an array", "for key K set `authorships[i].is_corresponding` for one element", "state: the whole document read back", "D",
+     "which element i (here the first) and the new value (here the flipped one) are not defined"),
+    ("D09", LANE_OLTP, "write", "array append and increment", "for key K append one element to `keywords` and add 1 to `cited_by_count` in one update",
+     "state: the whole document read back", "C", "the shape of the appended element is not defined (here an object like the existing keywords)"),
+    ("D10", LANE_OLTP, "write", "upsert by key", "for a key that exists in half the cases, set `cited_by_count` and `type`, creating the work if absent",
+     "state: the whole document; listed fields set, others kept", "B",
+     "what 'creating the work' creates (here: `id`, `cited_by_count` and `type` only) and where the absent keys come from (here: works of the insert set)"),
+    ("D11a", LANE_OLTP, "write", "delete by filter", "delete the works matching a predicate on `publication_year`, `type` and `cited_by_count` chosen to match 10 to 30 works",
+     "matched count, then state: none of the matched works remain, others unchanged", "B",
+     "the predicate form (here: year equal, type equal, `cited_by_count` at least C) and the target count at small sizes with few combinations"),
+    ("D11b", LANE_OLTP, "write", "delete by key", "second parameter set of D11: delete by key", "state: the work is gone, others unchanged", "B", "see D08a: a cell per parameter set"),
+    ("D04", LANE_OLAP, "read", "equality filter, ranked", "works with `type` T and `publication_year` Y, by `cited_by_count` descending then id, first 20", "ordered list of ids", "B", None),
+    ("D05", LANE_OLAP, "read", "numeric range", "works with `cited_by_count` from LO (included) to HI (excluded), by id, first 100", "ordered list of ids", "B",
+     "how LO and HI are drawn (here: a window of 2 percent of the works by rank of `cited_by_count`)"),
+    ("D06", LANE_OLAP, "read", "nested filter, nested projection", "works with `open_access.oa_status` S and `publication_year` at least Y, by id, first 100; return `id`, `oa_status` and `cited_by_count`",
+     "ordered list of three-field objects", "D", None),
+    ("D07", LANE_OLAP, "read", "array membership", "works whose `topics` contain the identifier T, by id, first 100", "ordered list of ids", "D",
+     "`topics` or `concepts` is fixed at freeze (here `topics`)"),
+    ("D12", LANE_OLAP, "read", "group and aggregate", "per `type`: count, `sum(cited_by_count)`, `avg(cited_by_count)`, by `type`", "ordered rows; count and sum exact, average within 1e-9 relative", "C, D", None),
+    ("D13", LANE_OLAP, "read", "prefix or regex filter", "works whose DOI (inside `ids`) starts with a given prefix, anchored, by id, first 100", "ordered list of ids", "C",
+     "the prefix (here: `https://doi.org/10.NNNN/`, a registrant of the loaded works)"),
+]
+BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "tier", "question"), c)) for c in CELLS}
+OLTP_READ = ["D01"]
+OLTP_WRITE = ["D02", "D03", "D08a", "D08b", "D09", "D10", "D11a", "D11b"]
+OLAP = ["D04", "D05", "D06", "D07", "D12", "D13"]
+WRITES = set(OLTP_WRITE)
+
+# Capabilities (design 3.3 and 3.4): reported as works or cannot with the statement, never timed.
+CAPABILITIES = ["replace_document", "txn_rollback", "nested_distinct", "join_like", "time_to_live", "text_search"]
+
+ARGS = {
+    "D01": lambda o: (o,), "D02": lambda o: (o,), "D03": lambda o: (o,),
+    "D04": lambda o: (o["type"], o["year"]), "D05": lambda o: (o["lo"], o["hi"]), "D06": lambda o: (o["status"], o["year"]),
+    "D07": lambda o: (o["topic"],), "D12": lambda o: (), "D13": lambda o: (o["prefix"],),
+    "D08a": lambda o: (o["key"], o["status"], o["cited_by_count"]), "D08b": lambda o: (o["key"], o["i"], o["value"]),
+    "D09": lambda o: (o["key"], o["keyword"]), "D10": lambda o: (o["key"], o["cited_by_count"], o["type"]),
+    "D11a": lambda o: (o["year"], o["type"], o["cbc_min"]), "D11b": lambda o: (o["key"],),
+}
+
+
+def cell_list(backends, scale, durabilities=("relaxed", "strict")):
+    out = []
+    for b in backends:
+        for w in OLTP_READ + OLAP:
+            out.append({"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"})
+        for w in OLTP_WRITE:
+            for d in durabilities:
+                out.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": d})
+    return out
+
+
+def is_write(cell):
+    return cell["workload"] in WRITES
+
+
+def forms_of(eng, wl):
+    return eng.FORMS.get(wl, [wl.lower()])
+
+
+def call(eng, form, wl, op):
+    return getattr(eng, form)(*ARGS[wl](op))
+
+
+def insert_docs(files, n):
+    out = []
+    for _, d, _ in data.iter_docs(files):
+        out.append(d)
+        if len(out) >= n:
+            break
+    if len(out) < n:
+        raise SystemExit(f"the insert set holds {len(out)} works, {n} are needed")
+    return out
+
+
+# ---------------------------------------------------------------- what one run does
+
+def ops_of(wl, params, profile, insert_files):
+    """(warm ops, timed ops) of an OLTP cell. Keys are disjoint inside a cell, warm first."""
+    p, n = data.PROFILES[profile], data.sizes(profile)
+    if wl == "D01":
+        ops, k = params["D01"]["keys"], p["ops"]
+    elif wl == "D02":
+        ops, k = insert_docs(insert_files, n["keys"]), p["ops"]
+    elif wl == "D03":
+        docs = insert_docs(insert_files, n["inserts"])
+        b = p["batch"]
+        ops, k = [docs[i * b:(i + 1) * b] for i in range(p["batches"] + data.warm_of(p["batches"]))], p["batches"]
+    elif wl == "D11a":
+        ops, k = params["D11a"], p["d11a_ops"]
+    else:
+        ops, k = params[wl]["ops"], p["ops"]
+    w = data.warm_of(k)
+    return ops[:w], ops[w:w + k]
+
+
+def check_state(eng, wl, params, golden, ops, before, counts):
+    """(ok, note) from reads taken after the clock stopped (design 3.3: the answer of a write is the state). `counts` are the matched counts of D11a."""
+    if wl == "D02":
+        miss = [d["id"] for d in ops if not data.equal(eng.d01(d["id"]), d)]
+        return not miss, f"{len(miss)} works read back differ" if miss else ""
+    if wl == "D03":
+        ids = [d["id"] for batch in ops for d in batch]
+        have = eng.present_ids(ids)
+        ok = len(have) == len(ids) and data.ids_checksum(have) == data.ids_checksum(ids)
+        return ok, "" if ok else f"{len(have)} of {len(ids)} ids present"
+    if wl == "D11a":
+        want = [len(params["expected_d11a"][j]) for j in range(len(ops))]
+        got = [int(c) for c in counts]
+        left = eng.present_ids([i for j in range(len(ops)) for i in params["expected_d11a"][j]])
+        ok = got == want and not left and eng.count() == before - sum(want)
+        return ok, "" if ok else f"matched {got} expected {want}, {len(left)} matched works remain"
+    bad = []
+    for op in ops:
+        if wl == "D10":
+            base = golden.get(op["key"]) if op["exists"] else None
+            want = data.apply_op("D10", op, base) if base is not None else data.new_work_for_d10(op)
+        else:
+            want = data.apply_op(wl, op, golden[op["key"]])
+        if not data.equal(eng.d01(op["key"]), want):
+            bad.append(op["key"])
+    n_after = eng.count()
+    ok = not bad and (wl != "D11b" or n_after == before - len(ops)) and (wl != "D10" or n_after == before + sum(1 for o in ops if not o["exists"]))
+    return ok, "" if ok else f"{len(bad)} works differ from the oracle; count {n_after} (before {before})"
+
+
+def run_oltp(eng, cell, form, params, golden, insert_files, profile, row):
+    wl = cell["workload"]
+    warm, timed = ops_of(wl, params, profile, insert_files)
+    before = eng.count()
+    lat, got_all = [], []
+    for x in warm:
+        got_all.append(call(eng, form, wl, x))
+    t_all = time.perf_counter()
+    for x in timed:
+        t0 = time.perf_counter()
+        r = call(eng, form, wl, x)
+        lat.append((time.perf_counter() - t0) * 1000)
+        got_all.append(r)
+    wall = time.perf_counter() - t_all
+    if wl == "D01":
+        ops = warm + timed
+        bad = [k for k, r in zip(ops, got_all) if not data.equal(r, golden[k])]
+        ok, note = not bad, (f"{len(bad)} of {len(ops)} works differ from the loaded record" if bad else "")
+    else:
+        ok, note = check_state(eng, wl, params, golden, warm + timed, before, got_all)
+    lat_sorted = sorted(lat)
+    p95 = lat_sorted[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else None
+    row.update({"ops": len(timed), "warm_ops": len(warm), "median_ms": statistics.median(lat), "p95_ms": p95, "total_s": wall,
+                "ops_per_s": len(timed) / wall if wall > 0 else None, "answer_ok": bool(ok), "answer_note": note,
+                "metrics": {"median_ms": statistics.median(lat), "ops_per_s": len(timed) / wall if wall > 0 else None}})
+    if wl == "D03":
+        row["docs_per_s"] = len(timed) * data.PROFILES[profile]["batch"] / wall if wall > 0 else None
+    return row
+
+
+def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
+    wl = cell["workload"]
+    binds, exp = params[wl], params["expected"][wl]
+
+    def one(b):
+        with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            t0 = time.perf_counter()
+            r = call(eng, form, wl, b)
+            return r, time.perf_counter() - t0
+
+    cold, ok_cold = [], True
+    for b, e in zip(binds, exp):
+        r, dt = one(b)
+        cold.append(dt)
+        ok_cold &= data.equal(r, e)
+    reps = 1 if max(cold) > core.COLD_REDUCE_S else w
+    times, ok_last = [], True
+    for _ in range(reps):
+        res = []
+        for b in binds:
+            r, dt = one(b)
+            times.append(dt * 1000)
+            res.append(r)
+        ok_last = all(data.equal(r, e) for r, e in zip(res, exp))
+    row.update({"iters": len(times), "bindings": len(binds), "w_reduced": reps != w, "cold_ms": statistics.median(cold) * 1000, "answer_ok": bool(ok_last),
+                "answer_cold_ok": bool(ok_cold), "metrics": {"median_ms": statistics.median(times)}, "median_ms": statistics.median(times),
+                "min_ms": min(times), "max_ms": max(times)})
+    return row
+
+
+def execute(cell, eng, store, run_dir, forms, params, golden, insert_files, profile, claim_cpus, emit):
+    """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
+    wl = cell["workload"]
+
+    def body(row, on_cap):
+        row["exec_t0"] = time.time()
+        f = forms.get(wl, {})
+        row["scan"] = wl in eng.SCAN_CELLS
+        if not f.get("form"):
+            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            return
+        row.update({"form": f["form"], "form_outcome": f["outcome"]})
+        if cell["lane"] == LANE_OLAP:
+            run_olap(eng, cell, f["form"], params, row, on_cap)
+        else:
+            run_oltp(eng, cell, f["form"], params, golden, insert_files, profile, row)
+        row["outcome"] = (f["outcome"] if row["answer_ok"] else "wrong")
+
+    return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
+
+
+# ---------------------------------------------------------------- qualify: pick the form of each cell, untimed
+
+def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
+    """Try the engine's forms of one workload in order on ops outside the timed set; the first with a right answer wins.
+    Returns the forms entry: {"form", "outcome"} or {"outcome", "error", "tried"}. `classify(exc)` names an error (`cannot express` or `error`)."""
+    tried, kinds, last = [], set(), None
+    for k, form in enumerate(forms_of(eng, wl)):
+        try:
+            if not hasattr(eng, form):
+                raise NotImplementedError(f"the engine class has no form {form}")
+            if wl in OLAP:
+                r = call(eng, form, wl, params[wl][0])
+                ok, note = data.equal(r, params["expected"][wl][0]), ""
+            elif wl == "D01":
+                key = params["D01"]["keys"][0]
+                ok, note = data.equal(call(eng, form, wl, key), golden[key]), ""
+            elif wl == "D11a":
+                pred = params["D11a"][k] if k < len(params["D11a"]) else params["D11a"][-1]
+                n = call(eng, form, wl, pred)
+                ok, note = int(n) == len(params["expected_d11a"][min(k, len(params["D11a"]) - 1)]), f"matched {n}"
+            else:
+                warm, timed = ops_of(wl, params, profile, insert_files)
+                pool = warm + timed
+                # An op a timed run also does, on the qualify copy: D02 takes the first insert work, every other write cell an op from the end of its
+                # list. Cells share this copy, so the base of an update is the work as the engine holds it now (it can have been written by an
+                # earlier cell), not the loaded record.
+                op = pool[k] if wl == "D02" else pool[-1 - k]
+                pre = eng.d01(op["key"]) if "key" in op else None
+                call(eng, form, wl, op)
+                if wl == "D02":
+                    ok, note = data.equal(eng.d01(op["id"]), op), ""
+                elif wl == "D03":
+                    ids = [d["id"] for d in op]
+                    ok, note = len(eng.present_ids(ids)) == len(ids), ""
+                else:
+                    want = (data.new_work_for_d10(op) if wl == "D10" and not op["exists"] else
+                            data.apply_op(wl, op, pre) if pre is not None else None)
+                    ok, note = data.equal(eng.d01(op["key"]), want), ""
+            tried.append({"form": form, "status": "ok" if ok else "wrong", "note": note})
+            if ok:
+                return {"form": form, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
+            kinds.add("wrong")
+        except NotImplementedError as e:
+            tried.append({"form": form, "status": "error", "error": f"{type(e).__name__}: {e}"[:400]})
+            kinds.add("syntax")
+            last = str(e)[:400]
+        except Exception as e:
+            err = f"{type(e).__name__}: {e}"[:500]
+            tried.append({"form": form, "status": "error", "error": err})
+            kinds.add(classify(e))
+            last = err
+    outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")
+    return {"outcome": outcome, "error": last, "tried": tried}
+
+
+def capability_rows(eng, sample_doc):
+    """One entry per capability: status works, cannot or error with the statement tried, from running it (never timed)."""
+    out = {}
+    for cap in CAPABILITIES:
+        fn = getattr(eng, "cap_" + cap, None)
+        if fn is None:
+            out[cap] = {"status": "not run", "error": "no probe in this harness"}
+            continue
+        try:
+            note = fn(sample_doc)
+            out[cap] = {"status": "works", "statement": note}
+        except NotImplementedError as e:
+            out[cap] = {"status": "cannot", "error": str(e)[:400]}
+        except Exception as e:
+            out[cap] = {"status": "error" if not eng.is_syntax_error(e) else "cannot", "error": f"{type(e).__name__}: {e}"[:400]}
+    return out

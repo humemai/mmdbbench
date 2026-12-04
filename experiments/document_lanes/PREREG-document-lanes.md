@@ -1,0 +1,104 @@
+# Pre-registration: the document lanes, small size, solo and parallel
+
+Status: written before the first run of the harness on the study's data and before any timed row. Refs #118 (design, sections 3.3 and 3.4 of `docs/next-design.md`), #239 (no choice that favours one engine), #195 (parallel method), #254 (run names). It contains no figure from any result. A constant changed after the first timed row makes it another study. It follows the table lanes' registrations (`experiments/table_lanes/PREREG-pass-1.md`, `PREREG-pass-2.md`, `PREREG-pass-3.md`) and says what is the same and what is new; every rule of those files that this file does not replace holds here, and the code that runs the passes is theirs (imported, not copied).
+
+Rows of this study are never pooled with rows of another study.
+
+## 1. Question
+
+For each cell of the two document lanes (document OLTP and document OLAP) on a seeded subset of OpenAlex works: what is its figure when it runs alone, and does a parallel run (two cells at once, each on half of the performance cores) give the same figure within a bound fixed from the anchor runs of the pass? Engines are compared inside a lane and only in the lane's own table. No figure of this study ranks a document lane against a table lane.
+
+## 2. Data
+
+- OpenAlex works, release `2026-10-14`, CC0 1.0, as published by the snapshot: one JSON object per line, no field dropped, explicit `null` values kept. The sample is the sampling kit's (a stable function of the work `id`: rank by `SHA-256(seed + id)`, the lowest ranks); the small size is its first K ranks and the insert set is the next ranks of the same pool. The kit's id list, file hashes and manifest are published with it.
+- A data root has `load/` (the small size, loaded into every engine) and `insert/` (works that are not loaded, the source of D02, D03 and D06 inserts), and `inputs.json` with the bytes and SHA-256 of every file. `check-data` verifies it before any `prepare`, `load` or run; a difference stops the study before a row exists.
+- Keys are the work `id` as a string in every engine.
+- Parameters are drawn by `prepare` by one seeded program (seed 20261203) from the loaded works: a seeded reservoir per write cell for keys, and bindings from the values that occur in the data. The expected answer of every read binding is computed by plain Python over the same files (the oracle), never by another engine. The parameters, the expected answers and the original records of the touched keys are written to `params.json` and `golden.json.gz`, and their SHA-256 is recorded in the manifest before the first timed row.
+- Sizes follow the design: the small size only in this study. The count of works is fixed after one measurement of record size and index overhead on the real subset, before any engine sees the data (design 3.0); this file does not fix it.
+- The synthetic works of `make-synth` and the smoke exist for the tests and the smoke only. A row of them is never data of the study.
+
+## 3. Engines and settings
+
+Same tuning rules for every engine, fixed here:
+
+| Engine | Stores works as | Class | Settings |
+|---|---|---|---|
+| SQLite (the stock `sqlite3` of the Python build, JSON functions) | a `works(id, doc)` table, `doc` as JSON text | in-process | WAL; `synchronous=FULL` (class `strict`, set explicitly) |
+| DuckDB 2.0.1 | `works(id, doc JSON)` | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit, not configurable (`stricter` by construction) |
+| PostgreSQL 18 (container, image pinned by digest) | `works(id, doc jsonb)` | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the budget, the rest as shipped; `synchronous_commit=on` (class `strict`, set explicitly) |
+| ArcadeDB embedded (pinned `arcadedb-jvm` release) | the document type `Work` | in-process | heap 75 percent of the budget; `txWalFlush=1` (class `strict`, set explicitly) |
+
+- The memory budget, the one durability class, `strict`, and the read-back of every setting are those of the table lanes (`PREREG.md` section 3). A read-back that differs makes the cell `not run`.
+- Indexes: each engine gets the indexes its own vendor documents for the registered predicates, created after the load, and publishes them (`index_plan()` and the load record). A predicate an engine has no index form for is a scan, and the row says `scan`. No index is added or removed after results are seen. This is the rule of the design (3.3) and of #239.
+- The PostgreSQL language of ArcadeDB does not exist yet, so ArcadeDB runs the forms of its own SQL on the document type. A form that fails on the pinned release is a result (section 4), not a defect of the study.
+- Engines of the design's roster that this harness does not run (MongoDB, SurrealDB, ArangoDB, CrateDB, Couchbase, Elasticsearch) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. DynamoDB and Cosmos DB are documentation-only (design 6.3).
+
+## 4. Forms and outcomes
+
+Every (engine, cell) pair ends in one outcome of the design: `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap`, `not run`.
+
+- Each engine lists its forms of a cell in a fixed order (`FORMS` in `document_engines.py`; the first is the engine's own native form, a later one is a named rewrite, for example a read-modify-write in the client). `qualify` runs once, untimed, on operations outside the timed set, and the first form with a right answer wins and is named in the row. A later form is outcome `rewrite`.
+- A cell where no form works records the error text of every form that was tried. A syntax or unsupported-feature error from every form is `cannot express`; a form that ran and returned a different answer is `wrong`; any other error is `error`.
+- The choice of forms is written to `forms_<engine>.json` and frozen by its SHA-256 in the manifest. Timed runs only read it.
+- Capabilities are reported as `works`, `cannot` or `error` with the statement that was run, never timed: replace a whole document, a multi-statement transaction with rollback, distinct values of a nested field, a join-like lookup, time to live, built-in text search. Time to live is taken from the design's recorded finding and text search belongs to the text lane; both say so in their row.
+- Before any figure is published, the statements and errors of every engine that shows a gap or an unfavourable figure are shared with that engine's maintainers (design, "Before a result is published"). That step is outside this harness.
+
+## 5. Cells
+
+Cell ids are `backend/lane/scale/workload@durability`. Reads have no durability class; writes run in the one class, `strict`. The definitions are those of the design page (`document_cells.CELLS` holds them as data); the choices the page leaves open are listed in the pull request and marked in `CELLS`.
+
+| cell | lane | what | operations per run | answer check |
+|---|---|---|---|---|
+| D01 | OLTP | read by key | 1000 | each document equals the loaded record |
+| D02 | OLTP | insert one work | 1000 | read back by D01 equals the input |
+| D03 | OLTP | insert a batch of 1000 works in one transaction | 10 batches | count of the ids and a checksum of the ids |
+| D04a | OLTP | set `open_access.oa_status` and `cited_by_count` | 1000 | the whole document equals the oracle's |
+| D04b | OLTP | set `authorships[i].is_corresponding` | 1000 | the whole document equals the oracle's |
+| D05 | OLTP | append to `keywords`, add 1 to `cited_by_count` | 1000 | the whole document equals the oracle's |
+| D06 | OLTP | upsert by key (half the keys exist) | 1000 | the whole document: listed fields set, others kept; absent keys created |
+| D07a | OLTP | delete by filter on `publication_year`, `type`, `cited_by_count` | 20 predicates | matched count equals the oracle's, none of the matched works remain, the count of the others unchanged |
+| D07b | OLTP | delete by key | 1000 | the work is gone, the count of the others unchanged |
+| D08 to D13 | OLAP | the six read queries of the design | 5 bindings (1 for D12) | the answer equals the oracle's |
+
+- Before the timed operations, 10 percent of the number of operations (at least 1) run untimed on disjoint keys, as in the table lanes. Keys are distinct inside a cell. Each write cell runs on a fresh copy of the stored load.
+- The answer of a write is the state: after the clock stops, every touched work is read back by key and compared, and the counts are compared (design 3.3).
+- Clients: one, as in the first cut of the table lanes. The client counts of the design are an open decision (8.2).
+
+## 6. What one run measures
+
+A run is one fresh process (for PostgreSQL one fresh container on a fresh clone), pinned by `taskset` to its cpus, as in the table lanes.
+
+- Clock: the call in to the answer as Python values; a JSON text returned by an engine is parsed inside the clock, for every engine. Open and connect are outside. Comparison with the oracle is outside.
+- OLAP run: one cold execution of every binding (the answers are checked and the median is printed as `cold_ms`), then W=3 timed executions of every binding; the figure is the median over all timed executions. A cold execution above 60 s leaves one timed pass; one above the cap of 300 s is `over cap`, the run is stopped, and the lower bound is printed. The same for every engine.
+- OLTP run: the figure is the median latency per operation with p95 and the throughput as operations over the timed wall time. D03's operation is one batch; documents per second is also printed.
+- Decision metrics: OLAP `median_ms`; OLTP `median_ms` and `ops_per_s`.
+- Covariates, the host-state record, foreign CPU and the `foreign_top` names are those of the table lanes.
+
+## 7. Solo pass
+
+n=5 data runs per cell on the solo cpus, repetition-major, engine order shuffled per repetition (seed 20261203), invalid runs topped up at most twice. Cells without a form are written as rows with their outcome and error.
+
+## 8. Parallel pass
+
+The pass is the third table pass's, run by the same code (`table_driver`, `table_core`, `table_analyze`) with the lane names set to `document_olap` and `document_oltp`:
+
+- Two slots of 6 cpus, five neighbour classes (memory, disk, compute, heat, light) assigned from the solo runs, Latin squares of five rounds, anchors in every round, drift checks at the start and the end, fillers, the filler gap gate of 15 ms after round 1.
+- n per side: 5 for the OLAP lane and 20 for the OLTP lane (four squares), decided by the interval, as the table lanes' registration.
+- Constants: `W=3`, cap 300 s, `K_BOUND` 3.2, bound floor 0.03, NOT-DECIDABLE limit 0.10, `AA_BAND` 0.03, 10000 bootstrap resamples, seed 20261203, validity rules of section 10 of the table lanes' `PREREG.md` (90 percent presence, foreign CPU 0.5 core).
+- Baseline: the cell alone on the same 6 cpus (anchor). The bound comes from the anchor spread of the pass. The solo column (12 cpus) is reported and carries no verdict.
+- The A/A control that gates the pass is the anchors' later half over earlier half, pooled over all cells, over the document OLAP cells and over the document OLTP cells (`PREREG-pass-3.md` section 4). An unclean control marks every verdict `aa_unclean`; verdicts are not adjusted. The start and end checks are reported and do not gate.
+- Verdicts, class rule and the rule that a cell may run beside another only if its verdict is PASS and its class is not FAIL are those of `PREREG.md` section 9 and `PREREG-pass-2.md` sections 3 and 6.
+
+## 9. Answers (design 3.3, "How answers are compared")
+
+Applied by the harness before any timing (at `qualify`) and again from every timed run's own answers: keys are strings; objects are unordered key sets and arrays are compared in order; integers exactly, an integer and a float of one value are equal, `avg` within a relative 1e-9; an absent field and a `null` are the same value in every compared answer (a rule of comparison, not a change to the data); text is compared byte for byte. A `wrong` cell gets a written harness audit before anything is published.
+
+## 10. Not claimed
+
+No figure here is a row of a run until its own registration says so. Nothing about sizes above the small size. A PASS says that the baseline figure was recovered within the bound beside a neighbour in this layout. A cell that runs as a scan on an engine says `scan`; nothing here says a scan is a defect of the engine or that another engine's index is free of cost. Cache state: a fresh process per run; the page cache is not dropped.
+
+## 11. Decisions of the harness author, to confirm before the freeze
+
+1. n per side is 5 for OLAP and 20 for OLTP, as the table lanes; the design page says n=5 for every cell.
+2. The parameter and size constants that the design page leaves open are set as in section 5: 5 bindings per read cell, 1000 operations per OLTP cell, a batch of 1000 works. The list of open definitions is in the pull request.
+3. D04 and D07 have two parameter sets each; they are cells of their own (D04a and D04b, D07a and D07b), so each has its own verdict.

@@ -23,11 +23,11 @@ Rows are never edited. A correction adds a row; the history keeps both. The one 
 
 ## Table lane rows
 
-The table lanes of the next run (`tables_olap`, `tables_oltp`; `experiments/tablelanes`) write the fields above and these. One row is one run, and rows are never edited.
+The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_lanes`) write the fields above and these. One row is one run, and rows are never edited.
 
 | field | meaning |
 |---|---|
-| `lane`, `scale`, `workload` | `tables_olap` or `tables_oltp`; the dataset and scale (`tpch_sf1`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `rmw_txn`, `rf1`, `rf2`) |
+| `lane`, `scale`, `workload` | `table_olap` or `table_oltp`; the dataset and scale (`tpch_small`); the query (`q01` to `q22`) or the write cell (`point_read`, `insert`, `update`, `delete`, `read_modify_write`, `rf1`, `rf2`) |
 | `outcome` | `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`; for a cell that did not run, `error` holds the engine's error and `tried` the forms that were tried |
 | `form` | `suite` (the text of the suite), or the rewrite rules applied, joined by `+` |
 | `mode` | `solo`, `parallel`, `anchor`, `drift` or `static` (a cell with no timed run) |

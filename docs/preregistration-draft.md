@@ -29,7 +29,7 @@ The suites are not measurements of real traffic, and running them unchanged does
 | Sparse vectors | Big-ANN 2023 sparse | 6,980 dev queries | 1M | 8,841,823 | shipped ground truth |
 | Full text | BEIR 2.2.0 | the 15 public datasets | 9 under 1M documents | 6 over 1M | qrels (nDCG@10) and a match check |
 | Time series | TSBS | devops 15, iot 13 query types | 100 hosts or trucks | 1,000 | cross-validated reference results |
-| Cross-model | the rule below | 7 cross-model candidates | per rule | per rule | exact by brute force for the vector step (X2, X3, X5); not written yet for the rest |
+| Cross-model | the rule below | 7 cross-model candidates | per rule | per rule | exact by brute force for the vector step (text and vector, vector and write, graph and vector); not written yet for the rest |
 
 Sizes in the table are *proposed* where the suite does not fix them (TPC-C, YCSB, TSBS); TPC-H's and LDBC's are valid scale factors of those suites (verified: TPC-H Clause 4.1.3.1 lists 1, 10, 30, and up; the LDBC repositories ship SF1 and SF10 data or parameters, see below). Every size follows the decision on #118 of 2026-11-21: every dataset has a small and a large size from the start. Three rows do not fit that sentence yet: the Big-ANN filtered and out-of-distribution tracks define one size (open decision 7), and for ANN-Benchmarks and BEIR the small and the large size are different datasets, not one dataset at two scales.
 
@@ -78,7 +78,7 @@ Iterations per suite (*proposed*, open decision 17):
 | YCSB A to F | the workload's 1,000,000 operations | 1 | 1,000,000 per workload |
 | Writes from a suite's update data (TPC-H RF1 and RF2, SNB INS1 to INS8 and DEL1 to DEL8, BI batches) | 30 refresh pairs; 30 of each update, in the stream's order; the power test's one batch | 1 | 30, or 1 for the batch |
 | Dense, sparse, and full-text queries | every test or dev query of the set, or the track's runbook | 1 | the query set (for example 10,000 for SIFT) |
-| Cross-model, X1 to X7 | 1,000 per query, from a published seed | 1 | 1,000 |
+| Cross-model, the seven queries | 1,000 per query, from a published seed | 1 | 1,000 |
 | Null operation (D4) | 1,000 | 1 | 1,000 |
 
 ## Relational analytics: TPC-H 3.0.1
@@ -249,23 +249,23 @@ What the counts show (verified in the files at the pins, line numbers in the TSV
 
 ### The candidates, as queries
 
-The seven cross-model candidates become the queries X1 to X7, each one query specification in LDBC's style (prose definition, parameters, result schema, total order, tolerance). The single-model store classes counted above are the building blocks of these calls and are not timed on their own. The list, in rule order, with parameters from S7:
+The seven cross-model candidates become seven queries, named by their class, each one query specification in LDBC's style (prose definition, parameters, result schema, total order, tolerance). The single-model store classes counted above are the building blocks of these calls and are not timed on their own. The list, in rule order, with parameters from S7:
 
-| Id | From candidate | Query | Parameters (source) |
-|---|---|---|---|
-| X1 | record + write | read-before-write turn: read memories by id (a batch of 10), then the turn's writes, in one transaction: a batch insert of the turn's new memories and a history row, and an update of one memory's text and vector and of one edge's validity time | batch of 10 ids; batch per turn as generated; Graphiti's `expired_at` and `invalid_at` |
-| X2 | text + vector | fused search: a vector top-k and a BM25 top-k at depth 60, fused by RRF, top 10 | k = 10: median of mem0 20, Graphiti 10, LangMem 10, Cognee 5; depth 60 (mem0's `max(4 x 10, 60)`, the only framework that fixes one); RRF k = 60 (*proposed*; to be read from Graphiti's `rrf` before freeze) |
-| X3 | vector + write | search-before-write: a vector top-k against existing memories, then a batch insert or an update | mem0 `add`, LangMem extraction |
-| X4 | record + vector | vector search joined to record reads (history, messages) | |
-| X5 | graph + vector | vector seeds, then the neighbourhood of the seeds, 1, 2, and 3 hops | 10 seeds (Cognee), depth up to 3 (Graphiti) |
-| X6 | graph + write | write a turn's nodes and edges with their vectors in one transaction | Cognee `add_data_points`, Graphiti bulk |
-| X7 | record + text | BM25 search joined to record reads | |
+| From candidate | Query | Parameters (source) |
+|---|---|---|
+| record + write | read-before-write turn: read memories by id (a batch of 10), then the turn's writes, in one transaction: a batch insert of the turn's new memories and a history row, and an update of one memory's text and vector and of one edge's validity time | batch of 10 ids; batch per turn as generated; Graphiti's `expired_at` and `invalid_at` |
+| text + vector | fused search: a vector top-k and a BM25 top-k at depth 60, fused by RRF, top 10 | k = 10: median of mem0 20, Graphiti 10, LangMem 10, Cognee 5; depth 60 (mem0's `max(4 x 10, 60)`, the only framework that fixes one); RRF k = 60 (*proposed*; to be read from Graphiti's `rrf` before freeze) |
+| vector + write | search-before-write: a vector top-k against existing memories, then a batch insert or an update | mem0 `add`, LangMem extraction |
+| record + vector | vector search joined to record reads (history, messages) | |
+| graph + vector | vector seeds, then the neighbourhood of the seeds, 1, 2, and 3 hops | 10 seeds (Cognee), depth up to 3 (Graphiti) |
+| graph + write | write a turn's nodes and edges with their vectors in one transaction | Cognee `add_data_points`, Graphiti bulk |
+| record + text | BM25 search joined to record reads | |
 
-Fusion and reranking run in the framework, so X2 times the two store reads and leaves the fusion to the client, the same for every engine. An engine that can fuse in one call may do so under rewrite R7.
+Fusion and reranking run in the framework, so the text and vector query times the two store reads and leaves the fusion to the client, the same for every engine. An engine that can fuse in one call may do so under rewrite R7.
 
 **Data.** The data of the cross-model queries is the corpus of the cross-model lane ([the design](next-design.md#310-cross-model-lane)).
 
-**Answers.** Exact: brute-force top-k for the vector step of X2, X3, and X5, and set equality for the hop of X5. The answer checks of the other queries are not written yet. They must be before freeze, because under rule 1 no cell counts as answered without one.
+**Answers.** Exact: brute-force top-k for the vector step of the text and vector, vector and write, and graph and vector queries, and set equality for the hop of the graph and vector query. The answer checks of the other queries are not written yet. They must be before freeze, because under rule 1 no cell counts as answered without one.
 
 ## Caps, budgets, and recall targets
 
@@ -274,7 +274,7 @@ Under N5, no threshold refers to one engine.
 - **C1. Cell cap**, fixed per size and equal for every engine (*proposed*: 7,200 s small, 21,600 s large; the 2026 `small` and `medium` tier caps, `runner.TIMEOUT_BY_SCALE`, verified). A cell over the cap is `>cap`. The 2026 cap rule's reference to "the slowest ArcadeDB arm's median" (PROTOCOL.md section 2, shortfall 3) is dropped.
 - **C2. Query budget**: three times the median over all engines' median latency for that query and size, from the first repetition, times the iteration count (K x W of [T4](#what-a-cell-measures); *added 2026-12-01, from the review on #118*, which found the count defined nowhere), the 2026 budget rule (PROTOCOL.md section 2, `derive_budgets.py`). A budget whose engines are fewer than half the roster is withheld and replaced by a fixed 600 s (*proposed*).
 - **C3. Censoring by size** applies to every engine alike: an engine over the cap at the small size of a query is shown censored at the large size without running. This holds only where the large size is the same data at a larger scale, not where the two sizes are different datasets or runbooks (ANN-Benchmarks, BEIR, the streaming track).
-- **C4. Recall target**: recall@10 of at least 0.95 on every vector query (dense, filtered, OOD, streaming, sparse, X2, X3, X4, X5), except where a track defines its own threshold, which is then used (to be read for each Big-ANN track before freeze). Each engine's search breadth is calibrated to the target on held-out queries from a published seed, inside its own cell. A row more than 0.02 below the target is `not reached`, printed with its best recall. `not reached` is not among the seven outcomes of rule 5, and a row between 0.93 and 0.95 is below the stated target but printed with its time: both are open decision 11.
+- **C4. Recall target**: recall@10 of at least 0.95 on every vector query (dense, filtered, OOD, streaming, sparse, and the cross-model queries with a vector step), except where a track defines its own threshold, which is then used (to be read for each Big-ANN track before freeze). Each engine's search breadth is calibrated to the target on held-out queries from a published seed, inside its own cell. A row more than 0.02 below the target is `not reached`, printed with its best recall. `not reached` is not among the seven outcomes of rule 5, and a row between 0.93 and 0.95 is below the stated target but printed with its time: both are open decision 11.
 - **C5. Repetitions**: n = 5 per cell at the small sizes, solo and in parallel (two slots, side by side, as decided on #118 on 2026-12-02 and set out in [the next design](next-design.md), section 5). The 2026-11 pass used n = 3 solo, as decided on #118 on 2026-11-21 and 2026-11-23, and its rows keep it. What n is at the large size is open ([open decision 8 of the next design](next-design.md)). The decision of 2026-11-23 also sets canary cells at the start, the middle, and the end of the pass as drift control. Which cells they are, and the drift that invalidates a pass, are not written yet.
 
 On C4: the 2026-11 `e2` target is already a fixed 0.95 ("SUPERSEDED 2026-10-25" in `experiments/e2_hybrid.py`; verified). What still refers to one engine is the search breadth, shortfall 4 of [Choosing representative queries](query-selection.md#where-todays-mmdbbench-falls-short): every graph-index arm searches at the `ef` where ArcadeDB embedded reaches 0.95. C4 calibrates each engine's own breadth instead.
@@ -390,7 +390,7 @@ Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendati
 - **10.** Answer checks that can pass a wrong answer: each reference checked at SF1 against the suite's answer set, a third implementation in another language family where one exists, and one BM25 analyzer specification for BEIR.
 - **11.** The cross-model classes' inputs: a dated rule that picks the five frameworks, coverage with and without the five candidates that exist only at threshold two, and the unparsed `other` share per framework.
 - **12.** Data that moves or that a company may not use: source, retrieval date, SHA-256, size, and licence per file; a source that disappears makes its cells `not run`; lanes on non-commercial data marked; engine licences read for clauses on publishing benchmark results.
-- **Still inconsistent** (the review's second list): C5 does not name the host and sizes of 2027 (decided: small sizes only until the new host of February 2027, one host for the year); X2's depth 60 against the mem0 default of 20 for its vector step (which gives 80); YCSB's single load against a reload before workload E (unverified); "two independent implementations" against PROTOCOL.md section 2's caution about engines that share a SQL dialect.
+- **Still inconsistent** (the review's second list): C5 does not name the host and sizes of 2027 (decided: small sizes only until the new host of February 2027, one host for the year); the text and vector query's depth 60 against the mem0 default of 20 for its vector step (which gives 80); YCSB's single load against a reload before workload E (unverified); "two independent implementations" against PROTOCOL.md section 2's caution about engines that share a SQL dialect.
 
 ## Not verified in this draft
 

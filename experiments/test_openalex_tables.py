@@ -1,4 +1,4 @@
-"""The OpenAlex table shape (experiments/tablelanes/openalex): the flattener, the rebuild, the load-time equivalence check, the generated
+"""The OpenAlex table shape (experiments/table_lanes/openalex): the flattener, the rebuild, the load-time equivalence check, the generated
 mapping document and the logical queries.
 
 No docker, no JVM and no DuckDB: the engine tests use the SQLite of the Python build, on the CC0 fixture `fixtures/works_sample.jsonl.gz`
@@ -14,8 +14,8 @@ import sys
 import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OA = os.path.join(HERE, "tablelanes", "openalex")
-for p in (OA, os.path.join(HERE, "tablelanes")):
+OA = os.path.join(HERE, "table_lanes", "openalex")
+for p in (OA, os.path.join(HERE, "table_lanes")):
     if p not in sys.path:
         sys.path.insert(0, p)
 

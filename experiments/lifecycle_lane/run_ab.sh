@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# One claim of the lifecycle lane study, started by the host's Worker as `bash ./run_ab.sh` with OUT=<phase> in the environment (PREREG-lifecycle-lane.md).
+# Phases, in this order, one claim each: inputs, check, growth, kill, series, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
+# Environment: LL_DATA (the data root: the schedules and inputs.json), LL_WORK (the study folder), LL_RUN (run name, YY.MM), HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11),
+# LL_MEM_GB (memory cap of one cell, default 24), LL_PROFILE (small by default; `inputs` only), LL_BACKENDS, LL_REAL (engines that run), LL_KILLS (kills per life, default 10),
+# LL_SETTLE_S (the wait before size is read: a PLACEHOLDER until measured), LL_ROUNDS (parallel: A-B).
+# `inputs`, `check`, `growth`, `kill` and `series` are the lane's own runs; the timed passes are `solo` and `parallel`. Nothing here is started by hand on the mini.
+set -euo pipefail
+OUT=${OUT:?OUT is the phase: inputs, check, growth, kill, series, solo, plan, parallel, analyze or par}
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CLI=${LL_CLI:-$HERE/lifecycle_cli.py}
+LL_DATA=${LL_DATA:?LL_DATA is the data root}
+LL_WORK=${LL_WORK:?LL_WORK is the study folder}
+LL_RUN=${LL_RUN:?LL_RUN is the run name, YY.MM}
+CPUS=${HUMEM_HOST_CPUS:-0-11}
+A=${CPUS%%-*}; Z=${CPUS##*-}; MID=$(( (A + Z) / 2 ))
+PROFILE=${LL_PROFILE:-small}
+BACKENDS=${LL_BACKENDS:-sqlite,duckdb,arangodb,arcadedb,chroma,cratedb,ladybugdb,lancedb,memgraph,mongodb,neo4j,postgresql,qdrant,redis,surrealdb_embedded,surrealdb_served}
+REAL=${LL_REAL:-sqlite,duckdb}
+cli() { uv run --no-project --with numpy --with duckdb==2.0.1 python -I "$CLI" "$@"; }
+COMMON=(--data-root "$LL_DATA" --work "$LL_WORK" --mem-gb "${LL_MEM_GB:-24}" --cpus "$CPUS" --kills "${LL_KILLS:-10}" --settle-s "${LL_SETTLE_S:-0}")
+STUDY=(--backends "$BACKENDS" --scale "$PROFILE" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --run-name "$LL_RUN")
+cell() { cli cell "${COMMON[@]}" --cell-json "{\"backend\": \"$1\", \"lane\": \"lifecycle\", \"scale\": \"$PROFILE\", \"workload\": \"$2\", \"durability_class\": \"$3\"}"; }
+mkdir -p "$LL_WORK"
+case "$OUT" in
+  inputs)  cli make-inputs --data-root "$LL_DATA" --profile "$PROFILE" ;;
+  check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}" ;;
+  growth)  for b in ${REAL//,/ }; do cell "$b" growth strict; done ;;
+  kill)    for b in ${REAL//,/ }; do cell "$b" kill strict; done ;;
+  series)  cli series --work "$LL_WORK" ;;
+  solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ;;
+  plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ;;
+  parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ${LL_ROUNDS:+--rounds "$LL_ROUNDS"} ;;
+  analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  par)     cli plan "${COMMON[@]}" "${STUDY[@]}"; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
+esac

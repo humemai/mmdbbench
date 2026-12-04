@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# One claim of the document-lane study, started by the host's Worker as `bash ./run_ab.sh` with OUT=<phase> in the environment (PREREG-document-lanes.md).
+# Phases, in this order, one claim each: inputs, check, load, qualify, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
+# Environment: DL_KIT (the sampling kit's openalex-works folder: small/, pool/, pool_ids.tsv.gz; `inputs` only), DL_DATA (the data root this study reads: load/, insert/, inputs.json),
+# DL_WORK (the study folder), DL_RUN (run name, YY.MM), HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), DL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB),
+# DL_PROFILE (small by default), DL_BACKENDS, DL_ONLY (comma list of workloads for `solo`), DL_ROUNDS (parallel: A-B), DL_K (works in the small size, default 1000000).
+# `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus.
+set -euo pipefail
+OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CLI=${DL_CLI:-$HERE/document_cli.py}
+DL_DATA=${DL_DATA:?DL_DATA is the data root}
+DL_WORK=${DL_WORK:?DL_WORK is the study folder}
+DL_RUN=${DL_RUN:?DL_RUN is the run name, YY.MM}
+CPUS=${HUMEM_HOST_CPUS:-0-11}
+A=${CPUS%%-*}; Z=${CPUS##*-}; MID=$(( (A + Z) / 2 ))
+BACKENDS=${DL_BACKENDS:-sqlite,duckdb,postgresql,arcadedb_embedded,mongodb,surrealdb,arangodb,cratedb,couchbase,elasticsearch}
+REAL=${DL_REAL:-sqlite,duckdb,postgresql,arcadedb_embedded}
+cli() { uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' python -I "$CLI" "$@"; }
+COMMON=(--data-root "$DL_DATA" --work "$DL_WORK" --mem-gb "${DL_MEM_GB:-24}" --cpus "$CPUS" --profile "${DL_PROFILE:-small}")
+STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --run-name "$DL_RUN")
+mkdir -p "$DL_WORK"
+case "$OUT" in
+  inputs)  KIT=${DL_KIT:?DL_KIT is the sampling kit folder}
+           cli make-inputs --data-root "$DL_DATA" --small "$KIT/small" --pool "$KIT/pool" --ids "$KIT/pool_ids.tsv.gz" --k "${DL_K:-1000000}" ;;
+  check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}" ;;
+  load)    for b in ${REAL//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
+  qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; cli capabilities "${COMMON[@]}" --backend "$b"; done ;;
+  solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${DL_ONLY:+--only "$DL_ONLY"} ;;
+  plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ;;
+  parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ${DL_ROUNDS:+--rounds "$DL_ROUNDS"} ;;
+  analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  par)     cli plan "${COMMON[@]}" "${STUDY[@]}"; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
+esac

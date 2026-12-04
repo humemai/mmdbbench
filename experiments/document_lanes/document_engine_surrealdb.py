@@ -1,0 +1,328 @@
+"""SurrealDB (served) in the document lanes: documents natively, in SurrealQL, over the engine's WebSocket RPC.
+
+The class follows the PostgreSQL class of `document_engines.py` for everything around the engine: the pinned image by digest, one container per run on a copy of
+the loaded volume, the cpuset and the memory cap of the cell, settings read back from the running engine, and cleanup of the container and the volume.
+
+What is stored. A SCHEMALESS table `works` in the namespace `bench`, database `docs`. The work's `id` (the OpenAlex URL) is the record key, so `works:⟨https://openalex.org/W...⟩`
+is the primary key and a read by key is a read by record id. The document fields are stored as published (nested objects and arrays, no field dropped, no schema defined). A work comes back
+with its `id` as a record id; the class turns it into the key string, as the ArcadeDB class drops its internal fields. An explicit `null` is stored as an absent field by the Python client,
+which the lane's rule (absent equals null, design 3.3) already covers.
+
+How the data is loaded. The bulk form of the `INSERT` statement, `INSERT INTO works $docs RETURN NONE`, with 1,000 works per statement (the vendor's documented way to insert many records in one
+statement; `RETURN NONE` keeps the server from sending the records back). No load option of the server is changed. The indexes are defined after the load (`DEFINE INDEX`, which builds
+before it returns on a filled table; the class reads each index's status and stops if one is not `ready`), then the server is stopped cleanly so the volume holds a flushed store.
+
+Indexes (the ones the vendor documents for the registered predicates, `index_plan()` names them):
+
+  ix_ty      type, publication_year, cited_by_count     D08 (equality on two fields, then the ranked field), D07a (equality on year and type, then a range on `cited_by_count`)
+  ix_cbc     cited_by_count                              D09 (range)
+  ix_oa      open_access.oa_status, publication_year     D10 (equality, then a range)
+  ix_doi     ids.doi                                     D13
+  ix_topics  topics[*].id                                D11 (one index entry per element of the array; `topics.id CONTAINS $t` is served by it)
+
+`EXPLAIN` on the pinned server shows an index access for each of these six statements. D13 is the half-open range `ids.doi >= $lo AND ids.doi < $hi` (the prefix and the prefix with its last
+character raised by one), which is a comparison on the indexed field and is served by `ix_doi`; the `string::starts_with` form of the same predicate was observed on this server as a filter over an
+index scan with no range access, so it is not used as the form of the cell. The answer is the same set of works.
+
+Forms of the cells (one native form each, no rewrite is needed on this server, so every cell is `answered`):
+
+  D01 `select` of the record id               D02 `INSERT INTO works $doc`             D03 `INSERT INTO works $docs`, 1,000 works in one statement (one transaction)
+  D04a `UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c`               D04b `UPDATE $rid SET authorships[$i].is_corresponding = $v` (in place, by array index)
+  D05 `UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1`    D06 `UPSERT $rid SET cited_by_count = $c, type = $t`
+  D07a `DELETE works WHERE ... RETURN BEFORE` (the matched count is the number of records returned)                                       D07b `DELETE $rid RETURN BEFORE`
+  D08 to D13 `SELECT` with `ORDER BY`, `LIMIT` and `GROUP BY` (D12 with `count()`, `math::sum`, `math::mean`); the ordered field is in the select list, a rule of this server
+
+Every statement takes its values as `$` variables of the call (the engine has no prepared statement handle in the client; a bound variable is its parameterised query). Writes end in
+`RETURN NONE` (D07 needs its count) so no cell times the transfer of a record that the lane does not read. One client, one WebSocket connection, opened through the repository's
+`surreal_common.served_client` (DECISIONS #91: no client keepalive, one reconnect of a dropped socket, counted as `reconnects` on the row).
+
+Durability (design 3.0 and 6.6, `bounded_class.ROWS["surrealdb_served"]`): the server is started with the RocksDB path option `sync=1s` at class `bounded` (a background flush of the write-ahead log every 1 s,
+the loss window of the page) and `sync=every` at class `strict`, the check cell (the sync of every commit, the engine's own default). Both are options of the storage path of `surreal start`, set explicitly, and the
+class reads them back from the server's startup log: the `Sync mode: ...` line and, for the interval, `Background write-ahead-log flushing: enabled (interval=1000ms)`. No other durability setting is touched.
+
+Memory. The cell's budget is the memory cap of the container (`--memory`). The pinned server has no option for the size of its RocksDB caches in `surreal start --help`, and it sizes its block cache and
+write buffers from the container's limit itself (its startup log prints `Memory manager: total memory limit`, `block cache size`, `write buffer size`); the class sets no value and reads those lines back onto the row.
+
+Capabilities, run and never timed: replace a whole document (`UPDATE $rid CONTENT $doc`), a transaction with rollback (`BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;`), distinct values of a nested field
+(`GROUP BY open_access.oa_status`), a join-like lookup (a record link followed with `FETCH`), time to live (`DEFINE TABLE ... EXPIRE`, run on the copy; the parse error is the evidence) and text search (the text lane's, as for every engine).
+"""
+import json
+import os
+import re
+import sys
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes")):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import document_data as data  # noqa: E402
+import document_engines as de  # noqa: E402
+import table_engines as tl  # noqa: E402
+
+# surrealdb/surrealdb v3.2.6 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
+IMAGE = os.environ.get("DOCLANES_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")
+NS, DBNAME = "bench", "docs"
+LOAD_BATCH = 1000
+NONROOT = "65532:65532"      # the user the image runs as; a new volume is owned by root
+
+
+class DocSurreal(de.DocBase, tl.Engine):
+    name = "surrealdb"
+    klass = "served"
+    TABLE = "works"
+    DESIGN_ROW = "surrealdb_served"
+    SCAN_CELLS = set()
+    REPLACE_STMT = "UPDATE $rid CONTENT $doc"
+    # `sync` is the RocksDB path option of `surreal start`; the keys below are what the startup log prints for it (read back, never assumed)
+    SYNC_OPTION = {tl.CLASS_BOUNDED: "1s", tl.CLASS_STRICT: "every"}
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
+                      tl.CLASS_STRICT: {"sync_mode": "every transaction commit"}}
+    INDEXES = [("ix_ty", "type, publication_year, cited_by_count"), ("ix_cbc", "cited_by_count"), ("ix_oa", "open_access.oa_status, publication_year"),
+               ("ix_doi", "ids.doi"), ("ix_topics", "topics[*].id")]
+
+    def index_plan(self):
+        return ["works: record id = work id (primary key)"] + [f"DEFINE INDEX {n} ON works FIELDS {f}" for n, f in self.INDEXES] + [
+            "D13 is a half-open range on ids.doi (served by ix_doi); string::starts_with is not used (no range access on this server)"]
+
+    # ------------------------------------------------------------ container
+    def _rid(self, key):
+        from surrealdb import RecordID
+        return RecordID(self.TABLE, key)
+
+    def _start(self, volume):
+        """Start the server on `volume` (mounted at /store, outside the image's own volumes so that the chown of the volume stays) and connect."""
+        cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
+        path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
+        r = tl.subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.cname = cname
+        port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
+        import surreal_common
+        deadline = time.time() + 180
+        while True:
+            try:
+                self.cx = surreal_common.served_client(url=f"ws://127.0.0.1:{port}/rpc", ns=NS, db=DBNAME)
+                break
+            except Exception:
+                state = tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip()
+                if state != "true" or time.time() > deadline:
+                    raise RuntimeError("surrealdb did not start: " + self._log()[-400:])
+                time.sleep(0.5)
+        self.db = self.cx
+        self.port = port
+
+    def _log(self):
+        r = tl._sh("docker", "logs", self.cname, check=False)
+        return (r.stdout or "") + (r.stderr or "")
+
+    def _prepare_volume(self, vol):
+        """A new volume is owned by root and the server runs as `nonroot`: give it to that user. The postgres image of the harness only supplies `chown` and `cp`."""
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, NONROOT, "/d")
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        vol = f"tl_sdb_golden_{uuid.uuid4().hex[:8]}"
+        self._prepare_volume(vol)
+        t0 = time.time()
+        self._start(vol)
+        n, batch = 0, []
+        for _, d, _ in data.iter_docs(self.load_files(data_dir)):
+            batch.append(d)
+            n += 1
+            if len(batch) >= LOAD_BATCH:
+                self.cx.query(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": batch})
+                batch = []
+        if batch:
+            self.cx.query(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": batch})
+        stored = self.count()
+        if stored != n:
+            raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+        for name, fields in self.INDEXES:
+            self.cx.query(f"DEFINE INDEX {name} ON {self.TABLE} FIELDS {fields}")
+            st = self.cx.query(f"INFO FOR INDEX {name} ON {self.TABLE}")["building"]["status"]
+            if st != "ready":
+                raise SystemExit(f"index {name} is {st} after its definition returned")
+        tl._sh("docker", "stop", "-t", "120", self.cname)
+        tl._sh("docker", "rm", "-f", self.cname)
+        self.cname = None
+        du = tl._sh("docker", "run", "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": IMAGE}, fh)
+        return {"build_s": time.time() - t0, "rows": {"works": n}, "volume": vol, "store_bytes": int(du[0]) if du else None, "indexes": self.index_plan(),
+                "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement over the WebSocket RPC (the bulk form of INSERT); indexes defined after the load; "
+                               f"RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`)"}
+
+    def open(self, store, run_dir, writable):
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        self.run_vol = f"tl_sdb_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = tl.subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                               tl.PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+
+    def close(self):
+        try:
+            if self.cx:
+                try:
+                    self.cx.close()
+                except Exception:
+                    pass
+        finally:
+            self.cx = self.db = None
+            if getattr(self, "cname", None):
+                tl._sh("docker", "rm", "-f", self.cname, check=False)
+            if getattr(self, "run_vol", None):
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+
+    run_stats_cgroup = tl.PostgresEngine.run_stats      # the cgroup read of the server container (peak memory, cpu seconds, bytes moved) is the same for every served engine
+
+    def run_stats(self):
+        out = self.run_stats_cgroup()
+        import surreal_common
+        surreal_common.stamp_reconnects(out, self)
+        return out
+
+    def version(self):
+        return "surrealdb " + str(self.cx.version()).replace("surrealdb-", "") + " image " + IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        log = self._log()
+        out = {}
+        m = re.search(r"Sync mode: ([^\r\n]+)", log)
+        out["sync_mode"] = m.group(1).strip() if m else None
+        m = re.search(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
+        out["wal_flush_interval_ms"] = int(m.group(1)) if m else None
+        for key, pat in (("memory_limit_bytes", r"total memory limit: (\d+)"), ("block_cache_bytes", r"Memory manager: block cache size: (\d+)"),
+                         ("write_buffer_bytes", r"write buffer size: (\d+)")):
+            m = re.search(pat, log)
+            out[key] = int(m.group(1)) if m else None
+        out["container_memory_gb"] = self.mem_gb
+        return out
+
+    def is_syntax_error(self, exc):
+        t = f"{type(exc).__name__}: {exc}"
+        return "Parse error" in t or "Invalid function/constant path" in t
+
+    # ------------------------------------------------------------ small helpers
+    def _doc(self, r):
+        """A stored work as the lane compares it: the record id of `id` turned into the key string."""
+        d = dict(r)
+        rid = d.get("id")
+        if rid is not None and not isinstance(rid, str):
+            d["id"] = getattr(rid, "id", None) if hasattr(rid, "id") else getattr(rid, "record_id")
+        return d
+
+    def count(self):
+        r = self.cx.query(f"SELECT count() AS n FROM {self.TABLE} GROUP ALL")
+        return int(r[0]["n"]) if r else 0
+
+    def present_ids(self, ids):
+        out = []
+        for i in range(0, len(ids), de.IDS_CHUNK):
+            out += self.cx.query("SELECT VALUE record::id(id) FROM $r", {"r": [self._rid(k) for k in ids[i:i + de.IDS_CHUNK]]})
+        return out
+
+    # ------------------------------------------------------------ OLTP
+    def d01(self, key):
+        r = self.cx.select(self._rid(key))
+        if isinstance(r, list):
+            r = r[0] if r else None
+        return self._doc(r) if r else None
+
+    def d02(self, doc):
+        self.cx.query("INSERT INTO works $doc RETURN NONE", {"doc": doc})
+
+    def d03(self, docs):
+        self.cx.query("INSERT INTO works $docs RETURN NONE", {"docs": docs})
+
+    def d04a(self, key, status, cbc):
+        self.cx.query("UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE", {"rid": self._rid(key), "s": status, "c": cbc})
+
+    def d04b(self, key, i, value):
+        self.cx.query("UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE", {"rid": self._rid(key), "i": int(i), "v": value})
+
+    def d05(self, key, keyword):
+        self.cx.query("UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE", {"rid": self._rid(key), "kw": keyword})
+
+    def d06(self, key, cbc, t):
+        self.cx.query("UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", {"rid": self._rid(key), "c": cbc, "t": t})
+
+    def d07a(self, y, t, c):
+        return len(self.cx.query("DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE", {"y": y, "t": t, "c": c}))
+
+    def d07b(self, key):
+        return len(self.cx.query("DELETE $rid RETURN BEFORE", {"rid": self._rid(key)}))
+
+    def replace_doc(self, key, doc):
+        self.cx.query(self.REPLACE_STMT + " RETURN NONE", {"rid": self._rid(key), "doc": doc})
+
+    # ------------------------------------------------------------ OLAP
+    def d08(self, t, y):
+        # the ordered field is in the select list (a rule of this server's parser)
+        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id, cited_by_count FROM works WHERE type = $t AND publication_year = $y "
+                                               "ORDER BY cited_by_count DESC, id LIMIT 20", {"t": t, "y": y})]
+
+    def d09(self, lo, hi):
+        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE cited_by_count >= $lo AND cited_by_count < $hi ORDER BY id LIMIT 100", {"lo": lo, "hi": hi})]
+
+    def d10(self, s, y):
+        return [{"id": r["id"], "oa_status": r.get("oa_status"), "cited_by_count": r.get("cited_by_count")} for r in self.cx.query(
+            "SELECT record::id(id) AS id, open_access.oa_status AS oa_status, cited_by_count FROM works WHERE open_access.oa_status = $s AND publication_year >= $y "
+            "ORDER BY id LIMIT 100", {"s": s, "y": y})]
+
+    def d11(self, t):
+        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE topics.id CONTAINS $t ORDER BY id LIMIT 100", {"t": t})]
+
+    def d12(self):
+        return [{"type": r["type"], "count": int(r["c"]), "sum": int(r["s"]), "avg": float(r["a"])} for r in self.cx.query(
+            "SELECT type, count() AS c, math::sum(cited_by_count) AS s, math::mean(cited_by_count) AS a FROM works GROUP BY type ORDER BY type")]
+
+    def d13(self, prefix):
+        # the anchored prefix as a half-open range: [prefix, prefix with its last character raised by one)
+        hi = prefix[:-1] + chr(ord(prefix[-1]) + 1)
+        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100", {"lo": prefix, "hi": hi})]
+
+    # ------------------------------------------------------------ capabilities
+    def cap_txn_rollback(self, doc):
+        n = self.count()
+        self.cx.query("BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;", {"rid": self._rid(doc["id"])})
+        if self.count() != n or self.d01(doc["id"]) is None:
+            raise RuntimeError("the delete survived the cancelled transaction")
+        return "BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION; the work is still there"
+
+    def cap_nested_distinct(self, doc):
+        if not self.cx.query("SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status"):
+            raise RuntimeError("no value")
+        return "SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status"
+
+    def cap_join_like(self, doc):
+        # SurrealQL has no JOIN: a lookup of a related record is a record link followed by FETCH. The link here is the work's own record id.
+        sql = "SELECT id, id AS linked FROM works LIMIT 1 FETCH linked"
+        rows = self.cx.query(sql)
+        if not rows or not isinstance(rows[0].get("linked"), dict):
+            raise RuntimeError("the link was not followed")
+        return sql
+
+    def cap_time_to_live(self, doc):
+        sql = "DEFINE TABLE ttl_probe SCHEMALESS EXPIRE 60s"
+        try:
+            self.cx.query(sql)
+        except Exception as e:
+            if self.is_syntax_error(e):
+                raise NotImplementedError(f"{sql}: {str(e).splitlines()[0][:200]} (run on the pinned server)")
+            raise
+        self.cx.query("REMOVE TABLE ttl_probe")
+        raise RuntimeError(f"{sql} was accepted; expiry of records was not verified")
+
+
+de.ENGINES[DocSurreal.name] = DocSurreal      # registered here, so document_engines.py needs one import line
+de.STUBS.pop(DocSurreal.name, None)

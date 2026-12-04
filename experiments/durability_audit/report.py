@@ -68,7 +68,7 @@ DOC = [
     ("mongodb", "j_true", "default_rwc", "write concern `{w: 1, j: true}` (or `w: majority` with `writeConcernMajorityJournalDefault: true`)", "client write concern on each operation or the connection string", "`db.adminCommand({getDefaultRWConcern: 1})`, `rs.conf().writeConcernMajorityJournalDefault`, `serverStatus().wiredTiger.log`", "reachable", "read this run"),
     ("neo4j", "default", None, "none found in `SHOW SETTINGS`", "not configurable", "`SHOW SETTINGS` (no key about flush)", "see the measured row", "read this run (the transaction-log page does not state when the log is forced)"),
     ("postgresql", "strict", "bounded", "`synchronous_commit=on` with `fsync=on`", "`postgresql.conf` or `-c` flag; per session `SET`", "`SELECT current_setting('synchronous_commit')`", "reachable (on is the default; `bounded` is off)", "not read this run; the read-back was taken"),
-    ("qdrant", "default", None, "none found (`wal_config` sets only capacity)", "`wait=true` on the upsert is the strongest acknowledgement", "`GET /collections/<c>` shows `wal_config`", "no `bounded` setting found", "page read this run does not cover fsync"),
+    ("qdrant", "default", None, "none found (`wal_config` sets only capacity)", "`wait=true` on the upsert is the strongest acknowledgement", "`GET /collections/<c>` shows `wal_config`", "no relaxed setting found", "page read this run does not cover fsync"),
     ("questdb", "sync", "nosync", "server property `cairo.commit.mode=sync`", "`server.conf` or env `QDB_CAIRO_COMMIT_MODE`", "`SELECT * FROM (SHOW PARAMETERS)`", "reachable", "documentation host unreachable this run (DNS failure)"),
     ("redis", "aof_always", "default", "`appendonly yes` with `appendfsync always`", "config file or `--appendonly yes --appendfsync always`", "`CONFIG GET appendfsync`, `INFO persistence`", "reachable", "read this run"),
     ("sqlite", "strict", "library_default", "`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL`", "per connection", "`PRAGMA journal_mode; PRAGMA synchronous`", "reachable", "not read this run; the PRAGMA read-back was taken"),
@@ -136,9 +136,9 @@ BOUNDED = [
     ("SQLite (also under sqlite-vec)", ("sqlite", "bounded"), "WAL, `synchronous=NORMAL`", "`PRAGMA journal_mode; PRAGMA synchronous`",
      "until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate", "no",
      _kill("sqlite", "survives (documented: durable across application crashes)"), "", "[SQLite WAL](https://www.sqlite.org/wal.html), [pragmas](https://www.sqlite.org/pragma.html)"),
-    ("DuckDB", None, "none: no `bounded` setting", "`SELECT name, value FROM duckdb_settings()`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
-    ("LadybugDB", None, "none: no `bounded` setting found", "`CALL current_setting(...)`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
-    ("Neo4j", None, "none: no `bounded` setting found", "`SHOW SETTINGS`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("DuckDB", None, "none: no relaxed setting", "`SELECT name, value FROM duckdb_settings()`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("LadybugDB", None, "none: no relaxed setting found", "`CALL current_setting(...)`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("Neo4j", None, "none: no relaxed setting found", "`SHOW SETTINGS`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
     ("PostgreSQL (all variants)", ("postgresql", "bounded"), "`synchronous_commit=off`, `fsync=on`", "`SELECT current_setting('synchronous_commit'), current_setting('wal_writer_delay')`",
      _pg_window("postgresql"), "yes", _kill("postgresql", "loses the window (documented)"), "", "[PostgreSQL asynchronous commit](https://www.postgresql.org/docs/current/wal-async-commit.html)"),
     ("TimescaleDB", ("timescaledb", "bounded"), "`synchronous_commit=off`, as PostgreSQL", "as PostgreSQL",
@@ -162,9 +162,9 @@ BOUNDED = [
      "OS writeback, no time bound (documented: the operating system writes the data to the disk later)", "no", NOT_TESTED, "", "[QuestDB cairo settings](https://questdb.com/docs/configuration/cairo-engine/)"),
     ("Redis", ("redis", "aof_everysec"), "`appendonly yes`, `appendfsync everysec`", "`CONFIG GET appendonly appendfsync`; `INFO persistence`",
      "1 s (documented: 'you may lose 1 second of data')", "yes", _kill("redis", ""), "", "[Redis persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)"),
-    ("Chroma", None, "none: no `bounded` setting exposed", "none", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("Chroma", None, "none: no relaxed setting exposed", "none", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
     ("LanceDB", None, "none: class unreachable, to be confirmed with its maintainers", "none", "not verified (no sync at commit was counted; no documented background flush)", "not verified", "not applicable", "class unreachable", "[durability audit](durability-audit.md)"),
-    ("Qdrant", None, "none: no `bounded` setting found", "`GET /collections/c`", "none: about one sync per upsert", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("Qdrant", None, "none: no relaxed setting found", "`GET /collections/c`", "none: about one sync per upsert", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
 ]
 
 

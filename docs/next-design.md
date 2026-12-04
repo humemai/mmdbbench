@@ -117,7 +117,7 @@ Non-commercial data is credited and downloaded from the source, never re-hosted 
 
 **Comparable, not identical.** The class cannot make the engines equal. Each engine's setting is the closest documented one, chosen per engine, written in [6.6](#66-durability-settings), read back from the running engine onto the row, and shown on the page. No page, table or text of the benchmark may say that the engines are equal in durability or that two engines were compared at the same durability.
 
-An engine with no `bounded` setting (DuckDB, LadybugDB, Neo4j, Chroma and Qdrant, per the [durability audit](durability-audit.md)) syncs at every commit and has nothing to turn off. It stays as it is, runs its normal cells, and is flagged `stricter` (shown on the page as `stricter than the class`) on every row of every write cell, beside the others and never compared as an equal; its row says what it does. An engine whose class cannot be reached is flagged `class unreachable`, shown on the page and never left out; LanceDB is that case, on one count and no documented setting, and the statement is to be confirmed with its maintainers before a page makes it.
+An engine with no relaxed setting (DuckDB, LadybugDB, Neo4j, Chroma and Qdrant, per the [durability audit](durability-audit.md)) syncs at every commit and has nothing to turn off. It stays as it is, runs its normal cells, and is flagged `stricter` (shown on the page as `stricter than the class`) on every row of every write cell, beside the others and never compared as an equal; its row says what it does. An engine whose class cannot be reached is flagged `class unreachable`, shown on the page and never left out; LanceDB is that case, on one count and no documented setting, and the statement is to be confirmed with its maintainers before a page makes it.
 
 **The `strict` check cell.** For each write lane family there is one small cell that runs the same workload a second time at `strict`, so that a page can show what waiting for the disk costs. It is the lane's smallest write operation at the small size (for example `read_modify_write` in table OLTP, D02 in document OLTP, INS1 in graph OLTP, YCSB workload A in key-value, the insert of the vector lane, the write operation of the text search lane, the ingest of the time series lane, and the `kill` workload of the lifecycle lane), named `engine/lane/scale/workload@strict` beside its `@bounded` twin ([Names](naming.md)). It runs solo, n=3, and is not part of the parallel pass. The page prints the two medians and their ratio per engine, in a table of its own, never in a ranking. An engine that is `stricter` has only the one cell. The count of `fsync` and `fdatasync` calls against commits checks both classes in a short untimed pass of the same operations, so that the tracer is not under the timed pass: at `strict` an engine with fewer calls than commits must show on its row that it acknowledges after a shared sync (group commit), or it is not strict; at `bounded` the calls must be well under one per commit, or the setting did not take. The cells that write are table OLTP, document OLTP, graph OLTP, the update, insert and read-modify-write workloads of key-value, the ingest of time series, the insert and delete cells of the vector lane, the write operations of the text search lane and of the cross-model lane (CM06 to CM09), and the lifecycle lane. The read-only lanes (table OLAP, document OLAP, graph OLAP, the text search queries and vector search) commit nothing and need no class. What a process kill can and cannot show is in [3.11](#311-lifecycle-lane).
 
@@ -813,9 +813,9 @@ The `bounded` setting of each engine, as the repository's harness sets it explic
 |---|---|---|---|
 | ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | 0.000 (`txWalFlush_0`) | `SELECT settings FROM schema:database` (key `arcadedb.txWalFlush`), read after a reopen, plus the `fdatasync` count against commits: in the embedded engine `ALTER DATABASE arcadedb.txWalFlush N` reads back at once but takes effect only after the database is closed and reopened (ArcadeData/arcadedb#15265), so a read-back alone is not proof |
 | SQLite (also under sqlite-vec) | WAL, `synchronous=NORMAL` | 0.003 (`bounded`) | `PRAGMA journal_mode; PRAGMA synchronous` |
-| DuckDB | none: no `bounded` setting | not applicable | `SELECT name, value FROM duckdb_settings()` |
-| LadybugDB | none: no `bounded` setting found | not applicable | `CALL current_setting(...)` |
-| Neo4j | none: no `bounded` setting found | not applicable | `SHOW SETTINGS` |
+| DuckDB | none: no relaxed setting | not applicable | `SELECT name, value FROM duckdb_settings()` |
+| LadybugDB | none: no relaxed setting found | not applicable | `CALL current_setting(...)` |
+| Neo4j | none: no relaxed setting found | not applicable | `SHOW SETTINGS` |
 | PostgreSQL (all variants) | `synchronous_commit=off`, `fsync=on` | 0.001 (`bounded`) | `SELECT current_setting('synchronous_commit'), current_setting('wal_writer_delay')` |
 | TimescaleDB | `synchronous_commit=off`, as PostgreSQL | 0.001 (`bounded`) | as PostgreSQL |
 | MongoDB | write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100 | 0.001 (`j_false`) | `db.adminCommand({getCmdLineOpts: 1})`; the write concern of the collection handle |
@@ -827,9 +827,9 @@ The `bounded` setting of each engine, as the repository's harness sets it explic
 | Elasticsearch | `index.translog.durability=async`, `index.translog.sync_interval=1s` | 0.122 (`async`), at the 5 s default interval | `GET /i/_settings?include_defaults=true&flat_settings=true` |
 | QuestDB | `cairo.commit.mode=nosync` (the vendor default; `async` is not counted) | 0.000 (`nosync`) | `SELECT * FROM (SHOW PARAMETERS) WHERE property_path LIKE 'cairo.commit%'` |
 | Redis | `appendonly yes`, `appendfsync everysec` | 0.001 (`aof_everysec`) | `CONFIG GET appendonly appendfsync`; `INFO persistence` |
-| Chroma | none: no `bounded` setting exposed | not applicable | none |
+| Chroma | none: no relaxed setting exposed | not applicable | none |
 | LanceDB | none: class unreachable, to be confirmed with its maintainers | not applicable | none |
-| Qdrant | none: no `bounded` setting found | not applicable | `GET /collections/c` |
+| Qdrant | none: no relaxed setting found | not applicable | `GET /collections/c` |
 
 | Engine | Loss window | Fits 1 s | At a kill of the database process | Flag | Source |
 |---|---|---|---|---|---|

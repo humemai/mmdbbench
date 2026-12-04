@@ -37,6 +37,19 @@ DRIFT_NEAR_S = 1.0
 FILLER_GAP_MAX_S = 0.015
 OLTP_HALF = 0.10
 BLOCK = 5               # rounds of one Latin square
+# The lanes of the study. The table lanes are the default; another lane family (experiments/doclanes) sets its own with `use_lanes` before it
+# builds a schedule or reads a verdict. A cell id has the form backend/lane/scale/workload@durability.
+LANES = ["tables_olap", "tables_oltp"]
+OLTP_LANES = ["tables_oltp"]
+
+
+def use_lanes(lanes, oltp_lanes):
+    LANES[:] = list(lanes)
+    OLTP_LANES[:] = list(oltp_lanes)
+
+
+def is_oltp(cell_id):
+    return any(f"/{lane}/" in cell_id for lane in OLTP_LANES)
 
 
 # ---------------------------------------------------------------- files and rows
@@ -450,7 +463,7 @@ def orient(rounds, phase, offset=0):
 
 
 def runs_per_side(cell_id):
-    return N_RUNS_OLTP if "/tables_oltp/" in cell_id else N_RUNS
+    return N_RUNS_OLTP if is_oltp(cell_id) else N_RUNS
 
 
 def drift_cells(cells):
@@ -476,7 +489,7 @@ def build_schedule(stats, seed=SEED):
     cells = [{"id": s["id"], "class": classes[s["id"]], "wall": s["wall"]} for s in stats]
     rounds, phase = make_pairs(cells, rng)
     units = orient(rounds, phase)
-    oltp = [c for c in cells if "/tables_oltp/" in c["id"]]
+    oltp = [c for c in cells if is_oltp(c["id"])]
     for k in range(1, N_RUNS_OLTP // BLOCK):
         if not oltp:
             break

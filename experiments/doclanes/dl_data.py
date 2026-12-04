@@ -1,0 +1,439 @@
+"""Data of the document lanes: OpenAlex works as gzip JSON lines, the seeded parameters, the oracle, and the answer comparison (stdlib only).
+
+Layout of a data root (the `inputs.json` manifest lists every file with its bytes and SHA-256, `check-data` verifies them):
+
+    load/*.jsonl.gz     the works that are loaded into every engine (the small size, as published by the sampling kit, records byte for byte)
+    insert/*.jsonl.gz   works that are NOT in the loaded set (the next ranks of the same seeded pool), the source of D02, D03 and D10 inserts
+
+The oracle is plain Python over the same files, so an engine's answer is never compared with another engine's answer.
+"""
+import bisect
+import gzip
+import hashlib
+import json
+import math
+import os
+import random
+
+SEED = 20261203
+OA_STATUS = ["gold", "green", "hybrid", "bronze", "closed", "diamond"]
+
+# Sizes of the timed cells. `small` is the size of the registration; `tiny` is the smoke and the tests, and its rows are never data of a study.
+PROFILES = {
+    "small": {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d11a_ops": 20},
+    "tiny": {"K": 3, "ops": 20, "batch": 8, "batches": 3, "d11a_ops": 3},
+    "micro": {"K": 1, "ops": 1, "batch": 1, "batches": 1, "d11a_ops": 1},   # the kit's 6-work smoke pool: smoke only
+}
+WARM_SHARE = 0.10
+D11A_TARGET = (10, 30)       # works matched by one D11 predicate (design 3.3)
+LIMITS = {"D04": 20, "D05": 100, "D06": 100, "D07": 100, "D13": 100}
+REL_TOL = 1e-9
+
+
+def warm_of(n):
+    return max(1, int(n * WARM_SHARE))
+
+
+def sizes(profile):
+    """Counts the profile asks of the data: keys per write cell (warm + timed) and the insert works that must exist."""
+    p = PROFILES[profile]
+    keys = p["ops"] + warm_of(p["ops"])
+    batch_total = (p["batches"] + warm_of(p["batches"])) * p["batch"]
+    first = max(keys, batch_total)      # the insert works of D02 and D03 are the first of the set; D10's absent keys are the next ones, never the same
+    return {"keys": keys, "inserts": first, "absent": keys // 2 + 1, "insert_set": first + keys // 2 + 1, "d11a": p["d11a_ops"] + warm_of(p["d11a_ops"])}
+
+
+# ---------------------------------------------------------------- files
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for b in iter(lambda: fh.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def files_of(root, part):
+    d = os.path.join(root, part)
+    return sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith(".jsonl.gz")) if os.path.isdir(d) else []
+
+
+def iter_lines(paths):
+    for p in paths:
+        with gzip.open(p, "rb") as g:
+            for ln in g:
+                ln = ln.rstrip(b"\n")
+                if ln:
+                    yield ln
+
+
+def iter_docs(paths):
+    """(id, parsed record, raw line) for every work, in file order."""
+    for ln in iter_lines(paths):
+        d = json.loads(ln)
+        yield d["id"], d, ln
+
+
+def write_manifest(root):
+    files = {}
+    for part in ("load", "insert"):
+        for p in files_of(root, part):
+            rel = os.path.relpath(p, root)
+            files[rel] = {"bytes": os.path.getsize(p), "sha256": sha256_file(p)}
+    man = {"dataset": "openalex-works", "files": files}
+    with open(os.path.join(root, "inputs.json"), "w") as fh:
+        json.dump(man, fh, indent=1, sort_keys=True)
+    return man
+
+
+# ---------------------------------------------------------------- comparison (design 3.3, "How answers are compared")
+
+def norm(x):
+    """Absent equals null: a key with a null value is dropped, recursively (arrays keep their elements and their order)."""
+    if isinstance(x, dict):
+        return {k: norm(v) for k, v in x.items() if v is not None and not str(k).startswith("@")}
+    if isinstance(x, (list, tuple)):
+        return [norm(v) for v in x]
+    return x
+
+
+def same(a, b):
+    """Objects as unordered key sets, arrays in order, integers exactly, an integer and a float of one value equal, floats within 1e-9 relative."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return set(a) == set(b) and all(same(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b))
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        if isinstance(a, int) and isinstance(b, int):
+            return a == b
+        return a == b or abs(a - b) <= REL_TOL * max(abs(a), abs(b))
+    return a == b
+
+
+def equal(got, want):
+    return same(norm(got), norm(want))
+
+
+def ids_checksum(ids):
+    return hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- the oracle's own reading of a work
+
+def g(d, *path):
+    for k in path:
+        d = d.get(k) if isinstance(d, dict) else None
+        if d is None:
+            return None
+    return d
+
+
+def doi_registrant(d):
+    """`https://doi.org/10.1016/` of a work's DOI (inside `ids`), the anchored prefix of D13, or None."""
+    doi = g(d, "ids", "doi")
+    if not isinstance(doi, str):
+        return None
+    parts = doi.split("/")
+    return "/".join(parts[:4]) + "/" if len(parts) >= 5 else None
+
+
+class TopN:
+    """The n smallest keys, kept sorted (bisect), so a pass over 1M works holds 100 entries per binding."""
+
+    def __init__(self, n):
+        self.n, self.a = n, []
+
+    def add(self, key):
+        if len(self.a) < self.n or key < self.a[-1]:
+            bisect.insort(self.a, key)
+            del self.a[self.n:]
+
+
+def apply_op(cell, op, doc):
+    """The oracle's state of a work after one write: what a read of the whole document must return (None: the work is gone)."""
+    d = json.loads(json.dumps(doc))
+    if cell == "D08a":
+        d.setdefault("open_access", {})["oa_status"] = op["status"]
+        d["cited_by_count"] = op["cited_by_count"]
+    elif cell == "D08b":
+        d["authorships"][op["i"]]["is_corresponding"] = op["value"]
+    elif cell == "D09":
+        d["keywords"].append(op["keyword"])
+        d["cited_by_count"] = (d.get("cited_by_count") or 0) + 1
+    elif cell == "D10":
+        d["cited_by_count"], d["type"] = op["cited_by_count"], op["type"]
+    elif cell == "D11b":
+        return None
+    return d
+
+
+def new_work_for_d10(op):
+    """The work an upsert creates when the key is absent: the key and the two listed fields, nothing else (a question of the PR, design 3.3)."""
+    return {"id": op["key"], "cited_by_count": op["cited_by_count"], "type": op["type"]}
+
+
+# ---------------------------------------------------------------- parameters and expected answers
+
+def _pick(rng, items, k):
+    items = sorted(items)
+    if not items:
+        return []
+    return [items[rng.randrange(len(items))] for _ in range(k)] if len(items) < k else rng.sample(items, k)
+
+
+def _reservoir(rng, k, ok):
+    """Seeded reservoir of k (doc) with `ok(doc)`. Returns an object with add(id, doc) and items()."""
+    class R:
+        def __init__(self):
+            self.h = []
+        def add(self, i, d):
+            if not ok(d):
+                return
+            r = rng.random()
+            if len(self.h) < k:
+                self.h.append((r, i, d))
+                self.h.sort(key=lambda t: t[0])
+            elif r < self.h[-1][0]:
+                self.h[-1] = (r, i, d)
+                self.h.sort(key=lambda t: t[0])
+        def items(self):
+            return [(i, d) for _, i, d in self.h]
+    return R()
+
+
+def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
+    """Two streaming passes over the loaded works. Returns (params, golden) where `golden` is {id: original record} of every key a cell touches.
+
+    Pass 1 draws the keys (seeded reservoirs, one per write cell and one for D01) and the observed value sets; the bindings are then drawn from those
+    by one seeded generator per query, so the same files and seed give the same parameters. Pass 2 computes the expected answer of every read binding.
+    """
+    p, n = PROFILES[profile], sizes(profile)
+    rngs = {q: random.Random(f"{seed}/{q}") for q in ("D01", "D08a", "D08b", "D09", "D10", "D11b", "bind")}
+    res = {
+        "D01": _reservoir(rngs["D01"], n["keys"], lambda d: True),
+        "D08a": _reservoir(rngs["D08a"], n["keys"], lambda d: True),
+        "D08b": _reservoir(rngs["D08b"], n["keys"], lambda d: bool(d.get("authorships"))),
+        "D09": _reservoir(rngs["D09"], n["keys"], lambda d: isinstance(d.get("keywords"), list) and len(d["keywords"]) > 0),
+        "D10": _reservoir(rngs["D10"], n["keys"], lambda d: True),
+        "D11b": _reservoir(rngs["D11b"], n["keys"], lambda d: True),
+    }
+    type_year, status_year, topics, doi, cbc = {}, {}, {}, {}, {}
+    cbc_by_ty = {}
+    total = 0
+    for i, d, _ in iter_docs(load_files):
+        total += 1
+        for r in res.values():
+            r.add(i, d)
+        t, y, c = d.get("type"), d.get("publication_year"), d.get("cited_by_count")
+        if t is not None and y is not None:
+            type_year[(t, y)] = type_year.get((t, y), 0) + 1
+            if isinstance(c, int):
+                cbc_by_ty.setdefault((t, y), []).append(c)
+        s = g(d, "open_access", "oa_status")
+        if s is not None and y is not None:
+            status_year[(s, y)] = status_year.get((s, y), 0) + 1
+        for tp in d.get("topics") or []:
+            if isinstance(tp, dict) and tp.get("id"):
+                topics[tp["id"]] = topics.get(tp["id"], 0) + 1
+        r_ = doi_registrant(d)
+        if r_:
+            doi[r_] = doi.get(r_, 0) + 1
+        if isinstance(c, int):
+            cbc[c] = cbc.get(c, 0) + 1
+    if total < n["keys"]:
+        raise SystemExit(f"{total} works loaded, {n['keys']} are needed to draw the keys of a write cell at profile {profile}")
+    log(f"pass 1: {total} works, {len(type_year)} (type, year), {len(topics)} topics, {len(doi)} DOI prefixes")
+    K, b = p["K"], rngs["bind"]
+
+    def popular(counter, k, floor):
+        keep = [x for x, c in counter.items() if c >= floor] or list(counter)
+        return _pick(b, keep, k)
+
+    params = {"seed": seed, "profile": profile, "works": total, "K": K, "limits": LIMITS}
+    params["D04"] = [{"type": t, "year": y} for t, y in popular(type_year, K, 20)]
+    # D05: a window of 2 percent of the works by rank of cited_by_count, from a seeded start
+    vals = sorted(cbc.items())
+    cum, run = [], 0
+    for v, c in vals:
+        run += c
+        cum.append(run)
+    allc = max(run, 1)
+    def at(q):
+        return vals[min(len(vals) - 1, bisect.bisect_left(cum, q * allc))][0]
+    ranges = []
+    for _ in range(K):
+        q = b.random() * 0.9
+        lo, hi = at(q), at(q + 0.02)
+        ranges.append({"lo": lo, "hi": hi if hi > lo else lo + 1})
+    params["D05"] = ranges
+    params["D06"] = [{"status": s, "year": y} for s, y in popular(status_year, K, 20)]
+    params["D07"] = [{"topic": t} for t in popular(topics, K, 5)]
+    params["D12"] = [{}]
+    params["D13"] = [{"prefix": x} for x in popular(doi, K, 5)]
+    # D11a: (year, type, cited_by_count >= C) with C chosen so that 10 to 30 works match; combinations used once
+    d11a, used = [], set()
+    combos = sorted(cbc_by_ty)
+    b.shuffle(combos)
+    for key in combos:
+        if len(d11a) >= n["d11a"]:
+            break
+        vs = sorted(cbc_by_ty[key], reverse=True)
+        lo, hi = D11A_TARGET
+        pick = None
+        for m in range(min(len(vs), hi), 0, -1):    # the largest count <= hi whose cut value keeps the count in range
+            c = vs[m - 1]
+            cnt = sum(1 for x in vs if x >= c)
+            if cnt <= hi:
+                pick = (c, cnt)
+                if cnt >= lo:
+                    break
+        if pick and key not in used:
+            used.add(key)
+            d11a.append({"year": key[1], "type": key[0], "cbc_min": pick[0]})
+    params["D11a"] = d11a
+    if len(d11a) < n["d11a"]:
+        log(f"D11a: only {len(d11a)} predicates of {n['d11a']} (too few (type, year) combinations at this size)")
+    # keys and values of the write cells
+    golden = {}
+    for q in ("D01", "D08a", "D08b", "D09", "D10", "D11b"):
+        its = res[q].items()
+        params[q] = {"keys": [i for i, _ in its]}
+        for i, d in its:
+            golden[i] = d
+    wr = random.Random(f"{seed}/values")
+    params["D08a"]["ops"] = [{"key": k, "status": wr.choice(OA_STATUS), "cited_by_count": wr.randrange(0, 10000)} for k in params["D08a"]["keys"]]
+    params["D08b"]["ops"] = [{"key": k, "i": 0, "value": not bool(golden[k]["authorships"][0].get("is_corresponding"))} for k in params["D08b"]["keys"]]
+    params["D09"]["ops"] = [{"key": k, "keyword": {"id": f"https://openalex.org/keywords/bench-{j}", "display_name": f"bench keyword {j}", "score": 0.5}}
+                            for j, k in enumerate(params["D09"]["keys"])]
+    # D10: half the keys exist (reservoir), half are absent (works of the insert set that are not loaded)
+    absent = []
+    for j, (i, _, _) in enumerate(iter_docs(insert_files)):
+        if j >= n["inserts"]:
+            absent.append(i)
+        if len(absent) >= n["absent"]:
+            break
+    if len(absent) < n["absent"]:
+        raise SystemExit(f"the insert set holds {n['inserts'] + len(absent)} works, {n['insert_set']} are needed")
+    existing = params["D10"]["keys"]
+    ops10 = []
+    for j in range(n["keys"]):
+        k = absent.pop() if j % 2 == 1 and absent else existing[j]
+        ops10.append({"key": k, "cited_by_count": wr.randrange(0, 10000), "type": wr.choice(["article", "book-chapter", "dataset", "preprint"]),
+                      "exists": k in golden and k == existing[j]})
+    params["D10"]["ops"] = ops10
+    params["D11b"]["ops"] = [{"key": k} for k in params["D11b"]["keys"]]
+    # pass 2: expected answers of the read bindings and the matches of D11a
+    exp = expected_reads(load_files, params)
+    params["expected"] = exp
+    params["expected_d11a"] = exp.pop("D11a")
+    log(f"pass 2 done; {len(golden)} golden works")
+    return params, golden
+
+
+def expected_reads(load_files, params):
+    """The oracle: expected answers per read cell and binding (plain Python over the loaded works), and the ids each D11a predicate matches."""
+    K = params
+    d04 = {}
+    for j, b in enumerate(K["D04"]):
+        d04.setdefault((b["type"], b["year"]), []).append(j)
+    d06 = {}
+    for j, b in enumerate(K["D06"]):
+        d06.setdefault(b["status"], []).append(j)
+    d07 = {}
+    for j, b in enumerate(K["D07"]):
+        d07.setdefault(b["topic"], []).append(j)
+    d13 = {}
+    for j, b in enumerate(K["D13"]):
+        assert b["prefix"] == "/".join(b["prefix"].split("/")[:4]) + "/", "the oracle handles registrant prefixes"
+        d13.setdefault(b["prefix"], []).append(j)
+    t04 = [TopN(LIMITS["D04"]) for _ in K["D04"]]
+    t05 = [TopN(LIMITS["D05"]) for _ in K["D05"]]
+    t06 = [TopN(LIMITS["D06"]) for _ in K["D06"]]
+    t07 = [TopN(LIMITS["D07"]) for _ in K["D07"]]
+    t13 = [TopN(LIMITS["D13"]) for _ in K["D13"]]
+    grp = {}
+    d11 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D11a"])}
+    m11 = [[] for _ in K["D11a"]]
+    for i, d, _ in iter_docs(load_files):
+        t, y, c = d.get("type"), d.get("publication_year"), d.get("cited_by_count")
+        if t is not None and y is not None:
+            for j in d04.get((t, y), ()):
+                t04[j].add((-(c if c is not None else -1), i))
+            hit = d11.get((y, t))
+            if hit and c is not None and c >= hit[1]:
+                m11[hit[0]].append(i)
+        if c is not None:
+            for j, b in enumerate(K["D05"]):
+                if b["lo"] <= c < b["hi"]:
+                    t05[j].add(i)
+        s = g(d, "open_access", "oa_status")
+        if s is not None and y is not None:
+            for j in d06.get(s, ()):
+                if y >= K["D06"][j]["year"]:
+                    t06[j].add((i, c))
+        for tp in {x.get("id") for x in (d.get("topics") or []) if isinstance(x, dict)}:
+            for j in d07.get(tp, ()):
+                t07[j].add(i)
+        r_ = doi_registrant(d)
+        if r_ in d13:
+            for j in d13[r_]:
+                t13[j].add(i)
+        if t is not None:
+            a = grp.setdefault(t, [0, 0])
+            a[0] += 1
+            a[1] += c or 0
+    out = {
+        "D04": [[i for _, i in t.a] for t in t04],
+        "D05": [t.a for t in t05],
+        "D06": [[{"id": i, "oa_status": K["D06"][j]["status"], "cited_by_count": c} for i, c in t.a] for j, t in enumerate(t06)],
+        "D07": [t.a for t in t07],
+        "D12": [[{"type": t, "count": a[0], "sum": a[1], "avg": a[1] / a[0]} for t, a in sorted(grp.items())]],
+        "D13": [t.a for t in t13],
+        "D11a": m11,
+    }
+    return out
+
+
+# ---------------------------------------------------------------- synthetic works (tests and smoke only, never a study input)
+
+_TYPES = ["article", "book-chapter", "dataset", "preprint", "review", "book"]
+_TOPICS = [f"https://openalex.org/T{10000 + i}" for i in range(12)]
+_REG = ["1016", "1007", "1038", "1371", "21825"]
+
+
+def synth_work(i, rng):
+    """One work shaped like an OpenAlex record (nested objects, arrays, explicit nulls, empty arrays). Labelled synthetic: it is not OpenAlex data."""
+    wid = f"https://openalex.org/W{9_000_000 + i}"
+    has_doi = rng.random() < 0.8
+    kws = [{"id": f"https://openalex.org/keywords/k{rng.randrange(50)}", "display_name": f"k{rng.randrange(50)}", "score": round(rng.random(), 3)}
+           for _ in range(rng.randrange(0, 5))]
+    auth = [{"author": {"id": f"https://openalex.org/A{rng.randrange(10**6)}", "display_name": f"A B{j}", "orcid": None}, "author_position": "first" if j == 0 else "middle",
+             "is_corresponding": rng.random() < 0.3, "countries": [], "affiliations": []} for j in range(rng.randrange(0, 4))]
+    tps = [{"id": t, "display_name": "topic", "score": round(rng.random(), 4), "field": {"id": "https://openalex.org/fields/12", "display_name": "x"}}
+           for t in rng.sample(_TOPICS, rng.randrange(0, 4))]
+    return {
+        "id": wid, "doi": f"https://doi.org/10.{rng.choice(_REG)}/syn.{i}" if has_doi else None,
+        "title": f"Synthetic work {i}", "type": rng.choice(_TYPES), "publication_year": rng.randrange(2015, 2019),
+        "cited_by_count": int(rng.paretovariate(1.2)) - 1,
+        "ids": {"openalex": wid, "doi": f"https://doi.org/10.{rng.choice(_REG)}/syn.{i}" if has_doi else None, "mag": str(i)},
+        "open_access": {"is_oa": False, "oa_status": rng.choice(OA_STATUS), "any_repository_has_fulltext": False, "oa_url": None},
+        "authorships": auth, "keywords": kws, "topics": tps, "concepts": [], "abstract_inverted_index": None, "counts_by_year": [],
+        "referenced_works": [], "fwci": round(rng.random() * 3, 6) if rng.random() < 0.5 else None, "is_retracted": False, "language": "en",
+    }
+
+
+def write_synthetic(root, n_load, n_insert, seed=1, parts=4):
+    """A data root of synthetic works in `parts` gzip files per part (load, insert), with its manifest. Deterministic for the seed."""
+    rng = random.Random(seed)
+    for part, n in (("load", n_load), ("insert", n_insert)):
+        os.makedirs(os.path.join(root, part), exist_ok=True)
+        offs = 0 if part == "load" else n_load
+        per = max(1, math.ceil(n / parts))
+        for k in range(parts):
+            lo, hi = k * per, min(n, (k + 1) * per)
+            with open(os.path.join(root, part, f"part_{k:04d}.jsonl.gz"), "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
+                for i in range(lo, hi):
+                    gz.write((json.dumps(synth_work(offs + i, rng), separators=(",", ":")) + "\n").encode())
+    return write_manifest(root)

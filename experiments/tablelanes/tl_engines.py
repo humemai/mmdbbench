@@ -129,12 +129,13 @@ class Engine:
 
 class SQLiteEngine(Engine):
     name = "sqlite"
+    FILE = "tpch.sqlite"   # a lane family with another data set names its own file
     TYPES = {"int": "INTEGER", "dec": "REAL", "text": "TEXT", "date": "TEXT"}
 
     def load(self, data_dir, store):
         import sqlite3
         os.makedirs(store, exist_ok=True)
-        path = os.path.join(store, "tpch.sqlite")
+        path = os.path.join(store, self.FILE)
         for suffix in ("", "-wal", "-shm"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
@@ -168,10 +169,10 @@ class SQLiteEngine(Engine):
 
     def open(self, store, run_dir, writable):
         import sqlite3
-        src = os.path.join(store, "tpch.sqlite")
+        src = os.path.join(store, self.FILE)
         if writable:
             os.makedirs(run_dir, exist_ok=True)
-            dst = os.path.join(run_dir, "tpch.sqlite")
+            dst = os.path.join(run_dir, self.FILE)
             shutil.copyfile(src, dst)
             self.cx = sqlite3.connect(dst, isolation_level=None)
             self.cx.execute("PRAGMA journal_mode=WAL")
@@ -217,12 +218,13 @@ class SQLiteEngine(Engine):
 
 class DuckDBEngine(Engine):
     name = "duckdb"
+    FILE = "tpch.duckdb"
     TYPES = {"int": "INTEGER", "dec": "DECIMAL(15,2)", "text": "VARCHAR", "date": "DATE"}
 
     def load(self, data_dir, store):
         import duckdb
         os.makedirs(store, exist_ok=True)
-        path = os.path.join(store, "tpch.duckdb")
+        path = os.path.join(store, self.FILE)
         for suffix in ("", ".wal"):
             if os.path.exists(path + suffix):
                 os.remove(path + suffix)
@@ -245,10 +247,10 @@ class DuckDBEngine(Engine):
     def open(self, store, run_dir, writable):
         import duckdb
         self.duckdb = duckdb
-        src = os.path.join(store, "tpch.duckdb")
+        src = os.path.join(store, self.FILE)
         if writable:
             os.makedirs(run_dir, exist_ok=True)
-            dst = os.path.join(run_dir, "tpch.duckdb")
+            dst = os.path.join(run_dir, self.FILE)
             shutil.copyfile(src, dst)
             self.cx = duckdb.connect(dst, config={"memory_limit": self.duckdb_memory_limit()})
         else:
@@ -288,6 +290,7 @@ class DuckDBEngine(Engine):
 
 class PostgresEngine(Engine):
     name = "postgresql"
+    DBNAME = DB
     klass = "served"
     ph = "%s"
     TYPES = {"int": "INTEGER", "dec": "DECIMAL(15,2)", "text": "VARCHAR", "date": "DATE"}
@@ -336,10 +339,10 @@ class PostgresEngine(Engine):
         _sh("docker", "volume", "create", "--label", RUN_LABEL, vol)
         t0 = time.time()
         cx = self._start(vol, data_dir)
-        cx.execute(f"CREATE DATABASE {DB}")
+        cx.execute(f"CREATE DATABASE {self.DBNAME}")
         cx.close()
         import psycopg
-        cx = psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=DB, autocommit=True)
+        cx = psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
         counts = {}
         for t in tpch.LOAD_ORDER:
             cols = tpch.TABLES[t]
@@ -370,7 +373,7 @@ class PostgresEngine(Engine):
         sync = "on" if self.durability == "strict" else "off"
         cx0 = self._start(self.run_vol, None, ("-c", f"synchronous_commit={sync}"))
         cx0.close()
-        self.cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=DB, autocommit=True)
+        self.cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
 
     def run_stats(self):
         """Peak memory, CPU time and bytes moved of the server container, from its cgroup (best effort)."""

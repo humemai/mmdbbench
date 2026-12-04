@@ -602,3 +602,6 @@ from document_engine_arangodb import DocArango  # noqa: E402  (its own file: the
 ENGINES = {c.name: c for c in (DocSQLite, DocDuckDB, DocPostgres, DocArcade, DocArango)}
 STUBS = {n: _stub(n, k) for n, k in (("mongodb", "served"), ("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"),
                                      ("couchbase", "served"), ("elasticsearch", "served")) if n not in ENGINES}
+
+# An engine class in its own file registers itself here (and replaces its stub of the same name).
+__import__("document_engine_surrealdb")

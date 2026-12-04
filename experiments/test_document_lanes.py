@@ -426,7 +426,7 @@ def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_t
 
 def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6():
     """The rows are never typed: the shared module regenerates them from the design and the PREREG must hold exactly that block."""
-    keys = ["arcadedb", "duckdb", "postgresql", "sqlite"]
+    keys = ["arcadedb", "duckdb", "postgresql", "sqlite", "surrealdb_served"]
     assert bc.generated_block(keys) in PREREG and bc.splice(PREREG, keys) == PREREG
 
 

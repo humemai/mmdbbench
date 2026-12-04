@@ -199,8 +199,10 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         return es
 
     def _stop_container(self):
-        tl._sh("docker", "stop", "-t", "120", self.cname)
-        tl._sh("docker", "rm", "-f", self.cname)
+        """A clean stop (the engine flushes), then removal; harmless when no container was started."""
+        if getattr(self, "cname", None):
+            tl._sh("docker", "stop", "-t", "120", self.cname, check=False)
+            tl._sh("docker", "rm", "-f", self.cname, check=False)
 
     # ------------------------------------------------------------ load and open
     def load(self, data_dir, store):
@@ -209,37 +211,43 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         vol = f"tl_es_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         t0 = time.time()
-        es = self._start(vol)
-        es.indices.create(index=INDEX, settings=LOAD_SETTINGS, mappings=MAPPING)
-        n = 0
-
-        def actions():
-            for i, d, _ in data.iter_docs(self.load_files(data_dir)):
-                # The server rejects a JSON object with a repeated key (strict duplicate detection), and OpenAlex records have them in
-                # `abstract_inverted_index` (9 of the first 20,000 works of the small size). The work is sent as the parse of the record, in which the
-                # last value of a repeated key wins, as in Python, PostgreSQL `jsonb` and the oracle.
-                yield {"_index": INDEX, "_id": i, "_source": json.dumps(d, ensure_ascii=False, separators=(",", ":"))}
-
+        es = None
         try:
-            for ok, item in helpers.parallel_bulk(es, actions(), thread_count=BULK_THREADS, chunk_size=BULK_CHUNK, max_chunk_bytes=BULK_BYTES, request_timeout=600):
-                if not ok:
-                    raise RuntimeError(f"bulk item failed: {item}")
-                n += 1
-        except Exception as e:
-            if getattr(e, "errors", None):      # the client's BulkIndexError: say what the server refused
-                raise RuntimeError(f"{e} first: " + json.dumps(e.errors[0], default=str)[:600])
-            raise
-        es.indices.put_settings(index=INDEX, settings={"refresh_interval": None})
-        es.indices.refresh(index=INDEX)
-        es.indices.forcemerge(index=INDEX, max_num_segments=1)
-        es.indices.flush(index=INDEX)
-        stored = int(es.count(index=INDEX)["count"])
-        if stored != n:
-            raise SystemExit(f"stored {stored} of {n} works, the load lost records")
-        size = int(es.indices.stats(index=INDEX, metric="store")["_all"]["primaries"]["store"]["size_in_bytes"])
-        self.es = None
-        es.close()
-        self._stop_container()
+            es = self._start(vol)
+            es.indices.create(index=INDEX, settings=LOAD_SETTINGS, mappings=MAPPING)
+            n = 0
+
+            def actions():
+                for i, d, _ in data.iter_docs(self.load_files(data_dir)):
+                    # The server rejects a JSON object with a repeated key (strict duplicate detection), and OpenAlex records have them in
+                    # `abstract_inverted_index` (9 of the first 20,000 works of the small size). The work is sent as the parse of the record, in which the
+                    # last value of a repeated key wins, as in Python, PostgreSQL `jsonb` and the oracle.
+                    yield {"_index": INDEX, "_id": i, "_source": json.dumps(d, ensure_ascii=False, separators=(",", ":"))}
+
+            try:
+                for ok, item in helpers.parallel_bulk(es, actions(), thread_count=BULK_THREADS, chunk_size=BULK_CHUNK, max_chunk_bytes=BULK_BYTES, request_timeout=600):
+                    if not ok:
+                        raise RuntimeError(f"bulk item failed: {item}")
+                    n += 1
+            except Exception as e:
+                if getattr(e, "errors", None):      # the client's BulkIndexError: say what the server refused
+                    raise RuntimeError(f"{e} first: " + json.dumps(e.errors[0], default=str)[:600])
+                raise
+            es.indices.put_settings(index=INDEX, settings={"refresh_interval": None})
+            es.indices.refresh(index=INDEX)
+            es.indices.forcemerge(index=INDEX, max_num_segments=1)
+            es.indices.flush(index=INDEX)
+            stored = int(es.count(index=INDEX)["count"])
+            if stored != n:
+                raise SystemExit(f"stored {stored} of {n} works, the load lost records")
+            size = int(es.indices.stats(index=INDEX, metric="store")["_all"]["primaries"]["store"]["size_in_bytes"])
+        finally:      # a failed load must not leave its container running
+            self.es = None
+            try:
+                if es is not None:
+                    es.close()
+            finally:
+                self._stop_container()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ES_IMAGE}, fh)
         return {"build_s": time.time() - t0, "rows": {"works": n}, "volume": vol, "store_bytes": size, "indexes": self.index_plan(),

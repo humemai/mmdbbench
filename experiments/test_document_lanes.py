@@ -133,6 +133,66 @@ def test_params_are_seeded_and_complete(root):
     assert all(o["key"] in g1 for o in p1["D06"]["ops"] if o["exists"])
 
 
+def _skewed_root(tmp_path_factory):
+    """1,200 loaded works whose values are mostly rare, so a draw that ignores the floor lands on a rare value: 3 (type, year) groups of 130 works, 40 of 15
+    (the D07a range, below the floor of D08), 60 of 3 and 30 of 1; 3 DOI registrants and 3 topics of 100 or more works beside 30 registrants of 6 and 16 topics of 11 works (a topic listed twice, so 22 by element and 11 by work)."""
+    import gzip
+    import random
+    r = str(tmp_path_factory.mktemp("skewroot"))
+    rng = random.Random(7)
+    groups = [("article", 2000 + i, 130) for i in range(3)] + [("dataset", 1900 + i, 15) for i in range(40)] + [("letter", 1800 + i, 3) for i in range(60)]
+    groups += [("review", 1700 + i, 1) for i in range(30)]
+    ty = [(t, y) for t, y, n in groups for _ in range(n)]
+    assert len(ty) == 1200
+    rng.shuffle(ty)
+    works = []
+    for i, (t, y) in enumerate(ty):
+        w = data.synth_work(i, rng)
+        w["type"], w["publication_year"], w["cited_by_count"] = t, y, rng.randrange(0, 40)
+        reg = f"https://doi.org/10.{100 + i % 3}/" if i < 400 else (f"https://doi.org/10.{200 + (i - 400) // 6}/" if i < 580 else None)
+        w["ids"]["doi"] = reg + f"syn.{i}" if reg else None
+        tid = f"https://openalex.org/T{100 + i % 3}" if i < 400 else (f"https://openalex.org/T{200 + (i - 400) // 11}" if i < 576 else None)
+        w["topics"] = [{"id": tid, "display_name": "t"}] * 2 if i >= 400 and tid else ([{"id": tid, "display_name": "t"}] if tid else [])
+        works.append(w)
+    for part, ws in (("load", works), ("insert", [data.synth_work(5000 + i, rng) for i in range(11600)])):
+        os.makedirs(os.path.join(r, part))
+        with gzip.open(os.path.join(r, part, "part_0000.jsonl.gz"), "wb") as gz:
+            for w in ws:
+                gz.write((json.dumps(w, separators=(",", ":")) + "\n").encode())
+    data.write_manifest(r)
+    return r, works
+
+
+def test_every_drawn_binding_meets_its_floor(tmp_path_factory):
+    """The small profile never draws a value below the floor (20 works for D08, D10, D11, D13; 10 to 30 for D07a), counted by brute force over the works."""
+    r, ws = _skewed_root(tmp_path_factory)
+    p, _ = data.draw_params(data.files_of(r, "load"), data.files_of(r, "insert"), "small", log=lambda *_: None)
+    assert p["floor"] == 20 and p["d07a_range"] == [10, 30]
+    count = {
+        "D07a": lambda b: sum(1 for w in ws if w["type"] == b["type"] and w["publication_year"] == b["year"] and w["cited_by_count"] >= b["cbc_min"]),
+        "D08": lambda b: sum(1 for w in ws if w["type"] == b["type"] and w["publication_year"] == b["year"]),
+        "D10": lambda b: sum(1 for w in ws if w["open_access"]["oa_status"] == b["status"] and w["publication_year"] >= b["year"]),
+        "D11": lambda b: sum(1 for w in ws if b["topic"] in {x["id"] for x in w["topics"]}),
+        "D13": lambda b: sum(1 for w in ws if (w["ids"]["doi"] or "").startswith(b["prefix"])),
+    }
+    assert len(p["D07a"]) == data.sizes("small")["d07a"]
+    for q, f in count.items():
+        for j, b in enumerate(p[q]):
+            n = f(b)
+            assert p["match_counts"][q][j] == n, (q, b)
+            assert (10 <= n <= 30) if q == "D07a" else n >= 20, (q, b, n)
+    data.check_floors(p)
+
+
+def test_a_binding_below_its_floor_stops_the_draw():
+    p = {"floor": 20, "d07a_range": [10, 30], "D13": [{"prefix": "https://doi.org/10.1/"}], "D07a": [{"year": 1900, "type": "book", "cbc_min": 0}],
+         "match_counts": {"D13": [19], "D07a": [31]}}
+    with pytest.raises(SystemExit, match="2 drawn bindings"):
+        data.check_floors(p)
+    p["match_counts"] = {"D13": [20], "D07a": [30]}
+    data.check_floors(p)
+
+
 def test_oracle_matches_a_brute_force_reading(root):
     p, _ = data.draw_params(data.files_of(root, "load"), data.files_of(root, "insert"), "smoke", log=lambda *_: None)
     ws = [d for _, d, _ in data.iter_docs(data.files_of(root, "load"))]
@@ -288,10 +348,11 @@ def test_table_lanes_are_unchanged_without_setup():
 
 def test_prereg_states_the_profile_and_constants():
     p = data.PROFILES["small"]
-    assert p == {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20}
+    assert p == {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20, "floor": 20, "d07a": (10, 30)}
     assert "| D01 | OLTP | read by key | 1000 |" in PREREG and "| D03 | OLTP | insert a batch of 1000 works in one transaction | 10 batches |" in PREREG
+    assert "match at least 20 works (a D07a predicate matches 10 to 30 works" in PREREG
     assert "20 predicates" in PREREG and "5 bindings" in PREREG and "10 percent of the number of operations" in PREREG and data.WARM_SHARE == 0.10
-    assert data.D07A_TARGET == (10, 30) and data.SEED == core.SEED == 20261203
+    assert data.SEED == core.SEED == 20261203
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms"):
         assert needle in PREREG, needle
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)

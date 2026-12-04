@@ -254,8 +254,13 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                 ok, note = data.equal(call(eng, form, wl, key), golden[key]), ""
             elif wl == "D07a":
                 pred = params["D07a"][k] if k < len(params["D07a"]) else params["D07a"][-1]
-                n = call(eng, form, wl, pred)
-                ok, note = int(n) == len(params["expected_d07a"][min(k, len(params["D07a"]) - 1)]), f"matched {n}"
+                n = int(call(eng, form, wl, pred))
+                want = params["expected_d07a"][min(k, len(params["D07a"]) - 1)]
+                # The copy also holds the works that D02 and D03 inserted before, and any of them can match the predicate: the answer is the oracle's works
+                # plus at most those, and none of the oracle's works remains. The timed cell's check is exact (check_state).
+                extra = sum(1 for d in insert_docs(insert_files, data.sizes(profile)["insert_set"])
+                            if d.get("type") == pred["type"] and d.get("publication_year") == pred["year"] and d.get("cited_by_count") is not None and d["cited_by_count"] >= pred["cbc_min"])
+                ok, note = len(want) <= n <= len(want) + extra and not eng.present_ids(want), f"matched {n}"
             else:
                 warm, timed = ops_of(wl, params, profile, insert_files)
                 pool = warm + timed

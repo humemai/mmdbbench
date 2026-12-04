@@ -10,7 +10,7 @@ The code of a lane is in `experiments/<lane id>_lane/`, or `experiments/<shape>_
 
 ## Sizes
 
-A size is `small` or `large`. The vector lane also has a 3,000,000-vector derivation, which it calls the 3 million size and which is a gate for tiervec, not a third size of the page. The `scale` field of a row is `<dataset>_<size>`, for example `tpch_small`, `openalex_small`, `devops_small`, `beir_hotpotqa_large`. The manifest lists what each size is for every dataset.
+A size is `small` or `large`. The vector lane also has a `medium` size of 3,000,000 vectors, our own derivation of the published sets, which is the size the tiervec gate runs at. The `scale` field of a row is `<dataset>_<size>`, for example `tpch_small`, `openalex_small`, `devops_small`, `beir_hotpotqa_large`. The manifest lists what each size is for every dataset.
 
 ## Queries
 

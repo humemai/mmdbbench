@@ -1,0 +1,109 @@
+{
+ "calls_per_commit": 3.189,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "elasticsearch",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:33Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "index setting index.translog.durability=request (the default)",
+ "image": "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "elasticsearch",
+  "readback": {
+   "translog": {
+    "index.translog.durability": "request",
+    "index.translog.sync_interval": "5s"
+   },
+   "version": "9.5.4"
+  },
+  "readback_command": "GET /i/_settings?include_defaults=true&flat_settings=true (keys index.translog.*)",
+  "rows_after": 1020,
+  "variant": "request"
+ },
+ "server_log_tail": "ent.dataset\":\"elasticsearch.server\",\"process.thread.name\":\"elasticsearch-shutdown\",\"log.logger\":\"org.elasticsearch.node.Node\",\"elasticsearch.cluster.uuid\":\"H_azyax7QVOZUhBEBIk5mQ\",\"elasticsearch.node.id\":\"YExqXnV8SrWulb8ycJofEw\",\"elasticsearch.node.name\":\"laptop\",\"elasticsearch.cluster.name\":\"docker-cluster\"}\n{\"@timestamp\":\"2026-12-04T11:34:20.346Z\",\"log.level\": \"INFO\",\"message\":\"closing ...\", \"ecs.version\": \"1.2.0\",\"service.name\":\"ES_ECS\",\"event.dataset\":\"elasticsearch.server\",\"process.thread.name\":\"elasticsearch-shutdown\",\"log.logger\":\"org.elasticsearch.node.Node\",\"elasticsearch.cluster.uuid\":\"H_azyax7QVOZUhBEBIk5mQ\",\"elasticsearch.node.id\":\"YExqXnV8SrWulb8ycJofEw\",\"elasticsearch.node.name\":\"laptop\",\"elasticsearch.cluster.name\":\"docker-cluster\"}\n{\"@timestamp\":\"2026-12-04T11:34:20.357Z\",\"log.level\": \"INFO\",\"message\":\"closed\", \"ecs.version\": \"1.2.0\",\"service.name\":\"ES_ECS\",\"event.dataset\":\"elasticsearch.server\",\"process.thread.name\":\"elasticsearch-shutdown\",\"log.logger\":\"org.elasticsearch.node.Node\",\"elasticsearch.cluster.uuid\":\"H_azyax7QVOZUhBEBIk5mQ\",\"elasticsearch.node.id\":\"YExqXnV8SrWulb8ycJofEw\",\"elasticsearch.node.name\":\"laptop\",\"elasticsearch.cluster.name\":\"docker-cluster\"}\n",
+ "variant": "request",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 3.189,
+  "per_commit": 3.189,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "9.5.4",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 3012,
+    "fsync": 177
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/esdata/_state": {
+     "fsync": 20
+    },
+    "/esdata/_state/_e.cfe": {
+     "fsync": 10
+    },
+    "/esdata/_state/_e.cfs": {
+     "fsync": 10
+    },
+    "/esdata/_state/_e.si": {
+     "fsync": 10
+    },
+    "/esdata/_state/_j.cfe": {
+     "fsync": 7
+    },
+    "/esdata/_state/_j.cfs": {
+     "fsync": 7
+    },
+    "/esdata/_state/_j.si": {
+     "fsync": 7
+    },
+    "/esdata/_state/_j_N.liv": {
+     "fsync": 6
+    },
+    "/esdata/indices/GYBanTgSQoNxNPNmQtVCw/_state": {
+     "fsync": 6
+    },
+    "/esdata/indices/GYBanTgSQoNxNPNmQtVCw/_state/state-N.st.tmp": {
+     "fsync": 6
+    },
+    "/esdata/indices/VgvMHbjNSfNvnXANhJNsFw/N/translog/translog-N.tlog": {
+     "fdatasync": 1000
+    },
+    "/esdata/indices/VgvMHbjNSfNvnXANhJNsFw/N/translog/translog.ckp": {
+     "fdatasync": 2000
+    }
+   },
+   "total_sync_calls": 3189
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

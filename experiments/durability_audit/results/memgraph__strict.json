@@ -1,0 +1,88 @@
+{
+ "calls_per_commit": 1.0,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "memgraph",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:29Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "flag --storage-wal-file-flush-every-n-tx=1 (or the same line in the config file)",
+ "image": "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "memgraph",
+  "readback": {
+   "audit_buffer_flush_interval_ms": "200",
+   "data_recovery_on_startup": "true",
+   "storage_allow_recovery_failure": "false",
+   "storage_mode": "IN_MEMORY_TRANSACTIONAL",
+   "storage_parallel_schema_recovery": "false",
+   "storage_parallel_snapshot_creation": "false",
+   "storage_recovery_thread_count": "16",
+   "storage_release_recovered_snapshot_page_cache": "true",
+   "storage_release_sent_snapshot_page_cache": "false",
+   "storage_snapshot_interval": "300",
+   "storage_snapshot_interval_sec": "300",
+   "storage_snapshot_on_exit": "true",
+   "storage_snapshot_retention_count": "3",
+   "storage_snapshot_thread_count": "16",
+   "storage_snapshot_writeback_window_mib": "32",
+   "storage_wal_enabled": "true",
+   "storage_wal_file_flush_every_n_tx": "1",
+   "storage_wal_file_size_kib": "20480"
+  },
+  "readback_command": "SHOW CONFIG (keys with wal, snapshot, flush, sync)",
+  "rows_after": 1020,
+  "variant": "strict"
+ },
+ "server_log_tail": " requires a valid enterprise license.\n[2026-12-04 11:29:38.565] [memgraph_log] [warning] Failed to load query module /usr/lib/memgraph/query_modules/pagerank_online.so because it requires a valid enterprise license.\nNOTE: Please install networkx, numpy, scipy to be able to use proxied NetworkX algorithms. E.g., CALL nxalg.pagerank(...).\nUsing Python:\n3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]\n[2026-12-04 11:29:38.574] [memgraph_log] [error] Unable to load module /usr/lib/memgraph/query_modules/nxalg.py; Traceback (most recent call last):\n  File \"/usr/lib/memgraph/query_modules/nxalg.py\", line 17, in <module>\n    raise import_error\n  File \"/usr/lib/memgraph/query_modules/nxalg.py\", line 6, in <module>\n    import networkx as nx\nModuleNotFoundError: No module named 'networkx'\n. For more details, visit https://memgr.ph/modules.\n[2026-12-04 11:30:02.838] [memgraph_log] [warning] The client didn't supply the authentication scheme! Trying with \"none\"...\n[2026-12-04 11:30:02.838] [memgraph_log] [warning] The client didn't supply the principal field! Trying with \"\"...\n[2026-12-04 11:30:02.838] [memgraph_log] [warning] The client didn't supply the credentials field! Trying with \"\"...\n",
+ "variant": "strict",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.0,
+  "per_commit": 1.0,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "3.14.0",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fsync": 1000
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/var/lib/memgraph/wal/N_current": {
+     "fsync": 1000
+    }
+   },
+   "total_sync_calls": 1000
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

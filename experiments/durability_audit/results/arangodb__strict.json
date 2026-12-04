@@ -1,0 +1,103 @@
+{
+ "calls_per_commit": 1.005,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "arangodb",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:28Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "collection property waitForSync=true (set at collection creation; also settable per request with ?waitForSync=true)",
+ "image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "arangodb",
+  "readback": {
+   "collection_waitForSync": true,
+   "rocksdb_options": {
+    "rocksdb.auto-flush-min-live-wal-files": 20,
+    "rocksdb.max-total-wal-size": 83886080,
+    "rocksdb.sync-delay-threshold": 5000,
+    "rocksdb.sync-interval": 100,
+    "rocksdb.use-fsync": false,
+    "rocksdb.wal-archive-size-limit": 0,
+    "rocksdb.wal-directory": "",
+    "rocksdb.wal-file-timeout": 10,
+    "rocksdb.wal-file-timeout-initial": 60,
+    "rocksdb.wal-recovery-skip-corrupted": false
+   },
+   "version": "3.12.14"
+  },
+  "readback_command": "GET /_api/collection/c/properties (waitForSync); GET /_admin/options",
+  "rows_after": 1020,
+  "variant": "strict"
+ },
+ "server_log_tail": " [2554934-1] INFO [3bb7d] {cluster} Starting up with role SINGLE\n2026-12-04T11:28:20.976268Z [2554934-1] INFO [f6e0e] {aql} memory limit per AQL query automatically set to 19553496269 bytes. to modify this value, please adjust the startup option `--query.memory-limit`\n2026-12-04T11:28:21.007146Z [2554934-1] INFO [e6460] {general} created base application directory '/var/lib/arangodb3-apps/_db'\n2026-12-04T11:28:21.729680Z [2554934-1] INFO [c1b63] {arangosearch} ArangoSearch maintenance: [2..2] commit thread(s), [2..2] consolidation thread(s). ArangoSearch execution parallel threads limit: 32\n2026-12-04T11:28:21.729686Z [2554934-1] INFO [c2c74] {arangosearch} ArangoSearch columns cache limit: 0\n2026-12-04T11:28:21.753103Z [2554934-1] INFO [6ea38] {general} using endpoint 'http+tcp://127.0.0.1:18529' for non-encrypted requests\n2026-12-04T11:28:21.784776Z [2554934-1] INFO [cf3f4] {general} ArangoDB (version 3.12.14 enterprise [linux]) is ready for business. Have fun!\n2026-12-04T11:28:38.501162Z [2554934-1] INFO [b4133] {general} SIGTERM received (sender pid 2554835), beginning shut down sequence\n2026-12-04T11:28:40.025926Z [2554934-1] INFO [4bcb9] {general} ArangoDB has been shut down\n",
+ "variant": "strict",
+ "verdict": {
+  "background_per_commit": 0.008,
+  "calls_in_the_2s_after_the_last_commit": 2,
+  "net_per_commit": 0.997,
+  "per_commit": 1.005,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "3.12.14",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1003,
+    "fsync": 2
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/var/lib/arangodbN": {
+     "fsync": 1
+    },
+    "/var/lib/arangodbN/.diskusage.tmp": {
+     "fsync": 1
+    },
+    "/var/lib/arangodbN/engine-rocksdb/journals/N.log": {
+     "fdatasync": 1003
+    }
+   },
+   "total_sync_calls": 1005
+  },
+  "idle": {
+   "counts": {
+    "fdatasync": 3
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/var/lib/arangodbN/engine-rocksdb/journals/N.log": {
+     "fdatasync": 3
+    }
+   },
+   "total_sync_calls": 3
+  },
+  "post": {
+   "counts": {
+    "fdatasync": 2
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/var/lib/arangodbN/engine-rocksdb/journals/N.log": {
+     "fdatasync": 2
+    }
+   },
+   "total_sync_calls": 2
+  }
+ }
+}

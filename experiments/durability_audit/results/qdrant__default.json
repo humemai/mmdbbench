@@ -1,0 +1,111 @@
+{
+ "calls_per_commit": 1.081,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "qdrant",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:30Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "no durability setting: upsert with wait=true is the strongest acknowledgement the API has (checked by count)",
+ "image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "qdrant",
+  "readback": {
+   "flush_interval_sec": 5,
+   "version": "1.20.2",
+   "wal_config": {
+    "wal_capacity_mb": 32,
+    "wal_retain_closed": 1,
+    "wal_segments_ahead": 0
+   }
+  },
+  "readback_command": "GET /collections/c (config.wal_config, config.optimizer_config.flush_interval_sec)",
+  "rows_after": 1020,
+  "variant": "default"
+ },
+ "server_log_tail": "\" 200 86 \"-\" \"Python-urllib/3.12\" 0.001344\n2026-12-04T11:30:36.096517Z  INFO actix_web::middleware::logger: 127.0.0.1 \"PUT /collections/c/points?wait=true HTTP/1.1\" 200 86 \"-\" \"Python-urllib/3.12\" 0.001287\n2026-12-04T11:30:36.099189Z  INFO actix_web::middleware::logger: 127.0.0.1 \"PUT /collections/c/points?wait=true HTTP/1.1\" 200 86 \"-\" \"Python-urllib/3.12\" 0.002308\n2026-12-04T11:30:38.414385Z  INFO actix_web::middleware::logger: 127.0.0.1 \"POST /collections/c/points/count HTTP/1.1\" 200 58 \"-\" \"Python-urllib/3.12\" 0.013289\n2026-12-04T11:30:41.440307Z  INFO actix_server::server: SIGTERM received; starting graceful shutdown\n2026-12-04T11:30:41.440414Z  INFO actix_server::worker: shutting down idle worker\n2026-12-04T11:30:41.440407Z  INFO actix_server::accept: accept thread stopped\n2026-12-04T11:30:41.440506Z  INFO actix_server::worker: shutting down idle worker\n2026-12-04T11:30:41.440575Z  INFO actix_server::worker: shutting down idle worker\n2026-12-04T11:30:41.440477Z  INFO actix_server::worker: shutting down idle worker\n2026-12-04T11:30:41.440507Z  INFO actix_server::worker: shutting down idle worker\n2026-12-04T11:30:41.440534Z  INFO actix_server::worker: shutting down idle worker\n",
+ "variant": "default",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.081,
+  "per_commit": 1.081,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "1.20.2",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fsync": 65,
+    "msync": 1016
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/storage/collections/c/N": {
+     "fsync": 16
+    },
+    "/data/storage/collections/c/N/.atomicwriteNoNIf": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwriteNoNIf/tmpfile.tmp": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwriteRxlxbS": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwriteRxlxbS/tmpfile.tmp": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwriteZlbZjE": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwriteZlbZjE/tmpfile.tmp": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwritelNUNg": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwritelNUNg/tmpfile.tmp": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwritemYYBIK": {
+     "fsync": 1
+    },
+    "/data/storage/collections/c/N/.atomicwritemYYBIK/tmpfile.tmp": {
+     "fsync": 1
+    },
+    "?": {
+     "msync": 1016
+    }
+   },
+   "total_sync_calls": 1081
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

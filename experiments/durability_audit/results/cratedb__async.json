@@ -1,0 +1,91 @@
+{
+ "calls_per_commit": 0.002,
+ "class": "relaxed",
+ "deployment": "server, native under bwrap",
+ "engine": "cratedb",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:47Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "table setting translog.durability='ASYNC' with translog.sync_interval='5s'",
+ "image": "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "cratedb",
+  "readback": {
+   "table_translog_settings": [
+    [
+     {
+      "durability": "ASYNC",
+      "flush_threshold_size": 536870912,
+      "sync_interval": 5000
+     }
+    ]
+   ],
+   "version": [
+    [
+     "6.4.7"
+    ]
+   ]
+  },
+  "readback_command": "SELECT settings['translog'] FROM information_schema.tables WHERE table_name = 't'",
+  "rows_after": [
+   [
+    1020
+   ]
+  ],
+  "variant": "async"
+ },
+ "server_log_tail": "GyOqrw4g_xUjA]\n[2026-12-04T11:47:28,527][INFO ][o.e.c.s.ClusterApplierService] [Piz Combul] master node changed {previous [], current [{Piz Combul}{j7c2UZP1RL6DTEiGnqbdtw}{9da8aPGGRKSBIGza-vVgxw}{127.0.0.1}{127.0.0.1:14300}{dm}{http_address=127.0.0.1:14200}]}, term: 1, version: 1, reason: Publication{term=1, version=1}\n[2026-12-04T11:47:28,533][INFO ][o.e.n.Node               ] [Piz Combul] started\n[2026-12-04T11:47:28,560][INFO ][o.e.g.GatewayService     ] [Piz Combul] recovered [0] indices into cluster_state\n[2026-12-04T11:47:28,761][INFO ][o.e.c.m.MetadataCreateIndexService] [Piz Combul] [t/73DcsGPBR3SoWJpKNv27iQ] creating index, cause [create-table], shards [1]/[0]\n[2026-12-04T11:47:28,993][INFO ][o.e.c.r.a.AllocationService] [Piz Combul] Cluster health status changed from [YELLOW] to [GREEN] (reason: [shards started [[t/73DcsGPBR3SoWJpKNv27iQ][0]]]).\n[2026-12-04T11:47:39,853][INFO ][o.e.n.Node               ] [Piz Combul] stopping ...\n[2026-12-04T11:47:39,972][INFO ][o.e.n.Node               ] [Piz Combul] stopped\n[2026-12-04T11:47:39,972][INFO ][o.e.n.Node               ] [Piz Combul] closing ...\n[2026-12-04T11:47:40,028][INFO ][o.e.n.Node               ] [Piz Combul] closed\n",
+ "variant": "async",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 0.002,
+  "per_commit": 0.002,
+  "reading": "none: no durability call at commit"
+ },
+ "version_pinned": "6.4.7 (the amd64 manifest of crate:6.4.7; COMPARATORS.md lists e7bded34 as 6.4.7, which carries 6.4.6)",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 2
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/db/nodes/N/indices/NDcsGPBRNSoWJpKNvNiQ/N/translog/translog-N.tlog": {
+     "fdatasync": 1
+    },
+    "/data/db/nodes/N/indices/NDcsGPBRNSoWJpKNvNiQ/N/translog/translog.ckp": {
+     "fdatasync": 1
+    }
+   },
+   "total_sync_calls": 2
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

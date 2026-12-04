@@ -1,0 +1,101 @@
+{
+ "calls_per_commit": 0.0,
+ "class": "relaxed",
+ "deployment": "server, native under bwrap",
+ "engine": "arcadedb_server",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:49Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "JVM property -Darcadedb.txWalFlush=0 (no flush at commit)",
+ "image": "arcadedata/arcadedb@sha256:49036720b1678b9c7a6dbf22fc34a812c8d7bed15508c22cbb02c0dddc0ca16a",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "arcadedb_server",
+  "readback": {
+   "SELECT settings FROM schema:database": [
+    {
+     "default": 0,
+     "description": "Flushes the WAL on disk at commit time. It can be 0 = no flush, 1 = flush without metadata and 2 = full flush (fsync)",
+     "key": "arcadedb.txWalFlush",
+     "overridden": false,
+     "value": 0
+    }
+   ],
+   "SELECT version() AS v": [
+    {
+     "v": "26.8.1 (build 727aa4568cdface314ee15cd242f71d6299b2b0c/1785790932717/main)"
+    }
+   ],
+   "server_info": {
+    "languages": [
+     "js",
+     "java",
+     "sql",
+     "sqlscript",
+     "opencypher",
+     "mongo",
+     "graphql",
+     "redis",
+     "cypher",
+     "gremlin"
+    ],
+    "serverName": "ArcadeDB_0",
+    "user": "root",
+    "version": "26.8.1 (build 727aa4568cdface314ee15cd242f71d6299b2b0c/1785790932717/main)"
+   },
+   "txWalFlush_requested_in_JAVA_OPTS": "txWalFlush_0"
+  },
+  "readback_command": "SELECT settings FROM schema:database (the txWalFlush entry); SELECT version()",
+  "rows_after": [
+   {
+    "@props": "c:3",
+    "c": 1020
+   }
+  ],
+  "variant": "txWalFlush_0"
+ },
+ "server_log_tail": "nio] XNIO NIO Implementation Version 3.8.16.Final\n2026-12-04 11:49:44.999 INFO  [HttpServer] <ArcadeDB_0> - HTTP Server started (host=127.0.0.1 port=12480 httpsPort=2490)\n2026-12-04 11:49:45.000 INFO  [AutoBackupSchedulerPlugin] <ArcadeDB_0> Auto-backup scheduler disabled: config/backup.json not found\n2026-12-04 11:49:45.000 INFO  [PluginManager] <ArcadeDB_0> - AutoBackupSchedulerPlugin plugin configured but not active\n2026-12-04 11:49:45.001 INFO  [ArcadeDBServer] <ArcadeDB_0> Available query languages: [js, java, sql, sqlscript, opencypher, mongo, graphql, redis, cypher, gremlin]\n2026-12-04 11:49:45.002 INFO  [ArcadeDBServer] <ArcadeDB_0> ArcadeDB Server started in 'development' mode (CPUs=8 MAXRAM=1024.00MB)\n2026-12-04 11:49:45.021 INFO  [ArcadeDBServer] <ArcadeDB_0> \u2764 ArcadeDB is free and open source, sustained by its community. If it helps you, please consider sponsoring: https://github.com/sponsors/ArcadeData\n2026-12-04 11:49:45.022 INFO  [ArcadeDBServer] <ArcadeDB_0> Studio web tool available at http://127.0.0.1:12480 Received shutdown signal. The server will be halted\nShutting down ArcadeDB Server...\n- Stop MCPPlugin plugin\n- Stop metrics collection\nArcadeDB Server is down\n",
+ "variant": "txWalFlush_0",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 0.0,
+  "per_commit": 0.0,
+  "reading": "none: no durability call at commit"
+ },
+ "version_pinned": "26.8.1",
+ "windows": {
+  "commits": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

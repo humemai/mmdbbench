@@ -1,0 +1,77 @@
+{
+ "calls_per_commit": 1.015,
+ "class": "strict",
+ "deployment": "embedded, python process under strace",
+ "engine": "sqlite_vec",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:18Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL (on the connection that loads sqlite-vec)",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "sqlite_vec",
+  "readback": {
+   "fullfsync": 0,
+   "journal_mode": "wal",
+   "sqlite_version": "3.50.4",
+   "synchronous": 2,
+   "synchronous_legend": "0 OFF, 1 NORMAL, 2 FULL, 3 EXTRA",
+   "vec_version": "v0.1.9"
+  },
+  "readback_command": "PRAGMA journal_mode; PRAGMA synchronous; SELECT vec_version()",
+  "rows_after": 1020,
+  "variant": "strict"
+ },
+ "variant": "strict",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.015,
+  "per_commit": 1.015,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "sqlite-vec 0.1.9",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fsync": 1015
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "<scratch>/sqlite_vec/data/t.db": {
+     "fsync": 5
+    },
+    "<scratch>/sqlite_vec/data/t.db-wal": {
+     "fsync": 1010
+    }
+   },
+   "total_sync_calls": 1015
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

@@ -1,0 +1,79 @@
+{
+ "calls_per_commit": 1.0,
+ "class": "strict",
+ "deployment": "embedded, python process under strace",
+ "engine": "duckdb",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:18Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "no setting exists: the default is the only configuration",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "duckdb",
+  "readback": {
+   "duckdb_version": "v2.0.1",
+   "settings_matching_wal_sync_checkpoint": {
+    "async_threads": "64",
+    "auto_checkpoint_skip_wal_threshold": "100000",
+    "checkpoint_on_detach": "DEFAULT",
+    "checkpoint_threshold": "16.0 MiB",
+    "debug_checkpoint_scan_sleep_ms": "0",
+    "fsync_mode": "STANDARD",
+    "wal_autocheckpoint": "16.0 MiB",
+    "wal_autocheckpoint_entries": "0"
+   }
+  },
+  "readback_command": "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR '%sync%' OR '%checkpoint%'",
+  "rows_after": 1020,
+  "variant": "default"
+ },
+ "variant": "default",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.0,
+  "per_commit": 1.0,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "2.0.1",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1000
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "<scratch>/duckdb/data/t.duckdb.wal": {
+     "fdatasync": 1000
+    }
+   },
+   "total_sync_calls": 1000
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

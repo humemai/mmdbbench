@@ -1,0 +1,143 @@
+{
+ "calls_per_commit": 1.0,
+ "class": "strict",
+ "deployment": "server, native under bwrap",
+ "engine": "neo4j",
+ "fs_type_of_data": "ext2/ext3",
+ "host": {
+  "bwrap": "bubblewrap 0.11.1",
+  "date_utc": "2026-12-04T11:32Z",
+  "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
+  "kernel": "7.0.0-44-generic",
+  "perf_event_paranoid": "0",
+  "ptrace_scope": "1",
+  "strace": "strace -- version 6.19",
+  "uid": 1000
+ },
+ "how_set": "no setting found: the transaction log is forced at commit by the engine (checked by count)",
+ "image": "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854",
+ "n_commits": 1000,
+ "probe": {
+  "engine": "neo4j",
+  "readback": {
+   "components": [
+    [
+     "Neo4j Kernel",
+     [
+      "2026.10.2"
+     ]
+    ],
+    [
+     "Cypher",
+     [
+      "5",
+      "25"
+     ]
+    ]
+   ],
+   "settings": [
+    [
+     "db.checkpoint",
+     "PERIODIC"
+    ],
+    [
+     "db.checkpoint.interval.time",
+     "15m"
+    ],
+    [
+     "db.checkpoint.interval.tx",
+     "100000"
+    ],
+    [
+     "db.checkpoint.interval.volume",
+     "250.00MiB"
+    ],
+    [
+     "db.checkpoint.iops.limit",
+     "600"
+    ],
+    [
+     "db.checkpoint.throughput.limit",
+     null
+    ],
+    [
+     "db.tx_log.buffer.size",
+     "1572864"
+    ],
+    [
+     "db.tx_log.preallocate",
+     "true"
+    ],
+    [
+     "db.tx_log.rotation.retention_policy",
+     "2 days 2G"
+    ],
+    [
+     "db.tx_log.rotation.size",
+     "256.00MiB"
+    ],
+    [
+     "server.memory.pagecache.async",
+     "false"
+    ],
+    [
+     "server.memory.pagecache.flush.buffer.enabled",
+     "false"
+    ],
+    [
+     "server.memory.pagecache.flush.buffer.size_in_pages",
+     "128"
+    ]
+   ]
+  },
+  "readback_command": "SHOW SETTINGS YIELD name, value WHERE name CONTAINS 'tx_log' OR 'checkpoint' OR 'sync' OR 'flush'",
+  "rows_after": [
+   [
+    1020
+   ]
+  ],
+  "variant": "default"
+ },
+ "server_log_tail": " any hostname - configure allow_hosts\n2026-12-04 11:32:50.637+0000 INFO  Anonymous Usage Data is being sent to Neo4j, see https://neo4j.com/docs/usage-data/\n2026-12-04 11:32:51.641+0000 INFO  This server has built-in support for online monitoring through Fleet Manager. Visit https://console.neo4j.io to get started!\n2026-12-04 11:32:52.346+0000 INFO  Bolt enabled on 127.0.0.1:17687.\n2026-12-04 11:32:52.381+0000 INFO  Fleet discovery broadcasts have been enabled for 8 networks: 172.17.255.255, 172.20.255.255, 172.19.255.255, 172.21.255.255, 172.22.255.255, 172.18.255.255, 172.23.255.255, 10.1.44.255\n2026-12-04 11:32:54.652+0000 INFO  HTTP enabled on 127.0.0.1:17474.\n2026-12-04 11:32:54.653+0000 INFO  Remote interface available at http://localhost:7474/\n2026-12-04 11:32:54.655+0000 INFO  id: BD1F1B7584D51A249FB250C6D59489FABB78672B7220822B1116C88128107267\n2026-12-04 11:32:54.656+0000 INFO  name: system\n2026-12-04 11:32:54.656+0000 INFO  creationDate: 2026-12-04T11:32:49.782Z\n2026-12-04 11:32:54.656+0000 INFO  Started.\n2026-12-04 11:33:18.254+0000 INFO  Neo4j Server shutdown initiated by request\n2026-12-04 11:33:18.254+0000 INFO  Stopping...\n2026-12-04 11:33:33.858+0000 INFO  Stopped.\n",
+ "variant": "default",
+ "verdict": {
+  "background_per_commit": 0.0,
+  "calls_in_the_2s_after_the_last_commit": 0,
+  "net_per_commit": 1.0,
+  "per_commit": 1.0,
+  "reading": "at least one per commit"
+ },
+ "version_pinned": "2026.10.2 community",
+ "windows": {
+  "commits": {
+   "counts": {
+    "fdatasync": 1000
+   },
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {
+    "/data/transactions/neoNj/neostore.transaction.db.N": {
+     "fdatasync": 1000
+    }
+   },
+   "total_sync_calls": 1000
+  },
+  "idle": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  },
+  "post": {
+   "counts": {},
+   "dsync_files": {},
+   "dsync_opens": 0,
+   "dsync_writes": 0,
+   "synced_files": {},
+   "total_sync_calls": 0
+  }
+ }
+}

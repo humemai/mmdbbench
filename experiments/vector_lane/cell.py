@@ -5,7 +5,7 @@ import os
 import random
 import time
 
-from . import covariates, datasets, scoring
+from . import containers, covariates, datasets, scoring
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
@@ -83,6 +83,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
     cpuset = os.environ.get("VECLANE_CPUS")
     row["cpus_ok"] = (sorted(os.sched_getaffinity(0)) == sorted(parse_cpus(cpuset))) if cpuset else None
     row["started_at"] = time.time()
+    containers.sweep_dead_owners()          # a container that an owner that is gone left behind holds memory the cell may need
     sampler = covariates.Sampler().start()
     engine = None
     try:
@@ -146,6 +147,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
                 engine.close()
             except Exception as e:
                 row["close_error"] = f"{type(e).__name__}: {e}"
+        containers.sweep_dead_owners()      # also what this cell's own close missed, once its process is the only owner left to judge
         row["ended_at"] = time.time()
         row.update(sampler.stop())
     return row

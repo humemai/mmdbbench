@@ -5,11 +5,12 @@ one when the other cell ends. Every launch is logged with its start and end so t
 """
 import json
 import os
+import signal
 import subprocess
 import threading
 import time
 
-from . import covariates
+from . import containers, covariates
 
 SLOT_CPUS = {"A": "0-5", "B": "6-11"}
 
@@ -19,8 +20,28 @@ def cpu_list(spec):
     return sorted(parse_cpus(spec))
 
 
+STOP_WAIT_S = 120       # a stopped cell closes its engine (a container stop takes up to 5 s plus the removal); past this the group is killed
+
+
+def stop_group(proc, wait_s=STOP_WAIT_S):
+    """End a cell: SIGTERM to its whole process group (the cell runs in its own session, so `uv run` and the python below it both get the signal and the
+    python process closes its engine), then SIGKILL to the group when it has not ended after wait_s. Returns the return code."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        return proc.wait(timeout=wait_s)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        return proc.wait()
+
+
 def run_pair(entry, argv_for, slots=None, log_path=None, gate=covariates.temperature_gate, taskset=True, poll_s=0.5,
-             read_stat=lambda: covariates._read("/proc/stat")):
+             read_stat=lambda: covariates._read("/proc/stat"), stop_wait_s=STOP_WAIT_S):
     """Run one pair of the schedule. Returns the list of launch records (also appended to log_path)."""
     slots = slots or SLOT_CPUS
     passed, temp = gate()
@@ -40,7 +61,7 @@ def run_pair(entry, argv_for, slots=None, log_path=None, gate=covariates.tempera
         if taskset:
             argv = ["taskset", "-c", slots[spec["slot"]]] + argv
         start = time.time()
-        proc = subprocess.Popen(argv, env=env)
+        proc = subprocess.Popen(argv, env=env, start_new_session=True)
         other = "b" if side == "a" else "a"
         while True:
             try:
@@ -48,8 +69,7 @@ def run_pair(entry, argv_for, slots=None, log_path=None, gate=covariates.tempera
                 break
             except subprocess.TimeoutExpired:
                 if role == "repeat" and done[other].is_set():
-                    proc.terminate()
-                    rc = proc.wait()
+                    rc = stop_group(proc, stop_wait_s)
                     break
         rec = {"pair": entry["pair"], "round": entry["round"], "side": side, "cell": spec["cell"], "slot": spec["slot"],
                "role": role, "start": start, "end": time.time(), "rc": rc}
@@ -73,6 +93,7 @@ def run_pair(entry, argv_for, slots=None, log_path=None, gate=covariates.tempera
     for s in sides.values():
         used |= set(cpu_list(slots[s["slot"]]))
     foreign = covariates.busy_cores(stat0, stat1, [c for c in stat1 if c not in used])
+    containers.sweep_dead_owners()          # after the busy reading: both slots are empty now, and a container of a cell that ended without closing it goes here
     starts = [r["start"] for r in records if r["role"] in ("data", "standin")]
     skew = max(starts) - min(starts) if starts else 0.0
     for r in records:

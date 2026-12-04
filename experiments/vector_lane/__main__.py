@@ -5,7 +5,7 @@ import os
 import sys
 
 from . import cell as cellmod
-from . import datasets, engines, pair, schedule, verdict
+from . import containers, datasets, engines, pair, schedule, verdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPERIMENTS = os.path.dirname(HERE)
@@ -61,6 +61,7 @@ def cmd_check_data(a):
 
 
 def cmd_cell(a):
+    containers.install_term_handlers()      # the driver ends a `repeat` run with SIGTERM: the engine must still be closed (containers.py)
     cpus = cellmod.parse_cpus(a.cpus or os.environ.get("VECLANE_CPUS", "")) or None
     row = cellmod.run_cell(a.arm, a.dataset, a.rep, a.mode, a.data_root, a.workdir, cpus, mem_gib=a.mem_gib, heap=a.heap,
                            calibrate=a.calibrate, oppoints_path=a.oppoints, smoke_base=a.smoke_base, n_base=a.n_base,
@@ -78,6 +79,13 @@ def common_cell_args(a, out_dir):
 
 
 def cmd_run_plan(a):
+    try:
+        return run_plan(a)
+    finally:
+        containers.sweep_dead_owners()      # the end of the claim: nothing of this phase may stay up
+
+
+def run_plan(a):
     import subprocess
     s = json.load(open(a.schedule, encoding="utf-8"))
     os.makedirs(a.out_dir, exist_ok=True)
@@ -152,6 +160,7 @@ def cmd_verdict(a):
 
 def cmd_smoke(a):
     """Every scheduled arm on a 10,000-vector prefix with brute-force answers (labelled bruteforce-smoke), seconds, nothing timed."""
+    containers.install_term_handlers()
     rc = 0
     os.makedirs(a.out_dir, exist_ok=True)
     sup = engines.support_table()

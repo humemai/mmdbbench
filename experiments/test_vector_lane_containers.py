@@ -1,0 +1,190 @@
+"""vector_lane: a cell's container is removed on every exit path (humemai/mmdbbench#265). The first group fakes docker; the last test runs a real
+container at tiny scale and is skipped where there is no docker or no image on the host."""
+import os
+import signal
+import subprocess
+import sys
+import textwrap
+import time
+import types
+
+import pytest
+
+from vector_lane import containers, engines, pair
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class FakeDocker:
+    """Answers `docker ps` with the rows it holds, honours the label filter, and records every other call."""
+
+    def __init__(self, rows):
+        self.rows = rows            # (id, labels dict)
+        self.calls = []
+
+    def __call__(self, argv, capture_output=True, text=True):
+        self.calls.append(argv)
+        assert argv[0] == "docker"
+        if argv[1] == "ps":
+            want = argv[argv.index("--filter") + 1].removeprefix("label=")
+            key, _, val = want.partition("=")
+            out = [f"{cid}\t{lab.get(containers.PID_KEY, '')}\t{lab.get(containers.START_KEY, '')}" for cid, lab in self.rows if lab.get(key) == val]
+            return types.SimpleNamespace(returncode=0, stdout="\n".join(out) + "\n", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def removed(self):
+        return [a for c in self.calls if c[1] == "rm" for a in c[3:]]
+
+
+def test_a_container_carries_the_harness_label_and_its_owner():
+    args = engines.PgVector(engines.Config(8, "l2", 6, mem_gib=24, cpuset="0-5", run_id="t")).docker_args()
+    labels = [args[i + 1] for i, a in enumerate(args) if a == "--label"]
+    assert containers.LABEL in labels
+    assert f"{containers.PID_KEY}={os.getpid()}" in labels
+    assert f"{containers.START_KEY}={containers.pid_start(os.getpid())}" in labels
+    assert args.index("--label") < args.index(engines.PG_IMAGE)      # options before the image: docker would pass later ones to the server
+
+
+def test_sweep_removes_only_labelled_containers_whose_owner_is_gone():
+    me, start = str(os.getpid()), containers.pid_start(os.getpid())
+    fake = FakeDocker([
+        ("live", {"vector_lane": "1", containers.PID_KEY: me, containers.START_KEY: start}),
+        ("dead", {"vector_lane": "1", containers.PID_KEY: "2147483000", containers.START_KEY: "5"}),
+        ("reused-pid", {"vector_lane": "1", containers.PID_KEY: me, containers.START_KEY: "1"}),
+        ("no-owner-label", {"vector_lane": "1"}),
+        ("foreign", {"mmdb.table_lanes": "1"}),                   # another study's container: never listed, never removed
+        ("bare", {}),
+    ])
+    assert sorted(containers.sweep_dead_owners(run=fake)) == ["dead", "no-owner-label", "reused-pid"]
+    assert sorted(fake.removed()) == ["dead", "no-owner-label", "reused-pid"]
+    assert any("label=vector_lane=1" in c for c in fake.calls if c[1] == "ps")
+
+
+def test_sweep_with_nothing_to_remove_calls_no_rm_and_a_dead_daemon_is_no_error():
+    fake = FakeDocker([])
+    assert containers.sweep_dead_owners(run=fake) == [] and fake.removed() == []
+
+    def broken(argv, **kw):
+        raise FileNotFoundError("docker")
+    assert containers.sweep_dead_owners(run=broken) == []
+
+
+def test_close_removes_the_container_even_when_the_connection_close_fails_or_open_never_finished(monkeypatch):
+    calls = []
+    monkeypatch.setattr(containers, "remove", lambda name, run=None: calls.append(name))
+    e = engines.PgVector(engines.Config(8, "l2", 6, run_id="abc"))
+    e.close()                                   # open() never ran: no connection, no name, nothing to do
+    assert calls == []
+    e.name = "vector_lane-abc"
+    e.cx = types.SimpleNamespace(close=lambda: (_ for _ in ()).throw(RuntimeError("connection lost")))
+    with pytest.raises(RuntimeError):
+        e.close()
+    assert calls == ["vector_lane-abc"]
+
+
+def test_remove_stops_then_removes():
+    fake = FakeDocker([])
+    containers.remove("vector_lane-abc", run=fake)
+    assert [c[1] for c in fake.calls] == ["stop", "rm"] and fake.calls[1][-2:] == ["-f", "vector_lane-abc"]
+
+
+def test_run_cell_sweeps_at_its_start_and_its_end_and_closes_the_engine_when_the_run_is_cut_short(monkeypatch, tmp_path):
+    from vector_lane import cell, datasets
+    order = []
+    monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: order.append("sweep"))
+
+    class Cut(engines.Engine):
+        arm = "cut"
+        metrics = frozenset({"l2", "ip", "cosine", "l2sq"})
+        breadth_kind = None
+
+        def open(self):
+            order.append("open")
+            raise SystemExit(143)               # what the SIGTERM handler raises
+
+        def close(self):
+            order.append("close")
+
+    monkeypatch.setitem(engines.ENGINES, "cut", Cut)
+    monkeypatch.setattr(cell, "ENGINES", engines.ENGINES)
+    monkeypatch.setattr(datasets, "load_dataset", lambda *a, **k: types.SimpleNamespace(
+        n_base=1, queries=[], gt_ids=[], gt_scores=[], gt_source="x", files={}, base=None))
+    with pytest.raises(SystemExit):
+        cell.run_cell("cut", "sift1m", 1, "solo", str(tmp_path), str(tmp_path / "w"), None, n_base=1)
+    assert order == ["sweep", "open", "close", "sweep"]
+
+
+def test_sigterm_ends_a_cell_through_its_finally(tmp_path):
+    """The failure of 2026-12-04: a SIGTERM ended the python process before any `finally` ran."""
+    marker = tmp_path / "closed"
+    script = textwrap.dedent(f"""
+        import sys, time
+        sys.path.insert(0, {HERE!r})
+        from vector_lane import containers
+        containers.install_term_handlers()
+        try:
+            print("ready", flush=True)
+            time.sleep(60)
+        finally:
+            open({str(marker)!r}, "w").write("closed")
+    """)
+    p = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline().strip() == "ready"
+    p.send_signal(signal.SIGTERM)
+    assert p.wait(timeout=20) == 128 + signal.SIGTERM and marker.read_text() == "closed"
+
+
+def test_the_pair_driver_ends_a_repeat_through_its_whole_process_group(tmp_path, monkeypatch):
+    """`uv run` may not forward SIGTERM to the python below it: the driver signals the group, so a grandchild gets it too."""
+    monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
+    child = tmp_path / "grandchild.pid"
+    code = ("import os, subprocess, sys, time\n"
+            f"g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\nopen({str(child)!r}, 'w').write(str(g.pid))\ntime.sleep(60)")
+
+    def argv_for(side, role):
+        if role == "repeat":
+            return [sys.executable, "-c", code]
+        return [sys.executable, "-c", "import time; time.sleep(%s)" % ("0.1" if side == "a" else "2")]
+
+    entry = {"round": 1, "pair": "r1p0", "standin": False, "a": {"cell": "x/d1", "slot": "A", "data": True}, "b": {"cell": "y/d2", "slot": "B", "data": True}}
+    recs = pair.run_pair(entry, argv_for, gate=lambda: (True, 50.0), taskset=False, poll_s=0.05, read_stat=lambda: "cpu0 1 0 0 1\n")
+    rep = [r for r in recs if r["role"] == "repeat"]
+    assert rep and rep[-1]["rc"] == -signal.SIGTERM
+    gpid = int(child.read_text())
+    for _ in range(100):
+        if containers.pid_start(gpid) is None or open(f"/proc/{gpid}/stat").read().split(")")[-1].split()[0] == "Z":
+            break
+        time.sleep(0.05)
+    else:
+        os.kill(gpid, signal.SIGKILL)
+        pytest.fail("the grandchild of the stopped repeat is still running")
+
+
+def _local_image():
+    if subprocess.run(["which", "docker"], capture_output=True).returncode:
+        return None
+    for img in ("busybox", "alpine", "eclipse-temurin:25-jdk", "arcadedata/arcadedb:latest"):
+        if subprocess.run(["docker", "image", "inspect", img], capture_output=True).returncode == 0:
+            return img
+    return None
+
+
+@pytest.mark.skipif(_local_image() is None, reason="needs docker and a small local image")
+def test_a_real_container_of_a_dead_owner_is_swept_and_a_live_one_is_not():
+    img = _local_image()
+    tag = f"vlt-{os.getpid()}"
+    ids = []
+    try:
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        for name, pid, start in ((f"{tag}-dead", dead.pid, "1"), (f"{tag}-live", os.getpid(), containers.pid_start(os.getpid()))):
+            r = subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--label", containers.LABEL, "--label", f"{containers.PID_KEY}={pid}",
+                                "--label", f"{containers.START_KEY}={start}", "--entrypoint", "sleep", img, "60"], capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+            ids.append(name)
+        gone = containers.sweep_dead_owners()
+        up = subprocess.run(["docker", "ps", "-q", "--filter", f"name={tag}"], capture_output=True, text=True).stdout.split()
+        assert len(gone) == 1 and len(up) == 1
+        assert subprocess.run(["docker", "ps", "-q", "--filter", f"name={tag}-live"], capture_output=True, text=True).stdout.split() == up
+    finally:
+        subprocess.run(["docker", "rm", "-f", *ids], capture_output=True)

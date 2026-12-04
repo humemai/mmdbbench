@@ -9,7 +9,13 @@ import numpy as np
 import pytest
 
 from vector_lane import __main__ as cli
-from vector_lane import cell, covariates, datasets, engines, scoring
+from vector_lane import cell, containers, covariates, datasets, engines, scoring
+
+
+@pytest.fixture(autouse=True)
+def _no_container_sweep(monkeypatch):
+    """The cell sweeps containers at its start and end (containers.py); these tests touch no docker."""
+    monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 

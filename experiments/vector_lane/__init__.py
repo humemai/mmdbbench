@@ -8,5 +8,6 @@ The rules are in PREREG-vector-lane.md and were committed before this code. Modu
     cell       one repetition of one cell, as rows
     schedule   the solo, anchor and permuted two-slot parallel schedule
     pair       the two-slot driver
+    containers labels, signal handlers and the sweep that remove a cell's container on every exit path
     verdict    parallel against solo, per cell
 """

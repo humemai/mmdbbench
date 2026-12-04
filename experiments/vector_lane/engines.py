@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
 import bounded_class as bc  # noqa: E402
+from . import containers  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"  # 0.8.7-pg18
 DUCKDB_VERSION = "2.0.1"
@@ -342,6 +343,7 @@ class PgVector(Engine):
              "-e", "POSTGRES_PASSWORD=vector_lane", "-p", "127.0.0.1::5432"]
         if self.cfg.cpuset:
             a += ["--cpuset-cpus", self.cfg.cpuset]
+        a += containers.owner_labels()               # the label of this harness and the owner process: the sweep removes what an owner that is gone left (containers.py)
         if os.environ.get("HUMEMOPS_JOB"):           # the host's job runner finds a job's containers by this label
             a += ["--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}"]
         a += [PG_IMAGE, "postgres", "-c", f"shared_buffers={gib // 4}GB", "-c", f"maintenance_work_mem={gib // 2}GB",
@@ -406,9 +408,12 @@ class PgVector(Engine):
 
     def close(self):
         try:
-            self.cx.close()
+            cx = getattr(self, "cx", None)
+            if cx is not None:
+                cx.close()
         finally:
-            subprocess.run(["docker", "stop", "-t", "5", self.name], capture_output=True)
+            if getattr(self, "name", None):
+                containers.remove(self.name)
 
 
 class Tiervec(Engine):

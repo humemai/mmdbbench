@@ -4,7 +4,7 @@
     This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md)). No result of it exists yet. The page does one job: it tells you how to get every dataset of the small size, with the URL, the size, the SHA-256 and the licence of each file, so that you can check your copy against ours before any run starts. The commands to run the lanes come with the run's pre-registration. For the run that is published today, see [Run it yourself](reproduce.md).
 
 !!! note "Durability class"
-    The lane harness commands below still run the class `strict`. The next run's class is `bounded` with a small `strict` check cell ([3.0](next-design.md#30-what-every-lane-shares), [6.6](next-design.md#66-durability-settings)); the kits change in [#354](https://github.com/humemai/mmdbbench/issues/354), and the commands are updated there.
+    The class of the next run is `bounded` with a small `strict` check cell ([3.0](next-design.md#30-what-every-lane-shares), [6.6](next-design.md#66-durability-settings)).
 
 MMDBBench re-hosts no data. Every file comes from its source, and the [manifest](https://github.com/humemai/mmdbbench/blob/main/datasets/manifest.json) says where. A file that we generate (TPC-H, TSBS) is generated with the pinned tool and the command below, and its hash is the one in the manifest. The tables on this page, `datasets/small.sha256` and `datasets/fetch-small.sh` are all written by one script from the manifest, and a test fails when one of them differs from it. Two versions of the same fact cannot exist.
 
@@ -263,12 +263,12 @@ $TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-roo
 
 ## Key-value lane: harness and smoke
 
-The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, the `strict` class. It runs SQLite and DuckDB as one keyed table, and Redis as an adapter that is skipped when no server answers. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, the class `bounded`; workload A at one client also runs once at `strict`, the check cell (solo, n=3, not in the parallel pass). It runs SQLite, DuckDB and HumemDB as one keyed table, Redis as an adapter that is skipped when no server answers, and ArcadeDB (`arcadedb`, `arcadedb_jvm`, `arcadedb_server`) as a document type with a unique index on the key, each with the class set explicitly and read back onto the row; `sync-check` counts the sync calls of a class against its commits. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
 
 YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan and the final table are checked against it outside the clock. There are no data files to download. The client counts are a placeholder parameter until the registration freezes them.
 
 ```bash
-KV="uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 python -I experiments/key_value_lane/key_value_cli.py"
+KV="uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 --with humemdb==0.2.0 --with requests --with arcadedb==26.11.1.post4 python -I experiments/key_value_lane/key_value_cli.py"
 ROOT=$HOME/bench-data/key_value_lane-inputs W=$HOME/bench-data/key_value_lane-study
 $KV make-inputs --data-root $ROOT --profile small          # the six trace files and inputs.json
 $KV check-data --data-root $ROOT --work $W
@@ -277,6 +277,7 @@ for b in sqlite duckdb redis; do
   $KV load --data-root $ROOT --work $W --backend $b                                              # the bulk path, the state the runs use
   $KV integrity --data-root $ROOT --work $W --backend $b        # untimed: every record against the template
   $KV qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each operation
+  for d in bounded strict; do $KV sync-check --data-root $ROOT --work $W --backend $b --durability $d; done   # untimed: sync calls against commits (in-process engines)
 done
 $KV solo --data-root $ROOT --work $W --run-name YY.MM
 $KV plan --data-root $ROOT --work $W --run-name YY.MM && $KV parallel --data-root $ROOT --work $W --run-name YY.MM && $KV analyze --data-root $ROOT --work $W --run-name YY.MM
@@ -295,7 +296,7 @@ $LL make-inputs --data-root $ROOT --profile small          # the growth and the 
 $LL check-data --data-root $ROOT --work $W
 $LL prepare --data-root $ROOT --work $W                    # schedule hashes, operation counts, the digest of the final model state
 $LL engines                                               # the durability settings of 6.6 with the flags the harness derives
-for b in sqlite duckdb; do for w in growth kill; do for d in strict; do
+for b in sqlite duckdb; do for w in growth kill; do for d in $([ $w = kill ] && $LL kill-classes --backend $b || echo bounded); do
   $LL cell --data-root $ROOT --work $W --cell-json "{\"backend\": \"$b\", \"lane\": \"lifecycle\", \"scale\": \"small\", \"workload\": \"$w\", \"durability_class\": \"$d\"}"
 done; done; done
 $LL series --work $W                                      # per-step series and the measurements tables
@@ -303,7 +304,7 @@ $LL solo --data-root $ROOT --work $W --run-name YY.MM
 $LL plan --data-root $ROOT --work $W --run-name YY.MM && $LL parallel --data-root $ROOT --work $W --run-name YY.MM && $LL analyze --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`experiments/lifecycle_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine in the `strict` class, and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifecycle_lane-smoke`.
+`experiments/lifecycle_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine at its classes (`bounded`, and `strict` for the kill workload of an engine with a strict setting), and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifecycle_lane-smoke`.
 
 ## Text search lane: harness and smoke
 

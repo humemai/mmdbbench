@@ -95,7 +95,36 @@ def diagnose(model, state, acked, issued):
     return out
 
 
-def check_invariants(model, state, content_bad, ledger, acked, issued, klass, opened, native=None, vector=None):
+WINDOW_SLACK_MS = 100.0      # the engine's flush clock starts at its commit and the harness's at the acknowledgement it reads afterwards: a lost operation may be this much older than the window
+
+
+def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None):
+    """INV2 per class (design 3.11). At `strict` the lost count must be 0. At `bounded` the lost operations must be the last ones before the kill (a state that is not a prefix of
+    the issued order has lost something from before the window) and must fit the engine's disclosed window where the harness can check it: a time (every lost operation was
+    acknowledged within the window before the kill, plus `WINDOW_SLACK_MS`) or a count of transactions; a window that is a size, has no time bound or is not verified cannot be
+    checked, so the count is printed and `window_fits` is None. Returns the INV2 entry; `window_fits` is True, False or None."""
+    out = {"class": klass, "lost_writes": lost, "lost_suffix_ops": lost_ops if prefix is not None else None}
+    if klass == "strict":
+        out["status"] = "pass" if not lost else "fail"
+        return out
+    if klass != "bounded":
+        raise ValueError(f"INV2 has no rule for the class {klass!r}")
+    kind, value = window or ("unverified", None)
+    fits = None
+    if lost:
+        if prefix is None:
+            fits = False
+        elif kind == "time" and ages_ms:
+            fits = max(ages_ms) <= value + WINDOW_SLACK_MS
+        elif kind == "count" and lost_ops is not None:
+            fits = lost_ops <= value
+        elif kind == "none":
+            fits = False                 # an engine that syncs at every commit has no window: any lost acknowledged operation is a failure
+    out.update({"window": [kind, value], "window_fits": fits, "lost_age_ms_max": max(ages_ms) if ages_ms else None, "status": "fail" if fits is False else "pass"})
+    return out
+
+
+def check_invariants(model, state, content_bad, ledger, acked, issued, klass, opened, native=None, vector=None, window=None, ack_ages_ms=None):
     """The invariants INV1 to INV8 for one restart. Every entry is {"status": "pass"|"fail"|"result"|"does not apply"|"no check", ...}.
 
     state: {id: version} read back; content_bad: ids whose stored parts disagree with their own version (INV4); ledger: (a, b);
@@ -107,8 +136,8 @@ def check_invariants(model, state, content_bad, ledger, acked, issued, klass, op
                "note": "" if opened["ok"] else "needs manual step: " + str(opened.get("error", ""))[:200]}
     lost_ops = d.get("lost_ops")
     lost = d["lost_writes"] if p is not None else d["lost_rows"]
-    r["INV2"] = {"status": "pass" if not lost else "fail", "lost_writes": lost, "lost_suffix_ops": lost_ops if p is not None else None,
-               "class": klass}
+    ages = [ack_ages_ms[j] for j in range(p, acked) if j in ack_ages_ms] if (p is not None and ack_ages_ms) else None
+    r["INV2"] = judge_inv2(klass, lost, lost_ops, p, window, ages)
     r["INV3"] = {"status": "pass" if p is not None else "fail", "prefix": p, "note": "" if p is not None else
                ("torn at operation %d" % d["torn_op"] if "torn_op" in d else f"not a prefix: {d['missing']} missing, {d['extra']} extra, {d['stale']} stale")}
     a, b = ledger

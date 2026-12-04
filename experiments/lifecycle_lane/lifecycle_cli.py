@@ -4,7 +4,8 @@
   make-inputs  generate the schedules (the ten-step growth life and the three-step kill life) of a profile into a data root, with `inputs.json`
   check-data   verify the data root against its SHA-256 manifest
   prepare      read the schedules back, check them against the manifest and write `params.json` (hashes, operation counts, the digest of the final model state)
-  engines      print the durability settings of design 6.6 with the flags the harness derives, and which engines run here
+  engines      print the durability settings of design 6.6 (the `bounded` setting and window, the strict setting) with the flags the harness derives, and which engines run here
+  kill-classes print the classes the `kill` workload runs at for one engine (both, or `bounded` only for an engine with the one cell)
   cell         run one cell (growth or kill, one engine, one class) in this process and append its row
   run-one      (internal) one cell in this process, prints one ROW line (the child of the table lanes' driver)
   series       the per-step series and the measurements tables from rows.jsonl
@@ -93,10 +94,17 @@ def cmd_prepare(a):
 
 
 def cmd_engines(a):
-    print("| engine | engine default (information) | strict | note | flag | runs here |\n|---|---|---|---|---|---|")
+    print("| engine | `bounded` setting (timed) | loss window | within 1 s | strict (check cell) | flag | classes of the kill workload | runs here |\n|---|---|---|---|---|---|---|---|")
     for e, key, default, strict, note, _ in le.DURABILITY:
         runs = "yes" if key in le.ENGINES and not le.ENGINES[key].unavailable_reason() else ("not installed" if key in le.ENGINES else "stub")
-        print(f"| {e} | {default} | {strict} | {note} | {le.class_flag(key, 'strict') or ''} | {runs} |")
+        b = le.BOUNDED_BY_KEY[key]
+        print(f"| {e} | {b['setting']} | {b['window']} | {b['fits_1s']} | {strict} | {le.class_flag(key, 'strict') or ''} | {', '.join(le.classes_of(key))} | {runs} |")
+    return 0
+
+
+def cmd_kill_classes(a):
+    """The classes the `kill` workload runs at for one engine, one per line (`bounded` first): both, or `bounded` only for an engine that has the one cell (design 3.0)."""
+    print("\n".join(le.classes_of(a.backend)))
     return 0
 
 
@@ -314,6 +322,7 @@ def parser():
     s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("engines"); s.set_defaults(f=cmd_engines)
+    s = sub.add_parser("kill-classes"); s.add_argument("--backend", required=True); s.set_defaults(f=cmd_kill_classes)
     s = sub.add_parser("cell"); common(s); s.add_argument("--cell-json", required=True); s.set_defaults(f=cmd_cell)
     s = sub.add_parser("run-one"); common(s)
     s.add_argument("--cell-json", required=True); s.add_argument("--claim-cpus", required=True); s.add_argument("--run-dir", required=True); s.set_defaults(f=cmd_run_one)

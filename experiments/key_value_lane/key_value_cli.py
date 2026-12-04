@@ -7,6 +7,7 @@
   load         load one engine once into a store by its documented bulk path, and check the digest of the loaded table
   integrity    untimed: every record of a loaded store against the data-integrity template, and its digest against the load's
   qualify      untimed: pick each operation's form per engine and check its answer (writes forms_<engine>.json)
+  sync-check   untimed: count sync calls (strace) against commits of one engine at one class: well under one per commit at bounded, at least one at strict (design 3.0)
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (table_driver, table_core, table_analyze), over these cells
   run-one      (internal) one run in this process, prints one ROW line
 
@@ -30,6 +31,7 @@ for p_ in (HERE, TL):
 
 import key_value_cells as kc  # noqa: E402
 import key_value_data as data  # noqa: E402
+import key_value_durability as kd  # noqa: E402
 import key_value_engines as ke  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
@@ -59,9 +61,9 @@ def read_json(path):
 
 
 def make_engine(name, a, durability=None):
-    durability = durability or getattr(a, "durability", "strict")
-    if durability != "strict":
-        raise SystemExit(f"durability class {durability!r} is not registered: the only class is `strict` (design 3.0); pass `strict` or leave the option out")
+    durability = durability or getattr(a, "durability", kd.DEFAULT_CLASS)
+    if durability not in kd.CLASSES:
+        raise SystemExit(f"durability class {durability!r} is not registered: the classes are {', '.join(kd.CLASSES)} (design 3.0); pass one of them or leave the option out for `{kd.DEFAULT_CLASS}`")
     return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability) \
         if not getattr(ENGINES[name], "STUB", False) else ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb)
 
@@ -181,7 +183,7 @@ def cmd_qualify(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], a, "strict")
+    eng = make_engine(cell["backend"], a, cell["durability_class"] if cell["durability_class"] in kd.CLASSES else kd.DEFAULT_CLASS)     # a read-only cell has no class: the default
     forms = read_json(p(a.work, f"forms_{cell['backend']}.json")) if os.path.exists(p(a.work, f"forms_{cell['backend']}.json")) else {}
     params = read_json(p(a.work, "params.json"))
     letter, _ = kc.split_workload(cell["workload"])
@@ -230,12 +232,13 @@ def cmd_solo(a):
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
-    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs], reps=a.reps)
+    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs if not kc.is_check(c)], reps=a.reps)
+    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs if kc.is_check(c)], reps=min(a.reps, kd.CHECK_REPS))       # the check cell: solo, n=3 (design 3.0)
     return 0
 
 
 def cmd_plan(a):
-    rows = core.read_rows(p(a.work, "rows.jsonl"))
+    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if r.get("durability_class") != kd.CHECK_CLASS]       # the check cell is not part of the parallel pass
     sched = core.build_schedule(analyze.solo_stats(rows))
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -247,7 +250,7 @@ def cmd_plan(a):
 
 def cmd_parallel(a):
     sched = read_json(p(a.work, "schedule.json"))
-    cs = [c for c, f in study_cells(a)]
+    cs = [c for c, f in study_cells(a) if not kc.is_check(c)]
     ctx = mkctx(a)
     ctx["claim_cpus"] = f"{a.slot_a},{a.slot_b}"
     rounds = None
@@ -269,6 +272,64 @@ def cmd_analyze(a):
         n[c["verdict"]] = n.get(c["verdict"], 0) + 1
     print("verdicts", n, "classes", v["classes"], "A/A clean", v["aa_clean"])
     return 0
+
+
+# ---------------------------------------------------------------- sync-check: the count of sync calls against commits (design 3.0)
+
+SYNC_CALLS = ("fsync", "fdatasync", "msync")
+
+
+def strace_sync_calls(argv, out_path):
+    """Run `argv` under strace and return the number of `fsync`, `fdatasync` and `msync` calls of the process and its children (the `-c` summary)."""
+    import subprocess
+    r = subprocess.run(["strace", "-f", "-qq", "-c", "-e", "trace=" + ",".join(SYNC_CALLS), "-o", out_path, *argv], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"the traced command failed ({r.returncode}): {r.stderr.strip()[:300]}")
+    total = 0
+    for ln in open(out_path):
+        parts = ln.split()
+        if parts and parts[-1] in SYNC_CALLS and parts[3].isdigit():
+            total += int(parts[3])
+    return total
+
+
+def cmd_sync_child(a):
+    """(internal) open the engine on a copy of the store and commit `--commits` single-record updates, each with a changed value, then close. Run under strace by `sync-check`."""
+    eng = make_engine(a.backend, a)
+    run_dir = p(a.work, "run", f"sync-{a.backend}-{a.durability}")
+    shutil.rmtree(run_dir, ignore_errors=True)
+    eng.open(p(a.work, "store", a.backend), run_dir, True)
+    try:
+        sess = eng.session()
+        for i in range(a.commits):
+            key = data.key_name(i)
+            sess.update(key, {data.FIELDS[3]: f"sync-check-{a.durability}-{i}".ljust(data.FIELD_LENGTH, "x")})
+        sess.close()
+    finally:
+        eng.close()
+        shutil.rmtree(run_dir, ignore_errors=True)
+    return 0
+
+
+def cmd_sync_check(a):
+    """The count of `fsync` and `fdatasync` calls against commits, in a short untimed pass (the tracer is not under a timed pass): at `bounded` well under one per commit, at
+    `strict` at least one or a group commit shown. The calls of opening the engine are taken off by tracing the same program with no commit. Written to `sync_check_<backend>_<class>.json`."""
+    why = ENGINES[a.backend].unavailable_reason()
+    out = {"backend": a.backend, "durability_class": a.durability, "commits": a.commits, "ts_utc": core.now_utc()}
+    if why or getattr(ENGINES[a.backend], "klass", "") == "served" or ENGINES[a.backend] is ke.KVRedis:
+        out.update({"outcome": "not run", "error": why or "a served engine: the tracer would have to attach to the server process, which this command does not do"})
+    elif shutil.which("strace") is None:
+        out.update({"outcome": "not run", "error": "strace is not installed"})
+    else:
+        base = [sys.executable, "-I", os.path.abspath(__file__), "sync-child", "--data-root", a.data_root, "--work", a.work, "--backend", a.backend, "--durability", a.durability,
+                "--cpus", a.cpus, "--mem-gb", str(a.mem_gb)]
+        zero = strace_sync_calls(base + ["--commits", "0"], p(a.work, "strace0.txt"))
+        many = strace_sync_calls(base + ["--commits", str(a.commits)], p(a.work, "strace1.txt"))
+        ok, text = kd.judge_sync_count(a.durability, many - zero, a.commits, group_commit=a.group_commit)
+        out.update({"outcome": "pass" if ok else "fail", "sync_calls_open_only": zero, "sync_calls": many, "sync_calls_per_commit": (many - zero) / a.commits, "text": text})
+    json.dump(out, open(p(a.work, f"sync_check_{a.backend}_{a.durability}.json"), "w"), indent=1)
+    print(a.backend, a.durability, out["outcome"], out.get("text") or out.get("error"))
+    return 1 if out["outcome"] == "fail" else 0
 
 
 # ---------------------------------------------------------------- smoke
@@ -310,7 +371,7 @@ def cmd_smoke(a):
     data.write_inputs(root, a.profile)
     sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, profile=a.profile, solo_cpus=a.cpus, slot_a=a.slot_a,
                              slot_b=a.slot_b, nice=19, run_name="smoke", allow_foreign=True, gate_wait_s=1, backends=a.backends, only=a.only, reps=1, rounds="",
-                             allow_problems=True, clients=a.clients, durability="strict")
+                             allow_problems=True, clients=a.clients, durability=kd.DEFAULT_CLASS)
     os.makedirs(sub.work)
     cmd_check_data(sub)
     if cmd_prepare(sub):
@@ -375,7 +436,11 @@ def parser():
     s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("load"); common(s); backend(s)
-    s.add_argument("--durability", default="strict", choices=("strict",), help="the one registered class; the engine is configured to it explicitly and read back"); s.set_defaults(f=cmd_load)
+    s.add_argument("--durability", default=kd.DEFAULT_CLASS, choices=kd.CLASSES, help="the class of the load and of the engine's setting; set explicitly and read back"); s.set_defaults(f=cmd_load)
+    for nm, fn in (("sync-check", cmd_sync_check), ("sync-child", cmd_sync_child)):
+        s = sub.add_parser(nm); common(s); backend(s); s.add_argument("--durability", default=kd.DEFAULT_CLASS, choices=kd.CLASSES)
+        s.add_argument("--commits", type=int, default=300); s.add_argument("--group-commit", action="store_true", help="the row shows that the engine acknowledges after a shared sync")
+        s.set_defaults(f=fn)
     s = sub.add_parser("integrity"); common(s); backend(s); s.set_defaults(f=cmd_integrity)
     s = sub.add_parser("qualify"); common(s); backend(s); s.set_defaults(f=cmd_qualify)
     s = sub.add_parser("run-one"); common(s)

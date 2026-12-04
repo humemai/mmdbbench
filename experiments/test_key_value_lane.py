@@ -25,6 +25,7 @@ for p_ in (KV, TL):
 import key_value_cells as kc  # noqa: E402
 import key_value_cli  # noqa: E402
 import key_value_data as data  # noqa: E402
+import key_value_durability as kd  # noqa: E402
 import key_value_engines as ke  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
@@ -51,7 +52,7 @@ def study(tmp_path_factory):
     base = str(tmp_path_factory.mktemp("kv"))
     root, work = os.path.join(base, "data"), os.path.join(base, "work")
     data.write_inputs(root, "smoke", log=lambda *_: None)
-    a = argparse.Namespace(data_root=root, work=work, cpus="0", mem_gb=1, clients="1,3", backend="sqlite", durability="strict")
+    a = argparse.Namespace(data_root=root, work=work, cpus="0", mem_gb=1, clients="1,3", backend="sqlite", durability="bounded")
     assert key_value_cli.cmd_prepare(a) == 0
     assert key_value_cli.cmd_load(a) == 0
     params = json.load(open(os.path.join(work, "params.json")))
@@ -65,7 +66,7 @@ def _run(study, tmp_path, cell, eng=None, forms=None):
     trace = data.read_trace(os.path.join(root, tr["file"]))
     trace.header["sha256"] = tr["sha256"]
     oracle = data.Oracle(trace, params["seed"])
-    eng = eng or ke.KVSQLite(cpus="0", mem_gb=1, durability="strict")
+    eng = eng or ke.KVSQLite(cpus="0", mem_gb=1, durability=cell["durability_class"] if cell["durability_class"] in kd.CLASSES else "bounded")
     rows = []
     kc.execute(cell, eng, store, str(tmp_path / ("r" + cell["workload"] + cell["durability_class"])), forms or all_forms(), trace, oracle, "0",
                lambda row, hard: rows.append(row))
@@ -109,8 +110,8 @@ class FaultySession(ke.SQLSession):
         return res
 
 
-def faulty_sqlite_session(path, ro, fault):
-    s = ke.sqlite_session(path, ro)
+def faulty_sqlite_session(path, ro, fault, durability="bounded"):
+    s = ke.sqlite_session(path, ro, durability)
     s.__class__ = FaultySession
     s.fault = fault
     return s
@@ -161,12 +162,12 @@ def test_data_defaults_match_the_design():
 
 def test_cell_list_classes():
     cells = kc.cell_list(["sqlite"], "s", (1, 8, 32))
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 3 * (1 + 5)
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 3 * (1 + 5) + 1       # and the one strict check cell
     assert all(c["durability_class"] == "-" for c in cells if kc.split_workload(c["workload"])[0] == "C")
-    assert all(c["durability_class"] == "strict" for c in cells if kc.is_write(c)) and not any("relaxed" in core.cell_id(c) for c in cells)
+    assert all(c["durability_class"] == "bounded" for c in cells if kc.is_write(c) and not kc.is_check(c)) and not any("relaxed" in core.cell_id(c) for c in cells)
     assert not kc.is_write({"workload": "C.8clients"}) and kc.is_write({"workload": "A.1clients"})
     assert kc.split_workload("E.32clients") == ("E", 32) and kc.workload_name("F", 4) == "F.4clients"
-    assert [c["workload"] for c in kc.cell_list(["x"], "s", (2,))] == ["A.2clients", "B.2clients", "C.2clients", "F.2clients", "D.2clients", "E.2clients"]
+    assert [c["workload"] for c in kc.cell_list(["x"], "s", (2,))] == ["A.2clients", "B.2clients", "C.2clients", "F.2clients", "D.2clients", "E.2clients", "A.2clients"]
 
 
 # ---------------------------------------------------------------- keys and values follow YCSB 0.17.0 (output of the JDK on a Java transcription of the 0.17.0 `Utils.fnvhash64` and
@@ -388,7 +389,7 @@ def test_the_bulk_load_gives_the_oracles_state(study, tmp_path):
     e = ke.KVSQLite(cpus="0", mem_gb=1)
     info = e.load(root, str(tmp_path / "bulk"))
     assert info["digest"] == params["load_digest"]["digest"] and info["digest_rows"] == 1000
-    assert info["load_durability"]["synchronous"] == "FULL" and info["load_durability"]["requested"] == "strict" and "executemany" in info["ingest_path"]
+    assert info["load_durability"]["synchronous"] == "NORMAL" and info["load_durability"]["requested"] == "bounded" and "executemany" in info["ingest_path"]
     e = ke.KVSQLite(cpus="0", mem_gb=1)
     e.open(store, str(tmp_path / "chk"), False)
     assert e.digest() == params["load_digest"] and e.count() == 1000
@@ -399,7 +400,7 @@ def test_the_bulk_load_gives_the_oracles_state(study, tmp_path):
 def test_sqlite_runs_every_workload(study, tmp_path, lanes, clients):
     rows = []
     for w in data.RUN_ORDER:
-        for d in ("-" if w == "C" else "strict",):
+        for d in ("-" if w == "C" else "bounded",):
             c = {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": kc.workload_name(w, clients), "durability_class": d}
             rows.append(_run(study, tmp_path, c))
     assert len(rows) == 6 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
@@ -408,12 +409,12 @@ def test_sqlite_runs_every_workload(study, tmp_path, lanes, clients):
     assert all(r["trace_sha256"] and "executemany" in r["ingest_path"] for r in rows)
     by = {(r["workload"], r["durability_class"]): r for r in rows}
     w = kc.workload_name
-    assert set(by[(w("A", clients), "strict")]["per_op"]) == {"read", "update"} and set(by[(w("E", clients), "strict")]["per_op"]) == {"scan", "insert"}
-    assert set(by[(w("F", clients), "strict")]["per_op"]) == {"read", "rmw"} and set(by[(w("C", clients), "-")]["per_op"]) == {"read"}
+    assert set(by[(w("A", clients), "bounded")]["per_op"]) == {"read", "update"} and set(by[(w("E", clients), "bounded")]["per_op"]) == {"scan", "insert"}
+    assert set(by[(w("F", clients), "bounded")]["per_op"]) == {"read", "rmw"} and set(by[(w("C", clients), "-")]["per_op"]) == {"read"}
 
 
 def test_durability_class_is_read_back_onto_the_row(study, tmp_path, lanes):
-    for d, want in (("strict", "FULL"),):
+    for d, want in (("bounded", "NORMAL"), ("strict", "FULL")):
         r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": d})
         assert r["durability_class"] == d and r["settings"]["synchronous"] == want and r["settings_ok"] is True and r["engine_class"] == "in-process"
 
@@ -542,19 +543,20 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     cs = key_value_cli.study_cells(a)
     for b in ("mongodb", "redis"):
         mine = [(c, f) for c, f in cs if c["backend"] == b]
-        assert len(mine) == 2 * (1 + 5) and all(f["outcome"] == "not run" and f["error"] for _, f in mine)
+        assert len(mine) == 2 * (1 + 5) + 1 and all(f["outcome"] == "not run" and f["error"] for _, f in mine)
     assert all(not f.get("form") for c, f in cs if c["backend"] == "sqlite")        # no forms file yet
     stub = [(c, f) for c, f in cs if c["backend"] == "mongodb"]
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
-    assert len(rows) == 12 and {r["outcome"] for r in rows} == {"not run"} and all(r["harness"] == "key_value_lane/1" for r in rows)
+    assert len(rows) == 13 and {r["outcome"] for r in rows} == {"not run"} and all(r["harness"] == "key_value_lane/1" for r in rows)
     for name, cls in ke.STUBS.items():
         assert cls.STUB and name in key_value_cli.BACKENDS
     assert not ke.KVDuckDB.unavailable_reason() or "duckdb" in ke.KVDuckDB.unavailable_reason()
 
 
-def test_redis_adapter_settings_are_the_strict_ones():
+def test_redis_adapter_settings_follow_the_class():
+    assert ke.KVRedis(durability="bounded").expected_settings() == {"appendonly": "yes", "appendfsync": "everysec"}
     s = ke.KVRedis(durability="strict")
     assert s.expected_settings() == {"appendonly": "yes", "appendfsync": "always"}
     assert s.klass == "served" and "ZRANGEBYLEX" in " ".join(s.index_plan()) and "pipeline" in s.INGEST_PATH
@@ -614,8 +616,8 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
     assert set(forms) == set(ke.KINDS) and all(f["outcome"] == "answered" for f in forms.values())
     load = json.load(open(os.path.join(store, "load.json")))
     assert load["digest_ok"] and "executemany" in load["ingest_path"] and load["rows"] == {"usertable": 1000}
-    assert load["load_durability"]["synchronous"] == "FULL"
-    with pytest.raises(SystemExit, match="not registered"):          # no class but strict is registered
+    assert load["load_durability"]["synchronous"] == "NORMAL"
+    with pytest.raises(SystemExit, match="not registered"):          # no class but bounded and strict is registered
         key_value_cli.make_engine("sqlite", argparse.Namespace(cpus="0", mem_gb=1), "relaxed")
     # a table with one changed character fails the integrity step
     import sqlite3
@@ -680,7 +682,7 @@ def test_setup_names_the_lane_and_the_driver(lanes):
 def test_prereg_states_the_constants():
     assert data.PROFILES["small"] == {"recordcount": 1_000_000, "operationcount": 1_000_000} and data.WARM_SHARE == 0.10 and data.SEED == core.SEED == 20261203
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms",
-                   "1,000,000 records", "10 fields of 100 bytes", "10 percent of the number of operations", "A, B, C, F, D, E", "dataintegrity", "`strict`",
+                   "1,000,000 records", "10 fields of 100 bytes", "10 percent of the number of operations", "A, B, C, F, D, E", "dataintegrity", "`strict`", "`synchronous=NORMAL`", "appendfsync everysec", "`arcadedb.txWalFlush=0`", "HumemDB 0.2.0", "sync-check",
                    "bulk-load path", "`ingest_path`", "PLACEHOLDER"):
         assert needle in PREREG, needle
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
@@ -696,10 +698,335 @@ def test_prereg_has_no_results_and_neutral_wording():
     assert "—" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "Redis", "PostgreSQL", "MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "ArcadeDB"):
         assert name in PREREG, name
-    for name in ("mongodb", "surrealdb", "arangodb", "cratedb", "postgresql", "arcadedb_embedded"):
+    for name in ("mongodb", "surrealdb", "arangodb", "cratedb", "postgresql"):
         assert name in ke.STUBS
 
 
 def test_run_script_parses():
     import subprocess
     assert subprocess.run(["bash", "-n", os.path.join(KV, "run_ab.sh")]).returncode == 0
+
+
+# ---------------------------------------------------------------- the durability class (#354): bounded by default, strict as the check cell
+
+def _design_bounded_tables():
+    blk = DESIGN.split("<!-- BEGIN GENERATED: bounded tables -->")[1].split("<!-- END GENERATED: bounded tables -->")[0]
+    tabs = [t for t in blk.strip().split("\n\n") if t.startswith("|")]
+    rows = lambda t: {r[0]: r for r in ([c.strip() for c in ln.strip().strip("|").split(" | ")] for ln in t.splitlines()[2:])}
+    return rows(tabs[0]), rows(tabs[1])
+
+
+def test_the_registered_classes_and_the_default():
+    assert kd.CLASSES == ("bounded", "strict") and kd.DEFAULT_CLASS == "bounded" and kd.CHECK_CLASS == "strict" and kd.CHECK_WORKLOAD == "A" and kd.CHECK_REPS == 3
+    for cls in (ke.KVSQLite, ke.KVDuckDB, ke.KVRedis, ke.KVHumemDB, ke.KVArcadeEmbedded, ke.KVArcadeJVM, ke.KVArcadeServer):
+        assert cls().durability == "bounded", cls
+        with pytest.raises(ValueError, match="bounded, strict"):
+            cls(durability="relaxed")
+
+
+def test_every_engine_of_the_kit_is_registered_with_its_settings():
+    assert {"sqlite", "duckdb", "duckdb_threads", "redis", "humemdb", "arcadedb", "arcadedb_jvm", "arcadedb_server"} == set(ke.ENGINES)
+    assert not {"arcadedb_embedded"} & (set(ke.ENGINES) | set(ke.STUBS))
+    for name in ke.ENGINES:
+        for klass in kd.CLASSES:
+            assert kd.setting_text(name, klass) and kd.expectation(name, klass)
+    assert kd.expectation("sqlite", "bounded") == {"journal_mode": "WAL", "synchronous": "NORMAL"} and kd.expectation("sqlite", "strict")["synchronous"] == "FULL"
+    assert kd.expectation("humemdb", "bounded")["synchronous"] == "NORMAL" and kd.HUMEMDB_DURABILITY == {"bounded": "relaxed", "strict": "strict"}
+    for name in ("arcadedb", "arcadedb_jvm", "arcadedb_server"):
+        assert kd.expectation(name, "bounded") == {"txWalFlush": 0} and kd.expectation(name, "strict") == {"txWalFlush": 1}
+    assert ke.KVArcadeEmbedded(durability="strict").jvm_args() == "-Darcadedb.txWalFlush=1" and ke.KVArcadeEmbedded().jvm_args() == "-Darcadedb.txWalFlush=0"
+    assert "-Darcadedb.txWalFlush=0" in ke.KVArcadeServer().java_opts() and "-Darcadedb.txWalFlush=1" in ke.KVArcadeServer(durability="strict").java_opts()
+
+
+def test_the_design_text_of_each_engine_is_the_page_text():
+    t1, t2 = _design_bounded_tables()
+    strip = lambda x: x.replace("`", "")
+    for key, row in kd.DESIGN_ROWS.items():
+        name, setting, window, fits, flag = row
+        assert strip(t1[name][1]) == setting and strip(t2[name][1]) == window and t2[name][2] == fits and t2[name][4] == flag, name
+    assert {kd.spec_of(n)["design"] for n in ke.ENGINES if kd.spec_of(n)["design"]} == set(kd.DESIGN_ROWS)
+    assert kd.window_of("arcadedb_server") == kd.window_of("arcadedb") and kd.window_of("redis")[1] == "yes" and kd.window_of("humemdb")[1] == "not verified"
+
+
+def test_the_cell_list_has_one_strict_check_cell_per_engine_that_has_a_strict_setting():
+    cells = kc.cell_list(["sqlite", "duckdb", "duckdb_threads", "humemdb", "redis", "mongodb"], "s", (4, 8, 32))
+    strict = [core.cell_id(c) for c in cells if kc.is_check(c)]
+    assert strict == [f"{b}/key_value/s/A.4clients@strict" for b in ("sqlite", "humemdb", "redis", "mongodb")]        # DuckDB, flagged `stricter`, has only the one cell
+    assert "sqlite/key_value/s/A.4clients@bounded" in {core.cell_id(c) for c in cells}
+    assert kd.classes_of("duckdb") == ("bounded",) and kd.classes_of("duckdb_threads") == ("bounded",) and kd.classes_of("sqlite") == ("bounded", "strict")
+
+
+def test_a_sqlite_client_sets_its_class_and_reads_it_back(tmp_path):
+    p = str(tmp_path / "c.sqlite")
+    import sqlite3
+    sqlite3.connect(p).execute("PRAGMA journal_mode=WAL")
+    for klass, want in (("bounded", "NORMAL"), ("strict", "FULL")):
+        s = ke.sqlite_session(p, False, klass)
+        assert ke.SYNC_NAMES[s.cx.execute("PRAGMA synchronous").fetchone()[0]] == want
+        s.close()
+    with pytest.raises(ValueError, match="not registered"):
+        ke.sqlite_session(p, False, "relaxed")
+
+
+def test_a_row_says_its_class_setting_readback_and_window(study, tmp_path, lanes):
+    rows = {d: _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": d}) for d in kd.CLASSES}
+    b, s = rows["bounded"], rows["strict"]
+    assert (b["durability_class"], b["durability_setting"], b["durability_readback"]["synchronous"]) == ("bounded", "WAL, synchronous=NORMAL", "NORMAL")
+    assert (s["durability_class"], s["durability_setting"], s["durability_readback"]["synchronous"]) == ("strict", "WAL, synchronous=FULL", "FULL")
+    assert b["loss_window"].startswith("until the next WAL checkpoint") and b["window_within_1s"] == "no" and "class_flag" not in b
+    assert s["loss_window"].startswith("none: an acknowledged commit is on stable storage") and s["settings_ok"] and b["settings_ok"]
+    c = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "C.1clients", "durability_class": "-"})
+    assert c["durability_class"] == "-"                       # a read-only cell has no class, and the engine's own fields do not give it one
+
+
+def test_a_client_that_did_not_get_its_class_is_an_error_row(study, tmp_path, lanes, monkeypatch):
+    class Ignoring(ke.KVSQLite):                               # an engine whose clients ask for FULL whatever the class
+        def client_spec(self):
+            return ke.sqlite_session, dict(super().client_spec()[1], durability="strict")
+    r = _run(study, tmp_path, {"backend": "sqlite", "lane": kc.LANE, "scale": "s", "workload": "A.1clients", "durability_class": "bounded"}, eng=Ignoring(cpus="0", mem_gb=1))
+    assert r["outcome"] == "answered" and r["settings"]["synchronous"] == "NORMAL"          # the engine's own connection is at the class; the clients' are what commit:
+    monkeypatch.setattr(ke, "SYNC_NAMES", {0: "OFF", 1: "unreadable", 2: "FULL", 3: "EXTRA"})     # a connection that does not show the class it was asked for raises
+    with pytest.raises(RuntimeError, match="read back"):
+        ke.sqlite_session(str(tmp_path / "x.sqlite"), False, "bounded")
+
+
+def test_the_check_cell_is_solo_n3_and_not_in_the_parallel_pass(tmp_path, lanes, monkeypatch):
+    calls = []
+    monkeypatch.setattr(driver, "solo_pass", lambda ctx, cells, reps=0, **kw: calls.append((list(cells), reps)))
+    monkeypatch.setattr(driver, "static_rows", lambda *a, **k: None)
+    a = argparse.Namespace(backends="sqlite", only="", work=str(tmp_path), clients="1,8", solo_cpus="0", slot_a="0", slot_b="1", nice=None, run_name="t", allow_foreign=True,
+                           gate_wait_s=1, mem_gb=1, data_root=str(tmp_path), reps=20, rounds="")
+    json.dump({k: {"form": k, "outcome": "answered", "tried": []} for k in ke.KINDS}, open(tmp_path / "forms_sqlite.json", "w"))
+    key_value_cli.cmd_solo(a)
+    (main, n_main), (check, n_check) = calls
+    assert n_main == 20 and n_check == 3 and not any(kc.is_check(c) for c, _ in main) and [core.cell_id(c) for c, _ in check] == ["sqlite/key_value/ycsb_small/A.1clients@strict"]
+    seen = []
+    monkeypatch.setattr(driver, "parallel_pass", lambda ctx, sched, cs, rounds=None: seen.extend(cs))
+    json.dump({"units": []}, open(tmp_path / "schedule.json", "w"))
+    key_value_cli.cmd_parallel(a)
+    assert seen and not any(kc.is_check(c) for c in seen)
+
+
+def test_the_sync_count_rule():
+    assert kd.judge_sync_count("bounded", 1, 300)[0] and not kd.judge_sync_count("bounded", 300, 300)[0] and not kd.judge_sync_count("bounded", 75, 300)[0]
+    assert kd.judge_sync_count("strict", 305, 300)[0] and not kd.judge_sync_count("strict", 3, 300)[0] and kd.judge_sync_count("strict", 3, 300, group_commit=True)[0]
+    assert not kd.judge_sync_count("bounded", 0, 0)[0]
+    with pytest.raises(ValueError):
+        kd.judge_sync_count("relaxed", 1, 1)
+
+
+def test_sync_check_takes_off_the_calls_of_opening(study, tmp_path, monkeypatch):
+    a0, root, work0, params, _ = study
+    work = str(tmp_path / "w")
+    shutil.copytree(work0, work)
+    monkeypatch.setattr(key_value_cli.shutil, "which", lambda x: "/usr/bin/strace")
+    monkeypatch.setattr(key_value_cli, "strace_sync_calls", lambda argv, out: 4 if argv[argv.index("--commits") + 1] == "0" else 304)
+    mk = lambda d, group=False: argparse.Namespace(data_root=root, work=work, backend="sqlite", durability=d, cpus="0", mem_gb=1, commits=300, group_commit=group)
+    assert key_value_cli.cmd_sync_check(mk("strict")) == 0 and json.load(open(os.path.join(work, "sync_check_sqlite_strict.json")))["outcome"] == "pass"
+    assert key_value_cli.cmd_sync_check(mk("bounded")) == 1 and json.load(open(os.path.join(work, "sync_check_sqlite_bounded.json")))["outcome"] == "fail"   # the setting did not take
+    assert key_value_cli.cmd_sync_check(argparse.Namespace(**dict(vars(mk("strict")), backend="redis"))) == 0
+    assert json.load(open(os.path.join(work, "sync_check_redis_strict.json")))["outcome"] == "not run"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("strace"), reason="strace is not installed here")
+def test_sync_check_with_strace_on_sqlite(study, tmp_path):
+    a0, root, work0, params, _ = study
+    work = str(tmp_path / "w")
+    shutil.copytree(work0, work)
+    for klass in kd.CLASSES:
+        a = argparse.Namespace(data_root=root, work=work, backend="sqlite", durability=klass, cpus="0", mem_gb=1, commits=200, group_commit=False)
+        assert key_value_cli.cmd_sync_check(a) == 0, klass
+    assert json.load(open(os.path.join(work, "sync_check_sqlite_bounded.json")))["sync_calls_per_commit"] < 0.25 <= 1 <= json.load(open(os.path.join(work, "sync_check_sqlite_strict.json")))["sync_calls_per_commit"]
+
+
+# a test double of `humemdb`: SQLite underneath, `durability` mapped to `synchronous` the way the library documents it (relaxed 1, strict 2)
+class FakeHumemConnection:
+    def __init__(self, path, durability=None, honour=True):
+        import sqlite3
+        self.cx = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
+        self.cx.execute("PRAGMA journal_mode=WAL")
+        self.cx.execute(f"PRAGMA synchronous={'NORMAL' if durability == 'relaxed' and honour else 'FULL'}")
+
+    def execute(self, sql, params=()):
+        return self.cx.execute(sql, params)
+
+    def executemany(self, sql, rows):
+        self.cx.execute("BEGIN")
+        self.cx.executemany(sql, rows)
+        self.cx.execute("COMMIT")
+
+    def close(self):
+        self.cx.close()
+
+
+def fake_humemdb(honour=True):
+    import types
+    import importlib.machinery
+    m = types.ModuleType("humemdb")
+    m.__spec__ = importlib.machinery.ModuleSpec("humemdb", None)
+    m.__version__ = "0.2.0-double"
+    m.connect = lambda path, durability=None: FakeHumemConnection(path, durability, honour)
+    return m
+
+
+def test_humemdb_arm_runs_at_both_classes_with_a_double(study, tmp_path, lanes, monkeypatch):
+    a, root, work, params, _ = study
+    monkeypatch.setitem(sys.modules, "humemdb", fake_humemdb())
+    monkeypatch.setenv(kc.CLIENT_MODE_ENV, "threads")          # a spawned client process would not carry the double
+    assert ke.KVHumemDB.unavailable_reason() is None and "WITHOUT ROWID" in ke.KVHumemDB.TABLE_DDL
+    e = ke.KVHumemDB(cpus="0", mem_gb=1)
+    info = e.load(root, str(tmp_path / "hstore"))
+    assert info["digest"] == params["load_digest"]["digest"] and info["load_durability"] == {"requested": "bounded", "synchronous": "NORMAL"}
+    for klass, want in (("bounded", "NORMAL"), ("strict", "FULL")):
+        eng = ke.KVHumemDB(cpus="0", mem_gb=1, durability=klass)
+        rows = []
+        letter = "A"
+        tr = params["traces"][letter]
+        trace = data.read_trace(os.path.join(root, tr["file"]))
+        trace.header["sha256"] = tr["sha256"]
+        kc.execute({"backend": "humemdb", "lane": kc.LANE, "scale": "s", "workload": "A.3clients", "durability_class": klass}, eng, str(tmp_path / "hstore"), str(tmp_path / ("hr" + klass)),
+                   all_forms(), trace, data.Oracle(trace, params["seed"]), "0", lambda row, hard: rows.append(row))
+        r = rows[0]
+        assert r["outcome"] == "answered" and r["settings"]["synchronous"] == want and r["durability_class"] == klass and r["engine_version"] == "humemdb 0.2.0-double", r.get("error")
+        assert r["durability_setting"].startswith('humemdb.connect(path, durability="' + ("relaxed" if klass == "bounded" else "strict")) and r["window_within_1s"] == ("not verified" if klass == "bounded" else "not applicable")
+    monkeypatch.setitem(sys.modules, "humemdb", fake_humemdb(honour=False))            # a library that does not honour `relaxed`: the client raises, no number at another class
+    with pytest.raises(RuntimeError, match="read back synchronous=FULL"):
+        ke.humemdb_session(str(tmp_path / "z.db"), "bounded")
+
+
+# a test double of the embedded ArcadeDB package: it models what #354 found, `ALTER DATABASE` reads back at once and takes effect at the next open
+class FakeArcadeDB:
+    log = []
+    store = {}
+
+    def __init__(self, path, jvm_kwargs):
+        self.path, self.kw = path, jvm_kwargs
+        self.live = FakeArcadeDB.store.setdefault(path, 0)        # the value the database was loaded under (database scope): the JVM argument does not change it
+        self.shown = self.live
+
+    def command(self, lang, sql, *a):
+        FakeArcadeDB.log.append(sql)
+        if sql.startswith("ALTER DATABASE"):
+            self.shown = int(sql.split()[-1])
+            FakeArcadeDB.store[self.path] = self.shown           # persisted, effective at the next open
+
+    def query(self, lang, sql, *a):
+        shown = self.shown
+
+        class R:
+            def first(self_):
+                return self_
+
+            def to_dict(self_):
+                return {"settings": [{"key": "arcadedb.txWalFlush", "value": shown}]}
+        return R()
+
+    def close(self):
+        FakeArcadeDB.log.append("close")
+
+
+def fake_arcade_module():
+    import types
+    m = types.ModuleType("arcadedb_double")
+    def open_database(path, jvm_kwargs=None):
+        FakeArcadeDB.log.append("open")
+        return FakeArcadeDB(path, jvm_kwargs)
+    m.open_database = open_database
+    stub = types.ModuleType("_arcadedb_import")
+    stub.load = lambda: m
+    stub.dist_version = lambda: "26.11.1.double"
+    return m, stub
+
+
+@pytest.mark.parametrize("klass, stored, applied, calls", [("bounded", 0, "process start (JVM argument)", ["open"]),
+                                                            ("strict", 0, "ALTER DATABASE, then close and reopen", ["open", "ALTER DATABASE `arcadedb.txWalFlush` 1", "close", "open"]),
+                                                            ("strict", 1, "process start (JVM argument)", ["open"]),
+                                                            ("bounded", 1, "ALTER DATABASE, then close and reopen", ["open", "ALTER DATABASE `arcadedb.txWalFlush` 0", "close", "open"])])
+def test_embedded_arcadedb_reopens_after_alter_and_never_trusts_the_alter_alone(tmp_path, monkeypatch, klass, stored, applied, calls):
+    _, stub = fake_arcade_module()
+    monkeypatch.setitem(sys.modules, "_arcadedb_import", stub)
+    FakeArcadeDB.log, FakeArcadeDB.store = [], {}
+    (tmp_path / "store" / "db").mkdir(parents=True)
+    FakeArcadeDB.store[str(tmp_path / "run" / "db")] = stored
+    e = ke.KVArcadeEmbedded(cpus="0", mem_gb=2, durability=klass)
+    e.open(str(tmp_path / "store"), str(tmp_path / "run"), True)
+    assert FakeArcadeDB.log == calls and e.applied_by == applied
+    ok, bad = e.settings_ok()
+    assert ok, bad
+    f = e.run_stats()
+    assert f["durability_readback"]["txWalFlush"] == ke.kd.ARCADE_TX_WAL_FLUSH[klass] and f["durability_applied_by"] == applied and f["window_within_1s"] == ("no" if klass == "bounded" else "not applicable")
+    assert e.version() == "arcadedb 26.11.1.double (native)"
+
+
+def test_arcadedb_builds_and_the_deprecated_name(monkeypatch):
+    assert (ke.KVArcadeEmbedded.DIST, ke.KVArcadeJVM.DIST, ke.KVArcadeEmbedded.name, ke.KVArcadeJVM.name) == ("arcadedb", "arcadedb-jvm", "arcadedb", "arcadedb_jvm")
+    import importlib.metadata as md
+    monkeypatch.setattr(md, "version", lambda d: (_ for _ in ()).throw(md.PackageNotFoundError(d)))
+    assert "uv add arcadedb-jvm" in ke.KVArcadeJVM.unavailable_reason()
+    for f in os.listdir(KV):
+        if f.endswith((".py", ".md", ".sh")):
+            assert "arcadedb-embedded" not in open(os.path.join(KV, f)).read() and "arcadedb_embedded" not in open(os.path.join(KV, f)).read(), f
+
+
+def test_arcadedb_server_session_retries_a_conflict_and_names_an_error(monkeypatch):
+    import types
+    answers = [(500, "ConcurrentModificationException: Please retry the operation"), (500, "ConcurrentModificationException: Please retry the operation"), (200, '{"result": [{"n": 3}]}')]
+
+    class Resp:
+        def __init__(self, code, text):
+            self.status_code, self.text = code, text
+
+        def json(self):
+            return json.loads(self.text)
+
+    class Http:
+        auth = None
+
+        def post(self, url, json=None):
+            self.sent = json
+            return Resp(*answers.pop(0))
+
+        def close(self):
+            pass
+    import importlib.machinery
+    monkeypatch.setitem(sys.modules, "requests", types.SimpleNamespace(Session=Http, __spec__=importlib.machinery.ModuleSpec("requests", None)))
+    s = ke.ArcadeServerSession("http://x", "db", ("u", "p"))
+    assert s.count() == 3 and not answers and s.http.sent["params"] == {}
+    answers.append((500, "SyntaxError near x"))
+    with pytest.raises(RuntimeError, match="HTTP 500: SyntaxError"):
+        s.run("SELECT 1")
+    assert ke.sql_positional("UPDATE t SET a = :a WHERE k = :k", {"a": 1, "k": 2}) == ("UPDATE t SET a = ? WHERE k = ?", [1, 2])
+    monkeypatch.setattr(ke.shutil, "which", lambda x: None)
+    assert ke.KVArcadeServer.unavailable_reason() == "docker is not available"
+
+
+def test_redis_sets_the_appendfsync_of_its_class(tmp_path, monkeypatch):
+    sets = []
+
+    class Client:
+        def config_set(self, k, v):
+            sets.append((k, v))
+
+        def config_get(self, k):
+            return {k: dict(sets)[k]}
+    (tmp_path / "s").mkdir()
+    (tmp_path / "s" / "redis_spec.json").write_text('{"recordcount": 1}')
+    monkeypatch.setattr(ke.KVRedis, "_connect", lambda self: Client())
+    monkeypatch.setattr(ke.KVRedis, "_fill", lambda self, r, n: None)
+    for klass, fsync in (("bounded", "everysec"), ("strict", "always")):
+        sets.clear()
+        e = ke.KVRedis(durability=klass)
+        e.open(str(tmp_path / "s"), str(tmp_path / "r"), True)
+        assert sets == [("appendonly", "yes"), ("appendfsync", fsync)] and e.settings_ok()[0]
+
+
+def test_duckdb_has_the_bounded_cells_only_and_the_flag():
+    for cls in (ke.KVDuckDB, ke.KVDuckDBThreads):
+        assert cls().class_flag() == "stricter" and kd.classes_of(cls.name) == ("bounded",)
+        f = kd.row_fields(cls.name, "bounded", {"fsync": "at commit"})
+        assert f["class_flag"] == "stricter" and f["window_within_1s"] == "not applicable" and f["loss_window"] == "none: syncs at every commit"
+
+
+def test_prereg_no_longer_says_the_kit_runs_strict():
+    assert "until the kit follows" not in PREREG and "is not built in this harness yet" not in PREREG and "PLACEHOLDER: the fsync count" not in PREREG
+    assert "`durability_applied_by`" in PREREG and "is the lifecycle lane" in PREREG

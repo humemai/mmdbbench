@@ -20,6 +20,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import lifecycle_data as data  # noqa: E402
+import lifecycle_engines as engines  # noqa: E402
 import lifecycle_oracle as oracle  # noqa: E402
 
 WORKER = os.path.join(HERE, "lifecycle_worker.py")
@@ -154,6 +155,8 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
         return {"kills": [], "completed": False, "error": info.get("error"), "info": info}
     by_op = {k.op_no: k for k in kills}
     est, out, nxt, completed = {}, [], 0, True
+    ack_t = {}                                       # operation number -> when the harness read its acknowledgement (perf_counter), for the age of a lost operation at a kill
+    window = engines.window_spec(engine) if durability == "bounded" else None
     try:
         while nxt < n_ops:
             op = ops[nxt]
@@ -164,6 +167,7 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
                 if rep is None or not rep.get("ok"):
                     raise RuntimeError(f"operation {nxt} failed: {rep}")
                 log_.ack(nxt)
+                ack_t[nxt] = time.perf_counter()
                 est.setdefault(op["k"], []).append(rep["s"])
                 nxt += 1
                 continue
@@ -172,6 +176,7 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             rep = w.recv(delay)
             if rep is not None and rep.get("ok"):
                 log_.ack(nxt)
+                ack_t[nxt] = time.perf_counter()
                 landed, issued = "after acknowledgement", nxt + 1
             elif rep is None:
                 landed, issued = "in flight", nxt + 1
@@ -193,7 +198,8 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             row["reopen_s"] = info.get("open_s")
             st = w.call({"cmd": "state"}, 600)
             native = w.call({"cmd": "integrity"}, 600)
-            inv = oracle.check_invariants(model, state_of(st), st["bad"], st["ledger"], acked, issued, durability, opened, native=native)
+            ages = {j: (t_kill - t) * 1000.0 for j, t in ack_t.items()}
+            inv = oracle.check_invariants(model, state_of(st), st["bad"], st["ledger"], acked, issued, durability, opened, native=native, window=window, ack_ages_ms=ages)
             if expect is not None:
                 row["settings_ok"] = all(str(info.get("settings", {}).get(k)) == str(v) for k, v in expect.items())
             row.update({"invariants": inv["invariants"], "diagnosis": inv["diagnosis"], "failures": oracle.failures(inv), "first_answer_count": first.get("count")})
@@ -223,11 +229,14 @@ def check_failed_open(opened):
     return {"INV1": {"status": "fail", "open_s": opened.get("s"), "note": "needs manual step: " + str(opened.get("error", ""))[:200]}}
 
 
-def summary(kill_rows):
-    """The sentence the page may print: what the kills showed, never `durable` (a process kill cannot show the fsync difference, design 3.11)."""
+def summary(kill_rows, klass=None):
+    """The sentence the page may print: what the kills showed, never `durable` (a process kill cannot show the fsync difference, design 3.11). At `bounded` the count lost is
+    printed even when it fits the window, so that a window that was used is never written as 'no loss'."""
     n = len(kill_rows)
     lost = sum((k["invariants"].get("INV2", {}).get("lost_writes") or 0) for k in kill_rows if "INV2" in k["invariants"])
     fails = sorted({f for k in kill_rows for f in k.get("failures", [])} | {"INV1" for k in kill_rows if k["invariants"].get("INV1", {}).get("status") == "fail"})
     if fails:
         return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}"
+    if klass == "bounded" and lost:
+        return f"{lost} acknowledged writes lost in {n} kills, each loss the last operations before its kill and within the disclosed window where the harness can check it"
     return f"no loss in {n} kills"

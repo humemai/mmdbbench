@@ -15,10 +15,11 @@ KV_WORK=${KV_WORK:?KV_WORK is the study folder}
 KV_RUN=${KV_RUN:?KV_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 A=${CPUS%%-*}; Z=${CPUS##*-}; MID=$(( (A + Z) / 2 ))
-BACKENDS=${KV_BACKENDS:-sqlite,duckdb,duckdb_threads,redis,postgresql,arcadedb_embedded,mongodb,surrealdb,arangodb,cratedb}
-REAL=${KV_REAL:-sqlite,duckdb,duckdb_threads,redis}
+BACKENDS=${KV_BACKENDS:-sqlite,duckdb,duckdb_threads,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server,postgresql,mongodb,surrealdb,arangodb,cratedb}
+REAL=${KV_REAL:-sqlite,duckdb,duckdb_threads,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
 CLIENTS=${KV_CLIENTS:-1,8,32}
-cli() { uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 python -I "$CLI" "$@"; }
+# ArcadeDB: `arcadedb` (native) and `arcadedb-jvm` share the import name, so one environment holds one of them: KV_ARCADE_PACKAGE names it, and the other row set runs in a pass of its own
+cli() { uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 --with humemdb==0.2.0 --with requests --with "${KV_ARCADE_PACKAGE:-arcadedb==26.11.1.post4}" python -I "$CLI" "$@"; }
 COMMON=(--data-root "$KV_DATA" --work "$KV_WORK" --mem-gb "${KV_MEM_GB:-24}" --cpus "$CPUS" --clients "$CLIENTS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --run-name "$KV_RUN")
 mkdir -p "$KV_WORK"

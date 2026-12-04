@@ -550,12 +550,13 @@ def test_stub_and_class_unreachable_rows(study, lanes):
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
 
 
-def test_only_strict_is_registered(study, lanes):
-    with pytest.raises(ValueError, match="only class is 'strict'"):
+def test_only_bounded_and_strict_are_registered(study, lanes):
+    with pytest.raises(ValueError, match="bounded, strict"):
         le.class_flag("sqlite", "relaxed")
-    with pytest.raises(ValueError, match="pass 'strict'"):
+    with pytest.raises(ValueError, match="bounded, strict"):
         le.SQLiteLife.expected_settings("relaxed")
-    assert lc.cell_list(["sqlite"], "smoke") == [{"backend": "sqlite", "lane": lc.LANE, "scale": "smoke", "workload": w, "durability_class": "strict"} for w in lc.WORKLOADS]
+    assert lc.cell_list(["sqlite"], "smoke") == [{"backend": "sqlite", "lane": lc.LANE, "scale": "smoke", "workload": w, "durability_class": k}
+                                                 for w, k in (("growth", "bounded"), ("kill", "bounded"), ("kill", "strict"))]
     assert not hasattr(le, "LyingStrictDouble") and "double-buffered-lying" not in le.DOUBLES
 
 
@@ -628,10 +629,10 @@ def test_no_pass_logic_is_copied():
 
 
 def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
-    cells = lc.cell_list(["sqlite", "duckdb", "neo4j", "chroma"], "smoke")      # four engines at one class: the same eight cells as before the second class went
+    cells = lc.cell_list(["sqlite", "duckdb", "neo4j", "chroma"], "smoke")      # four engines: sqlite has the kill workload at both classes, the three engines flagged `stricter` have the bounded cells only
     stats = [{"id": core.cell_id(c), "rss": float(i % 7), "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
     sched = core.build_schedule(stats)
-    assert core.schedule_check(sched) == [] and len(cells) == 8
+    assert core.schedule_check(sched) == [] and len(cells) == 9
     rows, t = [], 0.0
     for c in cells:
         for mode, n in (("solo", 5), ("anchor", 6), ("parallel", 5)):
@@ -640,7 +641,7 @@ def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
                 rows.append(dict(c, mode=mode, role="data", valid=True, outcome="answered", metrics={"median_ms": 0.1 + 0.0001 * i, "ops_per_s": 1000.0 - i}, t0=t, t1=t + .5, wall_s=1.0,
                                  engine_version="v", exec_t0=t, exec_t1=t + .5))
     v = analyze.verdicts(rows, sched["classes"])
-    assert len(v["cells"]) == 8 and "/lifecycle/" in analyze.table(v)
+    assert len(v["cells"]) == 9 and "/lifecycle/" in analyze.table(v)           # the strict check cell of the kill workload is one more cell
 
 
 def test_table_lanes_are_unchanged_without_setup():
@@ -659,7 +660,7 @@ def test_shared_pieces_are_imported_not_copied():
 # ---------------------------------------------------------------- the registration and the code agree
 
 def test_prereg_states_the_constants_and_the_kill_limit():
-    for needle in ("`kind: standin`", "PLACEHOLDER", "10 : 2 : 1", "batches of 100", "one class", "`strict`", "`stricter`", "`class unreachable`", "`does not apply`",
+    for needle in ("`kind: standin`", "PLACEHOLDER", "10 : 2 : 1", "batches of 100", "default class", "`strict`", "`stricter`", "`class unreachable`", "`does not apply`",
                    "INV1", "INV2", "INV3", "INV4", "INV5", "INV6", "INV7", "INV8", "SIGKILL", "acknowledgement log", "no loss in N kills", "a process kill cannot show the fsync difference",
                    "never `durable`", "`double-`", "10 seeded points", "five windows", "`W=3`", "bootstrap"):
         assert needle in PREREG, needle
@@ -671,7 +672,7 @@ def test_prereg_states_the_constants_and_the_kill_limit():
 
 
 def test_prereg_has_no_results_and_neutral_wording():
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster|rows/s)\b", PREREG.replace("100 ms", "").replace("5 s", ""))
+    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster|rows/s)\b", PREREG.replace("100 ms", "").replace("5 s", "").replace("600 ms", ""))     # the disclosed windows of design 6.6 are settings, not results
     assert "—" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "PostgreSQL", "MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "ArcadeDB", "Neo4j", "Redis", "LanceDB", "Qdrant"):
         assert name in PREREG, name
@@ -687,3 +688,112 @@ def test_every_new_file_has_no_em_dash():
 def test_run_script_parses():
     import subprocess
     assert subprocess.run(["bash", "-n", os.path.join(LL, "run_ab.sh")]).returncode == 0
+
+
+# ---------------------------------------------------------------- the durability class (#354): bounded by default, INV2 per class, the kill workload at both
+
+def _design_bounded():
+    blk = DESIGN.split("<!-- BEGIN GENERATED: bounded tables -->")[1].split("<!-- END GENERATED: bounded tables -->")[0]
+    tabs = [t for t in blk.strip().split("\n\n") if t.startswith("|")]
+    rows = lambda t: {r[0]: r for r in ([c.strip() for c in ln.strip().strip("|").split(" | ")] for ln in t.splitlines()[2:])}
+    return rows(tabs[0]), rows(tabs[1])
+
+
+def test_bounded_table_equals_the_generated_tables_of_design_66():
+    t1, t2 = _design_bounded()
+    strip = lambda x: x.replace("`", "")
+    assert [k for k, _ in le.BOUNDED] == [k for _, k, *_ in le.DURABILITY]            # the same engines, in the same order as the strict table
+    for key, (name, setting, window, fits, flag) in le.BOUNDED:
+        assert (strip(t1[name][1]), strip(t2[name][1]), t2[name][2], t2[name][4]) == (setting, window, fits, flag), name
+    # the window the harness can check is the one the page states
+    for key, (kind, value) in le.WINDOWS.items():
+        window = le.BOUNDED_BY_KEY[key]["window"]
+        if kind == "time":
+            assert window.startswith(f"{value} ms") or (value % 1000 == 0 and window.startswith(f"{value // 1000} s")), (key, window)
+        elif kind == "count":
+            assert window.startswith(f"{value:,} transactions"), (key, window)
+        elif kind == "unbounded":
+            assert "no time bound" in window, key
+        elif kind == "size":
+            assert "pages" in window, key
+        else:
+            assert window.startswith("not verified"), key
+    assert all(le.window_spec(k) == ("none", None) for k, (_, _, _, _, flag) in le.BOUNDED if flag == "stricter than the class")
+    assert le.classes_of("sqlite") == ("bounded", "strict") and le.classes_of("duckdb") == ("bounded",) and le.classes_of("lancedb") == ("bounded",)
+
+
+def test_inv2_per_class():
+    j = oracle.judge_inv2
+    assert j("strict", 0, 0, 5)["status"] == "pass" and j("strict", 3, 2, 5)["status"] == "fail"
+    assert j("bounded", 0, 0, 5, ("time", 600))["status"] == "pass"
+    inside = j("bounded", 4, 2, 5, ("time", 600), [10.0, 450.0])
+    assert inside["status"] == "pass" and inside["window_fits"] is True and inside["lost_writes"] == 4 and inside["lost_age_ms_max"] == 450.0       # printed, and within the window
+    outside = j("bounded", 4, 2, 5, ("time", 600), [10.0, 5000.0])
+    assert outside["status"] == "fail" and outside["window_fits"] is False                                                                   # lost from before the window
+    assert j("bounded", 4, 2, 5, ("time", 600), [600 + oracle.WINDOW_SLACK_MS])["status"] == "pass" and j("bounded", 4, 2, 5, ("time", 600), [600 + oracle.WINDOW_SLACK_MS + 1])["status"] == "fail"
+    assert j("bounded", 9, 3, 5, ("count", 100000))["window_fits"] is True and j("bounded", 9, 300, 5, ("count", 100))["status"] == "fail"
+    for kind in ("size", "unbounded", "unverified"):
+        r = j("bounded", 7, 2, 5, (kind, None))
+        assert r["status"] == "pass" and r["window_fits"] is None and r["lost_writes"] == 7               # cannot be checked: the count is printed, the row says so
+    assert j("bounded", 2, None, None, ("time", 600))["status"] == "fail"                                 # not a prefix: something from before the window is gone
+    assert j("bounded", 1, 1, 5, ("none", None))["status"] == "fail"                                      # an engine that syncs at every commit has no window
+    with pytest.raises(ValueError, match="no rule"):
+        j("relaxed", 0, 0, 0)
+
+
+def test_a_lost_suffix_at_bounded_is_judged_against_the_window_and_printed(mdl):
+    k, lost = 40, 6
+    state = dict(mdl.after(k - lost))
+    run = lambda window, ages: oracle.check_invariants(mdl, state, [], (mdl.ledger_a(k - lost), data.LEDGER_TOTAL - mdl.ledger_a(k - lost)), k, k, "bounded", {"ok": True, "s": 0.01},
+                                                       window=window, ack_ages_ms={j: ages for j in range(k - lost, k)})
+    r = run(("time", 600), 200.0)
+    assert oracle.failures(r) == [] and r["invariants"]["INV2"]["lost_writes"] == mdl.writes_after[k] - mdl.writes_after[k - lost] > 0 and r["invariants"]["INV2"]["window_fits"] is True
+    r = run(("time", 600), 4000.0)
+    assert oracle.failures(r) == ["INV2"] and r["invariants"]["INV3"]["status"] == "pass"
+    r = oracle.check_invariants(mdl, state, [], (mdl.ledger_a(k - lost), data.LEDGER_TOTAL - mdl.ledger_a(k - lost)), k, k, "strict", {"ok": True, "s": 0.01})
+    assert oracle.failures(r) == ["INV2"]                                                                  # the same state at strict is a failure
+
+
+def test_a_real_sqlite_kill_runs_at_bounded_and_prints_its_window(tmp_path):
+    s = data.generate(SMALL)
+    pts = [kill.KillPoint("batch insert", 2, 0.5), kill.KillPoint("update", 12, 0.5)]
+    life = kill.run_life(s, "sqlite", "bounded", str(tmp_path / "l"), pts, dim=8, delay_floor_s=0.05, expect=le.SQLiteLife.expected_settings("bounded"))
+    ks = life["kills"]
+    assert life["completed"] and ks and all(k["failures"] == [] and k["settings_ok"] and k["invariants"]["INV2"]["class"] == "bounded" for k in ks)
+    assert all(k["invariants"]["INV2"]["window"] == ["size", None] and k["invariants"]["INV2"]["window_fits"] is None for k in ks)       # the SQLite window is a size: printed, not checkable
+    assert kill.summary(ks, "bounded") == "no loss in %d kills" % len(ks) and "lost" in kill.summary([dict(ks[0], invariants={"INV2": {"lost_writes": 3}, "INV1": {"status": "pass"}})], "bounded")
+
+
+def test_the_buffered_double_is_a_failure_at_bounded_too(tmp_path):
+    s = data.generate(SMALL)
+    life = kill.run_life(s, "double-buffered", "bounded", str(tmp_path / "life"), [kill.KillPoint("update", 10, 0.5), kill.KillPoint("update", 11, 0.5)], dim=8, delay_floor_s=0.05)
+    assert any(k["failures"] == ["INV2"] and k["invariants"]["INV2"]["window_fits"] is False for k in life["kills"])       # it has no disclosed window: 6.6 knows no such engine
+
+
+def test_bounded_cells_set_and_read_back_the_class_and_carry_the_window(study, lanes):
+    b, k = run_cell(study, "sqlite", "growth", "bounded"), run_cell(study, "sqlite", "kill", "strict")
+    assert b["durability_class"] == "bounded" and b["settings"]["synchronous"] == "NORMAL" and b["settings_ok"] and b["durability_readback"]["synchronous"] == "NORMAL"
+    assert b["durability_setting"] == "WAL, synchronous=NORMAL" and b["loss_window"].startswith("until the next WAL checkpoint") and b["window_within_1s"] == "no"
+    assert k["durability_class"] == "strict" and k["settings"]["synchronous"] == "FULL" and k["settings_ok"] and k["durability_setting"] == "WAL, `synchronous=FULL`"
+    assert k["window_within_1s"] == "not applicable" and k["outcome"] == "answered"
+    assert run_cell(study, "lancedb", "kill", "bounded")["outcome"] == "class unreachable"
+    assert [c["durability_class"] for c in lc.cell_list(["duckdb"], "s") if c["workload"] == "kill"] == ["bounded"]
+
+
+def test_duckdb_has_only_the_bounded_cell_and_is_flagged_stricter(study, lanes):
+    pytest.importorskip("duckdb")
+    d = run_cell(study, "duckdb", "kill", "bounded")
+    assert d["class_flag"] == "stricter" and d["window_within_1s"] == "not applicable" and d["failures"] == []
+
+
+def test_kill_classes_command_and_the_script(capsys):
+    assert lifecycle_cli.cmd_kill_classes(argparse.Namespace(backend="sqlite")) == 0 and capsys.readouterr().out.split() == ["bounded", "strict"]
+    assert lifecycle_cli.cmd_kill_classes(argparse.Namespace(backend="duckdb")) == 0 and capsys.readouterr().out.split() == ["bounded"]
+    sh = open(os.path.join(HERE, "lifecycle_lane", "run_ab.sh")).read()
+    assert "growth bounded" in sh and "kill-classes" in sh and "growth strict" not in sh and "kill strict" not in sh
+
+
+def test_prereg_no_longer_says_the_kit_runs_strict():
+    assert "until the kit follows" not in PREREG and "in the strict class, as the design says" not in PREREG
+    for needle in ("`lifecycle_engines.BOUNDED`", "`synchronous=NORMAL`", "`window_fits`", "`kill` workload runs at both classes"):
+        assert needle in PREREG, needle

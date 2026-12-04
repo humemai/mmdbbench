@@ -26,17 +26,66 @@ import lifecycle_data as data  # noqa: E402
 
 # ---------------------------------------------------------------- design 6.6: the durability settings of the engines of the lifecycle lane
 
-# engine, key, engine default (information, never timed), strict (the one registered class), note (verbatim from the table of 6.6; a test compares them with the
+# engine, key, engine default (information, never timed), strict (the check cell's setting), note (verbatim from the table of 6.6; a test compares them with the
 # page), then the flags the harness derives: by_construction: syncs at every commit with no setting to turn that off (flagged `stricter`); unreachable: cannot reach
 # strict (flagged `class unreachable`); unread: not read yet
-CLASS = "strict"          # the one registered durability class (design 3.0)
+CLASSES = ("bounded", "strict")      # the registered durability classes (design 3.0, #354): `bounded` for every timed write cell, `strict` for the check cell
+DEFAULT_CLASS = "bounded"
+CHECK_CLASS = "strict"
+CHECK_WORKLOAD = "kill"              # the check cell of this lane is the `kill` workload at `strict`, beside its `bounded` twin (design 3.0, 3.11)
 
 
-def require_strict(durability):
-    """The only registered class is `strict`: any other value is an error that names the fix."""
-    if durability != CLASS:
-        raise ValueError(f"durability class {durability!r} is not registered: the only class is {CLASS!r} (design 3.0, one durability class for every write); pass {CLASS!r}")
+def require_class(durability):
+    """The registered classes are `bounded` and `strict`: any other value is an error that names the fix."""
+    if durability not in CLASSES:
+        raise ValueError(f"durability class {durability!r} is not registered: the classes are {', '.join(CLASSES)} (design 3.0); pass one of them")
     return durability
+
+
+SYNCHRONOUS = {"bounded": "NORMAL", "strict": "FULL"}     # SQLite in WAL mode, the setting of each class (design 6.6)
+
+# The `bounded` setting, loss window, whether it fits 1 s and the flag of each engine, copied from the first two generated tables of docs/next-design.md 6.6 (a test compares them
+# with the page). (key, (6.6 name, `bounded` setting, loss window, within 1 s, flag)). The strict settings are `DURABILITY` below.
+BOUNDED = [
+    ('arcadedb', ('ArcadeDB (embedded and served)', 'arcadedb.txWalFlush=0, set explicitly at process start (ARCADEDB_JVM_ARGS for arcadedb-jvm, ARCADEDB_NATIVE_ISOLATE_ARGS for arcadedb, JAVA_OPTS for the server); the engine sets 1 in production server mode when it is not set', 'OS writeback, no time bound (the settings page lists no flush interval)', 'no', 'none')),
+    ('sqlite', ('SQLite (also under sqlite-vec)', 'WAL, synchronous=NORMAL', 'until the next WAL checkpoint: 1,000 pages by default (wal_autocheckpoint), about 4 MB of WAL; no time bound at a low write rate', 'no', 'none')),
+    ('duckdb', ('DuckDB', 'none: no relaxed setting', 'none: syncs at every commit', 'not applicable', 'stricter than the class')),
+    ('ladybugdb', ('LadybugDB', 'none: no relaxed setting found', 'none: syncs at every commit', 'not applicable', 'stricter than the class')),
+    ('neo4j', ('Neo4j', 'none: no relaxed setting found', 'none: syncs at every commit', 'not applicable', 'stricter than the class')),
+    ('postgresql', ('PostgreSQL (all variants)', 'synchronous_commit=off, fsync=on', '600 ms (3 x wal_writer_delay of 200 ms, read back)', 'yes', 'none')),
+    ('timescaledb', ('TimescaleDB', 'synchronous_commit=off, as PostgreSQL', '600 ms (3 x wal_writer_delay of 200 ms, read back)', 'yes', 'none')),
+    ('mongodb', ('MongoDB', 'write concern {w: 1, j: false}, storage.journal.commitIntervalMs 100', '100 ms (journal synced every commitIntervalMs, also at 128 kB of buffered records and at a new journal file)', 'yes', 'none')),
+    ('surrealdb_embedded', ('SurrealDB embedded', 'SURREAL_SYNC_DATA unset (SurrealKV, SDK 2.0.0, core 2.3.10)', 'not verified (no interval is documented for this version)', 'not verified', 'none')),
+    ('surrealdb_served', ('SurrealDB served', 'RocksDB path option sync=1s (a duration; never is the counted variant)', '1 s (documented: periodic background flush at the given interval); the duration form is not counted in the audit', 'yes', 'none')),
+    ('arangodb', ('ArangoDB', 'waitForSync=false (collection), rocksdb.sync-interval at its default', '100 ms (rocksdb.sync-interval, read back)', 'yes', 'none')),
+    ('memgraph', ('Memgraph', 'WAL on, --storage-wal-file-flush-every-n-tx=100000 set explicitly', '100,000 transactions (--storage-wal-file-flush-every-n-tx, read back), no time bound', 'no', 'none')),
+    ('cratedb', ('CrateDB', "translog.durability='ASYNC', translog.sync_interval='1s'", '1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s', 'yes', 'none')),
+    ('elasticsearch', ('Elasticsearch', 'index.translog.durability=async, index.translog.sync_interval=1s', '1 s (configured; the default is 5 s, the minimum 100 ms); the audit counted the 5 s interval, not 1 s', 'yes', 'none')),
+    ('questdb', ('QuestDB', 'cairo.commit.mode=nosync (the vendor default; async is not counted)', 'OS writeback, no time bound (documented: the operating system writes the data to the disk later)', 'no', 'none')),
+    ('redis', ('Redis', 'appendonly yes, appendfsync everysec', "1 s (documented: 'you may lose 1 second of data')", 'yes', 'none')),
+    ('chroma', ('Chroma', 'none: no relaxed setting exposed', 'none: syncs at every commit', 'not applicable', 'stricter than the class')),
+    ('lancedb', ('LanceDB', 'none: class unreachable, to be confirmed with its maintainers', 'not verified (no sync at commit was counted; no documented background flush)', 'not verified', 'class unreachable')),
+    ('qdrant', ('Qdrant', 'none: no relaxed setting found', 'none: about one sync per upsert', 'not applicable', 'stricter than the class')),
+]
+BOUNDED_BY_KEY = {k: dict(zip(("engine", "setting", "window", "fits_1s", "flag"), r)) for k, r in BOUNDED}
+
+# What the harness can check of a loss window at a kill (design 3.11, INV2 at `bounded`): a time (the lost operations must have been acknowledged within it before the kill),
+# a count of transactions, or nothing it can check (a size, no time bound, not verified): then the count is printed and the loss must still be the last operations.
+# Every entry is read from the window text of 6.6 by a test.
+WINDOWS = {"postgresql": ("time", 600), "timescaledb": ("time", 600), "mongodb": ("time", 100), "surrealdb_served": ("time", 1000), "arangodb": ("time", 100),
+           "cratedb": ("time", 1000), "elasticsearch": ("time", 1000), "redis": ("time", 1000), "memgraph": ("count", 100000),
+           "sqlite": ("size", None), "arcadedb": ("unbounded", None), "questdb": ("unbounded", None), "surrealdb_embedded": ("unverified", None), "lancedb": ("unverified", None)}
+
+
+def window_spec(key):
+    """(kind, value) of the engine's disclosed window; ("none", None) for an engine that syncs at every commit (it cannot lose an acknowledged commit at a kill)."""
+    return WINDOWS.get(key, ("none", None))
+
+
+def classes_of(key):
+    """The classes the `kill` workload runs at: both, or only `bounded` for an engine flagged `stricter` or `class unreachable` (it has the one cell)."""
+    f = BOUNDED_BY_KEY.get(key, {}).get("flag", "none")
+    return (DEFAULT_CLASS,) if f != "none" else CLASSES
 
 
 
@@ -66,7 +115,7 @@ BY_KEY = {r[1]: dict(zip(("engine", "key", "default", "strict", "note", "flags")
 
 def class_flag(key, klass):
     """`stricter` (a by-construction engine: no change needed), `class unreachable` (cannot reach strict), `settings not read`, or None (design 3.0)."""
-    require_strict(klass)
+    require_class(klass)
     row = BY_KEY.get(key)
     if row is None:
         return None
@@ -105,7 +154,7 @@ class LifeEngine:
     FORMS = {}
 
     def __init__(self, path, durability, seed, dim):
-        self.path, self.durability, self.seed, self.dim = path, require_strict(durability), seed, dim
+        self.path, self.durability, self.seed, self.dim = path, require_class(durability), seed, dim
         self.cx = None
         self.vdim = dim if self.has_vector else 0
 
@@ -134,15 +183,14 @@ class SQLiteLife(LifeEngine):
     COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
 
     @classmethod
-    def expected_settings(cls, durability="strict"):
-        require_strict(durability)
-        return {"journal_mode": "wal", "synchronous": "FULL"}
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return {"journal_mode": "wal", "synchronous": SYNCHRONOUS[require_class(durability)]}
 
     def _connect(self):
         import sqlite3
         cx = sqlite3.connect(os.path.join(self.path, self.FILE), isolation_level=None, timeout=60)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute("PRAGMA synchronous=FULL")        # strict, set explicitly and read back
+        cx.execute(f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}")        # the class's setting, set explicitly and read back
         return cx
 
     def open(self, create=False):
@@ -241,8 +289,8 @@ class DuckDBLife(SQLiteLife):
         return None if importlib.util.find_spec("duckdb") else "the duckdb package is not installed in this environment"
 
     @classmethod
-    def expected_settings(cls, durability="strict"):
-        require_strict(durability)
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        require_class(durability)
         return {"fsync": "at commit, not configurable"}
 
     def open(self, create=False):
@@ -313,7 +361,7 @@ class DuckDBLife(SQLiteLife):
 # ---------------------------------------------------------------- test doubles (never roster engines)
 
 class BufferedDouble(SQLiteLife):
-    """TEST DOUBLE of an engine that acknowledges a write that is still in a buffer although the class is `strict` (the only class): it keeps up to
+    """TEST DOUBLE of an engine that acknowledges a write that is still in a buffer although the class is `strict`: it keeps up to
     `LIFELANE_DOUBLE_FLUSH` operations in process memory and applies them together, so a SIGKILL loses the unflushed suffix, as a WAL buffer that is not yet
     written would. The oracle must fail INV2 on it. It is a fault of the engine, not a registered class: the test sets the environment variable."""
     name = "double-buffered"

@@ -1,7 +1,7 @@
 """The cells of the lifecycle lane and the executor of one run (design 3.11): the growth life, the kill life, their measurements and the series output.
 
 A cell is (backend, lane, scale, workload, durability class) as in the table lanes. The lane is `lifecycle`; the workload is `growth` (ten steps, with the
-maintenance and the clean restarts) or `kill` (the first three steps killed at seeded points); both run in the one class, `strict`. The row of a cell carries its
+maintenance and the clean restarts) or `kill` (the first three steps killed at seeded points); growth runs at `bounded`, kill at `bounded` and at `strict` (the check cell). The row of a cell carries its
 steps (`steps`), and every row says `kind: standin` while the source is the seeded stand-in.
 """
 import os
@@ -41,7 +41,26 @@ class Cfg:
 
 
 def cell_list(backends, scale):
-    return [{"backend": b, "lane": LANE, "scale": scale, "workload": w, "durability_class": engines.CLASS} for b in backends for w in WORKLOADS]
+    """The growth and the kill workloads at `bounded`, and the `kill` workload once more at `strict` (the check cell, design 3.0 and 3.11) for every engine that has a strict
+    setting of its own: an engine flagged `stricter` or `class unreachable` has the `bounded` cells only."""
+    out = []
+    for b in backends:
+        for w in WORKLOADS:
+            for klass in (engines.classes_of(b) if w == engines.CHECK_WORKLOAD else (engines.DEFAULT_CLASS,)):
+                out.append({"backend": b, "lane": LANE, "scale": scale, "workload": w, "durability_class": klass})
+    return out
+
+
+def durability_fields(engine_key, klass):
+    """What a row says about its class beyond the class itself (design 3.0, 6.6): the setting, the loss window and whether it fits 1 s, from the `bounded` table of 6.6 (the strict
+    setting from the strict table for the check cell). The read-back comes from the running worker, `LifeHandle.run_stats`."""
+    b = engines.BOUNDED_BY_KEY.get(engine_key)
+    if b is None:
+        return {}
+    if klass == engines.CHECK_CLASS and b["flag"] == "none":
+        return {"durability_setting": engines.BY_KEY[engine_key]["strict"], "loss_window": "none: an acknowledged commit is on stable storage before the acknowledgement",
+                "window_within_1s": "not applicable"}
+    return {"durability_setting": b["setting"], "loss_window": b["window"], "window_within_1s": b["fits_1s"]}
 
 
 def base_row(engine_key, klass):
@@ -49,7 +68,7 @@ def base_row(engine_key, klass):
     cls = engines.engine_class(engine_key)
     return {"kind": data.KIND, "dataset": data.SOURCE, "harness": HARNESS, "lane": LANE, "backend": engine_key, "durability_class": klass,
             "engine_kind": "test double" if cls.double else "engine", "class_flag": engines.class_flag(engine_key, klass),
-            "vector": "present" if cls.has_vector else f"does not apply ({cls.vector_note})"}
+            "vector": "present" if cls.has_vector else f"does not apply ({cls.vector_note})", **durability_fields(engine_key, klass)}
 
 
 # ---------------------------------------------------------------- page cache and memory
@@ -109,8 +128,9 @@ class LifeHandle(tl.Engine):
     """The harness side of an engine that runs in a worker process. `open` starts the worker and creates the schema; the settings come back from it."""
     klass = "in-process"
 
-    def __init__(self, name, cpus="0-5", mem_gb=6, durability="strict", seed=data.SEED, dim=16, nice=None):
-        super().__init__(cpus, mem_gb, durability)
+    def __init__(self, name, cpus="0-5", mem_gb=6, durability=engines.DEFAULT_CLASS, seed=data.SEED, dim=16, nice=None):
+        self.cpus, self.mem_gb, self.durability = cpus, mem_gb, engines.require_class(durability)     # this lane checks its own classes; it does not use what the table lanes register
+        self.cx, self.extra = None, {}
         self.name, self.seed, self.dim, self.nice = name, seed, dim, nice
         self.worker, self.info, self.store, self.root = None, {}, None, None
         self.cls = engines.engine_class(name)
@@ -144,7 +164,8 @@ class LifeHandle(tl.Engine):
         return self.cls.expected_settings(self.durability)
 
     def run_stats(self):
-        return {k: v for k, v in base_row(self.name, self.durability).items() if k not in ("backend", "durability_class", "harness", "lane")}
+        return {**{k: v for k, v in base_row(self.name, self.durability).items() if k not in ("backend", "durability_class", "harness", "lane")},
+                "durability_readback": self.settings()}
 
 
 # ---------------------------------------------------------------- probes
@@ -316,7 +337,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             life = kill.run_life(sched, key, klass, os.path.join(run_dir, "life"), pts, seed=seed, dim=sched.params.dim, log=log, model=model, expect=eng.expected_settings())
             ks = life["kills"]
             row.update({"kills": [dict(k, **base) for k in ks], "kills_planned": cfg.kills, "kills_done": len(ks), "short_windows": short, "completed": life["completed"],
-                        "final": life.get("final"), "summary": kill.summary(ks) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})
+                        "final": life.get("final"), "summary": kill.summary(ks, klass) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})
             fails = sorted({f for k in ks for f in k.get("failures", [])})
             row["failures"] = fails
             rec = [k["recovery_s"] * 1000 for k in ks if k.get("recovery_s")]

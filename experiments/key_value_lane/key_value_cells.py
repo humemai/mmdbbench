@@ -1,8 +1,9 @@
 """The cells of the key-value lane (design 3.9: YCSB 0.17.0 workloads A to F) as data, and the executor of one run.
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`table_core.cell_id`). The workload part carries the registered
-client count: `A.8clients` is workload A with 8 clients. Workload C only reads and has no durability class (`-`); the other five write and run in the one class,
-`strict`. Every run starts from a fresh copy of the loaded store and replays one recorded trace (`key_value_data`), so a cell does not depend on the cells run before.
+client count: `A.8clients` is workload A with 8 clients. Workload C only reads and has no durability class (`-`); the other five write and run in the class
+`bounded` (design 3.0), and workload A at its smallest client count runs once more at `strict`, solo and n=3: the check cell (`key_value_durability`). An engine flagged `stricter`
+(DuckDB) has the `bounded` cells only. Every run starts from a fresh copy of the loaded store and replays one recorded trace (`key_value_data`), so a cell does not depend on the cells run before.
 """
 import array
 import hashlib
@@ -24,6 +25,7 @@ for p_ in (HERE, TL):
 import bisect  # noqa: E402
 
 import key_value_data as data  # noqa: E402
+import key_value_durability as kd  # noqa: E402
 import table_cells as tcells  # noqa: E402
 
 HARNESS = "key_value_lane/1"
@@ -82,12 +84,21 @@ def split_workload(name):
 
 
 def cell_list(backends, scale=SCALE, clients=CLIENT_COUNTS):
+    """Every cell of the study: the six workloads at every client count, the write ones in `bounded`, then the check cell `A@strict` at the smallest client count for every engine
+    that has a strict setting of its own (an engine flagged `stricter` has the one cell)."""
     out = []
     for b in backends:
         for w in data.RUN_ORDER:
             for c in clients:
-                out.append({"backend": b, "lane": LANE, "scale": scale, "workload": workload_name(w, c), "durability_class": "strict" if w in WRITE_WORKLOADS else "-"})
+                out.append({"backend": b, "lane": LANE, "scale": scale, "workload": workload_name(w, c), "durability_class": kd.DEFAULT_CLASS if w in WRITE_WORKLOADS else "-"})
+        if kd.CHECK_CLASS in kd.classes_of(b):
+            out.append({"backend": b, "lane": LANE, "scale": scale, "workload": workload_name(kd.CHECK_WORKLOAD, kd.check_clients(clients)), "durability_class": kd.CHECK_CLASS})
     return out
+
+
+def is_check(cell):
+    """The strict check cell: solo, n=3, not part of the parallel pass."""
+    return cell.get("durability_class") == kd.CHECK_CLASS
 
 
 def is_write(cell):

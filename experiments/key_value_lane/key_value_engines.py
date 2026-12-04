@@ -17,14 +17,22 @@ A session has the five operations of YCSB's core workloads and nothing else:
 `FORMS` maps an operation to the methods tried in order, as in the document lanes; the first with a right answer wins, a later one is a `rewrite`. An engine whose
 session has no ordered range read raises NotImplementedError from `scan`, and workload E ends `cannot express` with what was tried.
 
-Engines that run here:   sqlite (the stock `sqlite3`), duckdb (when installed; `duckdb_threads` is its row set with thread clients), both as one keyed table `usertable(ycsb_key, field0 ... field9)`, the layout of
-                         YCSB's JDBC binding; redis (an adapter that is skipped when no server answers).
+Engines that run here:   sqlite (the stock `sqlite3`), duckdb (when installed; `duckdb_threads` is its row set with thread clients), humemdb (0.2.0, `humemdb.connect`), all as one keyed
+                         table `usertable(ycsb_key, field0 ... field9)`, the layout of YCSB's JDBC binding (HumemDB's is `WITHOUT ROWID`); redis (an adapter that is skipped
+                         when no server answers); ArcadeDB in three forms, each a document type `usertable` with a UNIQUE index on `ycsb_key` reached through SQL (its Redis
+                         `SET` and `GET` are memory only and cannot be the client path): `arcadedb` (the native build), `arcadedb_jvm` (arcadedb-jvm), both embedded, and
+                         `arcadedb_server` (a container, SQL over HTTP).
+
+The durability class (design 3.0, 6.6, #354) is `bounded` by default and `strict` in the check cell, per engine in `key_value_durability.SPECS`: every engine sets its class explicitly,
+reads it back from the running engine (a session reads back its own connection), and puts the class, the setting, the read-back, the loss window and the flag on the row.
 Engines of the roster that this harness does not run are stubs: their cells are rows with outcome `not run` and the reason, never a missing row.
 """
 import csv
 import importlib.util
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 
@@ -35,6 +43,7 @@ for p_ in (HERE, TL):
         sys.path.insert(0, p_)
 
 import key_value_data as data  # noqa: E402
+import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 BULK_BATCH = 5000
@@ -46,13 +55,21 @@ def read_spec(data_dir):
         return json.load(fh)
 
 
-def sqlite_session(path, ro):
-    """The session of one SQLite client (in the process that calls it)."""
+SYNCHRONOUS = {"bounded": "NORMAL", "strict": "FULL"}       # the SQLite setting of each class, WAL mode (design 6.6)
+SYNC_NAMES = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
+
+
+def sqlite_session(path, ro, durability=kd.DEFAULT_CLASS):
+    """The session of one SQLite client (in the process that calls it). `synchronous` is a setting of the connection, so the client that commits sets it and reads it back: a
+    client that did not get the class of its cell raises, and the run is an error row, never a number at another class."""
     import sqlite3
     cx = (sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120) if ro else
           sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120))
     if not ro:
-        cx.execute("PRAGMA synchronous=FULL")             # the strict setting, set explicitly
+        cx.execute(f"PRAGMA synchronous={SYNCHRONOUS[kd.require_class(durability)]}")
+        got = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchone()[0]]
+        if got != SYNCHRONOUS[durability]:
+            raise RuntimeError(f"a client asked for synchronous={SYNCHRONOUS[durability]} for class {durability} and read back {got}")
     return SQLSession(cx)
 
 
@@ -136,7 +153,10 @@ class KVMixin:
 
     def class_flag(self):
         """`stricter` when the engine syncs at every commit and has no setting to turn that off, (design 3.0): flagged and no change needed."""
-        return None
+        return kd.class_flag(self.name)
+
+    def expected_settings(self):
+        return kd.expectation(self.name, self.durability)
 
     def forms_of(self, kind):
         return self.FORMS.get(kind, [kind])
@@ -150,9 +170,16 @@ class KVMixin:
     def index_plan(self):
         return [f"{data.TABLE}({data.KEY_COLUMN}) primary key"]
 
+    def durability_fields(self):
+        """The class, the setting, the read-back, the loss window and the flag of this run, for the row (design 3.0, 6.6)."""
+        try:
+            back = self.settings()
+        except Exception as e:      # a read-back that cannot be taken is on the row, never silence
+            back = {"error": f"{type(e).__name__}: {e}"[:200]}
+        return kd.row_fields(self.name, self.durability, back)
+
     def run_stats(self):
-        flag = self.class_flag()
-        return {"class_flag": flag, "ingest_path": self.INGEST_PATH} if flag else {"ingest_path": self.INGEST_PATH}
+        return {**self.durability_fields(), "ingest_path": self.INGEST_PATH}
 
     def count(self):
         s = self.session()
@@ -182,8 +209,8 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "usertable.sqlite"
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="strict"):
-        super().__init__(cpus, mem_gb, durability)
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
         self.path = None
 
     def _connect(self, path, ro=False):
@@ -192,7 +219,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
               sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120))
         return cx
 
-    INGEST_PATH = "executemany in batches of 5,000 inside one transaction (SQLite has no bulk loader in its Python client), `synchronous=FULL` set explicitly"
+    INGEST_PATH = "executemany in batches of 5,000 inside one transaction (SQLite has no bulk loader in its Python client), `synchronous` of the class set explicitly"
 
     def load(self, data_dir, store):
         import sqlite3
@@ -204,7 +231,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
                 os.remove(path + suffix)
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute("PRAGMA synchronous=FULL")         # the strict setting, set explicitly: the one commit at the end of the load is a synced one
+        cx.execute(f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}")    # the class's setting, set explicitly and read back below
         t0, n, batch = time.time(), 0, []
         cx.execute(self.TABLE_DDL)
         sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
@@ -218,7 +245,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         if batch:
             cx.executemany(sql, batch)
         cx.execute("COMMIT")
-        read_back = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[cx.execute("PRAGMA synchronous").fetchone()[0]]
+        read_back = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchone()[0]]
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
         build = time.time() - t0
@@ -237,12 +264,28 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
             cx.close()
 
     def open(self, store, run_dir, writable):
-        super().open(store, run_dir, writable)
-        self.path = os.path.join(run_dir if writable else store, self.FILE)
+        import sqlite3
+        self.sqlite3 = sqlite3
+        src = os.path.join(store, self.FILE)
+        if writable:
+            os.makedirs(run_dir, exist_ok=True)
+            self.path = os.path.join(run_dir, self.FILE)
+            shutil.copyfile(src, self.path)
+        else:
+            self.path = src
         self.writable = writable
+        self.cx = sqlite_session(self.path, not writable, self.durability).cx      # the engine's own connection takes the class too, and reads it back below
+
+    def settings(self):
+        c = self.cx
+        return {"synchronous": SYNC_NAMES[c.execute("PRAGMA synchronous").fetchone()[0]], "journal_mode": c.execute("PRAGMA journal_mode").fetchone()[0].upper(),
+                "cache_size": c.execute("PRAGMA cache_size").fetchone()[0]}
+
+    def expected_settings(self):
+        return {"synchronous": SYNCHRONOUS[self.durability]} if self.writable else {}      # a read-only connection has no commit to sync
 
     def client_spec(self):
-        return sqlite_session, {"path": self.path, "ro": not self.writable}
+        return sqlite_session, {"path": self.path, "ro": not self.writable, "durability": self.durability}
 
     def session(self):
         fn, kw = self.client_spec()
@@ -260,18 +303,14 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
 
     INGEST_PATH = "COPY from a CSV file"
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="strict"):
-        super().__init__(cpus, mem_gb, durability)
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
 
     @classmethod
     def unavailable_reason(cls):
         if importlib.util.find_spec("duckdb") is None:
             return "the duckdb package is not installed in this environment"
         return None
-
-    def class_flag(self):
-        # fsync at commit and no setting to turn it off: strict by construction, flagged `stricter` and no change needed (design 3.0, 6.6)
-        return "stricter"
 
     def load(self, data_dir, store):
         import duckdb
@@ -383,8 +422,9 @@ class RedisSession:
 
 class KVRedis(tl.Engine):
     """Redis as the one key-value engine of the roster. The server is a separate process: `KV_REDIS_URL` (default `redis://127.0.0.1:6379/0`) names it, and
-    every `open` empties it and loads the records again (untimed, inside `open`), since a server cannot be cloned the way a store file is. The class is strict:
-    `appendonly yes` with `appendfsync always` (design 6.6), set explicitly with CONFIG SET and read back (the default, `appendonly no` with RDB snapshots, is not timed)."""
+    every `open` empties it and loads the records again (untimed, inside `open`), since a server cannot be cloned the way a store file is. The class is set explicitly with
+    CONFIG SET and read back: `bounded` is `appendonly yes` with `appendfsync everysec`, `strict` is `appendfsync always` (design 6.6; the default, `appendonly no` with RDB
+    snapshots, is not timed)."""
     name = "redis"
     klass = "served"
     FORMS, SCAN_CELLS, STUB = {}, set(), False
@@ -392,8 +432,8 @@ class KVRedis(tl.Engine):
 
     INGEST_PATH = "a pipeline of HSET and ZADD commands, 1,000 records per execute, into a flushed server"
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="strict"):
-        super().__init__(cpus, mem_gb, durability)
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
         self.client, self.spec = None, None
 
     @classmethod
@@ -413,7 +453,7 @@ class KVRedis(tl.Engine):
         return None
 
     def class_flag(self):
-        return None
+        return kd.class_flag(self.name)
 
     def forms_of(self, kind):
         return self.FORMS.get(kind, [kind])
@@ -434,7 +474,7 @@ class KVRedis(tl.Engine):
         self._fill(self._connect(), spec["recordcount"])
         dig = self.digest()
         return {"build_s": time.time() - t0, "rows": {data.TABLE: dig["rows"]}, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "appendonly": "set to yes with appendfsync always at `open`, read back in `settings`"}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+                "load_durability": {"requested": self.durability, "appendonly": "set to yes with the appendfsync of the class at `open`, read back in `settings`"}, "digest": dig["digest"], "digest_rows": dig["rows"]}
 
     def _fill(self, r, n):
         r.flushall()
@@ -451,8 +491,9 @@ class KVRedis(tl.Engine):
             self.spec = json.load(fh)
         self.client = self._connect()
         self._fill(self.client, self.spec["recordcount"])      # a server is not cloned: every run, reads included, starts from a freshly loaded server
-        self.client.config_set("appendonly", "yes")
-        self.client.config_set("appendfsync", "always")
+        want = kd.expectation(self.name, self.durability)
+        self.client.config_set("appendonly", want["appendonly"])
+        self.client.config_set("appendfsync", want["appendfsync"])
         self.cx = self.client
 
     def close(self):
@@ -465,7 +506,7 @@ class KVRedis(tl.Engine):
         return {"appendonly": self.client.config_get("appendonly")["appendonly"], "appendfsync": self.client.config_get("appendfsync")["appendfsync"]}
 
     def expected_settings(self):
-        return {"appendonly": "yes", "appendfsync": "always"}
+        return kd.expectation(self.name, self.durability)
 
     MULTI_PROCESS_WRITERS = True
 
@@ -491,11 +532,549 @@ class KVRedis(tl.Engine):
     def rows(self):
         yield from RedisSession(self._connect()).all_rows()
 
+    def durability_fields(self):
+        return KVMixin.durability_fields(self)
+
     def run_stats(self):
-        return {"ingest_path": self.INGEST_PATH}
+        return {**self.durability_fields(), "ingest_path": self.INGEST_PATH}
 
     def is_syntax_error(self, exc):
         return False
+
+
+# ---------------------------------------------------------------- HumemDB (an embedded SQL database on SQLite's file format)
+
+def humemdb_session(path, durability=kd.DEFAULT_CLASS):
+    """One client of HumemDB: `humemdb.connect(path, durability=...)`, whose `durability` is the class (`relaxed` for `bounded`, `strict` for `strict`). `synchronous` is read
+    back from the connection that commits, and a client that did not get its class raises."""
+    import humemdb
+    cx = humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[kd.require_class(durability)])
+    got = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchall()[0][0]]
+    if got != SYNCHRONOUS[durability]:
+        raise RuntimeError(f"a HumemDB client asked for the class {durability} and read back synchronous={got}")
+    return SQLSession(cx)
+
+
+class KVHumemDB(KVMixin, tl.Engine):
+    """HumemDB 0.2.0 through `humemdb.connect(path)`: the same keyed table as SQLite, declared `WITHOUT ROWID` as the library's own tables are, the same SQL, one connection per
+    client process. The store is always copied for a run (the library has no read-only open)."""
+    name = "humemdb"
+    klass = "in-process"
+    FILE = "usertable.humemdb"
+    TABLE_DDL = KVMixin.TABLE_DDL + " WITHOUT ROWID"
+    INGEST_PATH = "`executemany` in batches of 5,000, one transaction each (no bulk loader in the library), `durability` of the class set explicitly"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.path = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("humemdb") else "the humemdb package is not installed in this environment"
+
+    def index_plan(self):
+        return [f"{data.TABLE}({data.KEY_COLUMN}) primary key, WITHOUT ROWID"]
+
+    def load(self, data_dir, store):
+        import humemdb
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, self.FILE)
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(path + suffix):
+                os.remove(path + suffix)
+        t0, n, batch = time.time(), 0, []
+        cx = humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[self.durability])
+        cx.execute(self.TABLE_DDL)
+        sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
+
+        for _, k, v in data.iter_records(spec["recordcount"]):
+            batch.append((k, *v))
+            n += 1
+            if len(batch) >= BULK_BATCH:
+                cx.executemany(sql, batch)                 # one transaction per call (the library refuses a BEGIN statement)
+                batch = []
+        if batch:
+            cx.executemany(sql, batch)
+        read_back = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchall()[0][0]]
+        cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        cx.close()
+        build = time.time() - t0
+        self.path = path
+        s = humemdb_session(path, self.durability)
+        try:
+            dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
+        finally:
+            s.close()
+        return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
+                "load_durability": {"requested": self.durability, "synchronous": read_back}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    def open(self, store, run_dir, writable):
+        import humemdb
+        self.humemdb = humemdb
+        os.makedirs(run_dir, exist_ok=True)
+        self.path = os.path.join(run_dir, self.FILE)
+        shutil.copyfile(os.path.join(store, self.FILE), self.path)
+        self.writable = writable
+        self.cx = humemdb_session(self.path, self.durability).cx
+
+    def close(self):
+        if self.cx is not None:
+            self.cx.close()
+            self.cx = None
+
+    def version(self):
+        return f"humemdb {self.humemdb.__version__}"
+
+    def settings(self):
+        c = self.cx
+        return {"journal_mode": c.execute("PRAGMA journal_mode").fetchall()[0][0].upper(), "synchronous": SYNC_NAMES[c.execute("PRAGMA synchronous").fetchall()[0][0]]}
+
+    def client_spec(self):
+        return humemdb_session, {"path": self.path, "durability": self.durability}
+
+    def session(self):
+        return humemdb_session(self.path, self.durability)
+
+    def count(self):
+        s = self.session()
+        try:
+            return int(s.cx.execute(f"SELECT count(*) FROM {data.TABLE}").fetchall()[0][0])
+        finally:
+            s.close()
+
+
+# ---------------------------------------------------------------- ArcadeDB (document type `usertable`, UNIQUE index on `ycsb_key`, SQL)
+
+ARCADE_DB = "kvbench"
+
+
+def arcade_wal_flush(settings):
+    """`arcadedb.txWalFlush` from the `settings` list of `SELECT FROM schema:database`, as an int, or None when the engine does not list it."""
+    for e in settings or ():
+        if e.get("key") == "arcadedb.txWalFlush":
+            return int(e["value"])
+    return None
+
+
+class ArcadeSession:
+    """One client of an ArcadeDB database through SQL. `run(sql, params)` returns a list of row dicts; `write(sql, params)` runs one statement as one transaction, so that a
+    commit is what the class's setting acts on. A read goes by the unique index. Used by the embedded and the server engines, which only differ in `run` and `write`."""
+    COLS = ", ".join(data.FIELDS)
+    PAGE = 5000
+
+    def read(self, key):
+        rows = self.run(f"SELECT {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} = :k", {"k": key})
+        return {f: rows[0][f] for f in data.FIELDS} if rows else None
+
+    def update(self, key, fields):
+        names = tuple(fields)
+        self.write(f"UPDATE {data.TABLE} SET {', '.join(f'{f} = :{f}' for f in names)} WHERE {data.KEY_COLUMN} = :k", {**{f: fields[f] for f in names}, "k": key})
+
+    def insert(self, key, fields):
+        self.write(f"INSERT INTO {data.TABLE} SET {data.KEY_COLUMN} = :k, {', '.join(f'{f} = :{f}' for f in data.FIELDS)}", {**{f: fields[f] for f in data.FIELDS}, "k": key})
+
+    def scan(self, start, n):
+        rows = self.run(f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} >= :s ORDER BY {data.KEY_COLUMN} LIMIT {int(n)}", {"s": start})
+        return [(r[data.KEY_COLUMN], {f: r[f] for f in data.FIELDS}) for r in rows]
+
+    def rmw(self, key, field, text):
+        rec = self.read(key)
+        self.update(key, {field: text})
+        return rec
+
+    def all_rows(self):
+        last = ""
+        while True:
+            rows = self.run(f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > :k ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}", {"k": last})
+            for r in rows:
+                yield r[data.KEY_COLUMN], {f: r[f] for f in data.FIELDS}
+            if len(rows) < self.PAGE:
+                return
+            last = rows[-1][data.KEY_COLUMN]
+
+    def count(self):
+        return int(self.run(f"SELECT count(*) AS n FROM {data.TABLE}")[0]["n"])
+
+    def close(self):
+        pass
+
+
+def is_conflict(text):
+    """The engine's own advice on a write that met another transaction's change to the same record (optimistic concurrency): `ConcurrentModificationException ... Please retry`."""
+    return "ConcurrentModificationException" in text or "Please retry the operation" in text
+
+
+def retry_conflict(fn, attempts=100):
+    """Run `fn` again while the engine says that a concurrent change to the same record made it fail (the same rule as DuckDB's write-write conflict in `SQLSession`)."""
+    for attempt in range(attempts):
+        try:
+            return fn()
+        except Exception as e:
+            if not is_conflict(str(e)):
+                raise
+            time.sleep(0.0005 * (attempt + 1))
+    raise RuntimeError(f"a conflict with another client was not resolved by {attempts} retries")
+
+
+def sql_positional(sql, params):
+    """`:name` parameters to `?` in order of appearance, for the embedded engine's positional binding."""
+    import re
+    names = re.findall(r":([A-Za-z_][A-Za-z0-9_]*)", sql)
+    return re.sub(r":[A-Za-z_][A-Za-z0-9_]*", "?", sql), [params[n] for n in names]
+
+
+class ArcadeEmbeddedSession(ArcadeSession):
+    """The clients are threads of one process that shares one open database (the engine allows one process per database directory)."""
+
+    def __init__(self, db):
+        self.db = db
+
+    def read(self, key):
+        d = self.db.lookup_by_key(data.TABLE, [data.KEY_COLUMN], [key])        # the embedded engine's lookup by a unique index
+        return {f: d.get(f) for f in data.FIELDS} if d is not None else None
+
+    def read_sql(self, key):
+        return ArcadeSession.read(self, key)
+
+    def run(self, sql, params=None):
+        q, args = sql_positional(sql, params or {})
+        return self.db.query("sql", q, *args).to_list()
+
+    def write(self, sql, params):
+        q, args = sql_positional(sql, params)
+
+        def once():
+            with self.db.transaction():
+                self.db.command("sql", q, *args)
+        retry_conflict(once)
+
+
+def arcade_server_session(url, db, user, password):
+    return ArcadeServerSession(url, db, (user, password))
+
+
+class ArcadeServerSession(ArcadeSession):
+    """One client of the server: SQL over HTTP (`POST /api/v1/command/<db>`), named parameters, one command is one transaction."""
+
+    def __init__(self, url, db, auth):
+        import requests
+        self.http, self.url = requests.Session(), f"{url}/api/v1/command/{db}"
+        self.http.auth = auth
+
+    def run(self, sql, params=None, language="sql"):
+        def once():
+            r = self.http.post(self.url, json={"language": language, "command": sql, "params": params or {}})
+            if r.status_code >= 300:
+                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
+            return r.json().get("result", [])
+        return retry_conflict(once)
+
+    write = run
+
+    def close(self):
+        self.http.close()
+
+
+class KVArcadeEmbedded(KVMixin, tl.Engine):
+    """ArcadeDB in the process, through the `arcadedb` Python package (`arcadedb` is the native build, `arcadedb_jvm` the JVM build: a row set each). `txWalFlush` is a setting of
+    the process: it is passed at start (the isolate arguments of the native build, the JVM arguments of arcadedb-jvm) and read back from the open database. `ALTER DATABASE`
+    reads back at once but takes effect only after a close and reopen, so this class never uses it as the setting and a read-back is never taken as proof (a sync count
+    is, `key_value_cli.py sync-check`). One engine, one process per run: the clients are threads."""
+    name = "arcadedb"
+    klass = "in-process"
+    DIST = "arcadedb"
+    BUILD = "native"
+    FORMS = {"read": ["read", "read_sql"]}
+    CLIENT_MODE = "threads"
+    MULTI_PROCESS_WRITERS = False
+    TYPES = "STRING"
+    INGEST_PATH = "`insert_many(parallel=True)` batches of 5,000 (the engine's batch insert API), the UNIQUE index built after the load"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.db = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.metadata as md
+        try:
+            md.version(cls.DIST)
+        except md.PackageNotFoundError:
+            return f"the {cls.DIST} package is not installed in this environment (install it with `uv add {cls.DIST}`)"
+        return None
+
+    def _lib(self):
+        import _arcadedb_import
+        self.ai = _arcadedb_import
+        return _arcadedb_import.load()
+
+    def jvm_args(self):
+        return f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}"
+
+    def _kw(self):
+        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.jvm_args()}}
+
+    def index_plan(self):
+        return [f"{data.TABLE}({data.KEY_COLUMN}) UNIQUE (LSM tree)"]
+
+    def load(self, data_dir, store):
+        arcadedb = self._lib()
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, "db")
+        shutil.rmtree(path, ignore_errors=True)
+        db = arcadedb.create_database(path, **self._kw())
+        t0, n, batch = time.time(), 0, []
+        db.command("sql", f"CREATE DOCUMENT TYPE {data.TABLE}")
+        for c in (data.KEY_COLUMN, *data.FIELDS):
+            db.command("sql", f"CREATE PROPERTY {data.TABLE}.{c} {self.TYPES}")
+        for _, k, v in data.iter_records(spec["recordcount"]):
+            batch.append({data.KEY_COLUMN: k, **dict(zip(data.FIELDS, v))})
+            n += 1
+            if len(batch) >= BULK_BATCH:
+                db.insert_many(data.TABLE, batch, parallel=True)
+                batch = []
+        if batch:
+            db.insert_many(data.TABLE, batch, parallel=True)
+        db.command("sql", f"CREATE INDEX ON {data.TABLE} ({data.KEY_COLUMN}) UNIQUE")
+        stored = ArcadeEmbeddedSession(db).count()
+        if stored != n:
+            raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
+        back = arcade_wal_flush(db.query("sql", "SELECT FROM schema:database").first().to_dict()["settings"])
+        dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in ArcadeEmbeddedSession(db).all_rows())
+        db.close()
+        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
+                "load_durability": {"requested": self.durability, "txWalFlush": back}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    def open(self, store, run_dir, writable):
+        arcadedb = self._lib()
+        os.makedirs(run_dir, exist_ok=True)
+        dst = os.path.join(run_dir, "db")
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(os.path.join(store, "db"), dst)       # one JVM per database directory: every run has its own copy
+        self.db = arcadedb.open_database(dst, **self._kw())
+        self.cx = self.db
+        self.writable = writable
+        self.applied_by = "process start (JVM argument)"
+        want = kd.ARCADE_TX_WAL_FLUSH[self.durability]
+        if self.settings()["txWalFlush"] != want:
+            # `txWalFlush` is a database-scope setting and a database keeps the value it was loaded under, so a run at another class asks the database for it. `ALTER DATABASE` reads
+            # back at once but takes effect only after a close and reopen: reopen, then read back again (a read-back is still not proof, `sync-check` is).
+            self.db.command("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
+            self.db.close()
+            self.db = self.cx = arcadedb.open_database(dst, **self._kw())
+            self.applied_by = "ALTER DATABASE, then close and reopen"
+
+    def close(self):
+        if self.db is not None:
+            self.db.close()
+            self.db = self.cx = None
+
+    def version(self):
+        return f"{self.DIST} {self.ai.dist_version()} ({self.BUILD})"
+
+    def settings(self):
+        row = self.db.query("sql", "SELECT FROM schema:database").first().to_dict()
+        return {"txWalFlush": arcade_wal_flush(row["settings"]), "heap": f"{max(1, int(self.mem_gb * 0.75))}g"}
+
+    def expected_settings(self):
+        return kd.expectation(self.name, self.durability)
+
+    def durability_fields(self):
+        return {**KVMixin.durability_fields(self), "durability_applied_by": getattr(self, "applied_by", None)}
+
+    def session(self):
+        return ArcadeEmbeddedSession(self.db)
+
+    def client_spec(self):
+        raise NotImplementedError("the embedded engine's clients are threads of the process that holds the database")
+
+    def count(self):
+        return self.session().count()
+
+    def is_syntax_error(self, exc):
+        m = str(exc).lower()
+        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
+
+
+class KVArcadeJVM(KVArcadeEmbedded):
+    name = "arcadedb_jvm"
+    DIST = "arcadedb-jvm"
+    BUILD = "jvm"
+
+
+class KVArcadeServer(KVMixin, tl.Engine):
+    """The ArcadeDB server in a container (`KV_ARCADEDB_IMAGE`, pinned by digest), SQL over HTTP. `txWalFlush` goes into `JAVA_OPTS` at the start of the container, one container
+    per run on a clone of the loaded volume, so the setting is a start-up setting and is read back through `SELECT FROM schema:database`. The Redis plugin is not the client path:
+    its `SET` and `GET` are memory only."""
+    name = "arcadedb_server"
+    klass = "served"
+    IMAGE = os.environ.get("KV_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035")
+    USER, PASSWORD = "root", os.environ.get("KV_ARCADEDB_PASSWORD", "kvbench-local-only")
+    MULTI_PROCESS_WRITERS = True
+    LOAD_BATCH = 1000
+    INGEST_PATH = "HTTP `sqlscript` batches of 1,000 `INSERT ... CONTENT` statements, one transaction each (the server has no faster loader here), the UNIQUE index built after the load"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.cname = self.run_vol = self.url_ = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        if importlib.util.find_spec("requests") is None:
+            return "the requests package is not installed in this environment"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True) if shutil.which("docker") else None
+        if r is None:
+            return "docker is not available"
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return [f"{data.TABLE}({data.KEY_COLUMN}) UNIQUE (LSM tree)"]
+
+    def java_opts(self):
+        return (f"-Xms512m -Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={self.PASSWORD} "
+                f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}")
+
+    def _start(self, volume):
+        import uuid
+        cname = f"kv-adb-{uuid.uuid4().hex[:10]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "-e", f"JAVA_OPTS={self.java_opts()}", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.cname = cname
+        port = tl._sh("docker", "port", cname, "2480/tcp").stdout.split(":")[-1].strip()
+        self.url_ = f"http://127.0.0.1:{int(port)}"
+        import requests
+        deadline = time.time() + 180
+        while True:
+            try:
+                if requests.get(self.url_ + "/api/v1/ready", timeout=3).status_code < 300:
+                    break
+            except Exception:
+                pass
+            if time.time() > deadline:
+                raise RuntimeError("the ArcadeDB server did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+            time.sleep(0.5)
+
+    def _session(self):
+        return ArcadeServerSession(self.url_, ARCADE_DB, (self.USER, self.PASSWORD))
+
+    def server_command(self, command):
+        import requests
+        r = requests.post(self.url_ + "/api/v1/server", json={"command": command}, auth=(self.USER, self.PASSWORD))
+        if r.status_code >= 300:
+            raise RuntimeError(f"{command}: HTTP {r.status_code} {r.text[:200]}")
+
+    def load(self, data_dir, store):
+        import uuid
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        vol = f"kv_adb_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0, n = time.time(), 0
+        self._start(vol)
+        self.server_command(f"create database {ARCADE_DB}")
+        s = self._session()
+        s.run(f"CREATE DOCUMENT TYPE {data.TABLE}")
+        for c in (data.KEY_COLUMN, *data.FIELDS):
+            s.run(f"CREATE PROPERTY {data.TABLE}.{c} STRING")
+        batch = []
+
+        def flush(rows):
+            script = "BEGIN;\n" + "\n".join(f"INSERT INTO {data.TABLE} CONTENT {json.dumps(r)};" for r in rows) + "\nCOMMIT;"
+            s.run(script, language="sqlscript")
+        for _, k, v in data.iter_records(spec["recordcount"]):
+            batch.append({data.KEY_COLUMN: k, **dict(zip(data.FIELDS, v))})
+            n += 1
+            if len(batch) >= self.LOAD_BATCH:
+                flush(batch)
+                batch = []
+        if batch:
+            flush(batch)
+        s.run(f"CREATE INDEX ON {data.TABLE} ({data.KEY_COLUMN}) UNIQUE")
+        stored = s.count()
+        if stored != n:
+            raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
+        back = arcade_wal_flush(s.run("SELECT FROM schema:database")[0]["settings"])
+        dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
+        s.close()
+        tl._sh("docker", "stop", "-t", "60", self.cname)
+        tl._sh("docker", "rm", "-f", self.cname)
+        self.cname = None
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
+                "load_durability": {"requested": self.durability, "txWalFlush": back}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    def open(self, store, run_dir, writable):
+        import uuid
+        with open(os.path.join(store, "store.json")) as fh:
+            vol = json.load(fh)["volume"]
+        self.run_vol = f"kv_adb_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{vol}:/from:ro",
+                            "-v", f"{self.run_vol}:/to", self.IMAGE, "-c", "cp -a /from/. /to/ && chown --reference=/from /to"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        self.cx = self._session()
+        self.writable = writable
+        self.applied_by = "process start (JAVA_OPTS)"
+        want = kd.ARCADE_TX_WAL_FLUSH[self.durability]
+        if self.settings()["txWalFlush"] != want:
+            # a database keeps the `txWalFlush` it was loaded under (database scope): ask for the class, close and open the database through the server, read back again
+            self.cx.run(f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
+            for cmd in (f"close database {ARCADE_DB}", f"open database {ARCADE_DB}"):
+                self.server_command(cmd)
+            self.applied_by = "ALTER DATABASE, then close and open database"
+
+    def close(self):
+        try:
+            if self.cx is not None:
+                self.cx.close()
+        finally:
+            self.cx = None
+            if self.cname:
+                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                self.cname = None
+            if self.run_vol:
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+                self.run_vol = None
+
+    def version(self):
+        r = self.cx.http.get(self.url_ + "/api/v1/server?mode=basic")
+        return "arcadedb server " + str(r.json().get("version", self.IMAGE))[:40] if r.status_code < 300 else "arcadedb server " + self.IMAGE
+
+    def settings(self):
+        return {"txWalFlush": arcade_wal_flush(self.cx.run("SELECT FROM schema:database")[0]["settings"])}
+
+    def client_spec(self):
+        return arcade_server_session, {"url": self.url_, "db": ARCADE_DB, "user": self.USER, "password": self.PASSWORD}
+
+    def session(self):
+        return self._session()
+
+    def count(self):
+        s = self._session()
+        try:
+            return s.count()
+        finally:
+            s.close()
+
+    run_stats_cgroup = tl.PostgresEngine.run_stats
+
+    def durability_fields(self):
+        return {**KVMixin.durability_fields(self), "durability_applied_by": getattr(self, "applied_by", None)}
+
+    def run_stats(self):
+        return {**self.durability_fields(), **self.run_stats_cgroup(), "ingest_path": self.INGEST_PATH}
+
+    def is_syntax_error(self, exc):
+        m = str(exc).lower()
+        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
 
 
 # ---------------------------------------------------------------- stubs
@@ -520,6 +1099,5 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis)}
-STUBS = {n: _stub(n, k) for n, k in (("postgresql", "served"), ("arcadedb_embedded", "in-process"), ("mongodb", "served"), ("surrealdb", "served"),
-                                     ("arangodb", "served"), ("cratedb", "served"))}
+ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer)}
+STUBS = {n: _stub(n, k) for n, k in (("postgresql", "served"), ("mongodb", "served"), ("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"))}

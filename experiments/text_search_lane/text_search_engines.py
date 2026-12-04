@@ -1,6 +1,6 @@
 """Engines of the text-search lane behind one small interface (design 3.7, 6.1, 6.4).
 
-An engine object is one (engine, configuration, dataset), run in the one durability class `strict`. The configuration is one of the two of the design, `aligned` and
+An engine object is one (engine, configuration, dataset, durability class), the class `bounded` of every timed write or the `strict` of the check cell (design 3.0, `bounded_class`). The configuration is one of the two of the design, `aligned` and
 `vendor` (`text_search_data.CONFIG_SPEC`); each engine class says in `ANALYZER` what it does for each. A store is loaded once per (engine, configuration, dataset) by
 `load`, then every run calls `open(store, run_dir, writable)`, the contract of the table lanes' engines whose class these extend (settings read back from the
 running engine, a copy of the store for a writing run, `fresh` for a run that loads).
@@ -36,6 +36,11 @@ for p_ in (HERE, TL):
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 
+EXP = os.path.dirname(HERE)
+if EXP not in sys.path:
+    sys.path.insert(0, EXP)
+import bounded_class as bc  # noqa: E402
+
 BULK_BATCH = 5000
 VISIBLE_CAP_S = 30.0     # the poll of an insert that is never searchable stops here and the operation is an error
 CLASSES = ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08"]
@@ -55,6 +60,13 @@ class TextMixin:
     STUB = False
     ANALYZER = {}
     fresh = False
+    DESIGN_ROW = None        # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: the engine has no row there
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        """The class is this kit's own rule (`bounded_class.check_class`), not the table lanes' one: the table lanes' constructor is called without a class."""
+        bc.check_class(durability)
+        super().__init__(cpus, mem_gb, **kw)
+        self.durability = durability
 
     @classmethod
     def unavailable_reason(cls):
@@ -62,7 +74,23 @@ class TextMixin:
         return None
 
     def class_flag(self):
-        return None
+        """None, `stricter` or `class unreachable`, from the Flag column of design 6.6 for this engine's row."""
+        return bc.flag_of(self.DESIGN_ROW)
+
+    def durability_fields(self):
+        """What the row says about its class: the setting asked (words of 6.6), the setting read back from the running engine, the loss window of 6.6 and the
+        flag. The read-back is taken from the engine here and never copied from the request; when it cannot be taken the row says so."""
+        try:
+            back = self.durability_readback()
+        except Exception as e:      # noqa: BLE001  a closed or failed engine: say so on the row, never drop the fields
+            back = {"error": f"{type(e).__name__}: {e}"[:200]}
+        out = bc.row_fields(self.DESIGN_ROW, self.durability, back) if self.DESIGN_ROW else bc.not_in_design(self.name)
+        out["durability_readback"] = back
+        out["durability_class_engine"] = self.durability
+        return out
+
+    def durability_readback(self):
+        raise NotImplementedError
 
     def forms_of(self, wl):
         return self.FORMS.get(wl, DEFAULT_FORMS.get(wl, [wl]))
@@ -70,6 +98,7 @@ class TextMixin:
     def run_stats(self):
         out = {"config": self.config, "analyzer": self.ANALYZER.get(self.config, {}).get("analyzer"),
                "bm25": self.ANALYZER.get(self.config, {}).get("bm25")}
+        out.update(self.durability_fields())
         flag = self.class_flag()
         if flag:
             out["class_flag"] = flag
@@ -96,6 +125,10 @@ class TextMixin:
 
     def insert_one(self, doc):
         raise NotImplementedError("no single-document insert form")
+
+    def commit_probe(self, doc):
+        """One single-statement autocommit write, for the untimed count of durability calls against commits (design 3.0). The engine's own insert where it has one."""
+        self.insert_one(doc)
 
     # capabilities (design 3.7): works or cannot with the statement, never timed
     def cap_bm25_params(self):
@@ -143,9 +176,12 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
                    "index": "fts5(id UNINDEXED, share UNINDEXED, title, text, tokenize='porter unicode61')"},
     }
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="strict", config="aligned", dataset="nq"):
+    DESIGN_ROW = "sqlite"
+    PRAGMA_SYNC = {bc.BOUNDED: "NORMAL", bc.STRICT: "FULL"}     # design 6.6: WAL with `synchronous=NORMAL` is `bounded`, `synchronous=FULL` is `strict`
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.config, self.dataset, self.path = config, dataset, None
+        self.config, self.dataset, self.path, self._wal = config, dataset, None, False
 
     # state ------------------------------------------------------------
     def _connect(self, path, ro=False):
@@ -169,6 +205,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
                     os.remove(self.path + suffix)
             self.cx = self._connect(self.path)
             self.cx.execute("PRAGMA journal_mode=WAL")
+            self._wal = True
             self._schema(self.cx)
         elif writable:
             os.makedirs(run_dir, exist_ok=True)
@@ -176,10 +213,15 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
             shutil.copyfile(os.path.join(store, self.FILE), self.path)
             self.cx = self._connect(self.path)
             self.cx.execute("PRAGMA journal_mode=WAL")
+            self._wal = True
         else:
             self.path = os.path.join(store, self.FILE)
             self.cx = self._connect(self.path, ro=True)
-        self.cx.execute("PRAGMA synchronous=FULL")        # strict, set explicitly and read back (`durability_readback`)
+            self._wal = False
+        self.cx.execute(f"PRAGMA synchronous={self.PRAGMA_SYNC[self.durability]}")        # the class, set explicitly and read back (`durability_readback`)
+
+    def expected_settings(self):
+        return {"synchronous": self.PRAGMA_SYNC[self.durability], **({"journal_mode": "WAL"} if self._wal else {})}
 
     def prepare_rows(self, prep, run_dir):
         """Outside the clock: the rows in the shape of this configuration's table."""
@@ -192,7 +234,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
 
     def ingest_rows(self, rows, run_dir):
         """The load, timed by the caller as a whole; the steps are timed inside so that the load and the index build are reported apart. The documented bulk
-        path of FTS5: `executemany` in one transaction. The path takes no class; the engine is configured strict and the setting is read back."""
+        path of FTS5: `executemany` in one transaction. The path takes no class; the engine is configured in its class (`bounded` for a load) and the setting is read back."""
         cx = self.cx
         sql = self._insert_sql()
         t0 = time.perf_counter()
@@ -205,7 +247,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         t2 = time.perf_counter()
         back = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[cx.execute("PRAGMA synchronous").fetchone()[0]]
         return {"path": "executemany in one transaction", "load_s": t1 - t0, "index_build_s": t2 - t1,
-                "load_durability": {"requested": "none (bulk path); the engine is configured strict", "synchronous": back}}
+                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", "synchronous": back}}
 
     def finish_store(self):
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -222,7 +264,8 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM fts"))
 
     def durability_readback(self):
-        return {"synchronous": self.settings()["synchronous"], "journal_mode": self.settings()["journal_mode"]}
+        s = self.settings()          # PRAGMA journal_mode; PRAGMA synchronous (design 6.6)
+        return {"synchronous": s["synchronous"], "journal_mode": s["journal_mode"]}
 
     # queries ----------------------------------------------------------
     def _top(self, expr, k, extra="", params=()):
@@ -289,7 +332,7 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         self.cx.execute("COMMIT")
 
     def insert_one(self, doc):
-        self.cx.execute(self._insert_sql(), self._doc_row(doc))       # autocommit: one commit per document, in the class
+        self.cx.execute(self._insert_sql(), self._doc_row(doc))       # autocommit: one commit per document, in the engine's class
 
     def cap_bm25_params(self):
         raise NotImplementedError("FTS5 `bm25()` takes column weights only; k1 1.2 and b 0.75 are fixed in the source (SQLite documentation, FTS5 section 7.1)")
@@ -322,7 +365,9 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
                    "index": "PRAGMA create_fts_index('docs', 'id', 'title', 'text')"},
     }
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="strict", config="aligned", dataset="nq"):
+    DESIGN_ROW = "duckdb"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
         self.config, self.dataset, self.path = config, dataset, None
         self.FORMS = {"insert-batch": ["insert_batch", "insert_batch_rebuild"], "T09": ["insert_visible"]}
@@ -346,9 +391,6 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
             finally:
                 cx.close()
         return cls._fts_state or None
-
-    def class_flag(self):
-        return "stricter"        # fsync at commit with no setting to turn it off: strict by construction
 
     def _ddl(self):
         return ("CREATE TABLE docs (id VARCHAR, share INTEGER, contents VARCHAR)" if self.config == "aligned" else
@@ -401,7 +443,7 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         t2 = time.perf_counter()
         os.remove(rows["csv"])
         return {"path": "COPY from a CSV file", "load_s": t1 - t0, "index_build_s": t2 - t1,
-                "load_durability": {"requested": "none (COPY); fsync at commit, not configurable", "fsync": "at commit, not configurable"}}
+                "load_durability": {"requested": "none (COPY); fsync at commit, not configurable (flagged `stricter`)", "fsync": "at commit, not configurable"}}
 
     def finish_store(self):
         self.cx.execute("CHECKPOINT")
@@ -417,7 +459,9 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM docs").fetchall())
 
     def durability_readback(self):
-        return {"fsync": "at commit, not configurable"}
+        """The read-back of 6.6 (`SELECT name, value FROM duckdb_settings()`, the wal, sync and checkpoint entries) beside the fact that the engine has no setting."""
+        rows = self.cx.execute("SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name").fetchall()
+        return {"fsync": "at commit, not configurable", "duckdb_settings": {n: v for n, v in rows}}
 
     # queries ----------------------------------------------------------
     def _score(self, terms, conjunctive):
@@ -482,6 +526,9 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
     def insert_one(self, doc):
         raise NotImplementedError("the fts index is static: a single inserted document is not searchable without a rebuild of the whole index")
 
+    def commit_probe(self, doc):
+        self.cx.execute(f"INSERT INTO docs VALUES ({', '.join('?' * len(self._doc_row(doc)))})", list(self._doc_row(doc)))      # autocommit; the index is not touched
+
     def cap_bm25_params(self):
         stmt = "match_bm25(id, 'q', fields := 'contents', k := 0.9, b := 0.4)"
         if self.config == "aligned":
@@ -504,13 +551,20 @@ class StubEngine(tl.Engine):
     reason = "the engine class is a stub: not implemented in this harness"
     FORMS, SCAN_CELLS, ANALYZER = {}, set(), {}
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="strict", config="aligned", dataset="nq"):
-        super().__init__(cpus, mem_gb, durability)
+    DESIGN_ROW = None
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
+        bc.check_class(durability)
+        super().__init__(cpus, mem_gb)
+        self.durability = durability
         self.config, self.dataset = config, dataset
 
     @classmethod
     def unavailable_reason(cls):
         return cls.reason
+
+    def class_flag(self):
+        return bc.flag_of(self.DESIGN_ROW)
 
     def load(self, data_dir, store):
         raise NotImplementedError(self.reason)
@@ -519,7 +573,8 @@ class StubEngine(tl.Engine):
 
 
 def _stub(name, klass, note=""):
-    return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "reason": StubEngine.reason + (f" ({note})" if note else "")})
+    return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "reason": StubEngine.reason + (f" ({note})" if note else ""),
+                                                "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]})
 
 
 ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB)}

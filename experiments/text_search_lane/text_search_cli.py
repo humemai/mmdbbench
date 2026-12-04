@@ -8,6 +8,8 @@
   load         load one engine once into a store by its documented bulk path, in a configuration, and check the count and digest of the loaded state against the oracle's
   qualify      untimed: pick each class's form per engine and configuration and check its answer (writes forms_<engine>.<config>.<dataset>.json)
   capabilities untimed: BM25 parameter control, analyzer choice, an engine's own fusion (works or cannot)
+  durability   untimed: at each class (`bounded`, and `strict` for an engine that has a setting that loosens the commit) the setting read back from the running engine, and the count of
+               `fsync` and `fdatasync` calls against commits in a short pass of single-document inserts under `strace` (writes durability_<engine>.json); `not run` where no tracer runs
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (table_driver, table_core, table_analyze), over these cells
   run-one      (internal) one run in this process, prints one ROW line
   smoke        every step on a tiny synthetic data root: every cell once per engine, then the cells and outcomes table
@@ -33,6 +35,11 @@ import text_search_engines as te  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
+
+EXP = os.path.dirname(HERE)
+if EXP not in sys.path:
+    sys.path.insert(0, EXP)
+import bounded_class as bc  # noqa: E402
 
 
 def setup():
@@ -65,7 +72,7 @@ def stub(name):
 def make_engine(name, a, durability=None, config=None, dataset=None):
     if stub(name):
         return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb)
-    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", "strict"),
+    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", bc.DEFAULT_CLASS),
                          config=config or getattr(a, "config", "aligned"), dataset=dataset or getattr(a, "dataset", "nq"))
 
 
@@ -209,11 +216,57 @@ def cmd_capabilities(a):
     return 0
 
 
+CHILD = """
+import json, sys, time
+sys.path[:0] = {paths!r}
+import text_search_engines as te
+e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r}, config="aligned", dataset="nq")
+e.fresh = True
+e.open(None, {run_dir!r}, True)
+docs = [{{"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i}} for i in range({n})]
+t0 = time.time()
+for d in docs:
+    e.commit_probe(d)
+t1 = time.time()
+print(json.dumps({{"t0": t0, "t1": t1}}))
+e.close()
+"""
+
+
+def cmd_durability(a):
+    """Per class: the setting read back from the running engine, and the durability calls per commit counted under a tracer (design 3.0). Untimed."""
+    why = ENGINES[a.backend].unavailable_reason()
+    if why:
+        print(f"{a.backend}: skipped, {why}")
+        return 0
+    out, bad_any = {}, False
+    classes = [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(data.ENGINE_DESIGN_ROW.get(a.backend)) else [])
+    for cls in classes:
+        run_dir = p(a.work, "run", f"dur-{a.backend}-{cls}")
+        eng = make_engine(a.backend, a, cls)
+        eng.fresh = True
+        eng.open(None, run_dir, True)
+        ok, bad = eng.settings_ok()
+        fields = eng.durability_fields()
+        eng.close()
+        shutil.rmtree(run_dir, ignore_errors=True)
+        counted = bc.count_sync_calls(CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=p(a.work, "run", f"dur-{a.backend}-{cls}-traced"), n=a.commits),
+                                      a.commits, p(a.work, "run", f"dur-{a.backend}-{cls}-trace"), cpus=a.cpus)
+        check = bc.sync_check_for(data.ENGINE_DESIGN_ROW.get(a.backend), cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
+        out[cls] = {"settings_ok": ok, "differs": bad, "row_fields": fields, "sync_count": counted, "sync_check": check}
+        bad_any = bad_any or not ok or check["status"] == "failed"
+        print(a.backend, cls, "settings read back", "ok" if ok else f"DIFFER {bad}", "|", check["status"], check.get("calls_per_commit", ""), check.get("reason", ""))
+        for d in ("", "-traced", "-trace"):
+            shutil.rmtree(p(a.work, "run", f"dur-{a.backend}-{cls}{d}"), ignore_errors=True)
+    json.dump(out, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
+    return 1 if bad_any else 0
+
+
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
     cls, config = tc.split_workload(cell["workload"])
     key = data.BY_SCALE[cell["scale"]]
-    eng = make_engine(cell["backend"], a, "strict", config, key)
+    eng = make_engine(cell["backend"], a, bc.class_of_cell(cell["durability_class"]), config, key)     # a read-only cell has no class: its engine is opened in the default
     fp = p(a.work, f"forms_{cell['backend']}.{config}.{key}.json")
     forms = read_json(fp) if os.path.exists(fp) else {}
     ds = ds_ctx(a, read_json(p(a.work, "params.json")), key)
@@ -266,12 +319,15 @@ def cmd_solo(a):
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
-    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs], reps=a.reps)
+    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs if not tc.is_check_cell(c)], reps=a.reps)
+    check = [(c, bool(f.get("form"))) for c, f in cs if tc.is_check_cell(c)]
+    if check:       # the `strict` check cells: solo, n=3, never in the parallel pass (design 3.0)
+        driver.solo_pass(ctx, check, reps=tc.CHECK_REPS)
     return 0
 
 
 def cmd_plan(a):
-    rows = core.read_rows(p(a.work, "rows.jsonl"))
+    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)]       # the check cells are not part of the parallel pass
     sched = core.build_schedule(analyze.solo_stats(rows))
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -283,7 +339,7 @@ def cmd_plan(a):
 
 def cmd_parallel(a):
     sched = read_json(p(a.work, "schedule.json"))
-    cs = [c for c, f in study_cells(a)]
+    cs = [c for c, f in study_cells(a) if not tc.is_check_cell(c)]
     ctx = mkctx(a)
     ctx["claim_cpus"] = f"{a.slot_a},{a.slot_b}"
     rounds = None
@@ -295,7 +351,7 @@ def cmd_parallel(a):
 
 
 def cmd_analyze(a):
-    rows = core.read_rows(p(a.work, "rows.jsonl"))
+    rows = [r for r in core.read_rows(p(a.work, "rows.jsonl")) if not tc.is_check_cell(r)]       # a check cell has solo rows only: no verdict of the parallel pass
     sched = read_json(p(a.work, "schedule.json")) if os.path.exists(p(a.work, "schedule.json")) else {"classes": {}}
     v = analyze.verdicts(rows, sched.get("classes"))
     json.dump(v, open(p(a.work, "verdicts.json"), "w"), indent=1, default=str)
@@ -348,7 +404,7 @@ def cmd_smoke(a):
     data.write_synthetic(root, "smoke", n_docs=a.n_docs)
     sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, profile="smoke", solo_cpus=a.cpus, slot_a=a.slot_a, slot_b=a.slot_b,
                              nice=19, run_name="smoke", allow_foreign=True, gate_wait_s=1, backends=a.backends, only=a.only, reps=1, rounds="", allow_problems=True,
-                             datasets=",".join(DATASET_KEYS), configs=a.configs, durability="strict", config="aligned", dataset="nq")
+                             datasets=",".join(DATASET_KEYS), configs=a.configs, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq", commits=300)
     os.makedirs(sub.work)
     cmd_check_data(sub)
     if cmd_prepare(sub):
@@ -358,6 +414,7 @@ def cmd_smoke(a):
             print(f"{b}: skipped, {ENGINES[b].unavailable_reason()}")
             continue
         sub.backend = b
+        counted = False
         for cfg in (a.configs.split(",") if a.configs else data.CONFIGS):
             for key in DATASET_KEYS:
                 sub.config, sub.dataset = cfg, key
@@ -366,6 +423,9 @@ def cmd_smoke(a):
                     cmd_qualify(sub)
                     if key == "nq":
                         cmd_capabilities(sub)
+                        if not counted:         # the class does not depend on the configuration: one count per engine
+                            cmd_durability(sub)
+                            counted = True
                 except Exception as e:
                     print(f"{b} {cfg} {key}: {type(e).__name__}: {str(e)[:300]}")
     cmd_solo(sub)
@@ -417,9 +477,10 @@ def parser():
     s.add_argument("--n-docs", type=int, default=200); s.set_defaults(f=cmd_make_inputs)
     s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
-    s = sub.add_parser("load"); common(s); target(s); s.add_argument("--durability", default="strict", choices=("strict",), help="the one registered class; the bulk path takes none, the engine is configured strict and read back"); s.set_defaults(f=cmd_load)
+    s = sub.add_parser("load"); common(s); target(s); s.add_argument("--durability", default=bc.DEFAULT_CLASS, choices=bc.CLASSES, help="the class the engine is configured in; the bulk path takes none, the setting is read back onto the row"); s.set_defaults(f=cmd_load)
     s = sub.add_parser("qualify"); common(s); target(s); s.set_defaults(f=cmd_qualify)
     s = sub.add_parser("capabilities"); common(s); target(s); s.set_defaults(f=cmd_capabilities)
+    s = sub.add_parser("durability"); common(s); target(s); s.add_argument("--commits", type=int, default=300); s.set_defaults(f=cmd_durability)
     s = sub.add_parser("run-one"); common(s)
     s.add_argument("--cell-json", required=True); s.add_argument("--claim-cpus", required=True); s.add_argument("--run-dir", required=True); s.set_defaults(f=cmd_run_one)
     s = sub.add_parser("solo"); common(s, True); s.add_argument("--reps", type=int, default=core.N_RUNS); s.set_defaults(f=cmd_solo)

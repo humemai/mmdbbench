@@ -48,6 +48,11 @@ DATASETS = {
                "classes": ["T01", "T03", "T04", "T05", "T06", "T07"]},
 }
 BY_SCALE = {d["scale"]: k for k, d in DATASETS.items()}
+CHECK_SCALE = "beir_nq_small"     # the `strict` check cell runs at the small size, on one dataset (design 3.0)
+# The row of design 6.6 that each backend's durability class is read from (`bounded_class.ROWS`). MongoDB Search and `$text` are one server, one row.
+# SurrealDB is None: 6.6 has two rows, embedded and served, and the stub does not say which it will be until its adapter is written (its rows say `no row in design 6.6`).
+ENGINE_DESIGN_ROW = {"sqlite": "sqlite", "duckdb": "duckdb", "elasticsearch": "elasticsearch", "arcadedb": "arcadedb", "arangodb": "arangodb",
+                     "mongodb_search": "mongodb", "mongodb_text": "mongodb", "neo4j": "neo4j", "cratedb": "cratedb", "surrealdb": None, "postgresql": "postgresql"}
 CORPUS, QUERIES, QRELS = "corpus.jsonl", "queries.jsonl", os.path.join("qrels", "test.tsv")
 VECTORS = {"corpus": os.path.join("vectors", "corpus.f32"), "queries": os.path.join("vectors", "queries.f32")}
 

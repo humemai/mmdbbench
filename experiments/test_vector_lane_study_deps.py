@@ -15,6 +15,8 @@ from vector_lane import __main__ as vmain
 PKG = Path(__file__).resolve().parent / "vector_lane"
 SCRIPT = PKG / "study" / "run_ab.sh"
 STDLIB = set(sys.stdlib_module_names)
+# Modules of the experiments folder itself (`bounded_class`): the package puts that folder on sys.path, so they are not packages to name in --with.
+LOCAL = {f.stem for f in PKG.parent.glob("*.py")}
 
 
 def top_level_third_party():
@@ -26,7 +28,7 @@ def top_level_third_party():
                 [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else []
             for n in names:
                 root = n.split(".")[0]
-                if root not in STDLIB and root != "vector_lane":
+                if root not in STDLIB and root != "vector_lane" and root not in LOCAL:
                     found.setdefault(root, []).append(f.name)
     return found
 

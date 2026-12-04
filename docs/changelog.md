@@ -26,6 +26,8 @@ Ids, graph lanes and durability, 2026-12-04 ([#308](https://github.com/humemai/m
 
 Durability class, 2026-12-04 ([#353](https://github.com/humemai/mmdbbench/issues/353)): every write cell runs in one class, `bounded` (no sync at commit, a flush interval of 1 s or less where the engine has one, the engine's real loss window disclosed), in place of `strict`, with one small `strict` check cell per write lane. The class is comparable, not identical. Engines with no relaxed setting are flagged `stricter than the class`. Nothing of the next run was timed.
 
+Durability class in the kits of the text search, time series and vector lanes, 2026-12-04 ([#354](https://github.com/humemai/mmdbbench/issues/354)): the three kits register `bounded` for every timed write with the settings of section 6.6 of the design, read back onto each row with the loss window and the flag, and `strict` as the solo check cell; the registrations say so. Nothing of the next run was timed.
+
 Durability and load, 2026-12-04 ([#327](https://github.com/humemai/mmdbbench/issues/327)): every write cell runs in one class, `strict`, configured explicitly per engine and read back onto the row, replacing the two classes of #308; the initial load of every lane uses the engine's bulk-load path only, and the transactional load cells and the two ingest modes are gone, so write cells are no longer doubled. The relaxed column of section 6.6 of the design is now the engine default, for information. The harnesses of the table, document, key-value, time-series, text and lifecycle lanes register `strict` only. Reasoning in [Decisions](decisions.md).
 
 ## 2026-11 (the instrument of run 26.12)

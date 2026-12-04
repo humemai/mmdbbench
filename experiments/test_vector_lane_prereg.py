@@ -37,3 +37,20 @@ def test_the_pinned_versions_and_slots_are_the_listed_ones():
 
 def test_no_em_dash_and_no_private_path_in_the_public_text():
     assert "—" not in TEXT and ".notes" not in TEXT and "/home/" not in TEXT
+
+
+def test_the_registration_has_the_durability_section_with_the_generated_table():
+    import bounded_class as bc
+    keys = sorted(["arangodb", "arcadedb", "duckdb", "ladybugdb", "mongodb", "postgresql", "qdrant", "redis", "sqlite", "chroma", "lancedb"], key=lambda k: bc.ROWS[k]["label"])
+    assert "## 9. Durability class and load path" in TEXT and bc.generated_block(keys) in TEXT
+    for needle in ("-Darcadedb.txWalFlush=0", "ARCADEDB_NATIVE_ISOLATE_ARGS", "synchronous=NORMAL", "synchronous_commit=off", "`stricter`", "would not be proof", "not built",
+                   "`durability_class_engine`", "no `strict` check cell"):
+        assert needle in TEXT, needle
+    assert "arcadedb-embedded" not in TEXT
+
+
+def test_the_durability_table_matches_the_engines_of_the_first_cut():
+    import bounded_class as bc
+    assert {engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} <= set(bc.ROWS)
+    assert engines.ArcadeNative.TX_WAL_FLUSH == {"bounded": 0, "strict": 1} and engines.SqliteVec.SYNCHRONOUS == {"bounded": "NORMAL", "strict": "FULL"}
+    assert engines.PgVector.SYNC_COMMIT == {"bounded": "off", "strict": "on"}

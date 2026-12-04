@@ -21,7 +21,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 TX = os.path.join(HERE, "text_search_lane")
 TL = os.path.join(HERE, "table_lanes")
-for p_ in (TX, TL):
+for p_ in (TX, TL, HERE):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
@@ -29,6 +29,7 @@ import text_search_cells as tc  # noqa: E402
 import text_search_cli  # noqa: E402
 import text_search_data as data  # noqa: E402
 import text_search_engines as te  # noqa: E402
+import bounded_class as bc  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
@@ -54,7 +55,7 @@ def study(tmp_path_factory):
     base = str(tmp_path_factory.mktemp("tx"))
     root, work = os.path.join(base, "data"), os.path.join(base, "work")
     data.write_synthetic(root, "smoke")
-    a = argparse.Namespace(data_root=root, work=work, cpus="0", mem_gb=1, profile="smoke", backend="sqlite", config="aligned", dataset="nq", durability="strict")
+    a = argparse.Namespace(data_root=root, work=work, cpus="0", mem_gb=1, profile="smoke", backend="sqlite", config="aligned", dataset="nq", durability="bounded")
     assert text_search_cli.cmd_prepare(a) == 0
     for ds in ("nq", "cohere"):
         for cfg in data.CONFIGS:
@@ -71,7 +72,7 @@ def run_cell(study, tmp_path, cls, config="aligned", durability="-", key="nq", e
     a, root, work, params = study
     ds = ds_of(study, key)
     cell = {"backend": "sqlite", "lane": tc.BY_ID[cls]["lane"], "scale": data.DATASETS[key]["scale"], "workload": tc.workload_name(cls, config), "durability_class": durability}
-    eng = eng or te.TextSQLite(cpus="0", mem_gb=1, durability="strict", config=config, dataset=key)
+    eng = eng or te.TextSQLite(cpus="0", mem_gb=1, durability=bc.class_of_cell(durability), config=config, dataset=key)
     rows = []
     store = text_search_cli.store_of(work, key, "sqlite", config)
     tc.execute(cell, eng, store, str(tmp_path / ("r" + cls + config + durability + key)), forms or all_forms(), ds, "0", lambda row, hard: rows.append(row), runs_dir)
@@ -119,15 +120,17 @@ def test_cell_list_classes_lanes_and_durability():
     ids = [core.cell_id(c) for c in cs]
     assert len(ids) == len(set(ids))
     by = {(tc.split_workload(c["workload"])[0], c["durability_class"]) for c in cs}
-    assert {("T02", "-"), ("T08", "-"), ("bulk-load", "-"), ("insert-batch", "strict"), ("T09", "strict")} <= by
-    assert not any(w == "load-txn" for w, _ in by) and {d for _, d in by} == {"-", "strict"}
+    assert {("T02", "-"), ("T08", "-"), ("bulk-load", "-"), ("insert-batch", "bounded"), ("T09", "bounded"), ("T09", "strict")} <= by
+    assert ("insert-batch", "strict") not in by      # the check cell is the smallest write operation only
+    assert not any(w == "load-txn" for w, _ in by) and {d for _, d in by} == {"-", "bounded", "strict"}
     assert not any(c["durability_class"] != "-" for c in cs if c["lane"] == tc.LANE_QUERY) and not any(w == "T01" for w, _ in by)
     assert {c["lane"] for c in cs} == {tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE}
     assert {tc.split_workload(c["workload"])[1] for c in cs} == {"aligned", "vendor"}
     cs2 = tc.cell_list(["sqlite"], "cohere_text")
     assert {tc.split_workload(c["workload"])[0] for c in cs2 if c["lane"] == tc.LANE_QUERY} == {"T01", "T03", "T04", "T05", "T06", "T07"}
     assert all(tc.is_write(c) == (c["lane"] != tc.LANE_QUERY) for c in cs + cs2)
-    assert all(not tc.is_write(c) or c["durability_class"] in ("-", "strict") for c in cs)
+    assert all(not tc.is_write(c) or c["durability_class"] in ("-", "bounded", "strict") for c in cs)
+    assert all((c["durability_class"] == "strict") == tc.is_check_cell(c) for c in cs + cs2)
 
 
 # ---------------------------------------------------------------- the tokenizer and the loader
@@ -316,7 +319,7 @@ def test_load_records_state_and_the_index_step(study, cfg):
         info = json.load(open(os.path.join(text_search_cli.store_of(work, key, "sqlite", cfg), "load.json")))
         assert info["digest_ok"] and info["rows"] == {"docs": params["datasets"][key]["documents"]} and info["config"] == cfg
         assert info["load_s"] > 0 and info["index_build_s"] >= 0 and info["build_s"] == pytest.approx(info["load_s"] + info["index_build_s"])
-        assert "ingest_mode" not in info and info["ingest_path"] == "executemany in one transaction" and info["load_durability"]["synchronous"] == "FULL"
+        assert "ingest_mode" not in info and info["ingest_path"] == "executemany in one transaction" and info["load_durability"]["synchronous"] == "NORMAL"
         assert info["load_durability"]["requested"].startswith("none (bulk path)")
 
 
@@ -362,39 +365,40 @@ def test_a_scored_class_carries_relevance_and_a_run_file(study, tmp_path, lanes)
     assert again["trec_run_sha256"] == row["trec_run_sha256"] and len(os.listdir(runs)) == 1
 
 
-def test_the_load_cell_is_one_bulk_load_with_the_engine_strict(study, tmp_path, lanes):
+def test_the_load_cell_is_one_bulk_load_with_the_engine_bounded(study, tmp_path, lanes):
     bulk = run_cell(study, tmp_path, tc.LOAD_BULK)
     assert bulk["outcome"] == "answered" and bulk["answer_ok"] and bulk["docs"] == 200 and bulk["metrics"] == {"build_s": bulk["build_s"]}
     assert bulk["load_s"] > 0 and bulk["index_build_s"] >= 0 and bulk["build_s"] >= bulk["load_s"] + bulk["index_build_s"] - 1e-6
     assert "ingest_mode" not in bulk and bulk["ingest_path"] == "executemany in one transaction"
-    assert "takes no durability class" in bulk["durability_note"] and bulk["load_durability"]["synchronous"] == "FULL"
-    assert bulk["durability_readback"]["synchronous"] == "FULL" and bulk["settings"]["synchronous"] == "FULL"
+    assert "takes no durability class" in bulk["durability_note"] and bulk["load_durability"]["synchronous"] == "NORMAL"
+    assert bulk["durability_readback"]["synchronous"] == "NORMAL" and bulk["settings"]["synchronous"] == "NORMAL"
     assert not hasattr(tc, "LOAD_TXN") and "load-txn" not in tc.BY_ID
 
 
 @pytest.mark.parametrize("cfg", data.CONFIGS)
 def test_write_cells_check_the_state(study, tmp_path, lanes, cfg):
-    for d in ("strict",):
+    for d in ("bounded", "strict"):
         b = run_cell(study, tmp_path, tc.INSERT_BATCH, cfg, d)
         q = run_cell(study, tmp_path, tc.T09, cfg, d)
         assert b["outcome"] == q["outcome"] == "answered" and b["answer_ok"] and q["answer_ok"], (b.get("answer_note"), q.get("answer_note"))
         assert b["docs_inserted"] == 40 and b["ops"] == 3 and b["warm_ops"] == 1 and q["docs_inserted"] == 12 and q["warm_ops"] == 1 and q["ops"] == 11
-        assert set(b["metrics"]) == {"median_ms", "ops_per_s"} and set(q["metrics"]) == {"median_ms"} and b["settings"]["synchronous"] == "FULL"
+        assert set(b["metrics"]) == {"median_ms", "ops_per_s"} and set(q["metrics"]) == {"median_ms"}
+        assert b["settings"]["synchronous"] == {"bounded": "NORMAL", "strict": "FULL"}[d]
 
 
 def test_a_write_cell_does_not_change_the_store(study, tmp_path, lanes):
     a, root, work, params = study
     store = text_search_cli.store_of(work, "nq", "sqlite", "aligned")
     before = core.sha256_file(os.path.join(store, te.TextSQLite.FILE))
-    run_cell(study, tmp_path, tc.INSERT_BATCH, "aligned", "strict")
+    run_cell(study, tmp_path, tc.INSERT_BATCH, "aligned", "bounded")
     assert core.sha256_file(os.path.join(store, te.TextSQLite.FILE)) == before
 
 
 def test_durability_class_is_read_back_onto_the_row(study, tmp_path, lanes, monkeypatch):
-    row = run_cell(study, tmp_path, tc.INSERT_BATCH, "aligned", "strict")
-    assert row["settings"]["synchronous"] == "FULL" and row["durability_class"] == "strict"
+    row = run_cell(study, tmp_path, tc.INSERT_BATCH, "aligned", "bounded")
+    assert row["settings"]["synchronous"] == "NORMAL" and row["durability_class"] == "bounded"
     monkeypatch.setattr(te.TextSQLite, "expected_settings", lambda self: {"synchronous": "EXTRA"})
-    row = run_cell(study, tmp_path, tc.INSERT_BATCH, "aligned", "strict")
+    row = run_cell(study, tmp_path, tc.INSERT_BATCH, "aligned", "bounded")
     assert row["outcome"] == "not run" and "settings read back differ" in row["error"]
 
 
@@ -559,8 +563,8 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     assert [f["outcome"] for c, f in text_search_cli.study_cells(a2)] == ["not run", "not run"]
 
 
-def test_duckdb_is_flagged_stricter_in_the_strict_class():
-    assert te.TextDuckDB(durability="strict").class_flag() == "stricter" and te.TextSQLite(durability="strict").class_flag() is None
+def test_duckdb_is_flagged_stricter_in_the_class_bounded():
+    assert te.TextDuckDB(durability="bounded").class_flag() == "stricter" and te.TextSQLite(durability="bounded").class_flag() is None
 
 
 def duckdb_ready():
@@ -672,7 +676,7 @@ def test_setup_names_the_lanes_and_the_driver(lanes):
 def test_prereg_states_the_constants():
     assert data.SEED == core.SEED == 20261203 and data.WARM_SHARE == 0.10
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms",
-                   "nDCG@10", "recall@100", "`strict`", "one class", "bulk-load path", "PLACEHOLDER", "UNVERIFIED", "## 12. Placeholders and unverified statements",
+                   "nDCG@10", "recall@100", "`strict`", "`bounded`", "one class", "bulk-load path", "PLACEHOLDER", "UNVERIFIED", "## 12. Placeholders and unverified statements",
                    "aligned", "vendor idiom", "`cannot express`", "reciprocal rank fusion", "[^\\W_]+", "pytrec_eval", "`stricter`"):
         assert needle in PREREG, needle
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
@@ -690,13 +694,156 @@ def test_prereg_states_the_constants():
 
 
 def test_prereg_has_no_results_and_neutral_wording():
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster|ops/s|qps)\b", PREREG.replace("15 ms", "").replace("10 percent of", "").replace("90 percent", ""))
+    # the generated durability table holds the loss windows of design 6.6 (settings such as 100 ms), which are not results
+    own = re.sub(re.escape(bc.BLOCK_BEGIN) + ".*?" + re.escape(bc.BLOCK_END), "", PREREG, flags=re.S)
+    assert own != PREREG
+    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster|ops/s|qps)\b", own.replace("15 ms", "").replace("10 percent of", "").replace("90 percent", ""))
     assert "—" not in PREREG and "–" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "Elasticsearch", "ArcadeDB", "ArangoDB", "MongoDB", "Neo4j", "CrateDB", "SurrealDB", "PostgreSQL"):
         assert name in PREREG, name
     for name in te.STUBS:
         assert name in te.STUBS and te.STUBS[name].STUB
     assert not re.search(r"pip install", PREREG + open(os.path.join(TX, "text_search_cli.py")).read())
+
+
+# ---------------------------------------------------------------- the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
+
+def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
+    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and te.STUBS["elasticsearch"]().durability == "bounded"
+    assert te.TextSQLite(durability="strict").durability == "strict"
+    for bad in ("loose", "none", ""):
+        with pytest.raises(ValueError, match="bounded"):
+            te.TextSQLite(durability=bad)
+    assert bc.class_of_cell("-") == "bounded" and bc.class_of_cell("strict") == "strict"
+
+
+@pytest.mark.parametrize("cls,sync", (("bounded", "NORMAL"), ("strict", "FULL")))
+def test_sqlite_sets_the_class_explicitly_and_reads_it_back(tmp_path, cls, sync):
+    eng = te.TextSQLite(cpus="0", mem_gb=1, durability=cls)
+    eng.fresh = True
+    eng.open(None, str(tmp_path / "r"), True)
+    try:
+        assert eng.settings()["synchronous"] == sync and eng.settings()["journal_mode"] == "WAL" and eng.settings_ok() == (True, {})
+        assert eng.durability_readback() == {"synchronous": sync, "journal_mode": "WAL"}
+        f = eng.durability_fields()
+        assert f["durability_setting"] == ("WAL, `synchronous=NORMAL`" if cls == "bounded" else "WAL, `synchronous=FULL`") and f["durability_readback"]["synchronous"] == sync
+        assert f["durability_design_row"] == "SQLite (also under sqlite-vec)"
+    finally:
+        eng.close()
+
+
+def test_a_setting_that_did_not_take_is_not_the_class(tmp_path):
+    eng = te.TextSQLite(cpus="0", mem_gb=1, durability="bounded")
+    eng.fresh = True
+    eng.open(None, str(tmp_path / "r"), True)
+    eng.cx.execute("PRAGMA synchronous=FULL")        # something changed the connection after the open
+    ok, bad = eng.settings_ok()
+    eng.close()
+    assert not ok and bad["synchronous"] == ("FULL", "NORMAL")
+
+
+def test_the_cell_list_has_bounded_cells_and_one_strict_check_cell_per_engine_with_a_bounded_setting():
+    small = tc.cell_list(["sqlite", "duckdb", "neo4j", "elasticsearch", "surrealdb"], "beir_nq_small")
+    checks = {(c["backend"], c["workload"]) for c in small if c["durability_class"] == "strict"}
+    # sqlite and elasticsearch can loosen the commit; duckdb and neo4j sync at every commit (flag `stricter`: the one cell); surrealdb has no row in 6.6 yet
+    assert checks == {("sqlite", "T09.aligned"), ("elasticsearch", "T09.aligned"), ("surrealdb", "T09.aligned")}
+    assert {c["durability_class"] for c in small if c["lane"] == tc.LANE_WRITE and c["backend"] in ("duckdb", "neo4j")} == {"bounded"}
+    for scale in ("cohere_text", "beir_hotpotqa_large"):       # the check cell is at the small size of one dataset only
+        assert not [c for c in tc.cell_list(["sqlite"], scale) if c["durability_class"] == "strict"]
+    twin = {c["workload"] for c in small if c["backend"] == "sqlite" and c["durability_class"] == "bounded"}
+    assert "T09.aligned" in twin
+    assert bc.flag_of("duckdb") == "stricter" and bc.flag_of("neo4j") == "stricter" and bc.flag_of("lancedb") == "class unreachable"
+
+
+def test_a_write_row_carries_class_setting_readback_window_and_flag(study, tmp_path, lanes):
+    for cls, sync in (("bounded", "NORMAL"), ("strict", "FULL")):
+        row = run_cell(study, tmp_path, tc.T09, "aligned", cls)
+        assert row["durability_class"] == cls and row["durability_readback"]["synchronous"] == sync and row["durability_class_engine"] == cls
+        assert row["durability_setting"].endswith(f"`synchronous={sync}`") and row["durability_design_row"].startswith("SQLite")
+        assert (row["loss_window"], row["loss_window_fits_1s"]) == bc.window_of("sqlite", cls) and "class_flag" not in row
+    bounded = run_cell(study, tmp_path, tc.T09, "aligned", "bounded")
+    assert bounded["loss_window_fits_1s"] == "no" and "WAL checkpoint" in bounded["loss_window"]
+    q = run_cell(study, tmp_path, "T02", "aligned", "-")        # a read-only cell: no class, the engine opened in the default one
+    assert q["durability_class"] == "-" and q["durability_class_engine"] == "bounded" and q["durability_readback"]["synchronous"] == "NORMAL"
+
+
+def test_a_cell_runs_only_in_an_engine_opened_in_its_class(study, tmp_path, lanes):
+    strict_engine = te.TextSQLite(cpus="0", mem_gb=1, durability="strict", config="aligned", dataset="nq")
+    with pytest.raises(ValueError, match="opened in 'strict'"):
+        run_cell(study, tmp_path, tc.T09, "aligned", "bounded", eng=strict_engine)
+
+
+def test_the_check_cells_are_solo_only_with_three_repetitions(study, tmp_path, lanes, monkeypatch):
+    a, root, work, params = study
+    seen = {"solo": [], "static": []}
+    monkeypatch.setattr(text_search_cli.driver, "static_rows", lambda ctx, cells: seen["static"].extend(cells))
+    monkeypatch.setattr(text_search_cli.driver, "solo_pass", lambda ctx, cells, reps=None, **k: seen["solo"].append((reps, [c["durability_class"] for c, ok in cells])))
+    a2 = argparse.Namespace(work=work, backends="sqlite", only="T09", datasets="nq", configs="aligned", reps=5, data_root=root, nice=None, solo_cpus="0", slot_a="0", slot_b="0",
+                            run_name="t", allow_foreign=True, gate_wait_s=1, mem_gb=1)
+    forms = {"T09": {"form": "insert_visible", "outcome": "answered"}}
+    monkeypatch.setattr(text_search_cli, "read_json", lambda path: forms)
+    monkeypatch.setattr(os.path, "exists", lambda path, _e=os.path.exists: True if "forms_sqlite" in str(path) else _e(path))
+    text_search_cli.cmd_solo(a2)
+    assert seen["solo"] == [(5, ["bounded"]), (3, ["strict"])]
+    cs = [c for c, f in text_search_cli.study_cells(a2)]
+    assert [c["durability_class"] for c in cs if tc.is_check_cell(c)] == ["strict"]
+
+
+def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp_path, lanes, monkeypatch):
+    a, root, work, params = study
+    w = str(tmp_path / "w")
+    os.makedirs(w)
+    cells = tc.cell_list(["sqlite"], "beir_nq_small", configs=("aligned",))
+    rows = [dict(c, mode="solo", role="data", valid=True, outcome="answered", metrics={"median_ms": 1.0}) for c in cells if c["lane"] == tc.LANE_WRITE]
+    assert {r["durability_class"] for r in rows} == {"bounded", "strict"}
+    with open(os.path.join(w, "rows.jsonl"), "w") as fh:
+        fh.write("".join(json.dumps(r) + "\n" for r in rows))
+    got = {}
+    monkeypatch.setattr(text_search_cli.analyze, "solo_stats", lambda rs: got.setdefault("plan", [r["durability_class"] for r in rs]) and [])
+    monkeypatch.setattr(text_search_cli.core, "build_schedule", lambda st: {"units": [], "cells": {}})
+    monkeypatch.setattr(text_search_cli.core, "schedule_check", lambda sched: [])
+    text_search_cli.cmd_plan(argparse.Namespace(work=w, allow_problems=True))
+    assert set(got["plan"]) == {"bounded"}
+    monkeypatch.setattr(text_search_cli.analyze, "verdicts", lambda rs, classes: got.setdefault("verdicts", [r["durability_class"] for r in rs]) and {"cells": {}, "classes": {}, "aa_clean": True})
+    monkeypatch.setattr(text_search_cli.analyze, "table", lambda v: "")
+    text_search_cli.cmd_analyze(argparse.Namespace(work=w))
+    assert set(got["verdicts"]) == {"bounded"}
+
+
+def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
+    assert te.TextDuckDB().class_flag() == "stricter" and te.STUBS["neo4j"]().class_flag() == "stricter" and te.STUBS["elasticsearch"]().class_flag() is None
+    f = bc.row_fields("duckdb", "bounded", {"fsync": "at commit"})
+    assert f["durability_setting"] == "none: no relaxed setting" and f["loss_window_fits_1s"] == "not applicable"
+
+
+def test_an_engine_without_a_row_in_the_design_says_so():
+    assert te.STUBS["surrealdb"].DESIGN_ROW is None and te.STUBS["surrealdb"]().class_flag() is None and bc.has_check_cell(None)
+    f = bc.not_in_design("surrealdb")
+    assert f["durability_setting"] == "no row in design 6.6" and f["loss_window"] == "not verified"
+
+
+def test_the_durability_step_counts_syncs_at_both_classes(study, tmp_path):
+    import shutil as sh
+    if sh.which("strace") is None:
+        pytest.skip("no strace on this host")
+    a, root, work0, params = study
+    a2 = argparse.Namespace(**dict(vars(a), work=str(tmp_path / "w"), commits=60, cpus=""))      # no taskset in a test: the tracer runs where the test runs
+    os.makedirs(a2.work)
+    rc = text_search_cli.cmd_durability(a2)
+    out = json.load(open(os.path.join(a2.work, "durability_sqlite.json")))
+    if out["bounded"]["sync_count"].get("status") == "not run":
+        pytest.skip("the tracer cannot run here: " + out["bounded"]["sync_count"]["reason"])
+    assert rc == 0 and out["bounded"]["sync_check"]["status"] == "ok" and out["strict"]["sync_check"]["status"] == "ok"
+    assert out["bounded"]["sync_check"]["calls_per_commit"] < 0.25 <= 1.0 <= out["strict"]["sync_check"]["calls_per_commit"]
+    assert out["bounded"]["settings_ok"] and out["strict"]["settings_ok"]
+
+
+def test_the_registration_has_the_generated_durability_table_and_no_strict_only_note():
+    keys = sorted(["sqlite", "duckdb", "elasticsearch", "arcadedb", "arangodb", "mongodb", "neo4j", "cratedb", "postgresql"], key=lambda k: bc.ROWS[k]["label"])
+    assert bc.generated_block(keys) in PREREG
+    assert "until the kit follows" not in PREREG and "still name the `strict`" not in PREREG
+    assert "the write cells run at `bounded`" in PREREG and "`T09.aligned@strict`" in PREREG
+    assert "the engine is configured strict" not in PREREG and "not built in this harness yet" not in PREREG
 
 
 def test_unverified_items_are_listed_in_the_registration():

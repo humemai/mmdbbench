@@ -3,6 +3,12 @@
 An engine builds its index with its documented defaults. The only parameter the harness sets beyond what the engine requires
 (dimensions, metric) is resource fitting, the same rule for every engine (memory settings from the cell's cap, threads from the slot).
 The one tuning knob family is the search breadth: `breadth_kind` names the engine's own parameter, or is None for an exact scan.
+
+Durability (design 3.0 and 6.6, #354): every engine is opened in a class, `bounded` by default (no sync on the commit path, a background flush) or `strict` (a sync at
+every commit, for the check cell of a write cell that this cut does not have yet). The setting of the class is set explicitly where the engine is started or opened,
+READ BACK from the running engine in `durability_readback()`, compared with what the class asks (`verify_durability()`: a mismatch is an error row, never a silent
+default), and stamped on the row by `row_fields()` with the loss window of 6.6 and the flag (`stricter` for DuckDB, which has no setting that loosens the commit). The load is the
+engine's bulk path and takes no class of its own: it runs in the setting the engine was opened in.
 """
 import os
 import subprocess
@@ -13,6 +19,10 @@ import uuid
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if os.path.dirname(HERE) not in sys.path:
+    sys.path.insert(0, os.path.dirname(HERE))
+import bounded_class as bc  # noqa: E402
+
 PG_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"  # 0.8.7-pg18
 DUCKDB_VERSION = "2.0.1"
 CHUNK = 10_000
@@ -27,7 +37,8 @@ class CannotExpress(Exception):
 
 
 class Config:
-    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir="/tmp/vector_lane", heap="16g", run_id=None):
+    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir="/tmp/vector_lane", heap="16g", run_id=None, durability=bc.DEFAULT_CLASS):
+        self.durability = bc.check_class(durability)
         self.dim, self.metric, self.n_cpus, self.mem_gib = dim, metric, n_cpus, mem_gib
         self.cpuset, self.workdir, self.heap = cpuset, workdir, heap
         self.run_id = run_id or uuid.uuid4().hex[:8]
@@ -40,9 +51,11 @@ class Engine:
     breadth_note = ""
     engine_backend = None
     container_image = None
+    DESIGN_ROW = None        # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: no row there
 
     def __init__(self, cfg):
         self.cfg = cfg
+        self.durability = getattr(cfg, "durability", bc.DEFAULT_CLASS)
         self.version = "unknown"
         self.ingest_s = None
         self.index_s = None
@@ -71,9 +84,36 @@ class Engine:
     def close(self):
         pass
 
+    def durability_readback(self):
+        """The setting of the class as the RUNNING engine reports it. Overridden by an engine that has a setting or a read-back command (design 6.6)."""
+        raise NotImplementedError
+
+    def expected_readback(self):
+        """The keys of `durability_readback()` that the class pins, and their values."""
+        return {}
+
+    def verify_durability(self):
+        got, want = self.durability_readback(), self.expected_readback()
+        bad = {k: (got.get(k), v) for k, v in want.items() if str(got.get(k)) != str(v)}
+        if bad:
+            raise RuntimeError(f"{self.arm}: the setting read back from the running engine is not the class {self.durability}: {bad} (read back, asked)")
+        return got
+
+    def durability_fields(self):
+        """What the row says about its class: the setting asked (words of 6.6), the setting read back, the loss window of 6.6 and the flag."""
+        try:
+            back = self.durability_readback()
+        except Exception as e:      # noqa: BLE001  not open, or an engine with no read-back: the row says so
+            back = {"error": f"{type(e).__name__}: {e}"[:200]}
+        out = bc.row_fields(self.DESIGN_ROW, self.durability, back) if self.DESIGN_ROW else bc.not_in_design(self.arm)
+        out["durability_readback"] = back
+        out["durability_class_engine"] = self.durability
+        out["durability_flag"] = bc.flag_of(self.DESIGN_ROW)
+        return out
+
     def row_fields(self):
         return {"engine_version": self.version, "engine_backend": self.engine_backend,
-                "container_image": self.container_image, **self.extra}
+                "container_image": self.container_image, **self.durability_fields(), **self.extra}
 
 
 def chunks(base, size=CHUNK):
@@ -87,6 +127,8 @@ class ArcadeDB(Engine):
     breadth_kind = "efSearch"
     SIMILARITY = {"ip": "DOT_PRODUCT", "l2": "EUCLIDEAN", "cosine": "COSINE"}
     want_backend = None
+    DESIGN_ROW = "arcadedb"
+    TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}     # design 6.6: `txWalFlush=0` is bounded (no flush at commit), `1` is strict (a data-only sync at every commit)
 
     def open(self):
         sys.path.insert(0, os.path.dirname(HERE))
@@ -101,7 +143,18 @@ class ArcadeDB(Engine):
         path = os.path.join(self.cfg.workdir, f"arcade-{self.cfg.run_id}")
         os.makedirs(self.cfg.workdir, exist_ok=True)
         self.path = path
-        self.db = self._a.create_database(path, jvm_kwargs={"heap_size": self.cfg.heap})
+        # txWalFlush is a system property read when the engine starts: set explicitly as a JVM argument (the native build turns the same argument into an isolate
+        # argument of ARCADEDB_NATIVE_ISOLATE_ARGS, `_arcadedb_import`), never left at the engine's default, and read back below after the database exists
+        self.db = self._a.create_database(path, jvm_kwargs={"heap_size": self.cfg.heap, "jvm_args": f"-Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]}"})
+        self.verify_durability()
+
+    def durability_readback(self):
+        import bench_common
+        v = bench_common.engine_database_settings(self.db).get("arcadedb.txWalFlush")
+        return {"txWalFlush": None if v is None else int(v), "via": "SELECT settings FROM schema:database, read after the database was created with the flag set at process start"}
+
+    def expected_readback(self):
+        return {"txWalFlush": self.TX_WAL_FLUSH[self.durability]}
 
     def load(self, base):
         db = self.db
@@ -160,6 +213,11 @@ class DuckVSS(Engine):
     breadth_kind = "hnsw_ef_search"
     OPS = {"ip": ("ip", "array_negative_inner_product"), "l2": ("l2sq", "array_distance"),
            "cosine": ("cosine", "array_cosine_distance")}
+    DESIGN_ROW = "duckdb"      # flagged `stricter` by design 6.6: no setting that loosens the commit, a sync at every commit; one cell, at its only setting
+
+    def durability_readback(self):
+        rows = self.cx.execute("SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name").fetchall()
+        return {"fsync": "at commit, not configurable", "duckdb_settings": {n: v for n, v in rows}}
 
     def open(self):
         import duckdb
@@ -172,6 +230,7 @@ class DuckVSS(Engine):
         self.cx.execute(f"SET memory_limit='{int(self.cfg.mem_gib * 0.8)}GB'")
         self.cx.execute("INSTALL vss; LOAD vss;")
         self.cx.execute("SET hnsw_enable_experimental_persistence=true;")
+        self.verify_durability()
 
     def load(self, base):
         import pyarrow as pa
@@ -210,6 +269,15 @@ class SqliteVec(Engine):
     metrics = frozenset({"l2", "cosine"})
     breadth_kind = None
     breadth_note = "exact scan: there is no search breadth and recall is read as measured"
+    DESIGN_ROW = "sqlite"
+    SYNCHRONOUS = {bc.BOUNDED: "NORMAL", bc.STRICT: "FULL"}     # design 6.6: WAL with `synchronous=NORMAL` is bounded, `synchronous=FULL` is strict
+    NAMES = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
+
+    def durability_readback(self):
+        return {"journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0].upper(), "synchronous": self.NAMES[self.cx.execute("PRAGMA synchronous").fetchone()[0]]}
+
+    def expected_readback(self):
+        return {"journal_mode": "WAL", "synchronous": self.SYNCHRONOUS[self.durability]}
 
     def open(self):
         import sqlite3
@@ -221,6 +289,9 @@ class SqliteVec(Engine):
         self.cx.enable_load_extension(True)
         sqlite_vec.load(self.cx)
         self.cx.enable_load_extension(False)
+        self.cx.execute("PRAGMA journal_mode=WAL")
+        self.cx.execute(f"PRAGMA synchronous={self.SYNCHRONOUS[self.durability]}")       # the class, set explicitly
+        self.verify_durability()
 
     def load(self, base):
         opt = " distance_metric=cosine" if self.cfg.metric == "cosine" else ""
@@ -250,6 +321,17 @@ class PgVector(Engine):
     breadth_kind = "hnsw.ef_search"
     container_image = PG_IMAGE
     OPS = {"ip": ("vector_ip_ops", "<#>"), "l2": ("vector_l2_ops", "<->"), "cosine": ("vector_cosine_ops", "<=>")}
+    DESIGN_ROW = "postgresql"
+    SYNC_COMMIT = {bc.BOUNDED: "off", bc.STRICT: "on"}      # design 6.6: `synchronous_commit=off` with `fsync=on` is bounded, `on` is strict
+
+    def durability_readback(self):
+        with self.cx.cursor() as c:     # SELECT current_setting('synchronous_commit'), current_setting('wal_writer_delay') (design 6.6), and fsync
+            c.execute("SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_writer_delay')")
+            sc, fs, wd = c.fetchone()
+        return {"synchronous_commit": sc, "fsync": fs, "wal_writer_delay": wd}
+
+    def expected_readback(self):
+        return {"synchronous_commit": self.SYNC_COMMIT[self.durability], "fsync": "on"}
 
     def docker_args(self):
         gib = self.cfg.mem_gib
@@ -264,7 +346,8 @@ class PgVector(Engine):
             a += ["--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}"]
         a += [PG_IMAGE, "postgres", "-c", f"shared_buffers={gib // 4}GB", "-c", f"maintenance_work_mem={gib // 2}GB",
               "-c", f"effective_cache_size={gib * 3 // 4}GB", "-c", f"max_parallel_maintenance_workers={max(self.cfg.n_cpus - 1, 0)}",
-              "-c", f"max_parallel_workers={self.cfg.n_cpus}", "-c", "max_wal_size=8GB"]
+              "-c", f"max_parallel_workers={self.cfg.n_cpus}", "-c", "max_wal_size=8GB",
+              "-c", f"synchronous_commit={self.SYNC_COMMIT[self.durability]}", "-c", "fsync=on"]      # the class, set explicitly (not left at the image default)
         return a
 
     def open(self):
@@ -289,6 +372,7 @@ class PgVector(Engine):
             c.execute("SHOW server_version")
             pv = c.fetchone()[0]
         register_vector(self.cx)
+        self.verify_durability()
         self.version = f"pgvector {ev} on PostgreSQL {pv}"
         self.extra["image_id"] = subprocess.run(["docker", "inspect", "--format", "{{.Image}}", self.name], capture_output=True, text=True).stdout.strip()
 

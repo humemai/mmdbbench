@@ -40,6 +40,10 @@ USE_CASE = "devops"
 # Sizes. `small` is the registration's (design 3.8: 100 hosts, one day, 10 s). `smoke` is the tests and the smoke (10 hosts, 10 minutes apart; the 8-host queries need at least 8), `micro` the
 # shortest smoke. `K` is the number of bindings of a query type, `batch_points` the points of one batch of the load (TSBS's
 # loader default batch size is 10,000).
+# The row of design 6.6 that each backend's durability class is read from (`bounded_class.ROWS`).
+ENGINE_DESIGN_ROW = {"sqlite": "sqlite", "duckdb": "duckdb", "postgresql": "postgresql", "arangodb": "arangodb", "arcadedb_embedded": "arcadedb", "arcadedb_server": "arcadedb",
+                     "cratedb": "cratedb", "mongodb": "mongodb", "questdb": "questdb", "redis": "redis", "surrealdb_embedded": "surrealdb_embedded",
+                     "surrealdb_server": "surrealdb_served", "timescaledb": "timescaledb"}
 PROFILES = {
     "small": {"scale": 100, "interval": "10s", "K": 5, "batch_points": 10_000},
     "smoke": {"scale": 10, "interval": "600s", "K": 2, "batch_points": 500},

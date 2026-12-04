@@ -16,10 +16,11 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 TS = os.path.join(HERE, "time_series_lane")
 TL = os.path.join(HERE, "table_lanes")
-for p_ in (TS, TL):
+for p_ in (TS, TL, HERE):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
+import bounded_class as bc  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
@@ -83,11 +84,11 @@ def test_every_type_is_in_a_row_of_the_designs_table():
 
 
 def test_cell_list_classes():
-    cells = tc.cell_list(["sqlite"], "s")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 16
+    cells = tc.cell_list(["sqlite"], "devops_small")
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 17
     assert sum(1 for c in cells if c["durability_class"] == "-") == 15
-    assert [c["durability_class"] for c in cells if c["workload"] == tc.BULK] == ["strict"]
-    assert not hasattr(tc, "TXN") and not any("relaxed" in core.cell_id(c) for c in cells)
+    assert [c["durability_class"] for c in cells if c["workload"] == tc.BULK] == ["bounded", "strict"]      # the ingest, and its check cell
+    assert not hasattr(tc, "TXN") and {c["durability_class"] for c in cells} <= {"bounded", "strict", "-"}
     assert {c["lane"] for c in cells if c["workload"] in tc.WRITES} == {tc.LANE_INGEST}
 
 
@@ -271,7 +272,7 @@ def test_ordered_and_set_comparison():
 
 # ---------------------------------------------------------------- an engine end to end (SQLite of the Python build)
 
-def _engine(durability="strict"):
+def _engine(durability="bounded"):
     return te.TsSQLite(cpus="0", mem_gb=1, durability=durability)
 
 
@@ -293,22 +294,25 @@ def test_sqlite_qualifies_and_runs_every_cell(root, prepared, tmp_path, lanes):
     eng.close()
     assert {q: f["outcome"] for q, f in forms.items()} == {q: "answered" for q in tc.QUERIES}
     rows = []
-    for c in tc.cell_list(["sqlite"], "s"):
-        e = _engine()
+    for c in tc.cell_list(["sqlite"], "devops_smoke"):
+        e = _engine(bc.class_of_cell(c["durability_class"]))
         tc.execute(c, e, store, str(tmp_path / ("r" + c["workload"] + c["durability_class"])), forms, params, golden, data.files_of(root), "smoke", "0",
                    lambda row, hard: rows.append(row))
-    assert len(rows) == 16 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
+    assert len(rows) == 17 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
     assert all(r["harness"] == "time_series_lane/1" and r["metrics"] and r["generator_kind"] == "standin" for r in rows)
     q = [r for r in rows if r["lane"] == tc.LANE_QUERY]
     assert all(set(r["metrics"]) == {"median_ms"} and r["load_path"] == "bulk" and r["bindings"] == len(params[r["workload"]]) for r in q)
     ing = {(r["workload"], r["durability_class"]): r for r in rows if r["lane"] == tc.LANE_INGEST}
-    assert set(ing) == {(tc.BULK, "strict")}
-    r = ing[(tc.BULK, "strict")]
-    assert set(r["metrics"]) == {"ingest_s"} and r["points"] == sum(t["rows"] for t in params["tables"].values())
-    # the class is read back from the engine onto the row, not the one asked for
-    assert r["durability_readback"]["synchronous"] == "FULL" and "strict" in r["durability_note"] and "ingest_mode" not in r
-    assert r["index_build_s"] > 0 and "executemany" in r["ingest_path"]
-    assert r["durability_flag"] is None         # SQLite reaches strict, nothing to flag
+    assert set(ing) == {(tc.BULK, "bounded"), (tc.BULK, "strict")}
+    for cls, sync in (("bounded", "NORMAL"), ("strict", "FULL")):
+        r = ing[(tc.BULK, cls)]
+        assert set(r["metrics"]) == {"ingest_s"} and r["points"] == sum(t["rows"] for t in params["tables"].values())
+        # the class is read back from the engine onto the row, not the one asked for
+        assert r["durability_readback"]["synchronous"] == sync and f"`{cls}`" in r["durability_note"] and "ingest_mode" not in r
+        assert r["durability_setting"] == f"WAL, `synchronous={sync}`" and r["durability_class_engine"] == cls
+        assert (r["loss_window"], r["loss_window_fits_1s"]) == bc.window_of("sqlite", cls)
+        assert r["index_build_s"] > 0 and "executemany" in r["ingest_path"]
+        assert r["durability_flag"] is None         # SQLite can loosen the commit, nothing to flag
 
 
 def test_the_bulk_load_gives_the_manifests_state(root, prepared, tmp_path):
@@ -364,7 +368,7 @@ def test_sql_names_are_checked_before_they_reach_a_statement():
 
 
 def test_cli_steps_on_a_data_root(root, tmp_path):
-    a = argparse.Namespace(data_root=root, work=str(tmp_path / "w"), cpus="0", mem_gb=1, profile="smoke", backend="sqlite", deep=True, durability="strict")
+    a = argparse.Namespace(data_root=root, work=str(tmp_path / "w"), cpus="", mem_gb=1, profile="smoke", backend="sqlite", deep=True, durability="bounded")     # cpus empty: no taskset in the tracer
     assert time_series_cli.cmd_check_data(a) == 0 and time_series_cli.cmd_prepare(a) == 0 and time_series_cli.cmd_load(a) == 0 and time_series_cli.cmd_qualify(a) == 0
     w = a.work
     forms = json.load(open(os.path.join(w, "forms_sqlite.json")))
@@ -372,7 +376,8 @@ def test_cli_steps_on_a_data_root(root, tmp_path):
     load = json.load(open(os.path.join(w, "load_sqlite.json")))
     assert load["equal_to_manifest"] and "executemany" in load["bulk_path"]
     dur = json.load(open(os.path.join(w, "durability_sqlite.json")))
-    assert set(dur) == {"strict", "fsync_count_check"} and dur["strict"]["readback"]["synchronous"] == "FULL" and dur["fsync_count_check"]["status"] == "not run"
+    assert set(dur) == {"bounded", "strict"} and dur["bounded"]["readback"]["synchronous"] == "NORMAL" and dur["strict"]["readback"]["synchronous"] == "FULL"
+    assert all(d["settings_ok"] and d["sync_check"]["status"] in ("ok", "not run") for d in dur.values())     # `not run` where no tracer can run, never a pass
     params = json.load(open(os.path.join(w, "params.json")))
     assert params["generator"]["kind"] == "standin" and params["inputs_sha256"] == core.sha256_file(os.path.join(root, "inputs.json"))
     out = str(tmp_path / "q.md")
@@ -394,8 +399,8 @@ def test_check_data_stops_on_a_difference(root, tmp_path):
 # ---------------------------------------------------------------- DuckDB: the logic that does not need the package
 
 def test_duckdb_class_flag_without_the_package():
-    assert te.TsDuckDB(cpus="0", mem_gb=1, durability="strict").class_flag() == "stricter"
-    assert te.TsSQLite(cpus="0", mem_gb=1, durability="strict").class_flag() is None
+    assert te.TsDuckDB(cpus="0", mem_gb=1, durability="bounded").class_flag() == "stricter"
+    assert te.TsSQLite(cpus="0", mem_gb=1, durability="bounded").class_flag() is None
 
 
 # ---------------------------------------------------------------- stubs are rows, never gaps
@@ -404,13 +409,13 @@ def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes):
     a = type("measured", (), {"backends": "mongodb,cratedb,sqlite", "only": "", "work": str(tmp_path), "profile": "small"})()
     cs = time_series_cli.study_cells(a)
     mongo = [(c, f) for c, f in cs if c["backend"] == "mongodb"]
-    assert len(mongo) == 16 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
+    assert len(mongo) == 17 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
     crate = {c["workload"]: f for c, f in cs if c["backend"] == "cratedb"}
     assert {w for w, f in crate.items() if f["outcome"] == "cannot express"} == {"cpu-max-all-1", "cpu-max-all-8", "high-cpu-all"}
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, mongo + [(c, f) for c, f in cs if c["backend"] == "cratedb"])
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
-    assert len(rows) == 32 and all(r["harness"] == "time_series_lane/1" for r in rows)
+    assert len(rows) == 17 + 17 and all(r["harness"] == "time_series_lane/1" for r in rows)
     for name, cls in te.STUBS.items():
         assert cls.STUB and name in time_series_cli.BACKENDS
     assert "reference text for PostgreSQL" in te.STUBS["postgresql"].reason
@@ -464,6 +469,112 @@ def test_table_lanes_are_unchanged_without_setup():
     assert core.LANES == ["table_olap", "table_oltp"] and core.is_oltp("x/table_oltp/s/point_read@-") and not core.is_oltp("x/time_series_load/s/bulk-load@-")
 
 
+# ---------------------------------------------------------------- the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
+
+def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
+    assert te.TsSQLite().durability == "bounded" and te.TsDuckDB().durability == "bounded" and te.STUBS["questdb"]().durability == "bounded"
+    assert te.TsSQLite(durability="strict").durability == "strict"
+    for bad in ("loose", "none", ""):
+        with pytest.raises(ValueError, match="bounded"):
+            te.TsSQLite(durability=bad)
+    with pytest.raises(SystemExit, match="bounded"):
+        time_series_cli.make_engine("sqlite", argparse.Namespace(cpus="0", mem_gb=1), "loose")
+    assert time_series_cli.make_engine("sqlite", argparse.Namespace(cpus="0", mem_gb=1)).durability == "bounded"
+
+
+@pytest.mark.parametrize("cls,sync", (("bounded", "NORMAL"), ("strict", "FULL")))
+def test_sqlite_sets_the_class_explicitly_in_a_store_and_a_fresh_database(root, prepared, tmp_path, cls, sync):
+    store, _ = _load(root, tmp_path)
+    for fresh in (False, True):
+        e = _engine(cls)
+        e.fresh = fresh
+        e.open(None if fresh else store, str(tmp_path / f"o{fresh}"), True)
+        try:
+            assert e.settings()["synchronous"] == sync and e.settings()["journal_mode"] == "WAL" and e.settings_ok() == (True, {})
+            assert e.durability_readback()["synchronous"] == sync
+        finally:
+            e.close()
+    e = _engine("bounded")
+    e.open(store, str(tmp_path / "x"), True)
+    e.cx.execute("PRAGMA synchronous=FULL")        # a setting that did not take is not the class
+    ok, bad = e.settings_ok()
+    e.close()
+    assert not ok and bad["synchronous"] == ("FULL", "NORMAL")
+
+
+def test_the_cell_list_has_the_bounded_ingest_and_one_strict_check_cell_per_engine_with_a_bounded_setting():
+    cells = tc.cell_list(["sqlite", "duckdb", "questdb", "timescaledb", "redis"], "devops_small")
+    checks = {c["backend"] for c in cells if c["durability_class"] == "strict"}
+    assert checks == {"sqlite", "questdb", "timescaledb", "redis"}           # DuckDB syncs at every commit: its one cell is flagged `stricter`
+    assert {c["durability_class"] for c in cells if c["backend"] == "duckdb" and c["workload"] == tc.BULK} == {"bounded"}
+    assert all(c["workload"] == tc.BULK and c["lane"] == tc.LANE_INGEST for c in cells if c["durability_class"] == "strict")
+    assert not [c for c in tc.cell_list(["sqlite"], "devops_large") if c["durability_class"] == "strict"]      # the small size only
+    assert bc.flag_of("duckdb") == "stricter" and all(bc.flag_of(data.ENGINE_DESIGN_ROW[b]) is None for b in ("sqlite", "questdb", "timescaledb", "redis", "cratedb"))
+
+
+def test_every_backend_has_its_row_in_design_6_6():
+    assert set(data.ENGINE_DESIGN_ROW) == set(te.ENGINES) | set(te.STUBS)
+    for name, key in data.ENGINE_DESIGN_ROW.items():
+        cls = {**te.ENGINES, **te.STUBS}[name]
+        assert cls.DESIGN_ROW == key and key in bc.ROWS
+    for name in ("questdb", "cratedb", "timescaledb", "postgresql"):         # the settings of the brief, as 6.6 words them
+        assert {"questdb": "cairo.commit.mode=nosync", "cratedb": "translog.sync_interval='1s'", "timescaledb": "synchronous_commit=off",
+                "postgresql": "synchronous_commit=off"}[name] in bc.ROWS[data.ENGINE_DESIGN_ROW[name]]["bounded"]
+
+
+def test_a_cell_runs_only_in_an_engine_opened_in_its_class(root, prepared, tmp_path, lanes):
+    params, golden = prepared
+    store, _ = _load(root, tmp_path)
+    cell = [c for c in tc.cell_list(["sqlite"], "devops_smoke") if c["durability_class"] == "bounded"][0]
+    with pytest.raises(ValueError, match="opened in 'strict'"):
+        tc.execute(cell, _engine("strict"), store, str(tmp_path / "r"), {}, params, golden, data.files_of(root), "smoke", "0", lambda row, hard: None)
+
+
+def test_the_check_cell_is_solo_only_with_three_repetitions(root, tmp_path, lanes, monkeypatch):
+    seen = []
+    monkeypatch.setattr(time_series_cli.driver, "static_rows", lambda ctx, cells: None)
+    monkeypatch.setattr(time_series_cli.driver, "solo_pass", lambda ctx, cells, reps=None, **k: seen.append((reps, sorted({c["durability_class"] for c, ok in cells}))))
+    a = argparse.Namespace(work=str(tmp_path), backends="sqlite", only="", profile="smoke", reps=5, data_root=root, nice=None, solo_cpus="0", slot_a="0", slot_b="0", run_name="t",
+                           allow_foreign=True, gate_wait_s=1, mem_gb=1)
+    monkeypatch.setattr(time_series_cli, "study_cells", lambda a: [(c, {"form": "sql", "outcome": "answered"}) for c in tc.cell_list(["sqlite"], "devops_smoke")])
+    time_series_cli.cmd_solo(a)
+    assert seen == [(5, ["-", "bounded"]), (3, ["strict"])]
+    got, rows = {}, [dict(c, mode="solo", role="data", valid=True, outcome="answered", metrics={"median_ms": 1.0}) for c in tc.cell_list(["sqlite"], "devops_smoke")]
+    os.makedirs(tmp_path / "w")
+    with open(tmp_path / "w" / "rows.jsonl", "w") as fh:
+        fh.write("".join(json.dumps(r) + "\n" for r in rows))
+    monkeypatch.setattr(time_series_cli.analyze, "solo_stats", lambda rs: got.setdefault("plan", {r["durability_class"] for r in rs}) and [])
+    monkeypatch.setattr(time_series_cli.core, "build_schedule", lambda st: {"units": [], "cells": {}})
+    monkeypatch.setattr(time_series_cli.core, "schedule_check", lambda sched: [])
+    time_series_cli.cmd_plan(argparse.Namespace(work=str(tmp_path / "w"), allow_problems=True))
+    assert "strict" not in got["plan"] and "bounded" in got["plan"]
+    monkeypatch.setattr(time_series_cli.analyze, "verdicts", lambda rs, classes: got.setdefault("verdicts", {r["durability_class"] for r in rs}) and {"cells": {}, "classes": {}, "aa_clean": True})
+    monkeypatch.setattr(time_series_cli.analyze, "table", lambda v: "")
+    time_series_cli.cmd_analyze(argparse.Namespace(work=str(tmp_path / "w")))
+    assert "strict" not in got["verdicts"]
+
+
+def test_the_durability_step_counts_syncs_at_both_classes(root, tmp_path):
+    import shutil as sh
+    if sh.which("strace") is None:
+        pytest.skip("no strace on this host")
+    a = argparse.Namespace(data_root=root, work=str(tmp_path / "w"), cpus="", mem_gb=1, profile="smoke", backend="sqlite")      # no taskset in a test
+    rec, ok = time_series_cli.durability_record(a, commits=60)
+    if rec["bounded"]["sync_count"].get("status") == "not run":
+        pytest.skip("the tracer cannot run here: " + rec["bounded"]["sync_count"]["reason"])
+    assert ok and rec["bounded"]["sync_check"]["status"] == rec["strict"]["sync_check"]["status"] == "ok"
+    assert rec["bounded"]["sync_check"]["calls_per_commit"] < 0.25 <= 1.0 <= rec["strict"]["sync_check"]["calls_per_commit"]
+
+
+def test_the_registration_has_the_generated_durability_table_and_no_strict_only_note():
+    keys = sorted(["sqlite", "duckdb", "postgresql", "timescaledb", "questdb", "cratedb", "arangodb", "arcadedb", "mongodb", "redis", "surrealdb_embedded", "surrealdb_served"],
+                  key=lambda k: bc.ROWS[k]["label"])
+    assert bc.generated_block(keys) in PREREG
+    assert "until the kit follows" not in PREREG and "still name the `strict`" not in PREREG
+    assert "`bulk-load@strict`" in PREREG and "fsync_count_check: not run" not in PREREG and "does not have it" not in PREREG
+    assert "configured `strict` and the setting read back" not in PREREG
+
+
 # ---------------------------------------------------------------- the registration and the code agree
 
 def test_prereg_states_the_profile_and_constants():
@@ -481,13 +592,16 @@ def test_prereg_states_the_profile_and_constants():
 def test_prereg_names_every_cell_class_and_says_what_is_a_stand_in():
     for q in SMALL_IDS + ["bulk-load"]:
         assert f"`{q}`" in PREREG, q
-    for needle in ("STAND-IN", "It is not the TSBS generator", "`kind: standin`", "`strict`", "`stricter`", "`class unreachable`", "`durability_readback`", "`ingest_path`",
-                   "`fsync_count_check: not run`", "`generator_kind`", "`--tsbs-commit`", "gob files", "SQLite and DuckDB"):
+    for needle in ("STAND-IN", "It is not the TSBS generator", "`kind: standin`", "`strict`", "`bounded`", "`stricter`", "`class unreachable`", "`durability_readback`", "`ingest_path`",
+                   "`bulk-load@strict`", "`generator_kind`", "`--tsbs-commit`", "gob files", "SQLite and DuckDB"):
         assert needle in PREREG, needle
 
 
 def test_prereg_has_no_results_and_neutral_wording():
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b", PREREG.replace("15 ms", "").replace("10 percent of", ""))
+    # the generated durability table holds the loss windows of design 6.6 (settings such as 100 ms), which are not results
+    own = re.sub(re.escape(bc.BLOCK_BEGIN) + ".*?" + re.escape(bc.BLOCK_END), "", PREREG, flags=re.S)
+    assert own != PREREG
+    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b", own.replace("15 ms", "").replace("10 percent of", ""))
     assert "—" not in PREREG and "pip install" not in PREREG
     assert "ArcadeDB's gaps" not in PREREG and "fastest" not in PREREG.lower() and "best engine" not in PREREG.lower()
 

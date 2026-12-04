@@ -119,7 +119,7 @@ Counts are per commit for the variant named, from `results/`. The synced file is
 
 **ArcadeDB.** `arcadedb.txWalFlush=1` gives one `fdatasync` of the transaction log (`txlog_N.wal`) per commit, `2` gives one `fsync`, and `0` gives none. The same count holds for the embedded engine (the Python wheel) and the server. The value comes back from the engine: `SELECT settings FROM schema:database` returns the key `arcadedb.txWalFlush` with its value, default (0) and description, on both deployments. The note in the design that no read-back exists for the served engine is out of date for this version.
 
-**CrateDB.** `translog.durability='REQUEST'` is the default and gives 4 `fdatasync` calls per insert: two of the translog file and two of its checkpoint file (`translog.ckp`), counted per file in the JSON. Why two of each was not investigated. `ASYNC` with a 5 s interval gives 0.002. The pin: `experiments/COMPARATORS.md` lists `crate@sha256:e7bded34...` as 6.4.7, but that image carries CrateDB 6.4.6 (jar names and image label), and the amd64 manifest of `crate:6.4.7` is `sha256:978bd9be...` (the digest the file lists as 6.4.6). The runs here use the 6.4.7 image and the read-back says `6.4.7`.
+**CrateDB.** `translog.durability='REQUEST'` is the default and gives 4 `fdatasync` calls per insert: two of the translog file and two of its checkpoint file (`translog.ckp`), counted per file in the JSON. Why two of each was not investigated. `ASYNC` with a 5 s interval gives 0.002. The pin: the runs use `crate@sha256:978bd9be...`, the amd64 manifest of `crate:6.4.7`, and the read-back says `6.4.7`. The audit first reported that `experiments/COMPARATORS.md` listed `e7bded34...` as 6.4.7 and `978bd9be...` as 6.4.6. That was a misreading: the pin tables of that file, `runner.py` and `pin_sources.json` already list `978bd9be...` as 6.4.7 and `e7bded34...` as 6.4.6, and only the comparator row was ambiguous (it named `e7bded34...` first). Checked on 2026-12-04: `978bd9be...` has the image label `org.opencontainers.image.version=6.4.7` and `crate-server-6.4.7.jar`, and `e7bded34...` has the label `6.4.6` and `crate-server-6.4.6.jar`. The row of that file is reworded, and the two digests are not swapped. The `version` cell of the table above repeats the audit's first remark and is kept as recorded in the result files.
 
 **Elasticsearch.** `index.translog.durability=request` (the default) gives per insert one `fdatasync` of the translog and two of its checkpoint (3.189 per commit, with a few background `fsync` of `_state` and index files). `async` with `sync_interval=5s` gives 8 translog `fdatasync` for 1,000 inserts; its 0.122 ratio is background `fsync` of cluster-state and index files (114 calls), not commits, so the translog itself is at about 0.008 per commit. OpenSearch is not measured (see below).
 
@@ -145,14 +145,14 @@ Counts are per commit for the variant named, from `results/`. The synced file is
 
 ## What the table of 6.6 needs, from this audit
 
-- **Rows to add:** Elasticsearch (`request`), QuestDB (`cairo.commit.mode=sync`), TimescaleDB (as PostgreSQL), Qdrant (strict by count, no setting found).
+- **Rows to add:** Elasticsearch (`request`), QuestDB (`cairo.commit.mode=sync`), TimescaleDB (as PostgreSQL), Qdrant (strict by count, no setting found). Done in section 6.6 of the design.
 - **CrateDB:** strict is 4 syncs per commit, not 1. That is still strict.
 - **ArcadeDB:** the read-back exists (`SELECT settings FROM schema:database`).
 - **MongoDB:** the default write concern of a single-node replica set is journaled, so only the relaxed class needs an explicit `j: false`.
 - **SurrealDB served:** the 3.2.6 default is `every`; the relaxed class needs `?sync=never` explicitly.
 - **LanceDB:** `class unreachable` holds (0 calls).
 - **Chroma, DuckDB, LadybugDB, Neo4j:** `stricter by construction` holds (count of 8, 1, 1, 1 per commit).
-- **CrateDB pin:** the digest listed as 6.4.7 carries 6.4.6.
+- **CrateDB pin:** no swap needed. `978bd9be...` is 6.4.7 and `e7bded34...` is 6.4.6 (see the CrateDB note above); only the wording of one row of `COMPARATORS.md` was ambiguous.
 
 ## Not measured
 

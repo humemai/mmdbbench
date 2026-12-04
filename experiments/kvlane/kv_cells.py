@@ -51,6 +51,11 @@ def client_mode():
     return m
 
 
+def mode_of(eng):
+    """The client mode of a run on this engine object: the engine's own (`CLIENT_MODE`, set by the DuckDB-only `duckdb_threads` row set) or the global one."""
+    return getattr(eng, "CLIENT_MODE", None) or client_mode()
+
+
 
 # id, name, mix as the design table states it, distribution, tier, logical queries of the design table it covers
 CELLS = [
@@ -336,7 +341,7 @@ def percentile(xs, q):
 def run_workload(eng, cell, forms, trace, oracle, seed, row):
     letter, clients = split_workload(cell["workload"])
     n = len(trace)
-    mode = client_mode()
+    mode = mode_of(eng)
     check = Check(oracle, clients == 1)
     plans = build_plans(trace, oracle, data.insert_positions(trace), clients)
     kids0 = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -372,9 +377,10 @@ def execute(cell, eng, store, run_dir, forms, trace, oracle, claim_cpus, emit, s
     def body(row, on_cap):
         row["exec_t0"] = time.time()
         row["scan"] = False
-        if client_mode() == "processes" and clients > 1 and is_write(cell) and not eng.MULTI_PROCESS_WRITERS:
+        if mode_of(eng) == "processes" and clients > 1 and is_write(cell) and not eng.MULTI_PROCESS_WRITERS:
             row.update({"outcome": "cannot express", "error": f"{eng.name} allows one process to write to a database file, so {clients} writing clients in "
-                        "separate processes cannot be run; the cell is not run in the client mode of the registration", "metrics": {}})
+                        "separate processes cannot be run; the cell is not run in the client mode of the registration (a separate row set, "
+                        f"{eng.name}_threads, runs the clients as threads of one process)", "metrics": {}, "clients": clients, "client_mode": mode_of(eng)})
             return
         f = workload_forms(forms, letter)
         if not f.get("form"):

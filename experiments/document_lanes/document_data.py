@@ -19,13 +19,14 @@ SEED = 20261203
 OA_STATUS = ["gold", "green", "hybrid", "bronze", "closed", "diamond"]
 
 # Sizes of the timed cells. `small` is the size of the registration; `smoke` is the smoke and the tests, and its rows are never data of a study.
+# `floor` is the fewest works a read binding of D08 to D11 and D13 may match, and `d07a` the range of works one D07a predicate may match (design 3.3).
+# A smoke profile scales both to its small pool; the rule is the same and `draw_params` stops when a drawn binding breaks it.
 PROFILES = {
-    "small": {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20},
-    "smoke": {"K": 3, "ops": 20, "batch": 8, "batches": 3, "d07a_ops": 3},
-    "micro": {"K": 1, "ops": 1, "batch": 1, "batches": 1, "d07a_ops": 1},   # the kit's 6-work smoke pool: smoke only
+    "small": {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20, "floor": 20, "d07a": (10, 30)},
+    "smoke": {"K": 3, "ops": 20, "batch": 8, "batches": 3, "d07a_ops": 3, "floor": 5, "d07a": (3, 30)},
+    "micro": {"K": 1, "ops": 1, "batch": 1, "batches": 1, "d07a_ops": 1, "floor": 1, "d07a": (1, 30)},   # the kit's 6-work smoke pool: smoke only
 }
 WARM_SHARE = 0.10
-D07A_TARGET = (10, 30)       # works matched by one D07 predicate (design 3.3)
 LIMITS = {"D08": 20, "D09": 100, "D10": 100, "D11": 100, "D13": 100}
 REL_TOL = 1e-9
 
@@ -219,6 +220,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         "D06": _reservoir(rngs["D06"], n["keys"], lambda d: True),
         "D07b": _reservoir(rngs["D07b"], n["keys"], lambda d: True),
     }
+    floor, (d07a_lo, d07a_hi) = p["floor"], p["d07a"]
     type_year, status_year, topics, doi, cbc = {}, {}, {}, {}, {}
     cbc_by_ty = {}
     total = 0
@@ -234,9 +236,8 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         s = g(d, "open_access", "oa_status")
         if s is not None and y is not None:
             status_year[(s, y)] = status_year.get((s, y), 0) + 1
-        for tp in d.get("topics") or []:
-            if isinstance(tp, dict) and tp.get("id"):
-                topics[tp["id"]] = topics.get(tp["id"], 0) + 1
+        for tid in {tp["id"] for tp in d.get("topics") or [] if isinstance(tp, dict) and tp.get("id")}:   # a work counts once for a topic it lists twice
+            topics[tid] = topics.get(tid, 0) + 1
         r_ = doi_registrant(d)
         if r_:
             doi[r_] = doi.get(r_, 0) + 1
@@ -247,12 +248,16 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     log(f"pass 1: {total} works, {len(type_year)} (type, year), {len(topics)} topics, {len(doi)} DOI prefixes")
     K, b = p["K"], rngs["bind"]
 
-    def popular(counter, k, floor):
-        keep = [x for x, c in counter.items() if c >= floor] or list(counter)
+    def popular(counter, k, name):
+        """k values of the counter that match at least `floor` works; a value below the floor is never drawn. A binding drawn on a size runs on every
+        larger size (the sizes are nested prefixes of one pool), where its count can only grow."""
+        keep = [x for x, c in counter.items() if c >= floor]
+        if counter and not keep:
+            raise SystemExit(f"{name}: no value matches {floor} works at {total} works loaded (profile {profile})")
         return _pick(b, keep, k)
 
     params = {"seed": seed, "profile": profile, "works": total, "K": K, "limits": LIMITS}
-    params["D08"] = [{"type": t, "year": y} for t, y in popular(type_year, K, 20)]
+    params["D08"] = [{"type": t, "year": y} for t, y in popular(type_year, K, "D08")]
     # D09: a window of 2 percent of the works by rank of cited_by_count, from a seeded start
     vals = sorted(cbc.items())
     cum, run = [], 0
@@ -268,11 +273,11 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         lo, hi = at(q), at(q + 0.02)
         ranges.append({"lo": lo, "hi": hi if hi > lo else lo + 1})
     params["D09"] = ranges
-    params["D10"] = [{"status": s, "year": y} for s, y in popular(status_year, K, 20)]
-    params["D11"] = [{"topic": t} for t in popular(topics, K, 5)]
+    params["D10"] = [{"status": s, "year": y} for s, y in popular(status_year, K, "D10")]
+    params["D11"] = [{"topic": t} for t in popular(topics, K, "D11")]
     params["D12"] = [{}]
-    params["D13"] = [{"prefix": x} for x in popular(doi, K, 5)]
-    # D07a: (year, type, cited_by_count >= C) with C chosen so that 10 to 30 works match; combinations used once
+    params["D13"] = [{"prefix": x} for x in popular(doi, K, "D13")]
+    # D07a: (year, type, cited_by_count >= C) with C chosen so that d07a_lo to d07a_hi works match; combinations used once, a combination with no such C is skipped
     d07a, used = [], set()
     combos = sorted(cbc_by_ty)
     b.shuffle(combos)
@@ -280,21 +285,21 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         if len(d07a) >= n["d07a"]:
             break
         vs = sorted(cbc_by_ty[key], reverse=True)
-        lo, hi = D07A_TARGET
+        lo, hi = d07a_lo, d07a_hi
         pick = None
+        asc = vs[::-1]
         for m in range(min(len(vs), hi), 0, -1):    # the largest count <= hi whose cut value keeps the count in range
             c = vs[m - 1]
-            cnt = sum(1 for x in vs if x >= c)
-            if cnt <= hi:
+            cnt = len(asc) - bisect.bisect_left(asc, c)    # every work with cited_by_count >= c, ties included
+            if lo <= cnt <= hi:
                 pick = (c, cnt)
-                if cnt >= lo:
-                    break
+                break
         if pick and key not in used:
             used.add(key)
             d07a.append({"year": key[1], "type": key[0], "cbc_min": pick[0]})
     params["D07a"] = d07a
     if len(d07a) < n["d07a"]:
-        log(f"D07a: only {len(d07a)} predicates of {n['d07a']} (too few (type, year) combinations at this size)")
+        raise SystemExit(f"D07a: only {len(d07a)} predicates of {n['d07a']} match {d07a_lo} to {d07a_hi} works (too few (type, year) combinations at this size)")
     # keys and values of the write cells
     golden = {}
     for q in ("D01", "D04a", "D04b", "D05", "D06", "D07b"):
@@ -328,6 +333,9 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     exp = expected_reads(load_files, params)
     params["expected"] = exp
     params["expected_d07a"] = exp.pop("D07a")
+    params["match_counts"] = exp.pop("counts")
+    params["floor"], params["d07a_range"] = floor, [d07a_lo, d07a_hi]
+    check_floors(params)
     log(f"pass 2 done; {len(golden)} golden works")
     return params, golden
 
@@ -353,6 +361,7 @@ def expected_reads(load_files, params):
     t06 = [TopN(LIMITS["D10"]) for _ in K["D10"]]
     t07 = [TopN(LIMITS["D11"]) for _ in K["D11"]]
     t13 = [TopN(LIMITS["D13"]) for _ in K["D13"]]
+    cnt = {q: [0] * len(K[q]) for q in ("D08", "D09", "D10", "D11", "D13")}     # works that match each binding (the answers keep only the first of them)
     grp = {}
     d07 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D07a"])}
     m11 = [[] for _ in K["D07a"]]
@@ -360,6 +369,7 @@ def expected_reads(load_files, params):
         t, y, c = d.get("type"), d.get("publication_year"), d.get("cited_by_count")
         if t is not None and y is not None:
             for j in d08.get((t, y), ()):
+                cnt["D08"][j] += 1
                 t04[j].add((-(c if c is not None else -1), i))
             hit = d07.get((y, t))
             if hit and c is not None and c >= hit[1]:
@@ -367,18 +377,22 @@ def expected_reads(load_files, params):
         if c is not None:
             for j, b in enumerate(K["D09"]):
                 if b["lo"] <= c < b["hi"]:
+                    cnt["D09"][j] += 1
                     t05[j].add(i)
         s = g(d, "open_access", "oa_status")
         if s is not None and y is not None:
             for j in d10.get(s, ()):
                 if y >= K["D10"][j]["year"]:
+                    cnt["D10"][j] += 1
                     t06[j].add((i, c))
         for tp in {x.get("id") for x in (d.get("topics") or []) if isinstance(x, dict)}:
             for j in d11.get(tp, ()):
+                cnt["D11"][j] += 1
                 t07[j].add(i)
         r_ = doi_registrant(d)
         if r_ in d13:
             for j in d13[r_]:
+                cnt["D13"][j] += 1
                 t13[j].add(i)
         if t is not None:
             a = grp.setdefault(t, [0, 0])
@@ -393,7 +407,20 @@ def expected_reads(load_files, params):
         "D13": [t.a for t in t13],
         "D07a": m11,
     }
+    out["counts"] = dict(cnt, D07a=[len(m) for m in m11])
     return out
+
+
+def check_floors(params):
+    """Stops when a drawn read binding matches fewer works than its floor, or a D07a predicate falls outside its range (design 3.3). Counts are `params["match_counts"]`."""
+    floor, (lo, hi) = params["floor"], params["d07a_range"]
+    bad = []
+    for q, ns in params["match_counts"].items():
+        for j, n in enumerate(ns):
+            if (not lo <= n <= hi) if q == "D07a" else n < floor:
+                bad.append(f"{q} {json.dumps(params[q][j], sort_keys=True)} matches {n}")
+    if bad:
+        raise SystemExit(f"{len(bad)} drawn bindings are outside their rule (floor {floor}, D07a {lo} to {hi}): " + "; ".join(bad))
 
 
 # ---------------------------------------------------------------- synthetic works (tests and smoke only, never a study input)

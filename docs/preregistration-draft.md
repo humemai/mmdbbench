@@ -7,7 +7,7 @@
 
 The next MMDBBench (#118) models its data as tables and compares full PostgreSQL-style SQL with `JOIN`, Cypher, vector search, and text search on them. This document fixes, before any run, what it measures:
 
-- **Standard suites, whole and unchanged, wherever a specification and an answer set exist** (the owner's decision of 2026-11-30): TPC-H, TPC-C, YCSB, LDBC SNB Interactive v2, LDBC SNB BI, LSQB, the ANN-Benchmarks files, the Big-ANN 2023 tracks, BEIR, and TSBS. Each one runs every query its specification lists, with its own parameters, at a small and a large size (the Big-ANN filtered and out-of-distribution tracks define one size, see [Dense vectors](#dense-vectors)).
+- **Standard suites, whole and unchanged, wherever a specification and an answer set exist** (the owner's decision of 2026-11-30): TPC-H, TPC-C, YCSB, LDBC SNB Interactive v1, LDBC SNB BI, LSQB, the ANN-Benchmarks files, the Big-ANN 2023 tracks, BEIR, and TSBS. Each one runs every query its specification lists, with its own parameters, at a small and a large size (the Big-ANN filtered and out-of-distribution tracks define one size, see [Dense vectors](#dense-vectors)).
 - **A written selection rule only for cross-model queries**, where no suite exists. The candidates come from the code of five agent-memory frameworks at pinned commits (mem0, Graphiti, Letta, LangMem, Cognee), counted by a published script.
 - **No favouring of any engine**: caps, budgets, and recall targets are fixed numbers or all engines' medians; one rewrite list for all; every (engine, query) pair is reported as one of the seven outcomes of [the method](query-selection.md#outcomes-per-engine-query).
 - **One way of measuring, and a written rule for a difference** (added 2026-12-01, from the review on #118): in-process and served engines are ranked apart ([Deployment classes](#deployment-classes)), the measured quantity and every engine setting are fixed here ([What a cell measures](#what-a-cell-measures)), and a difference is claimed only under [a fixed rule](#when-two-cells-differ), the same for the engines we maintain ([Engines we maintain](#engines-we-maintain)).
@@ -21,7 +21,7 @@ The suites are not measurements of real traffic, and running them unchanged does
 | Relational analytics | TPC-H 3.0.1 | Q1 to Q22, RF1, RF2 | SF1 | SF10 | TPC answer set (SF1); two references (SF10) |
 | Relational transactions | TPC-C 5.11.0 | 5 transactions, spec mix | 10 warehouses | 100 warehouses | consistency conditions 1 to 12 |
 | Key-value | YCSB 0.17.0 | workloads A to F | 1M records | 10M records | `dataintegrity=true` |
-| Graph transactions | LDBC SNB Interactive v2 | IC1 to IC13, IC14v2, IS1 to IS7, INS1 to INS8, DEL1 to DEL8 | SF1 | SF10 | cross-validated reference results |
+| Graph transactions | LDBC SNB Interactive v1 | IC1 to IC14, IS1 to IS7, INS1 to INS8 | SF1 | SF10 | cross-validated reference results |
 | Graph analytics | LDBC SNB BI 1.0.3.1 | BI1 to BI20 (28 variants), batches | SF1 | SF10 | published SF10 file; cross-validation (SF1) |
 | Graph analytics | LSQB | Q1 to Q9 | SF1 | SF10 | `expected-output.csv` |
 | Dense vectors | ANN-Benchmarks | SIFT-128, DEEP-96 | SIFT 1M | DEEP 9.99M | shipped top-100 ground truth |
@@ -43,7 +43,7 @@ Sizes in the table are *proposed* where the suite does not fix them (TPC-C, YCSB
 6. **One arm per engine in each deployment class** in anything that ranks or bolds ([D3](#deployment-classes)). Other arms of the same engine are context. *Changed 2026-12-01, from the review on #118:* this rule said "one arm per engine" (N6 of the method), which did not say which arm ranks and put in-process and served arms in one ranking.
 7. **Answer sets are published before the runs**, in the tagged release that freezes this document (decision 7 of the method: a tagged release with a Zenodo DOI). An answer set that a suite ships with its data under the data's own licence (the ANN-Benchmarks and Big-ANN 2023 ground truth, BEIR's relevance judgements) is not copied into the release: the release names its source URL and checksum. The reference results we produce ourselves are published in full.
 
-Where a suite has a specification but no answer set (TPC-H at SF10, LDBC Interactive v2, TSBS), the reference result is produced before any timed run by two independent implementations that agree, and it is published with the release. Where the suite names reference implementations (LDBC: Neo4j Cypher and PostgreSQL SQL), those are the two. Where it names none (TPC-H, TSBS), the two are PostgreSQL and DuckDB (*proposed*), chosen because neither is maintained by us. Both run TPC-H's SQL text under R0. TSBS generates query text only for its own targets (`akumuli`, `cassandra`, `clickhouse`, `cratedb`, `influx`, `mongo`, `questdb`, `siridb`, `timescaledb`, `timestream`, `victoriametrics`; verified in `cmd/tsbs_generate_queries/databases` on 2026-12-01), and neither plain PostgreSQL nor DuckDB is one of them, so the two TSBS reference texts have to be written by us (the nearest generated text is TimescaleDB's) and are published with the release.
+Where a suite has a specification but no answer set (TPC-H at SF10, LDBC Interactive v1, TSBS), the reference result is produced before any timed run by two independent implementations that agree, and it is published with the release. Where the suite names reference implementations (LDBC: Neo4j Cypher and PostgreSQL SQL), those are the two. Where it names none (TPC-H, TSBS), the two are PostgreSQL and DuckDB (*proposed*), chosen because neither is maintained by us. Both run TPC-H's SQL text under R0. TSBS generates query text only for its own targets (`akumuli`, `cassandra`, `clickhouse`, `cratedb`, `influx`, `mongo`, `questdb`, `siridb`, `timescaledb`, `timestream`, `victoriametrics`; verified in `cmd/tsbs_generate_queries/databases` on 2026-12-01), and neither plain PostgreSQL nor DuckDB is one of them, so the two TSBS reference texts have to be written by us (the nearest generated text is TimescaleDB's) and are published with the release.
 
 ## Deployment classes
 
@@ -72,11 +72,11 @@ Iterations per suite (*proposed*, open decision 17):
 
 | Suite or query | Timed bindings or operations (K) | Runs per binding (W) | Samples per repetition |
 |---|---|---|---|
-| TPC-H Q1 to Q22; SNB Interactive IC1 to IC13, IC14v2, IS1 to IS7; SNB BI variants; TSBS query types | 30 per query (rule 3; BI's own count per variant) | 1 | 30 |
+| TPC-H Q1 to Q22; SNB Interactive IC1 to IC14, IS1 to IS7; SNB BI variants; TSBS query types | 30 per query (rule 3; BI's own count per variant) | 1 | 30 |
 | LSQB Q1 to Q9 | 1 (the queries take no parameters) | 5 | 5 |
 | TPC-C | 10,000 transactions in the minimum mix | 1 | about 400 to 4,500 per transaction type |
 | YCSB A to F | the workload's 1,000,000 operations | 1 | 1,000,000 per workload |
-| Writes from a suite's update data (TPC-H RF1 and RF2, SNB INS1 to INS8 and DEL1 to DEL8, BI batches) | 30 refresh pairs; 30 of each update, in the stream's order; the power test's one batch | 1 | 30, or 1 for the batch |
+| Writes from a suite's update data (TPC-H RF1 and RF2, SNB INS1 to INS8, BI batches) | 30 refresh pairs; 30 of each update, in the stream's order; the power test's one batch | 1 | 30, or 1 for the batch |
 | Dense, sparse, and full-text queries | every test or dev query of the set, or the track's runbook | 1 | the query set (for example 10,000 for SIFT) |
 | Cross-model, the seven queries | 1,000 per query, from a published seed | 1 | 1,000 |
 | Null operation (D4) | 1,000 | 1 | 1,000 |
@@ -92,10 +92,10 @@ Iterations per suite (*proposed*, open decision 17):
 ## Relational transactions: TPC-C 5.11.0
 
 - **Transactions.** New-Order, Payment, Order-Status, Delivery, Stock-Level, in the minimum mix of Clause 5.2.3: Payment 43%, Order-Status, Delivery, and Stock-Level 4% each, New-Order the rest (verified).
-- **Data.** The Clause 4.2 schema and cardinalities per warehouse (for example 30,000 customers, 100,000 stock rows; ITEM fixed at 100,000; verified). *Proposed*: 10 warehouses (small) and 100 (large).
+- **Data.** The Clause 4.2 schema and cardinalities per warehouse (for example 30,000 customers, 100,000 stock rows; ITEM fixed at 100,000; verified). *Proposed*: 10 warehouses (small) and 100 (large). The data is generated by our own seeded generator, written from the specification: it is ours, not TPC-certified and not BenchBase. The seed and the SHA-256 of every output file are published in the manifest (`datasets/manifest.json`), and the data is never re-hosted.
 - **Deviations.** No keying or think times (Clause 5.2.5 makes them mandatory for a TPC result; verified), one serial client, no terminal emulation, no tpmC. Every table names these.
-- **Answers.** TPC-C has no answer set (verified: correctness is by consistency conditions and ACID tests). After every cell, the twelve consistency conditions of Clause 3.3.2 are checked; a cell that fails one is `wrong`.
-- **Source.** A generator and transaction texts from [BenchBase](https://github.com/cmu-db/benchbase) (Apache-2.0; its `LICENSE` is the short notice; last commit 2025-12-13; verified), or our own from the specification. *Open*: which.
+- **Answers.** TPC-C has no answer set (verified: correctness is by consistency conditions and ACID tests). The twelve consistency conditions of Clause 3.3.2 are the integrity check of the generated data and are checked again after every cell; a cell that fails one is `wrong`.
+- **Source.** Our own generator and our own transaction driver, both written from the specification (decided 2026-12-05, [Decisions](decisions.md)). BenchBase is not used: its loader stamps four columns with `System.currentTimeMillis()` and its loader threads share a static `RandomGenerator(0)`, so it cannot give a published checksum without a patch, and a patched copy is no longer unmodified. The driver (parameter streams, the mix, the run constant C_RUN) lives in `experiments/table_lanes`, and the load constant C_LOAD is recorded in the manifest.
 
 ## Key-value: YCSB 0.17.0
 
@@ -104,12 +104,12 @@ Iterations per suite (*proposed*, open decision 17):
 - **Size.** The workload files set `recordcount=1000` and `operationcount=1000` (verified), which YCSB treats as parameters. *Proposed*: 1,000,000 records (small) and 10,000,000 (large), 1,000,000 operations per workload at both, load once, workloads in the order A, B, C, F, D, E (the order the YCSB wiki gives, so that D and E's inserts come last; claim, to be read before freeze).
 - **Answers.** `dataintegrity=true`, which checks every returned field against the generator's template (verified, `CoreWorkload.java` lines 175 to 180; it requires constant field length, which the defaults give).
 
-## Graph transactions: LDBC SNB Interactive v2
+## Graph transactions: LDBC SNB Interactive v1
 
-- **Operations.** The 21 reads and 16 updates of the repository's developer guide ([`ldbc_snb_interactive_v2_impls`](https://github.com/ldbc/ldbc_snb_interactive_v2_impls) at `cf9eb70`, 2026-10-26; verified): IC1 to IC13, IC14v2 (cheapest path, replacing v1's IC14), IS1 to IS7, INS1 to INS8, DEL1 to DEL8, as defined in the [specification](https://arxiv.org/abs/2001.02299) version 2.2.4, chapters 5 and 7.
-- **Data and parameters.** SF1 (small) and SF10 (large), from the BI data sets' initial snapshots and the Interactive v2 update streams, with parameters produced by the repository's `paramgen` and the published factor tables (verified in the README; the exact SF list of the update streams was not read). We use the published files and never regenerate with another seed.
-- **Answers.** The repository has no published expected results (verified). Its own workflow creates validation parameters with the Cypher reference and validates the PostgreSQL reference against them (`scripts/cross-validate-cypher-and-postgres.sh`; verified). We run that workflow at SF1 and SF10 before any timed run and publish the agreed file. Each engine then runs the driver's validation mode against it.
-- **Mix.** Not run as a mix (rule 4). The v2 frequencies are printed beside the table so a reader can weight it. Note: audits of v2 were "not yet possible" in January 2024 and the council's page lists only v1 audits on 2026-11-30 (verified).
+- **Operations.** The 14 complex reads, 7 short reads and 8 inserts of Interactive v1: IC1 to IC14, IS1 to IS7, INS1 to INS8, as defined in the [specification](https://arxiv.org/abs/2001.02299) version 2.2.4, chapters 6 and 7 (verified in [Choosing representative queries](query-selection.md#graph)). Interactive v1 has no deletes.
+- **Data and parameters.** SF1 (small) and SF10 (large), from the pre-generated Interactive v1 data sets with their published update streams and published substitution parameters (decided 2026-12-05, [Decisions](decisions.md)). Interactive v2 is not used: its substitution parameters are not published pre-generated (they need `paramgen` from the v2 driver), and its own README says audited runs are currently possible only with Interactive v1.x. No parameter generator is built. We use the published files and never regenerate with another seed.
+- **Answers.** Two independent implementations (the Cypher and PostgreSQL references, as in the rule above) are cross-checked at SF1 and SF10 before any timed run, and the agreed file is published. The Interactive v1 validation parameters are downloaded with the other files ([Reproduce the next run's data](reproduce-next.md)).
+- **Mix.** Not run as a mix (rule 4). The v1 frequencies of the specification are printed beside the table so a reader can weight it. The council's audit page lists audited v1 results (verified on 2026-11-30).
 
 ## Graph analytics: LDBC SNB BI and LSQB
 
@@ -334,7 +334,8 @@ A rewrite not on the list makes the cell `cannot express`, with the text tried. 
 
 | Source | Licence | What it requires of us |
 |---|---|---|
-| TPC-H, TPC-C | TPC EULA 2.2 for the tools (verified) | results "clearly identified as not being comparable to TPC Benchmark Results" (Clause 4.c); "Derived from" before the benchmark name, the disclaimer of Policies 6.20 Clause 8.1.5, every deviation noted, no TPC metric (QphH, tpmC) (verified) |
+| TPC-H | TPC EULA 2.2 for the tools (verified) | results "clearly identified as not being comparable to TPC Benchmark Results" (Clause 4.c); "Derived from" before the benchmark name, the disclaimer of Policies 6.20 Clause 8.1.5, every deviation noted, no TPC metric (QphH, tpmC) (verified) |
+| TPC-C | the specification only: no TPC tool is used, and the generator and the driver are ours | the same labelling as TPC-H: results "clearly identified as not being comparable to TPC Benchmark Results", "Derived from" before the benchmark name, every deviation noted, no TPC metric (tpmC); the page says the data and driver are ours and not TPC-certified |
 | YCSB | Apache-2.0 | attribution |
 | LDBC SNB, BI, LSQB | code Apache-2.0, specification CC BY 4.0 (verified); no licence found for the generated data | attribution; the LDBC fair use page suggests "These are not LDBC Benchmark Results" (verified) |
 | ANN-Benchmarks | MIT (code); no dataset licence stated (verified) | attribution; flag: SIFT (INRIA TEXMEX) and Deep1B (Yandex) terms not read |
@@ -356,7 +357,7 @@ Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendati
 |---|---|---|
 | 1 | the threshold of S4 and S5 | **decided 2026-11-30:** two of five |
 | 2 | the data of the cross-model queries | the corpus of the cross-model lane, [Semantic Scholar Open Data once its Datasets API serves a download, until then Caselaw with the CourtListener citation map](next-design.md#310-cross-model-lane) |
-| 3 | the TPC-C implementation | BenchBase's generator and texts, with its version pinned |
+| 3 | the TPC-C implementation | **decided 2026-12-05:** our own seeded generator and driver, written from the specification, with the twelve consistency conditions as the integrity check and a published seed and per-file SHA-256 ([TPC-C](#relational-transactions-tpc-c-5110)) |
 | 4 | the sizes marked *proposed* (TPC-C, YCSB, TSBS, BEIR split) | as drafted; fix them in the review |
 | 5 | the reference implementations where a suite names none | PostgreSQL and DuckDB |
 | 6 | the non-commercial and GPL data terms (MS MARCO, MS Turing, SPLADE, SciFact, SCIDOCS) | **decided 2026-11-30:** kept; each dataset and its licence credited on the page, downloaded from the source, never re-hosted ([Licences and fair use](#licences-and-fair-use)) |
@@ -394,7 +395,7 @@ Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendati
 
 ## Not verified in this draft
 
-- The exact SF list of the Interactive v2 update streams, and v2's expected results at SF1 (we produce them).
+- The exact SF list of the Interactive v1 update streams, and the expected results of Interactive v1 at SF1 and SF10 (we produce them).
 - The stored width of the sparse ground truth, the streaming track's average over checkpoints, and the recall thresholds of each Big-ANN track.
 - Whether `text2image-1M` has published ground truth.
 - The YCSB workload order (a claim of the YCSB wiki, not read).

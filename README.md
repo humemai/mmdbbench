@@ -25,7 +25,7 @@ MMDBBench has twelve lanes. A lane is one shape of data and one kind of workload
 | table OLAP | scans, aggregates and joins over tables |
 | document OLTP | read by key, insert, partial update, upsert and delete on nested documents |
 | document OLAP | filtered scans, range and nested filters, group and aggregate over documents |
-| graph OLTP | point reads, short multi-hop reads, inserts and deletes on a graph |
+| graph OLTP | point reads, short multi-hop reads and inserts on a graph |
 | graph OLAP | multi-hop and pattern queries over a whole graph |
 | vector | nearest-neighbour search, with and without filters |
 | text search | BM25 retrieval, Boolean queries and hybrid search |

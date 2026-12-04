@@ -3,6 +3,9 @@
 !!! note "Status"
     This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md)). No result of it exists yet. The page does one job: it tells you how to get every dataset of the small size, with the URL, the size, the SHA-256 and the licence of each file, so that you can check your copy against ours before any run starts. The commands to run the lanes come with the run's pre-registration. For the run that is published today, see [Run it yourself](reproduce.md).
 
+!!! note "Durability class"
+    The lane harness commands below still run the class `strict`. The next run's class is `bounded` with a small `strict` check cell ([3.0](next-design.md#30-what-every-lane-shares), [6.6](next-design.md#66-durability-settings)); the kits change in [#354](https://github.com/humemai/mmdbbench/issues/354), and the commands are updated there.
+
 MMDBBench re-hosts no data. Every file comes from its source, and the [manifest](https://github.com/humemai/mmdbbench/blob/main/datasets/manifest.json) says where. A file that we generate (TPC-H, TSBS) is generated with the pinned tool and the command below, and its hash is the one in the manifest. The tables on this page, `datasets/small.sha256` and `datasets/fetch-small.sh` are all written by one script from the manifest, and a test fails when one of them differs from it. Two versions of the same fact cannot exist.
 
 ## What you need

@@ -109,3 +109,14 @@ def test_report_table_and_summary_cover_a_result_file():
     assert "fdatasync 1000" in t and "`/data/db/pg_wal/N` 1000" in t and "not measured" in t and "boom / pipe" in t
     s = report.summary(rows)
     assert "1.000 (strict)" in s and "| redis |" in s
+
+
+def test_bounded_tables_of_the_design_are_the_generated_ones():
+    """Section 6.6 of the design holds the `bounded` tables that report.py generates from results/ and kill_tests/ (#353): a stale block fails."""
+    design = (Path(__file__).resolve().parent.parent / "docs" / "next-design.md").read_text(encoding="utf-8")
+    assert design.count(report.BBEGIN) == 1 and design.count(report.BEND) == 1
+    block = design.split(report.BBEGIN)[1].split(report.BEND)[0].strip()
+    assert block == report.bounded_tables(report.load(), report.load_kills())
+    # every engine row names a window and a source, and no window is left empty
+    for name, key, setting, rb, window, fits, kill, flag, src in report.BOUNDED:
+        assert name and setting and rb and window and fits in ("yes", "no", "not verified", "not applicable") and kill and src, name

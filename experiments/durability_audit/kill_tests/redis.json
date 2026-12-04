@@ -1,0 +1,12 @@
+{
+  "acked": 65604,
+  "engine": "redis",
+  "image": "redis:7",
+  "lost": 0,
+  "seconds_of_writes": 3.0,
+  "setting": "appendonly yes, appendfsync everysec, no RDB snapshots",
+  "survived_max_id": 65604,
+  "survived_rows": 65604,
+  "version": "7.4.12",
+  "what": "kill -9 of the database process (the container for a served engine); the operating system stays up, so this is not a power-loss test"
+}

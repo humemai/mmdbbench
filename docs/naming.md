@@ -16,7 +16,7 @@ A size is `small` or `large`. The vector lane also has a `medium` size of 3,000,
 
 - A query of a published suite keeps its own id and is always written with the suite name: TPC-H Q1, TPC-C New-Order, LDBC SNB IS3, LSQB Q4, YCSB workload A, TSBS `lastpoint`.
 - A query of ours has a readable name first and a short id second. Ids are sequential inside a lane and never interleaved: `D01` to `D07` are document OLTP and `D08` to `D13` are document OLAP, `T01` to `T09` are text search, `CM01` to `CM10` are cross-model, and `INV1` to `INV8` are the lifecycle invariants.
-- A cell is written `engine/lane/scale/workload@durability`, for example `sqlite/table_oltp/tpch_small/point_read@strict`.
+- A cell is written `engine/lane/scale/workload@durability`, for example `sqlite/table_oltp/tpch_small/read_modify_write@bounded`. A read-only cell has no durability class.
 
 ## Evidence
 
@@ -24,7 +24,11 @@ Each query table says what stands behind a query: `measured` (a published produc
 
 ## Other words
 
-- `strict` is the one durability class: an acknowledged commit is on stable storage before the acknowledgement. It is set explicitly for each engine.
+- `bounded` is the durability class of every write cell: no sync at commit, the engine or the operating system flushes in the background (a flush interval of 1 s or less where the engine has one), so a crash of the machine may lose the commits since the last flush. It is set explicitly for each engine, and each engine's loss window is disclosed. The class is comparable, not identical.
+- `strict` is the check class: an acknowledged commit is on stable storage before the acknowledgement.
+- A **strict check cell** is the cell `engine/lane/scale/workload@strict` that runs the smallest write workload of a lane family a second time beside its `engine/lane/scale/workload@bounded` twin, solo and at the small size only. The page shows the two medians and their ratio as "What strict costs".
+- An engine that has no relaxed setting is flagged `stricter` in the row and `stricter than the class` on the page. An engine whose class cannot be reached is flagged `class unreachable`.
+- "Durability as configured" is the table of every page that has a write cell: engine, setting, loss window, within 1 s, flag.
 - An outcome of a cell is `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`.
 - The form of a cross-model cell is `one` (one statement or pipeline), `txn` (several statements in one transaction), `glue` (the client joins several calls) or `cannot`.
 - A deployment class is `in-process` or `served`, and the two are ranked apart.

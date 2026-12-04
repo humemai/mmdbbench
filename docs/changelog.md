@@ -22,6 +22,8 @@ Lanes, 2026-12-04 ([#306](https://github.com/humemai/mmdbbench/issues/306)): the
 
 Ids, graph lanes and durability, 2026-12-04 ([#308](https://github.com/humemai/mmdbbench/issues/308)): the document query ids are contiguous per lane (OLTP D01 to D07, OLAP D08 to D13; old D08 to D11 are now D04 to D07, old D04 to D07 are now D08 to D11). The graph lane is split into graph OLTP and graph OLAP, so the next run has twelve lanes, not eleven. Every write cell runs in two durability classes and the initial load in two ingest modes, `bulk` and `transactional`. The reasons are in [Decisions](decisions.md).
 
+Durability class, 2026-12-04 ([#353](https://github.com/humemai/mmdbbench/issues/353)): every write cell runs in one class, `bounded` (no sync at commit, a flush interval of 1 s or less where the engine has one, the engine's real loss window disclosed), in place of `strict`, with one small `strict` check cell per write lane. The class is comparable, not identical. Engines with no relaxed setting are flagged `stricter than the class`. Nothing of the next run was timed.
+
 Durability and load, 2026-12-04 ([#327](https://github.com/humemai/mmdbbench/issues/327)): every write cell runs in one class, `strict`, configured explicitly per engine and read back onto the row, replacing the two classes of #308; the initial load of every lane uses the engine's bulk-load path only, and the transactional load cells and the two ingest modes are gone, so write cells are no longer doubled. The relaxed column of section 6.6 of the design is now the engine default, for information. The harnesses of the table, document, key-value, time-series, text and lifecycle lanes register `strict` only. Reasoning in [Decisions](decisions.md).
 
 ## 2026-11 (the instrument of run 26.12)

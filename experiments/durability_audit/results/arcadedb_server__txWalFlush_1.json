@@ -14,7 +14,7 @@
   "strace": "strace -- version 6.19",
   "uid": 1000
  },
- "how_set": "JVM property -Darcadedb.txWalFlush=1 (data-only sync of the WAL at commit); also a per-database setting",
+ "how_set": "JVM property -Darcadedb.txWalFlush=1 (data-only sync of the WAL at commit)",
  "image": "arcadedata/arcadedb@sha256:49036720b1678b9c7a6dbf22fc34a812c8d7bed15508c22cbb02c0dddc0ca16a",
  "n_commits": 1000,
  "probe": {

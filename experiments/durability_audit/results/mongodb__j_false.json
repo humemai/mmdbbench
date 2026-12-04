@@ -1,6 +1,6 @@
 {
  "calls_per_commit": 0.001,
- "class": "relaxed",
+ "class": "bounded",
  "deployment": "server, native under bwrap",
  "engine": "mongodb",
  "fs_type_of_data": "ext2/ext3",
@@ -14,7 +14,7 @@
   "strace": "strace -- version 6.19",
   "uid": 1000
  },
- "how_set": "client write concern {w: 1, j: false}: the benchmark's relaxed class",
+ "how_set": "client write concern {w: 1, j: false}: the benchmark's bounded class",
  "image": "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d",
  "n_commits": 1000,
  "probe": {

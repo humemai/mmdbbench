@@ -1,6 +1,6 @@
 # MMDBBench
 
-MMDBBench is an open, independent benchmark of databases that serve several data models: tables, time series, documents, graphs, key-values, and vectors. Multi-model databases and the single-model databases built for each model run the same tasks as peers, so a reader can see how each engine does on each task, however it is built. Tasks are written in SQL, Cypher, and each engine's native language, and run on x86 Linux. MMDBBench runs the same tasks on the same machine with published settings, records every result with the exact engine version
+MMDBBench is an open, independent benchmark of databases that serve several data models: tables, documents, graphs, vectors, text search, time series, and key-values. Multi-model databases and the single-model databases built for each model run the same tasks as peers, so a reader can see how each engine does on each task, however it is built. Tasks are written in SQL, Cypher, and each engine's native language, and run on x86 Linux. MMDBBench runs the same tasks on the same machine with published settings, records every result with the exact engine version
 that produced it, and keeps the history, so a number can always be traced and a change can always be seen.
 
 !!! note "Status"
@@ -27,5 +27,7 @@ Every engine is compared only in the lanes it is built for. An in-process engine
 - [The next design](next-design.md): what the next run measures and why: lanes by data shape and workload, datasets, queries with their evidence, runs, and what waits for the new host.
 - [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.
 - [Pre-registration (draft)](preregistration-draft.md): the exact query list, answer sets, thresholds, and rewrite rules proposed for the next version, for review before any engine runs.
+- [Durability audit](durability-audit.md): for each engine, the strict and `bounded` settings and the durability system calls per commit, counted at its pinned version.
+- [Decisions](decisions.md): why the method is what it is, with the date of each decision.
 - [Contribute](contribute.md): corrections, new engines, new queries.
 - [Changelog](changelog.md): changes to the protocol.

@@ -2,11 +2,11 @@
  "calls_per_commit": 1.0,
  "class": "strict",
  "deployment": "embedded, python process under strace",
- "engine": "arcadedb_embedded",
+ "engine": "arcadedb-jvm",
  "fs_type_of_data": "ext2/ext3",
  "host": {
   "bwrap": "bubblewrap 0.11.1",
-  "date_utc": "2026-12-04T11:47Z",
+  "date_utc": "2026-12-04T11:48Z",
   "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
   "kernel": "7.0.0-44-generic",
   "perf_event_paranoid": "0",
@@ -14,10 +14,10 @@
   "strace": "strace -- version 6.19",
   "uid": 1000
  },
- "how_set": "JVM argument -Darcadedb.txWalFlush=1 given to the bindings at database creation",
+ "how_set": "JVM argument -Darcadedb.txWalFlush=2",
  "n_commits": 1000,
  "probe": {
-  "engine": "arcadedb_embedded",
+  "engine": "arcadedb-jvm",
   "readback": {
    "settings_txWalFlush": [
     {
@@ -25,16 +25,16 @@
      "description": "Flushes the WAL on disk at commit time. It can be 0 = no flush, 1 = flush without metadata and 2 = full flush (fsync)",
      "key": "arcadedb.txWalFlush",
      "overridden": false,
-     "value": 1
+     "value": 2
     }
    ],
    "version": "26.8.1"
   },
   "readback_command": "SELECT settings FROM schema:database (the txWalFlush entry)",
   "rows_after": "{'c': 1020}",
-  "variant": "txWalFlush_1"
+  "variant": "txWalFlush_2"
  },
- "variant": "txWalFlush_1",
+ "variant": "txWalFlush_2",
  "verdict": {
   "background_per_commit": 0.0,
   "calls_in_the_2s_after_the_last_commit": 0,
@@ -42,18 +42,18 @@
   "per_commit": 1.0,
   "reading": "at least one per commit"
  },
- "version_pinned": "arcadedb-embedded 26.8.1 (the PyPI wheel, JVM in process)",
+ "version_pinned": "26.8.1, JVM in process (PyPI package arcadedb-embedded==26.8.1)",
  "windows": {
   "commits": {
    "counts": {
-    "fdatasync": 1000
+    "fsync": 1000
    },
    "dsync_files": {},
    "dsync_opens": 0,
    "dsync_writes": 0,
    "synced_files": {
-    "<scratch>/arcadedb_embedded/data/d/txlog_N.wal": {
-     "fdatasync": 1000
+    "<scratch>/arcadedb-jvm/data/d/txlog_N.wal": {
+     "fsync": 1000
     }
    },
    "total_sync_calls": 1000

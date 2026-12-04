@@ -1,12 +1,12 @@
 {
- "calls_per_commit": 0.003,
- "class": "relaxed",
+ "calls_per_commit": 0.0,
+ "class": "bounded",
  "deployment": "embedded, python process under strace",
- "engine": "sqlite",
+ "engine": "arcadedb-jvm",
  "fs_type_of_data": "ext2/ext3",
  "host": {
   "bwrap": "bubblewrap 0.11.1",
-  "date_utc": "2026-12-04T11:18Z",
+  "date_utc": "2026-12-04T11:48Z",
   "docker_security_options": "[\"name=apparmor\",\"name=seccomp,profile=builtin\",\"name=cgroupns\"]",
   "kernel": "7.0.0-44-generic",
   "perf_event_paranoid": "0",
@@ -14,47 +14,43 @@
   "strace": "strace -- version 6.19",
   "uid": 1000
  },
- "how_set": "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL",
+ "how_set": "JVM argument -Darcadedb.txWalFlush=0",
  "n_commits": 1000,
  "probe": {
-  "engine": "sqlite",
+  "engine": "arcadedb-jvm",
   "readback": {
-   "fullfsync": 0,
-   "journal_mode": "wal",
-   "sqlite_version": "3.50.4",
-   "synchronous": 1,
-   "synchronous_legend": "0 OFF, 1 NORMAL, 2 FULL, 3 EXTRA"
+   "settings_txWalFlush": [
+    {
+     "default": 0,
+     "description": "Flushes the WAL on disk at commit time. It can be 0 = no flush, 1 = flush without metadata and 2 = full flush (fsync)",
+     "key": "arcadedb.txWalFlush",
+     "overridden": false,
+     "value": 0
+    }
+   ],
+   "version": "26.8.1"
   },
-  "readback_command": "PRAGMA journal_mode; PRAGMA synchronous; SELECT sqlite_version()",
-  "rows_after": 1020,
-  "variant": "relaxed"
+  "readback_command": "SELECT settings FROM schema:database (the txWalFlush entry)",
+  "rows_after": "{'c': 1020}",
+  "variant": "txWalFlush_0"
  },
- "variant": "relaxed",
+ "variant": "txWalFlush_0",
  "verdict": {
   "background_per_commit": 0.0,
   "calls_in_the_2s_after_the_last_commit": 0,
-  "net_per_commit": 0.003,
-  "per_commit": 0.003,
+  "net_per_commit": 0.0,
+  "per_commit": 0.0,
   "reading": "none: no durability call at commit"
  },
- "version_pinned": "the sqlite3 library of the uv Python 3.12 (see the readback)",
+ "version_pinned": "26.8.1, JVM in process (PyPI package arcadedb-embedded==26.8.1)",
  "windows": {
   "commits": {
-   "counts": {
-    "fsync": 3
-   },
+   "counts": {},
    "dsync_files": {},
    "dsync_opens": 0,
    "dsync_writes": 0,
-   "synced_files": {
-    "<scratch>/sqlite/data/t.db": {
-     "fsync": 1
-    },
-    "<scratch>/sqlite/data/t.db-wal": {
-     "fsync": 2
-    }
-   },
-   "total_sync_calls": 3
+   "synced_files": {},
+   "total_sync_calls": 0
   },
   "idle": {
    "counts": {},

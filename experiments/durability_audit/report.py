@@ -57,7 +57,7 @@ def table(rows):
 # The setting texts are typed from the vendor documentation or the engine's own read-back; every ratio is generated from results/*.json.
 DOC = [
     ("arangodb", "strict", "default", "collection property `waitForSync=true`", "set per collection at creation (`POST /_api/collection`), or per request `?waitForSync=true`", "`GET /_api/collection/<c>/properties`; `GET /_admin/options` for `rocksdb.sync-interval`", "reachable", "read this run (HTTP API page; its default is not stated there, the read-back gives `false`)"),
-    ("arcadedb_embedded", "txWalFlush_1", "txWalFlush_0", "JVM property `arcadedb.txWalFlush=1` (flush without metadata, `fdatasync`) or `2` (full flush, `fsync`)", "JVM argument at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`); `ALTER DATABASE arcadedb.txWalFlush N` reads back at once but the open database does not change its syncing until it is closed and reopened", "`SELECT settings FROM schema:database` (key `arcadedb.txWalFlush`, with its default 0 and description), read after a reopen and paired with the `fdatasync` count against commits: a read-back alone is not proof", "reachable", "the settings page fetched this run did not cover it; the engine's own description text comes back with the read-back"),
+    ("arcadedb-jvm", "txWalFlush_1", "txWalFlush_0", "JVM property `arcadedb.txWalFlush=1` (flush without metadata, `fdatasync`) or `2` (full flush, `fsync`)", "JVM argument at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`); `ALTER DATABASE arcadedb.txWalFlush N` reads back at once but the open database does not change its syncing until it is closed and reopened (ArcadeData/arcadedb#15265)", "`SELECT settings FROM schema:database` (key `arcadedb.txWalFlush`, with its default 0 and description), read after a reopen and paired with the `fdatasync` count against commits: a read-back alone is not proof", "reachable", "the settings page fetched this run did not cover it; the engine's own description text comes back with the read-back"),
     ("arcadedb_server", "txWalFlush_1", "txWalFlush_0", "JVM property `arcadedb.txWalFlush=1` (flush without metadata, `fdatasync`) or `2` (full flush, `fsync`)", "`-Darcadedb.txWalFlush=1` in `JAVA_OPTS` of the server at start", "`SELECT settings FROM schema:database` over the HTTP command endpoint", "reachable", "the settings page fetched this run did not cover it; the engine's own description text comes back with the read-back"),
     ("cratedb", "request", None, "table setting `translog.durability='REQUEST'`", "`CREATE TABLE ... WITH (\"translog.durability\"='REQUEST')` or `ALTER TABLE ... SET (...)`", "`SELECT settings['translog'] FROM information_schema.tables`", "reachable (REQUEST is the default)", "read this run"),
     ("duckdb", "default", None, "none exists", "not configurable", "`SELECT name, value FROM duckdb_settings()` shows no sync setting", "stricter by construction", "not read this run; the settings table was read back"),
@@ -67,8 +67,8 @@ DOC = [
     ("memgraph", "strict", "default", "flag `--storage-wal-file-flush-every-n-tx=1`", "command-line flag or the config file", "`SHOW CONFIG`", "reachable", "read this run"),
     ("mongodb", "j_true", "default_rwc", "write concern `{w: 1, j: true}` (or `w: majority` with `writeConcernMajorityJournalDefault: true`)", "client write concern on each operation or the connection string", "`db.adminCommand({getDefaultRWConcern: 1})`, `rs.conf().writeConcernMajorityJournalDefault`, `serverStatus().wiredTiger.log`", "reachable", "read this run"),
     ("neo4j", "default", None, "none found in `SHOW SETTINGS`", "not configurable", "`SHOW SETTINGS` (no key about flush)", "see the measured row", "read this run (the transaction-log page does not state when the log is forced)"),
-    ("postgresql", "strict", "relaxed", "`synchronous_commit=on` with `fsync=on`", "`postgresql.conf` or `-c` flag; per session `SET`", "`SELECT current_setting('synchronous_commit')`", "reachable (on is the default; the relaxed class is off)", "not read this run; the read-back was taken"),
-    ("qdrant", "default", None, "none found (`wal_config` sets only capacity)", "`wait=true` on the upsert is the strongest acknowledgement", "`GET /collections/<c>` shows `wal_config`", "no relax setting found", "page read this run does not cover fsync"),
+    ("postgresql", "strict", "bounded", "`synchronous_commit=on` with `fsync=on`", "`postgresql.conf` or `-c` flag; per session `SET`", "`SELECT current_setting('synchronous_commit')`", "reachable (on is the default; `bounded` is off)", "not read this run; the read-back was taken"),
+    ("qdrant", "default", None, "none found (`wal_config` sets only capacity)", "`wait=true` on the upsert is the strongest acknowledgement", "`GET /collections/<c>` shows `wal_config`", "no `bounded` setting found", "page read this run does not cover fsync"),
     ("questdb", "sync", "nosync", "server property `cairo.commit.mode=sync`", "`server.conf` or env `QDB_CAIRO_COMMIT_MODE`", "`SELECT * FROM (SHOW PARAMETERS)`", "reachable", "documentation host unreachable this run (DNS failure)"),
     ("redis", "aof_always", "default", "`appendonly yes` with `appendfsync always`", "config file or `--appendonly yes --appendfsync always`", "`CONFIG GET appendfsync`, `INFO persistence`", "reachable", "read this run"),
     ("sqlite", "strict", "library_default", "`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL`", "per connection", "`PRAGMA journal_mode; PRAGMA synchronous`", "reachable", "not read this run; the PRAGMA read-back was taken"),
@@ -106,7 +106,7 @@ def _pg_window(engine):
 
 
 def _pg_window_of(by, engine):
-    r = by[(engine, "relaxed")]["probe"]["readback"]
+    r = by[(engine, "bounded")]["probe"]["readback"]
     assert r["wal_writer_delay"].endswith("ms") and r["synchronous_commit"] == "off"
     d = int(r["wal_writer_delay"][:-2])
     return f"{3 * d} ms (3 x `wal_writer_delay` of {d} ms, read back)"
@@ -131,17 +131,17 @@ def _kill(engine, survives):
 
 NOT_TESTED = "not tested; not verified"
 BOUNDED = [
-    ("ArcadeDB (embedded and served)", ("arcadedb_embedded", "txWalFlush_0"), "`arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set",
-     "`SELECT settings FROM schema:database` (key `arcadedb.txWalFlush`), read after a reopen, plus the `fdatasync` count against commits: in the embedded engine `ALTER DATABASE arcadedb.txWalFlush N` reads back at once but takes effect only after the database is closed and reopened, so a read-back alone is not proof", "OS writeback, no time bound (the settings page lists no flush interval)", "no", NOT_TESTED, "", "[ArcadeDB settings](https://docs.arcadedb.com/arcadedb/reference/settings)"),
-    ("SQLite (also under sqlite-vec)", ("sqlite", "relaxed"), "WAL, `synchronous=NORMAL`", "`PRAGMA journal_mode; PRAGMA synchronous`",
+    ("ArcadeDB (embedded and served)", ("arcadedb-jvm", "txWalFlush_0"), "`arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set",
+     "`SELECT settings FROM schema:database` (key `arcadedb.txWalFlush`), read after a reopen, plus the `fdatasync` count against commits: in the embedded engine `ALTER DATABASE arcadedb.txWalFlush N` reads back at once but takes effect only after the database is closed and reopened (ArcadeData/arcadedb#15265), so a read-back alone is not proof", "OS writeback, no time bound (the settings page lists no flush interval)", "no", NOT_TESTED, "", "[ArcadeDB settings](https://docs.arcadedb.com/arcadedb/reference/settings)"),
+    ("SQLite (also under sqlite-vec)", ("sqlite", "bounded"), "WAL, `synchronous=NORMAL`", "`PRAGMA journal_mode; PRAGMA synchronous`",
      "until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate", "no",
      _kill("sqlite", "survives (documented: durable across application crashes)"), "", "[SQLite WAL](https://www.sqlite.org/wal.html), [pragmas](https://www.sqlite.org/pragma.html)"),
-    ("DuckDB", None, "none: no relaxed setting", "`SELECT name, value FROM duckdb_settings()`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
-    ("LadybugDB", None, "none: no relaxed setting found", "`CALL current_setting(...)`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
-    ("Neo4j", None, "none: no relaxed setting found", "`SHOW SETTINGS`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
-    ("PostgreSQL (all variants)", ("postgresql", "relaxed"), "`synchronous_commit=off`, `fsync=on`", "`SELECT current_setting('synchronous_commit'), current_setting('wal_writer_delay')`",
+    ("DuckDB", None, "none: no `bounded` setting", "`SELECT name, value FROM duckdb_settings()`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("LadybugDB", None, "none: no `bounded` setting found", "`CALL current_setting(...)`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("Neo4j", None, "none: no `bounded` setting found", "`SHOW SETTINGS`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("PostgreSQL (all variants)", ("postgresql", "bounded"), "`synchronous_commit=off`, `fsync=on`", "`SELECT current_setting('synchronous_commit'), current_setting('wal_writer_delay')`",
      _pg_window("postgresql"), "yes", _kill("postgresql", "loses the window (documented)"), "", "[PostgreSQL asynchronous commit](https://www.postgresql.org/docs/current/wal-async-commit.html)"),
-    ("TimescaleDB", ("timescaledb", "relaxed"), "`synchronous_commit=off`, as PostgreSQL", "as PostgreSQL",
+    ("TimescaleDB", ("timescaledb", "bounded"), "`synchronous_commit=off`, as PostgreSQL", "as PostgreSQL",
      _pg_window("timescaledb"), "yes", "as PostgreSQL (the same server)", "", "as PostgreSQL"),
     ("MongoDB", ("mongodb", "j_false"), "write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100", "`db.adminCommand({getCmdLineOpts: 1})`; the write concern of the collection handle",
      "100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file)", "yes",
@@ -162,9 +162,9 @@ BOUNDED = [
      "OS writeback, no time bound (documented: the operating system writes the data to the disk later)", "no", NOT_TESTED, "", "[QuestDB cairo settings](https://questdb.com/docs/configuration/cairo-engine/)"),
     ("Redis", ("redis", "aof_everysec"), "`appendonly yes`, `appendfsync everysec`", "`CONFIG GET appendonly appendfsync`; `INFO persistence`",
      "1 s (documented: 'you may lose 1 second of data')", "yes", _kill("redis", ""), "", "[Redis persistence](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/)"),
-    ("Chroma", None, "none: no relaxed setting exposed", "none", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("Chroma", None, "none: no `bounded` setting exposed", "none", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
     ("LanceDB", None, "none: class unreachable, to be confirmed with its maintainers", "none", "not verified (no sync at commit was counted; no documented background flush)", "not verified", "not applicable", "class unreachable", "[durability audit](durability-audit.md)"),
-    ("Qdrant", None, "none: no relaxed setting found", "`GET /collections/c`", "none: about one sync per upsert", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
+    ("Qdrant", None, "none: no `bounded` setting found", "`GET /collections/c`", "none: about one sync per upsert", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
 ]
 
 

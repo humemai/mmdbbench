@@ -81,7 +81,7 @@ def p_timescaledb(a, rec):
 
 
 # ---------------------------------------------------------------- embedded engines
-SQLITE_VARIANTS = {"strict": ("WAL", "FULL"), "relaxed": ("WAL", "NORMAL"), "library_default": (None, None), "wal_extra": ("WAL", "EXTRA")}
+SQLITE_VARIANTS = {"strict": ("WAL", "FULL"), "bounded": ("WAL", "NORMAL"), "library_default": (None, None), "wal_extra": ("WAL", "EXTRA")}
 
 
 def _sqlite_open(a):
@@ -201,12 +201,9 @@ def _pick(st, needle):
     return [json.loads(json.dumps(list(e) if isinstance(e, (list, tuple)) else e, default=str)) for e in list(st or []) if needle in str(e)]
 
 
-def p_arcadedb_embedded(a, rec):
+def p_arcadedb_jvm(a, rec):
     import os
-    try:
-        import arcadedb as arc
-    except ImportError:
-        import arcadedb_embedded as arc
+    import arcadedb_embedded as arc  # the module of the pinned 26.8.1 wheel
     flush = {"txWalFlush_1": "1", "txWalFlush_2": "2", "txWalFlush_0": "0"}[a.variant]
     db = arc.create_database(os.path.join(a.data, "d"), jvm_kwargs={"heap_size": "1g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"})
     db.command("sql", "CREATE DOCUMENT TYPE T")
@@ -482,7 +479,7 @@ def _mongo(MongoClient, port):
 PROBES = {"postgresql": p_postgresql, "timescaledb": p_timescaledb, "sqlite": p_sqlite, "sqlite_vec": p_sqlite_vec, "duckdb": p_duckdb,
           "ladybug": p_ladybug, "chroma": p_chroma, "lancedb": p_lancedb, "surrealdb_embedded": p_surrealdb_embedded,
           "arangodb": p_arangodb, "cratedb": p_cratedb, "elasticsearch": p_elasticsearch, "neo4j": p_neo4j, "memgraph": p_memgraph,
-          "qdrant": p_qdrant, "surrealdb_server": p_surrealdb_server, "questdb": p_questdb, "arcadedb_server": p_arcadedb_server, "arcadedb_embedded": p_arcadedb_embedded,
+          "qdrant": p_qdrant, "surrealdb_server": p_surrealdb_server, "questdb": p_questdb, "arcadedb_server": p_arcadedb_server, "arcadedb-jvm": p_arcadedb_jvm,
           "redis": p_redis, "mongodb": p_mongodb}
 
 

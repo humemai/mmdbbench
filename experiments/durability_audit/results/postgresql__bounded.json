@@ -1,6 +1,6 @@
 {
  "calls_per_commit": 0.001,
- "class": "relaxed",
+ "class": "bounded",
  "deployment": "server, native under bwrap",
  "engine": "postgresql",
  "fs_type_of_data": "ext2/ext3",
@@ -14,7 +14,7 @@
   "strace": "strace -- version 6.19",
   "uid": 1000
  },
- "how_set": "server flag or postgresql.conf: synchronous_commit=off (the benchmark's relaxed class)",
+ "how_set": "server flag or postgresql.conf: synchronous_commit=off (the benchmark's bounded class)",
  "image": "postgres@sha256:32f5fdbf4d27ebe0d4552313126a593400f40b21bff207e43617b2305838bce3",
  "n_commits": 1000,
  "probe": {
@@ -31,10 +31,10 @@
   },
   "readback_command": "SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_sync_method')",
   "rows_after": 1020,
-  "variant": "relaxed"
+  "variant": "bounded"
  },
  "server_log_tail": "pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit\n2026-12-04 11:13:18.184 UTC [2405312] LOG:  listening on IPv4 address \"127.0.0.1\", port 55432\n2026-12-04 11:13:18.194 UTC [2405312] LOG:  listening on Unix socket \"/tmp/.s.PGSQL.55432\"\n2026-12-04 11:13:18.207 UTC [2405325] LOG:  database system was shut down at 2026-12-04 11:13:17 UTC\n2026-12-04 11:13:18.214 UTC [2405312] LOG:  database system is ready to accept connections\n2026-12-04 11:13:27.598 UTC [2405312] LOG:  received smart shutdown request\n2026-12-04 11:13:27.613 UTC [2405312] LOG:  background worker \"logical replication launcher\" (PID 2405328) exited with exit code 1\n2026-12-04 11:13:27.613 UTC [2405323] LOG:  shutting down\n2026-12-04 11:13:27.619 UTC [2405323] LOG:  checkpoint starting: shutdown immediate\n2026-12-04 11:13:27.700 UTC [2405323] LOG:  checkpoint complete: wrote 42 buffers (0.3%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.024 s, sync=0.030 s, total=0.087 s; sync files=29, longest=0.006 s, average=0.002 s; distance=338 kB, estimate=338 kB; lsn=0/17C8598, redo lsn=0/17C8598\n2026-12-04 11:13:27.722 UTC [2405312] LOG:  database system is shut down\n",
- "variant": "relaxed",
+ "variant": "bounded",
  "verdict": {
   "background_per_commit": 0.0,
   "calls_in_the_2s_after_the_last_commit": 2,

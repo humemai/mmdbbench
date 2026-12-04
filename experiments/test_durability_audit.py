@@ -92,7 +92,7 @@ def test_registry_is_consistent():
         assert name in probes.PROBES, name
         assert spec["variants"], name
         for v in spec["variants"]:
-            assert v["cls"] in ("strict", "relaxed", "default"), (name, v)
+            assert v["cls"] in ("strict", "bounded", "default"), (name, v)
             assert v["how"] and v["name"], (name, v)
     for name, spec in engines.SERVERS.items():
         assert "@sha256:" in spec["image"], name  # every served engine is pinned by digest
@@ -120,3 +120,40 @@ def test_bounded_tables_of_the_design_are_the_generated_ones():
     # every engine row names a window and a source, and no window is left empty
     for name, key, setting, rb, window, fits, kill, flag, src in report.BOUNDED:
         assert name and setting and rb and window and fits in ("yes", "no", "not verified", "not applicable") and kill and src, name
+
+
+def test_result_files_use_the_engine_labels_and_the_registry_names():
+    """Every result file is named `<engine>__<variant>.json` after its own keys, the engines are the registry's labels (`arcadedb-jvm`, not the
+    name of the deprecated wheel), the classes are `strict`, `bounded` or `default`, and every row of the two report tables finds its result."""
+    import json
+    import engines
+    here = Path(__file__).resolve().parent / "durability_audit"
+    registry = set(engines.SERVERS) | set(engines.EMBEDDED)
+    assert "arcadedb-jvm" in registry and "arcadedb_embedded" not in registry
+    seen = set()
+    for f in sorted((here / "results").glob("*__*.json")):
+        d = json.loads(f.read_text())
+        assert f.name == f"{d['engine']}__{d['variant']}.json", f.name
+        assert d["engine"] in registry and d["class"] in ("strict", "bounded", "default"), f.name
+        assert "arcadedb_embedded" not in f.read_text(), f.name
+        seen.add((d["engine"], d["variant"]))
+    for e, sv, dv, *_ in report.DOC:
+        assert (e, sv) in seen and (dv is None or (e, dv) in seen), (e, sv, dv)
+    for name, key, *_ in report.BOUNDED:
+        assert key is None or key in seen, (name, key)
+
+
+def test_the_cratedb_pin_names_the_right_digest():
+    import engines
+    spec = engines.SERVERS["cratedb"]
+    assert "978bd9be" in spec["image"] and spec["version"].startswith("6.4.7") and "e7bded34" not in spec["version"]
+    audit_doc = (Path(__file__).resolve().parent.parent / "docs" / "durability-audit.md").read_text(encoding="utf-8")
+    assert "lists e7bded34 as 6.4.7" not in audit_doc and "e7bded34...` has the label `6.4.6`" in audit_doc
+
+
+def test_the_measured_table_of_the_audit_page_is_the_generated_one():
+    page = (Path(__file__).resolve().parent.parent / "docs" / "durability-audit.md").read_text(encoding="utf-8")
+    assert page.count(report.BEGIN) == 1 and page.count(report.END) == 1
+    block = page.split(report.BEGIN)[1].split(report.END)[0].strip()
+    rows = report.load()
+    assert block == "### Strict setting per engine\n\n" + report.summary(rows) + "\n\n### Every measured variant\n\n" + report.table(rows)

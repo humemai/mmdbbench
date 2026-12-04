@@ -1,6 +1,6 @@
 {
  "calls_per_commit": 0.0,
- "class": "relaxed",
+ "class": "bounded",
  "deployment": "server, native under bwrap",
  "engine": "arcadedb_server",
  "fs_type_of_data": "ext2/ext3",

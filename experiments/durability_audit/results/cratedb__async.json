@@ -1,6 +1,6 @@
 {
  "calls_per_commit": 0.002,
- "class": "relaxed",
+ "class": "bounded",
  "deployment": "server, native under bwrap",
  "engine": "cratedb",
  "fs_type_of_data": "ext2/ext3",
@@ -52,7 +52,7 @@
   "per_commit": 0.002,
   "reading": "none: no durability call at commit"
  },
- "version_pinned": "6.4.7 (the amd64 manifest of crate:6.4.7; COMPARATORS.md lists e7bded34 as 6.4.7, which carries 6.4.6)",
+ "version_pinned": "6.4.7 (the amd64 manifest of crate:6.4.7, digest 978bd9be)",
  "windows": {
   "commits": {
    "counts": {

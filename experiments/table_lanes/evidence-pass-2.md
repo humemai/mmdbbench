@@ -142,4 +142,3 @@ One run of every OLAP cell takes 6.2 min and of every OLTP cell 8.1 min (medians
 
 
 Not included: the three q17 cells (their solo column and their parallel runs) and the drift checks.
-

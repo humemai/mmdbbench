@@ -27,4 +27,3 @@ A check run is one run of one of the 16 A/A cells; the anchor rows are every val
 | sqlite | 653 | 0.060 | 0.220 | 12 |
 
 One value per run is all the rows hold; the second pass did not record which process used the cpus. The third records, for each second above the limit, the three process names that used most cpu outside the claim (`foreign_top`).
-

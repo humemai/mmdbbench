@@ -36,6 +36,8 @@ Every index uses the engine's defaults. The only parameter beyond the dimensions
 
 The smoke runs every arm on the first 10,000 base rows and the first 100 queries, with exact answers by brute force (the rows say `bruteforce-smoke`, and no result comes from it). It needs Docker for `pgvector`.
 
+A `pgvector` cell starts one container with the label `vector_lane=1` and the pid of the cell. The cell removes it when it ends, also when the driver stops it with SIGTERM, and every cell and every phase sweeps the labelled containers whose cell process is gone (`experiments/vector_lane/containers.py`). A container without the label is never touched. After a killed run, `docker ps -a --filter label=vector_lane=1` lists what is left.
+
 ```bash
 cd experiments
 export PYTHONPATH=$PWD

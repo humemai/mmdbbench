@@ -2,7 +2,15 @@
 import json
 import sys
 
-from vector_lane import pair
+import pytest
+
+from vector_lane import containers, pair
+
+
+@pytest.fixture(autouse=True)
+def _no_container_sweep(monkeypatch):
+    """The cell and the pair driver sweep containers (containers.py); these tests touch no docker."""
+    monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
 
 
 def entry():

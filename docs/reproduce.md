@@ -55,7 +55,7 @@ The packages are named on the command line, `uv run --no-project --with <package
 |---|---|---|---|
 | `e2` | one vector search, one graph hop and one record update in one transaction | none, generated | [e2](#e2-the-smallest-cell-about-10-seconds) |
 | `l1tpc` | TPC-H SF1 analytics and a New-Order-style transaction mix on documents | generated with DuckDB, 214 MB | [tpch1](#l1tpc-tpc-h-sf1) |
-| `tables_olap`, `tables_oltp` | the table lanes of the next run: TPC-H Q1 to Q22 and seven write cells on SQLite, DuckDB, PostgreSQL and ArcadeDB, solo and in the two-slot parallel layout with a verdict per cell | the official TPC-H 3.0.1 `dbgen` at SF1, about 1.1 GB | [tablelanes](#tablelanes-the-table-lanes-small-size-solo-and-parallel) |
+| `table_olap`, `table_oltp` | the table lanes of the next run: TPC-H Q1 to Q22 and seven write cells on SQLite, DuckDB, PostgreSQL and ArcadeDB, solo and in the two-slot parallel layout with a verdict per cell | the official TPC-H 3.0.1 `dbgen` at SF1, about 1.1 GB | [table_lanes](#table_lanes-the-table-lanes-small-size-solo-and-parallel) |
 | `l3d` | dense vector search on SIFT1M at a matched HNSW operating point | ann-benchmarks download, 525 MB | [small](#l3d-dense-vectors-sift1m) |
 | `l2` | graph reads and writes on the LDBC persons and `KNOWS` graph | LDBC download, 211 MB | [sf1 and hop3f](#l2-graph-ldbc-sf1-and-the-filtered-3-hop-read) |
 | `l2` | graph analytics on the persons, friendships, and messages of the same network | the same LDBC download | [sf1full](#l2-analytics-the-graph-questions-on-the-full-sf1-network) |
@@ -252,7 +252,7 @@ The sections below (`l3s`, `l4`, `lifecycle`) give the data, the command and a c
 
 ### l3s: sparse vectors, the Big-ANN SPLADE corpus
 
-The sparse lane searches learned sparse vectors: the MS MARCO passages as SPLADE encodes them, published for the sparse track of the Big-ANN 2023 challenge, with the challenge's exact top-10 ground truth. The smallest size, `tiny`, is the challenge's base of 100,000 passages, searched with the first 1,000 of its 6,980 development queries. Without `BENCH_SPARSE_SOURCE=bigann` the lane generates a synthetic corpus of the same shape, which the published rows do not use.
+The sparse lane searches learned sparse vectors: the MS MARCO passages as SPLADE encodes them, published for the sparse track of the Big-ANN 2023 challenge, with the challenge's exact top-10 ground truth. The smallest size, `smoke`, is the challenge's base of 100,000 passages, searched with the first 1,000 of its 6,980 development queries. Without `BENCH_SPARSE_SOURCE=bigann` the lane generates a synthetic corpus of the same shape, which the published rows do not use.
 
 | file | size (bytes) | SHA-256 |
 |---|---|---|
@@ -366,11 +366,11 @@ uv run --no-project --with arcadedb-jvm==26.11.1 --with numpy==2.5.3 \
 
 `vector` (the HNSW index) is the situation whose close was the slowest in earlier releases. Each cell builds its database first and removes the earlier one. In the clean-room run, with a 3 GB heap, the `vector` cell took 8 s and exited with code 0: the first open in the process took 353 ms, and an open and a close after the pages were evicted took 3.6 and 7.0 ms. The comparator `surrealdb_lifecycle` is SurrealDB embedded and needs `--with surrealdb==2.0.0` in place of the ArcadeDB wheel.
 
-### tablelanes: the table lanes, small size, solo and parallel
+### table_lanes: the table lanes, small size, solo and parallel
 
-The harness of the table OLTP and table OLAP lanes of the next run ([#118](https://github.com/humemai/mmdbbench/issues/118), harness [#266](https://github.com/humemai/mmdbbench/issues/266)). Its rules are fixed in `experiments/tablelanes/PREREG.md` before any timed run. Every cell runs solo (n=5) and again as n=5 parallel runs in the two-slot layout of [#195](https://github.com/humemai/mmdbbench/issues/195), and `analyze` prints one verdict per cell: the parallel figure matches the solo figure within a bound fixed from the solo runs, or not. A cell an engine cannot run is a row with the error and the forms that were tried, never a missing row.
+The harness of the table OLTP and table OLAP lanes of the next run ([#118](https://github.com/humemai/mmdbbench/issues/118), harness [#266](https://github.com/humemai/mmdbbench/issues/266)). Its rules are fixed in `experiments/table_lanes/PREREG-pass-1.md` before any timed run. Every cell runs solo (n=5) and again as n=5 parallel runs in the two-slot layout of [#195](https://github.com/humemai/mmdbbench/issues/195), and `analyze` prints one verdict per cell: the parallel figure matches the solo figure within a bound fixed from the solo runs, or not. A cell an engine cannot run is a row with the error and the forms that were tried, never a missing row.
 
-The data is not downloaded and not re-hosted. Download the TPC-H tools 3.0.1 from tpc.org (a registration form, TPC EULA: results must be labelled as not comparable to TPC Benchmark Results), build `dbgen` and `qgen` unmodified, and generate SF1 into one folder. `check-data` compares every file with its SHA-256 in `experiments/tablelanes/inputs_sf1.json` and stops on a difference.
+The data is not downloaded and not re-hosted. Download the TPC-H tools 3.0.1 from tpc.org (a registration form, TPC EULA: results must be labelled as not comparable to TPC Benchmark Results), build `dbgen` and `qgen` unmodified, and generate SF1 into one folder. `check-data` compares every file with its SHA-256 in `experiments/table_lanes/inputs_small.json` and stops on a difference.
 
 ```bash
 export KIT=$HOME/tpch-kit/dbgen          # the built dbgen folder of the official kit
@@ -385,8 +385,8 @@ The engines' packages go in one environment. DuckDB is 2.0.1, ArcadeDB is the pi
 
 ```bash
 cd experiments
-export TL_WORK=$HOME/bench-data/tablelanes-study
-TL="uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.9 python tablelanes/cli.py"
+export TL_WORK=$HOME/bench-data/table-lanes-study
+TL="uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.9 python table_lanes/table_cli.py"
 ARGS="--data-root $OUT --work $TL_WORK"
 $TL check-data $ARGS
 $TL prepare $ARGS
@@ -404,24 +404,24 @@ $TL parallel $ARGS $STUDY        # the two-slot pass; --rounds A-B runs part of 
 $TL analyze $ARGS $STUDY         # verdicts.json and verdicts.md: solo and parallel side by side
 ```
 
-The second pass (`experiments/tablelanes/PREREG-parallel-v2.md`) takes its baseline from the anchors of its own rounds and its bound from their spread (`analyze`), runs table OLTP cells 20 times per side, and reuses the solo rows of the first pass as a separate column: the `import-solo` command (`--source ROWS.jsonl --source-sha256 SHA`) copies the valid solo runs once, and `solo --only q17` runs the cells that the first pass could not answer. The filler gap gate stops the pass after round 1 when the empty time between two fillers is above 15 ms (median).
+The second pass (`experiments/table_lanes/PREREG-pass-2.md`) takes its baseline from the anchors of its own rounds and its bound from their spread (`analyze`), runs table OLTP cells 20 times per side, and reuses the solo rows of the first pass as a separate column: the `import-solo` command (`--source ROWS.jsonl --source-sha256 SHA`) copies the valid solo runs once, and `solo --only q17` runs the cells that the first pass could not answer. The filler gap gate stops the pass after round 1 when the empty time between two fillers is above 15 ms (median).
 
 The rows are in `$TL_WORK/rows.jsonl`, one row per run, with the fields of [Result rows](results-schema.md#table-lane-rows). The study needs the benchmark host to itself: it pins the runs to the cpus it is given and voids a run when foreign load or a container of another user is present.
 
 The smoke of every step, at scale factor 0.01 and in seconds, on the cpus you give it (it never produces a row of the study):
 
 ```bash
-CPUS=12-15 experiments/tablelanes/smoke.sh "$HOME/bench-data/tablelanes-smoke" "$KIT"
+CPUS=12-15 experiments/table_lanes/smoke.sh "$HOME/bench-data/table-lanes-smoke" "$KIT"
 ```
 
-### tablelanes/openalex: the OpenAlex works as tables
+### table_lanes/openalex: the OpenAlex works as tables
 
-This flattener is parked: it is not part of the first pass, whose table lanes run TPC-H and TPC-C, and it is revisited if a cross-model comparison on shared data is wanted. It flattens the canonical OpenAlex subset to tables, by our own program (`experiments/tablelanes/openalex`; the mapping, table by table, is `MAPPING.md` there, generated from the code). `flatten` writes one deterministic file per table and a manifest with the SHA-256 of every file, then runs the equivalence check against the JSON subset and fails on a mismatch. `smoke` loads the tables into SQLite, DuckDB, PostgreSQL and ArcadeDB embedded (its three forms: plain, links, edges), runs the check on each engine's own tables and every logical query once, and prints the outcome of each row on each engine. Nothing in it is timed. Without `--subset` it reads the 120-work fixture of the repository; give it the directory of a pool or of the small size to run on that.
+This flattener is parked: it is not part of the first pass, whose table lanes run TPC-H and TPC-C, and it is revisited if a cross-model comparison on shared data is wanted. It flattens the canonical OpenAlex subset to tables, by our own program (`experiments/table_lanes/openalex`; the mapping, table by table, is `MAPPING.md` there, generated from the code). `flatten` writes one deterministic file per table and a manifest with the SHA-256 of every file, then runs the equivalence check against the JSON subset and fails on a mismatch. `smoke` loads the tables into SQLite, DuckDB, PostgreSQL and ArcadeDB embedded (its three forms: plain, links, edges), runs the check on each engine's own tables and every logical query once, and prints the outcome of each row on each engine. Nothing in it is timed. Without `--subset` it reads the 120-work fixture of the repository; give it the directory of a pool or of the small size to run on that.
 
 ```bash
 nice -n 19 taskset -c 12-15 uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' \
-    python -I experiments/tablelanes/openalex/oa_cli.py smoke --subset "$SUBSET_DIR"
-uv run python -I experiments/tablelanes/openalex/oa_cli.py flatten --subset "$SUBSET_DIR" --out "$OUT_DIR"
+    python -I experiments/table_lanes/openalex/oa_cli.py smoke --subset "$SUBSET_DIR"
+uv run python -I experiments/table_lanes/openalex/oa_cli.py flatten --subset "$SUBSET_DIR" --out "$OUT_DIR"
 ```
 
 ### l6 and e4: the lanes that need a server container

@@ -10,21 +10,13 @@ that produced it, and keeps the history, so a number can always be traced and a 
 
 ## Lanes
 
-The lanes of the 26.12 run. The next run groups its lanes by the shape of the data and the workload (table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle); see [The next design](next-design.md).
-
-| lane | what it measures |
-|---|---|
-| Tables | documents and SQL analytics |
-| Graphs | interactive queries and analytical queries over a social graph |
-| Vectors | dense and sparse similarity search |
-| Time series | ingestion and the usual monitoring queries |
-| Cross-model | queries that combine more than one data model in one transaction |
-| Lifecycle | durability, restarts and the cost of staying consistent |
+MMDBBench has twelve lanes: table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model and lifecycle. Each lane is one shape of data and one kind of workload, and the names of lanes, queries, sizes and directories are defined on [Names](naming.md). The design of each lane is in [The next design](next-design.md). The project page shows the 26.12 run under the lane names it was measured with.
 
 Every engine is compared only in the lanes it is built for. An in-process engine and a server engine are different categories and are labelled as such.
 
 ## Where to go next
 
+- [Names](naming.md): the one scheme for lanes, sizes, queries and directories.
 - [Methodology](methodology.md): the rules every run follows.
 - [Engines](engines.md): what we run for each engine, and how to tell us it is wrong (generated from the 2026-11 rows; not generated yet).
 - [Reproduce](reproduce.md): how to repeat a result on your own hardware.
@@ -32,7 +24,7 @@ Every engine is compared only in the lanes it is built for. An in-process engine
 - [SQL for relational users](sql-for-relational-users.md): the PostgreSQL-style SQL acceptance corpus and what it checks.
 - [Related work](related-work.md): the academic multi-model benchmarks and how MMDBBench differs.
 - [Reproduce the next run's data](reproduce-next.md): the URL, size, SHA-256 and licence of every dataset file of the next run's small size, and how to check your copy.
-- [The next design](next-design.md): what the next run measures and why: lanes by data shape and workload, datasets, queries with their evidence tier, runs, and what waits for the new host.
+- [The next design](next-design.md): what the next run measures and why: lanes by data shape and workload, datasets, queries with their evidence, runs, and what waits for the new host.
 - [Choosing representative queries](query-selection.md): research for the next version on what real workloads look like, how to choose queries without favouring any engine, and where each current query comes from.
 - [Pre-registration (draft)](preregistration-draft.md): the exact query list, answer sets, thresholds, and rewrite rules proposed for the next version, for review before any engine runs.
 - [Contribute](contribute.md): corrections, new engines, new queries.

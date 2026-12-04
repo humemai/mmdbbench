@@ -1,0 +1,39 @@
+"""vector_lane: the code agrees with PREREG-vector-lane.md, which was committed before it (humemai/mmdbbench#265). A change to either is a visible change."""
+import os
+import re
+
+from vector_lane import datasets, engines, schedule, scoring, verdict
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "vector_lane", "PREREG-vector-lane.md"), encoding="utf-8") as _f:
+    TEXT = _f.read()
+
+
+def test_the_ladder_is_the_listed_one():
+    m = re.search(r"The ladder of breadths is fixed here.*?: ([0-9, ]+)\.", TEXT)
+    assert tuple(int(x) for x in m.group(1).split(",")) == scoring.LADDER
+
+
+def test_target_k_seed_and_bound_constants():
+    assert "recall@10 is at least 0.95" in TEXT and (scoring.K, scoring.TARGET) == (10, 0.95)
+    assert f"seed ({schedule.SEED})" in TEXT and schedule.ROUNDS == 5 and schedule.SOLO_REPS == 3
+    assert f"constant {verdict.K_BOUND}" in TEXT and f"{int(verdict.FLOOR * 100)} percent floor" in TEXT
+    assert f"above {int(verdict.UNDECIDABLE * 100)} percent" in TEXT
+
+
+def test_tolerances_and_sizes_are_the_listed_ones():
+    s = datasets.SPECS
+    assert "`wiki768` 1e-4" in TEXT and "`caselaw1536` 1e-5" in TEXT and "`sift1m` and `deep96` 1e-3" in TEXT
+    assert (s["wiki768"].tol, s["caselaw1536"].tol, s["sift1m"].tol, s["deep96"].tol) == (1e-4, 1e-5, 1e-3, 1e-3)
+    assert "first 5,000 of the 89,812" in TEXT and s["caselaw1536"].n_queries == 5000
+
+
+def test_the_pinned_versions_and_slots_are_the_listed_ones():
+    assert "DuckDB 2.0.1" in TEXT and engines.DUCKDB_VERSION == "2.0.1" and "pgvector 0.8.7" in TEXT
+    assert "cpus 0 to 5" in TEXT and "cpus 6 to 11" in TEXT and "24 GiB" in TEXT
+    from vector_lane import pair
+    assert pair.SLOT_CPUS == {"A": "0-5", "B": "6-11"}
+
+
+def test_no_em_dash_and_no_private_path_in_the_public_text():
+    assert "—" not in TEXT and ".notes" not in TEXT and "/home/" not in TEXT

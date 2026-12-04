@@ -90,6 +90,7 @@ extra_css:
 
 nav:
   - Home: index.md
+  - Names: naming.md
   - Methodology: methodology.md
   - Decisions: decisions.md
   - Engines: engines.md

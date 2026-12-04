@@ -1,0 +1,30 @@
+# Names
+
+One scheme for the next run, on the page, in the docs and in the kits. A name should make sense to someone who has not seen the project. The 26.12 run keeps the names it was measured under.
+
+## Lanes
+
+The twelve lanes are table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model and lifecycle. OLTP is many small operations, measured as latency and throughput. OLAP is few large queries, measured as time to answer. A lane id is the lane name in lowercase with underscores (`table_oltp`, `text_search`, `key_value`). It is the `lane` field of a result row. A lane that has a load or ingest part adds it as a suffix (`text_search_load`, `time_series_load`).
+
+The code of a lane is in `experiments/<lane id>_lane/`, or `experiments/<shape>_lanes/` where one kit holds the OLTP and the OLAP lane of one shape (`table_lanes`, `document_lanes`). Its registration is `PREREG-<lane name>.md` in the same directory, and its test is `experiments/test_<lane id>_lane.py`.
+
+## Sizes
+
+A size is `small` or `large`. The vector lane also has a 3,000,000-vector derivation, which it calls the 3 million size and which is a gate for tiervec, not a third size of the page. The `scale` field of a row is `<dataset>_<size>`, for example `tpch_small`, `openalex_small`, `devops_small`, `beir_hotpotqa_large`. The manifest lists what each size is for every dataset.
+
+## Queries
+
+- A query of a published suite keeps its own id and is always written with the suite name: TPC-H Q1, TPC-C New-Order, LDBC SNB IS3, LSQB Q4, YCSB workload A, TSBS `lastpoint`.
+- A query of ours has a readable name first and a short id second. Ids are sequential inside a lane and never interleaved: `D01` to `D07` are document OLTP and `D08` to `D13` are document OLAP, `T01` to `T09` are text search, `CM01` to `CM10` are cross-model, and `INV1` to `INV8` are the lifecycle invariants.
+- A cell is written `engine/lane/scale/workload@durability`, for example `sqlite/table_oltp/tpch_small/point_read@strict`.
+
+## Evidence
+
+Each query table says what stands behind a query: `measured` (a published production mix), `code` (what memory frameworks and their stores issue), `survey` (counts from user surveys or code search) and `designed` (the mix of a designed suite). Only `measured` is shown as a share.
+
+## Other words
+
+- `strict` is the one durability class: an acknowledged commit is on stable storage before the acknowledgement. It is set explicitly for each engine.
+- An outcome of a cell is `answered`, `rewrite`, `cannot express`, `error`, `wrong`, `over cap` or `not run`.
+- The form of a cross-model cell is `one` (one statement or pipeline), `txn` (several statements in one transaction), `glue` (the client joins several calls) or `cannot`.
+- A deployment class is `in-process` or `served`, and the two are ranked apart.

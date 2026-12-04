@@ -1,0 +1,413 @@
+"""Engines of the lifecycle lane, as they run inside the worker process, and the durability settings table of design 6.6.
+
+An engine here is a class that the worker process builds (`lifecycle_worker.py`); the harness never holds an embedded engine in its own process, because the kill is a
+SIGKILL of the process that holds it. One class is one engine: records, the two secondary indexes, the two-row ledger of INV4, and the operations of the churn.
+
+  apply(op, payload)   one operation = one transaction (insert batch, update, delete, expiry by cutoff, maintenance, checkpoint). The payload is built by `prepare`
+                       before the clock starts. Every write transaction also moves one unit between the two ledger rows `a` and `b` (the constant sum of INV4).
+  rows()               every stored row (id, version, attributes, vector or None), in id order
+  integrity()          the engine's native check (INV7), else a full scan that counts rows and index entries
+
+Engines that run here: sqlite (the stock `sqlite3`; records and attributes, the vector part is `does not apply` without sqlite-vec) and duckdb (when installed).
+`DOUBLES` are test doubles with deliberate faults, named `double-*`: they exist so that the tests can show that the oracle catches a lost acknowledged write, a gap, a torn
+operation and a return of a deleted id. A double is never a roster engine and its rows say `engine_kind: test double`.
+Engines of the roster that have no class here are stubs: their cells are rows with outcome `not run` and the reason, never a missing row.
+"""
+import importlib.util
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import lifecycle_data as data  # noqa: E402
+
+# ---------------------------------------------------------------- design 6.6: the durability settings of the engines of the lifecycle lane
+
+# engine, key, engine default (information, never timed), strict (the one registered class), note (verbatim from the table of 6.6; a test compares them with the
+# page), then the flags the harness derives: by_construction: syncs at every commit with no setting to turn that off (flagged `stricter`); unreachable: cannot reach
+# strict (flagged `class unreachable`); unread: not read yet
+CLASS = "strict"          # the one registered durability class (design 3.0)
+
+
+def require_strict(durability):
+    """The only registered class is `strict`: any other value is an error that names the fix."""
+    if durability != CLASS:
+        raise ValueError(f"durability class {durability!r} is not registered: the only class is {CLASS!r} (design 3.0, one durability class for every write); pass {CLASS!r}")
+    return durability
+
+
+
+DURABILITY = [
+    ("ArcadeDB", "arcadedb", "`txWalFlush=0`, no flush at commit", "`txWalFlush=1`, data-only sync at every commit", "per database", {}),
+    ("SQLite (also under sqlite-vec)", "sqlite", "`synchronous=FULL` (the library default)", "WAL, `synchronous=FULL`", "WAL is set explicitly", {}),
+    ("DuckDB", "duckdb", "fsync at commit, not configurable", "the same", "strict by construction", {"by_construction": True}),
+    ("LadybugDB", "ladybugdb", "fsync at commit, not configurable", "the same", "strict by construction", {"by_construction": True}),
+    ("Neo4j", "neo4j", "fsync at commit, no setting found in `SHOW SETTINGS`", "the same", "strict by construction", {"by_construction": True}),
+    ("PostgreSQL (all variants)", "postgresql", "`synchronous_commit=on`", "`synchronous_commit=on`", "fsync stays on", {}),
+    ("MongoDB", "mongodb", "`w=1, j=false` (journal flushed every 100 ms)", "`j=true`", "", {}),
+    ("SurrealDB embedded", "surrealdb_embedded", "SurrealKV, `SURREAL_SYNC_DATA` unset", "`SURREAL_SYNC_DATA=true`", "", {}),
+    ("SurrealDB served", "surrealdb_served", "RocksDB, `sync=never`", "`sync=every`", "read back from the startup log", {}),
+    ("ArangoDB", "arangodb", "`waitForSync=false` (WAL synced every 100 ms)", "`waitForSync=true`", "", {}),
+    ("Memgraph", "memgraph", "WAL on, flush every 100,000 transactions", "flush every transaction", "", {}),
+    ("CrateDB", "cratedb", "translog `REQUEST`", "translog `REQUEST`", "", {}),
+    ("Redis", "redis", "no AOF, RDB snapshots", "AOF `appendfsync always`", "RDB loses everything since the last snapshot at a kill", {}),
+    ("Chroma", "chroma", "fsync at commit, not configurable", "the same", "strict by construction", {"by_construction": True}),
+    ("LanceDB", "lancedb", "no sync at commit, not configurable", "cannot reach strict", "`class unreachable`", {"unreachable": True}),
+    ("Qdrant", "qdrant", "its WAL settings are not read yet", "", "needed for the composed stack", {"unread": True}),
+]
+BY_KEY = {r[1]: dict(zip(("engine", "key", "default", "strict", "note", "flags"), r)) for r in DURABILITY}
+
+
+def class_flag(key, klass):
+    """`stricter` (a by-construction engine: no change needed), `class unreachable` (cannot reach strict), `settings not read`, or None (design 3.0)."""
+    require_strict(klass)
+    row = BY_KEY.get(key)
+    if row is None:
+        return None
+    f = row["flags"]
+    if f.get("unread"):
+        return "settings not read"
+    if f.get("unreachable"):
+        return "class unreachable"
+    if f.get("by_construction"):
+        return "stricter"
+    return None
+
+
+def dir_bytes(path):
+    """Bytes on disk of a data directory: data, index and log files together (design 3.11, size)."""
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
+# ---------------------------------------------------------------- engines
+
+class LifeEngine:
+    """Base of the engines that run in the worker. `path` is the data directory (one directory on the same disk for every engine, never tmpfs in a study)."""
+    name = ""
+    key = ""
+    double = False
+    has_vector = False
+    vector_note = "does not apply"
+    FILE = "cases.db"
+    FORMS = {}
+
+    def __init__(self, path, durability, seed, dim):
+        self.path, self.durability, self.seed, self.dim = path, require_strict(durability), seed, dim
+        self.cx = None
+        self.vdim = dim if self.has_vector else 0
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None
+
+    def prepare(self, op):
+        """The payload of an operation: rows built from the seed, outside the clock."""
+        k = op["k"]
+        if k == "insert":
+            return [data.derive(self.seed, i, 0, self.vdim) for i in range(op["lo"], op["hi"])]
+        if k == "update":
+            return data.derive(self.seed, op["id"], op["ver"], self.vdim)
+        return None
+
+    def expected_settings(self, durability=None):
+        return {}
+
+
+class SQLiteLife(LifeEngine):
+    name = "sqlite"
+    key = "sqlite"
+    vector_note = "SQLite without sqlite-vec"
+    FORMS = {"update": "native UPDATE in place", "expire": "DELETE WHERE date_filed < cutoff", "maintain": "VACUUM", "checkpoint": "PRAGMA wal_checkpoint(TRUNCATE)"}
+    COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
+
+    @classmethod
+    def expected_settings(cls, durability="strict"):
+        require_strict(durability)
+        return {"journal_mode": "wal", "synchronous": "FULL"}
+
+    def _connect(self):
+        import sqlite3
+        cx = sqlite3.connect(os.path.join(self.path, self.FILE), isolation_level=None, timeout=60)
+        cx.execute("PRAGMA journal_mode=WAL")
+        cx.execute("PRAGMA synchronous=FULL")        # strict, set explicitly and read back
+        return cx
+
+    def open(self, create=False):
+        os.makedirs(self.path, exist_ok=True)
+        self.cx = self._connect()
+        if create:
+            self.cx.execute("CREATE TABLE IF NOT EXISTS cases (id INTEGER PRIMARY KEY, ver INTEGER NOT NULL, court_full_name TEXT, court_jurisdiction TEXT, "
+                            "court_type TEXT, date_filed TEXT)")
+            self.cx.execute("CREATE INDEX IF NOT EXISTS ix_court ON cases(court_full_name)")
+            self.cx.execute("CREATE INDEX IF NOT EXISTS ix_date ON cases(date_filed)")
+            self.cx.execute("CREATE TABLE IF NOT EXISTS ledger (k TEXT PRIMARY KEY, v INTEGER NOT NULL)")
+            if not self.cx.execute("SELECT count(*) FROM ledger").fetchone()[0]:
+                self.cx.execute("INSERT INTO ledger VALUES ('a', ?), ('b', ?)", (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE))
+        else:
+            self.cx.execute("SELECT count(*) FROM cases").fetchone()      # the first answer needs the schema and the log replayed
+        return {"version": "sqlite " + __import__("sqlite3").sqlite_version, "settings": self.settings()}
+
+    def settings(self):
+        sync = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[self.cx.execute("PRAGMA synchronous").fetchone()[0]]
+        return {"journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0], "synchronous": sync}
+
+    def _transfer(self):
+        self.cx.execute("UPDATE ledger SET v = v + 1 WHERE k = 'a'")
+        self.cx.execute("UPDATE ledger SET v = v - 1 WHERE k = 'b'")
+
+    def apply(self, op, payload):
+        k, cx = op["k"], self.cx
+        if k == "maintain":
+            cx.execute("VACUUM")
+            return
+        if k == "checkpoint":
+            cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            return
+        cx.execute("BEGIN IMMEDIATE")
+        try:
+            if k == "insert":
+                cx.executemany("INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?)", [r[:6] for r in payload])
+            elif k == "update":
+                r = payload
+                cx.execute("UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?", (*r[1:6], r[0]))
+            elif k == "delete":
+                cx.execute("DELETE FROM cases WHERE id = ?", (op["id"],))
+            elif k == "expire":
+                cx.execute("DELETE FROM cases WHERE date_filed < ?", (op["cutoff"],))
+            self._transfer()
+            cx.execute("COMMIT")
+        except BaseException:
+            cx.execute("ROLLBACK")
+            raise
+
+    def rows(self):
+        for r in self.cx.execute(f"SELECT {self.COLS} FROM cases ORDER BY id"):
+            yield (*r, None)
+
+    def count(self):
+        return self.cx.execute("SELECT count(*) FROM cases").fetchone()[0]
+
+    def ledger(self):
+        d = dict(self.cx.execute("SELECT k, v FROM ledger").fetchall())
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self.cx.execute(f"SELECT {self.COLS} FROM cases WHERE id = ?", (i,)).fetchone()
+        return (*r, None) if r else None
+
+    def count_by_court(self, name):
+        return self.cx.execute("SELECT count(*) FROM cases WHERE court_full_name = ?", (name,)).fetchone()[0]
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("SQLite without sqlite-vec has no vector model")
+
+    def integrity(self):
+        res = self.cx.execute("PRAGMA integrity_check").fetchall()
+        n = self.cx.execute("SELECT count(*) FROM cases").fetchone()[0]
+        ni = [self.cx.execute(f"SELECT count(*) FROM cases INDEXED BY {ix}").fetchone()[0] for ix in ("ix_court", "ix_date")]
+        ok = res == [("ok",)] and all(x == n for x in ni)
+        return {"status": "ok" if ok else "fail", "form": "PRAGMA integrity_check, then the row count by table and by each index",
+                "detail": None if ok else {"integrity_check": [r[0] for r in res][:3], "rows": n, "index_entries": ni}}
+
+    def close(self):
+        if self.cx is not None:
+            self.cx.close()
+            self.cx = None
+
+
+class DuckDBLife(SQLiteLife):
+    name = "duckdb"
+    key = "duckdb"
+    FILE = "cases.duckdb"
+    vector_note = "DuckDB without the vss extension"
+    FORMS = {"update": "native UPDATE in place", "expire": "DELETE WHERE date_filed < cutoff", "maintain": "CHECKPOINT (no compaction command that returns space)",
+             "checkpoint": "CHECKPOINT"}
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("duckdb") else "the duckdb package is not installed in this environment"
+
+    @classmethod
+    def expected_settings(cls, durability="strict"):
+        require_strict(durability)
+        return {"fsync": "at commit, not configurable"}
+
+    def open(self, create=False):
+        import duckdb
+        os.makedirs(self.path, exist_ok=True)
+        self.cx = duckdb.connect(os.path.join(self.path, self.FILE))
+        if create:
+            self.cx.execute("CREATE TABLE IF NOT EXISTS cases (id BIGINT PRIMARY KEY, ver BIGINT NOT NULL, court_full_name VARCHAR, court_jurisdiction VARCHAR, "
+                            "court_type VARCHAR, date_filed VARCHAR)")
+            self.cx.execute("CREATE INDEX IF NOT EXISTS ix_court ON cases(court_full_name)")
+            self.cx.execute("CREATE INDEX IF NOT EXISTS ix_date ON cases(date_filed)")
+            self.cx.execute("CREATE TABLE IF NOT EXISTS ledger (k VARCHAR PRIMARY KEY, v BIGINT NOT NULL)")
+            if not self.cx.execute("SELECT count(*) FROM ledger").fetchone()[0]:
+                self.cx.execute("INSERT INTO ledger VALUES ('a', ?), ('b', ?)", (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE))
+        else:
+            self.cx.execute("SELECT count(*) FROM cases").fetchone()
+        return {"version": "duckdb " + __import__("duckdb").__version__, "settings": self.settings()}
+
+    def settings(self):
+        return {"fsync": "at commit, not configurable"}
+
+    def apply(self, op, payload):
+        k, cx = op["k"], self.cx
+        if k in ("maintain", "checkpoint"):
+            cx.execute("CHECKPOINT")
+            return
+        cx.execute("BEGIN TRANSACTION")
+        try:
+            if k == "insert":
+                cx.executemany("INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?)", [list(r[:6]) for r in payload])
+            elif k == "update":
+                r = payload
+                cx.execute("UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?", [*r[1:6], r[0]])
+            elif k == "delete":
+                cx.execute("DELETE FROM cases WHERE id = ?", [op["id"]])
+            elif k == "expire":
+                cx.execute("DELETE FROM cases WHERE date_filed < ?", [op["cutoff"]])
+            self._transfer()
+            cx.execute("COMMIT")
+        except BaseException:
+            cx.execute("ROLLBACK")
+            raise
+
+    def _transfer(self):
+        self.cx.execute("UPDATE ledger SET v = v + 1 WHERE k = 'a'")
+        self.cx.execute("UPDATE ledger SET v = v - 1 WHERE k = 'b'")
+
+    def rows(self):
+        for r in self.cx.execute(f"SELECT {self.COLS} FROM cases ORDER BY id").fetchall():
+            yield (*r, None)
+
+    def ledger(self):
+        d = dict(self.cx.execute("SELECT k, v FROM ledger").fetchall())
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self.cx.execute(f"SELECT {self.COLS} FROM cases WHERE id = ?", [i]).fetchone()
+        return (*r, None) if r else None
+
+    def count_by_court(self, name):
+        return self.cx.execute("SELECT count(*) FROM cases WHERE court_full_name = ?", [name]).fetchone()[0]
+
+    def integrity(self):
+        n, d = self.cx.execute("SELECT count(*), count(DISTINCT id) FROM cases").fetchone()
+        return {"status": "ok" if n == d else "fail", "form": "scan: count(*) against count(DISTINCT id) (no native integrity check)", "detail": None if n == d else {"rows": n, "ids": d}}
+
+
+# ---------------------------------------------------------------- test doubles (never roster engines)
+
+class BufferedDouble(SQLiteLife):
+    """TEST DOUBLE of an engine that acknowledges a write that is still in a buffer although the class is `strict` (the only class): it keeps up to
+    `LIFELANE_DOUBLE_FLUSH` operations in process memory and applies them together, so a SIGKILL loses the unflushed suffix, as a WAL buffer that is not yet
+    written would. The oracle must fail INV2 on it. It is a fault of the engine, not a registered class: the test sets the environment variable."""
+    name = "double-buffered"
+    key = "double-buffered"
+    double = True
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.buf = []
+        self.flush_every = int(os.environ.get("LIFELANE_DOUBLE_FLUSH", "7"))
+
+    def apply(self, op, payload):
+        if op["k"] in ("maintain", "checkpoint"):
+            self.flush()
+            return super().apply(op, payload)
+        self.buf.append((op, payload))
+        if len(self.buf) >= self.flush_every:
+            self.flush()
+
+    def flush(self):
+        buf, self.buf = self.buf, []
+        for o, p in buf:
+            SQLiteLife.apply(self, o, p)
+
+    def rows(self):
+        self.flush()
+        return super().rows()
+
+    def ledger(self):
+        self.flush()
+        return super().ledger()
+
+    def point_get(self, i):
+        self.flush()
+        return super().point_get(i)
+
+    def count_by_court(self, name):
+        self.flush()
+        return super().count_by_court(name)
+
+    def integrity(self):
+        self.flush()
+        return super().integrity()
+
+    def close(self):
+        self.flush()
+        super().close()
+
+
+class GapDouble(SQLiteLife):
+    """TEST DOUBLE that acknowledges an update of an even id and does not apply it: later operations are present, an earlier one is not (INV3 must fail)."""
+    name = "double-gap"
+    key = "double-gap"
+    double = True
+
+    def apply(self, op, payload):
+        if op["k"] == "update" and op["id"] % 2 == 0:
+            return
+        super().apply(op, payload)
+
+
+class ResurrectDouble(SQLiteLife):
+    """TEST DOUBLE that acknowledges a delete and does not apply it, so a deleted id is still there (INV5 must fail)."""
+    name = "double-resurrect"
+    key = "double-resurrect"
+    double = True
+
+    def apply(self, op, payload):
+        if op["k"] == "delete":
+            return
+        super().apply(op, payload)
+
+
+class TornDouble(SQLiteLife):
+    """TEST DOUBLE whose insert of operation `LIFELANE_DOUBLE_TEAR_AT` commits half the batch without the ledger move, waits `LIFELANE_DOUBLE_TEAR_S` seconds, and then
+    commits the rest. A kill inside the wait leaves a partly present transaction (INV4 must fail)."""
+    name = "double-torn"
+    key = "double-torn"
+    double = True
+
+    def apply(self, op, payload):
+        if op["k"] == "insert" and op["n"] == int(os.environ.get("LIFELANE_DOUBLE_TEAR_AT", "-1")) and len(payload) > 1:
+            half = len(payload) // 2
+            self.cx.execute("BEGIN IMMEDIATE")
+            self.cx.executemany("INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?)", [r[:6] for r in payload[:half]])
+            self.cx.execute("COMMIT")
+            time.sleep(float(os.environ.get("LIFELANE_DOUBLE_TEAR_S", "1.5")))
+            payload = payload[half:]
+        super().apply(op, payload)
+
+
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife)}
+DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble)}
+STUB_REASON = "the engine class is a stub: not implemented in this harness"
+STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "mongodb", "neo4j", "postgresql", "redis", "surrealdb_embedded",
+                                  "surrealdb_served", "qdrant")}
+
+
+def engine_class(name):
+    return ENGINES.get(name) or DOUBLES[name]

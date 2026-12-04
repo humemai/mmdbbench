@@ -214,13 +214,13 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 ## Document lanes: harness and smoke
 
-The harness of document OLTP and document OLAP (D01 to D13 of [The next design](next-design.md)) is `experiments/doclanes`, and its rules are fixed in `experiments/doclanes/PREREG-doclanes.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. It runs SQLite, DuckDB and PostgreSQL on JSON columns, and ArcadeDB on its document type. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+The harness of document OLTP and document OLAP (D01 to D13 of [The next design](next-design.md)) is `experiments/document_lanes`, and its rules are fixed in `experiments/document_lanes/PREREG-document-lanes.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. It runs SQLite, DuckDB and PostgreSQL on JSON columns, and ArcadeDB on its document type. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
 
 The data is the sampling kit's small size (the loaded works) and the next ranks of its pool (the insert set). Nothing is downloaded or re-hosted here. `make-inputs` links the small size, extracts the insert set and writes `inputs.json` with the SHA-256 of every file, and `check-data` stops on a difference.
 
 ```bash
-DL="uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.9 python -I experiments/doclanes/dl_cli.py"
-KIT=$HOME/bench-data/openalex-works ROOT=$HOME/bench-data/doclanes-inputs W=$HOME/bench-data/doclanes-study
+DL="uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.9 python -I experiments/document_lanes/document_cli.py"
+KIT=$HOME/bench-data/openalex-works ROOT=$HOME/bench-data/document_lanes-inputs W=$HOME/bench-data/document_lanes-study
 $DL make-inputs --data-root $ROOT --small $KIT/small --pool $KIT/pool --ids $KIT/pool_ids.tsv.gz --k 1000000 --n-insert 12000
 $DL check-data --data-root $ROOT --work $W
 $DL prepare --data-root $ROOT --work $W                  # seeded parameters, the oracle's answers, the records of the touched keys
@@ -233,17 +233,17 @@ $DL solo --data-root $ROOT --work $W --run-name YY.MM
 $DL plan --data-root $ROOT --work $W --run-name YY.MM && $DL parallel --data-root $ROOT --work $W --run-name YY.MM && $DL analyze --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`experiments/doclanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$DL smoke --work $HOME/build-scratch/doclanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root made from the kit's six-work smoke pool. `--parallel` also plans and runs the parallel pass.
+`experiments/document_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$DL smoke --work $HOME/build-scratch/document_lanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root made from the kit's six-work smoke pool. `--parallel` also plans and runs the parallel pass.
 
 ## Time-series lane: harness and smoke
 
-The harness of the time-series lane (the 15 TSBS `devops` query types and the load, section 3.8 of [The next design](next-design.md)) is `experiments/tslane`, and its rules are fixed in `experiments/tslane/PREREG-tslane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule, A/A control and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. The load is one cell, `ingest-bulk`, by the engine's bulk path, with the engine's real strict setting read back onto the row. It runs SQLite and DuckDB on plain tables as the reference adapters. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+The harness of the time-series lane (the 15 TSBS `devops` query types and the load, section 3.8 of [The next design](next-design.md)) is `experiments/time_series_lane`, and its rules are fixed in `experiments/time_series_lane/PREREG-time-series-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule, A/A control and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. The load is one cell, `bulk-load`, by the engine's bulk path, with the engine's real strict setting read back onto the row. It runs SQLite and DuckDB on plain tables as the reference adapters. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
 
 `generate` calls the real `tsbs_generate_data` when it is on `PATH` (or named by `TSBS_GEN`) and records its command line and the pinned commit that you state with `--tsbs-commit`. When the binary is not there it writes a stand-in that has the same line protocol, measurements and point counts and different numbers. The stand-in is not the TSBS generator, is labelled in `inputs.json` and in every row, and is never data of a published figure. `shape-check` lists the differences between a real output and the stand-in's schema. The query bindings are drawn by our seeded program with the shape of each TSBS query, because the query generator of TSBS writes files that Python cannot read.
 
 ```bash
-TS="uv run --no-project --with duckdb==2.0.1 python -I experiments/tslane/ts_cli.py"
-ROOT=$HOME/bench-data/tslane-inputs W=$HOME/bench-data/tslane-study
+TS="uv run --no-project --with duckdb==2.0.1 python -I experiments/time_series_lane/time_series_cli.py"
+ROOT=$HOME/bench-data/time_series_lane-inputs W=$HOME/bench-data/time_series_lane-study
 $TS generate --data-root $ROOT --scale 100 --tsbs-commit <pinned commit>     # the real binary on PATH; add --standin for the stand-in
 $TS check-data --data-root $ROOT --work $W --deep
 $TS prepare --data-root $ROOT --work $W                  # seeded bindings, the oracle's answers
@@ -256,17 +256,17 @@ $TS solo --data-root $ROOT --work $W --run-name YY.MM
 $TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-root $ROOT --work $W --run-name YY.MM && $TS analyze --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`experiments/tslane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TS smoke --work $HOME/build-scratch/tslane-smoke`. `--parallel` also plans and runs the parallel pass.
+`experiments/time_series_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TS smoke --work $HOME/build-scratch/time_series_lane-smoke`. `--parallel` also plans and runs the parallel pass.
 
 ## Key-value lane: harness and smoke
 
-The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/kvlane`, and its rules are fixed in `experiments/kvlane/PREREG-kvlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, the `strict` class. It runs SQLite and DuckDB as one keyed table, and Redis as an adapter that is skipped when no server answers. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, the `strict` class. It runs SQLite and DuckDB as one keyed table, and Redis as an adapter that is skipped when no server answers. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
 
 YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan and the final table are checked against it outside the clock. There are no data files to download. The client counts are a placeholder parameter until the registration freezes them.
 
 ```bash
-KV="uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 python -I experiments/kvlane/kv_cli.py"
-ROOT=$HOME/bench-data/kvlane-inputs W=$HOME/bench-data/kvlane-study
+KV="uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 python -I experiments/key_value_lane/key_value_cli.py"
+ROOT=$HOME/bench-data/key_value_lane-inputs W=$HOME/bench-data/key_value_lane-study
 $KV make-inputs --data-root $ROOT --profile small          # the six trace files and inputs.json
 $KV check-data --data-root $ROOT --work $W
 $KV prepare --data-root $ROOT --work $W                    # trace hashes, operation counts, the digest the loaded table must have
@@ -279,15 +279,15 @@ $KV solo --data-root $ROOT --work $W --run-name YY.MM
 $KV plan --data-root $ROOT --work $W --run-name YY.MM && $KV parallel --data-root $ROOT --work $W --run-name YY.MM && $KV analyze --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`experiments/kvlane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/kvlane-smoke` uses the `tiny` profile, and `--parallel` also plans and runs the parallel pass.
+`experiments/key_value_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/key_value_lane-smoke` uses the `smoke` profile, and `--parallel` also plans and runs the parallel pass.
 
 ## Lifecycle lane: harness and smoke
 
-The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.11 of [The next design](next-design.md)) is `experiments/lifelane`, and its rules are fixed in `experiments/lifelane/PREREG-lifelane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants L1 to L8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. It runs SQLite (records and attributes; the vector part is `does not apply` without sqlite-vec) and DuckDB when installed. The other engines of the roster have stub classes: their cells are rows that say `not run` and why, with the class flags of 6.6.
+The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.11 of [The next design](next-design.md)) is `experiments/lifecycle_lane`, and its rules are fixed in `experiments/lifecycle_lane/PREREG-lifecycle-lane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants INV1 to INV8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. It runs SQLite (records and attributes; the vector part is `does not apply` without sqlite-vec) and DuckDB when installed. The other engines of the roster have stub classes: their cells are rows that say `not run` and why, with the class flags of 6.6.
 
 ```bash
-LL="uv run --no-project --with numpy --with duckdb==2.0.1 python -I experiments/lifelane/ll_cli.py"
-ROOT=$HOME/bench-data/lifelane-inputs W=$HOME/bench-data/lifelane-study
+LL="uv run --no-project --with numpy --with duckdb==2.0.1 python -I experiments/lifecycle_lane/lifecycle_cli.py"
+ROOT=$HOME/bench-data/lifecycle_lane-inputs W=$HOME/bench-data/lifecycle_lane-study
 $LL make-inputs --data-root $ROOT --profile small          # the growth and the kill schedule and inputs.json
 $LL check-data --data-root $ROOT --work $W
 $LL prepare --data-root $ROOT --work $W                    # schedule hashes, operation counts, the digest of the final model state
@@ -300,17 +300,17 @@ $LL solo --data-root $ROOT --work $W --run-name YY.MM
 $LL plan --data-root $ROOT --work $W --run-name YY.MM && $LL parallel --data-root $ROOT --work $W --run-name YY.MM && $LL analyze --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`experiments/lifelane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine in the `strict` class, and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifelane-smoke`.
+`experiments/lifecycle_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine in the `strict` class, and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifecycle_lane-smoke`.
 
 ## Text search lane: harness and smoke
 
-The harness of the text search lane (BM25 retrieval on BEIR NQ and HotpotQA, the Boolean classes, the hybrid class and the bulk load, section 3.7 of [The next design](next-design.md)) is `experiments/textlane`, and its rules are fixed in `experiments/textlane/PREREG-textlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed). A cell is a query class (or a load, or a write cell) in one of the two configurations of the design, the aligned analyzer and the vendor idiom, and, for the cells that write, the `strict` class. It runs SQLite FTS5 and DuckDB `fts` as reference adapters. A relevance figure (nDCG@10 and recall@100) is computed by our own function from a top-100 run, and the run file is written in TREC format so that `pytrec_eval` or `trec_eval` can check it.
+The harness of the text search lane (BM25 retrieval on BEIR NQ and HotpotQA, the Boolean classes, the hybrid class and the bulk load, section 3.7 of [The next design](next-design.md)) is `experiments/text_search_lane`, and its rules are fixed in `experiments/text_search_lane/PREREG-text-search-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed). A cell is a query class (or a load, or a write cell) in one of the two configurations of the design, the aligned analyzer and the vendor idiom, and, for the cells that write, the `strict` class. It runs SQLite FTS5 and DuckDB `fts` as reference adapters. A relevance figure (nDCG@10 and recall@100) is computed by our own function from a top-100 run, and the run file is written in TREC format so that `pytrec_eval` or `trec_eval` can check it.
 
 The kit downloads nothing. A BEIR zip that is already on disk is unpacked after its md5 is compared with the one the design records, and the SHA-256 of every file goes into `inputs.json`. The first data root holds BEIR NQ and the Cohere Wikipedia text prefix (the large size adds HotpotQA). The hybrid class needs the published BGE-base-en-v1.5 vectors in a raw float32 layout; the converter is a placeholder, so without them Q8 ends `cannot express`.
 
 ```bash
-TX="uv run --no-project --with duckdb==2.0.1 python -I experiments/textlane/tx_cli.py"
-ROOT=$HOME/bench-data/textlane-inputs W=$HOME/bench-data/textlane-study
+TX="uv run --no-project --with duckdb==2.0.1 python -I experiments/text_search_lane/text_search_cli.py"
+ROOT=$HOME/bench-data/text_search_lane-inputs W=$HOME/bench-data/text_search_lane-study
 $TX make-inputs --data-root $ROOT --zip nq=/path/to/nq.zip --adopt cohere      # md5 checked, nothing downloaded
 $TX check-data --data-root $ROOT --work $W
 $TX prepare --data-root $ROOT --work $W                  # the seeded query lists, the expected sets, the load digest, the write cells' passages
@@ -322,7 +322,7 @@ $TX solo --data-root $ROOT --work $W --run-name YY.MM
 $TX plan --data-root $ROOT --work $W --run-name YY.MM && $TX parallel --data-root $ROOT --work $W --run-name YY.MM && $TX analyze --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`experiments/textlane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny synthetic BEIR-shaped data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TX smoke --work $HOME/build-scratch/textlane-smoke`, and `--parallel` also plans and runs the parallel pass.
+`experiments/text_search_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny synthetic BEIR-shaped data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TX smoke --work $HOME/build-scratch/text_search_lane-smoke`, and `--parallel` also plans and runs the parallel pass.
 
 ## Licences
 

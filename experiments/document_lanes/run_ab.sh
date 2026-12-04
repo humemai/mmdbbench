@@ -16,8 +16,8 @@ DL_RUN=${DL_RUN:?DL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 A=${CPUS%%-*}; Z=${CPUS##*-}; MID=$(( (A + Z) / 2 ))
 BACKENDS=${DL_BACKENDS:-sqlite,duckdb,postgresql,arcadedb_embedded,mongodb,surrealdb,arangodb,cratedb,couchbase,elasticsearch}
-REAL=${DL_REAL:-sqlite,duckdb,postgresql,arcadedb_embedded,arangodb,surrealdb}
-cli() { uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' --with python-arango==8.3.8 --with surrealdb==2.0.0 python -I "$CLI" "$@"; }
+REAL=${DL_REAL:-sqlite,duckdb,postgresql,arcadedb_embedded,arangodb,surrealdb,mongodb}
+cli() { uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' --with python-arango==8.3.8 --with surrealdb==2.0.0 --with pymongo==4.20.2 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$DL_DATA" --work "$DL_WORK" --mem-gb "${DL_MEM_GB:-24}" --cpus "$CPUS" --profile "${DL_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --run-name "$DL_RUN")
 mkdir -p "$DL_WORK"

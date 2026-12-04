@@ -63,8 +63,9 @@ jobs:
       - name: Install pdftotext and Ghostscript
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils ghostscript
 
-      # Latest releases of the six libraries the harness imports (no pins: the tests hold no number from them). The suite took about
-      # 75 s in its previous repository; nothing in it needs the wheel or a JVM. `python -m pytest`, so a missing package fails instead of skipping.
+      # Latest releases of the seven libraries the harness imports (no pins: the tests hold no number from them; pymongo is the client of the MongoDB document-lane
+      # class, whose tests use its WriteConcern and need no server). The suite took about 75 s in its previous repository; nothing in it needs the wheel or a JVM.
+      # `python -m pytest`, so a missing package fails instead of skipping.
       - name: Run the harness tests
         working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib python -m pytest -q -rs -p no:cacheprovider .
+        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo python -m pytest -q -rs -p no:cacheprovider .

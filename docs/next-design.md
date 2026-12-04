@@ -5,15 +5,15 @@
 
 ## In short
 
-The next MMDBBench groups its lanes by the shape of the data and the kind of workload, not by engine: table OLTP, table OLAP, document OLTP, document OLAP, graph, vector, agent memory, text search, time series, key-value, cross-model and lifecycle, each its own section and never ranked against another. Every lane has a small and a large size built from pinned public datasets with checksums and seeded subsets. Queries are whole standard suites where a suite with a specification and an answer set exists, and a written selection rule where none does. Joins are in, nothing is removed after results are seen, and an engine that cannot run a query gets a cell that says so, with what was tried. Every cell runs twice, solo and in parallel at n=5, and the page shows both side by side with a verdict per cell. Runs are named `YY.MM`. The large sizes wait for the new benchmark host of February 2027.
+The next MMDBBench groups its lanes by the shape of the data and the kind of workload, not by engine: table OLTP, table OLAP, document OLTP, document OLAP, graph, vector, text search, time series, key-value, cross-model and lifecycle, each its own section and never ranked against another. Every lane has a small and a large size built from pinned public datasets with checksums and seeded subsets. Queries are whole standard suites where a suite with a specification and an answer set exists, and a written selection rule where none does. Joins are in, nothing is removed after results are seen, and an engine that cannot run a query gets a cell that says so, with what was tried. Every cell runs twice, solo and in parallel at n=5, and the page shows both side by side with a verdict per cell. Runs are named `YY.MM`. The large sizes wait for the new benchmark host of February 2027.
 
 ## 1. What changes and what stays
 
 | | 26.12 (as measured) | next run |
 |---|---|---|
 | Name on the page | run `26.12`, the `2026-11` instrument | a run named after its month, `YY.MM` (or `YY.MM.N` for a second run in a month); no design versions |
-| Data model | documents and graphs from our own generators, SQL analytics on TPC-H-shaped documents | lanes by the shape of the data and the workload: table OLTP and OLAP, document OLTP and OLAP, graph, vector, agent memory, text search, time series, key-value, cross-model, lifecycle |
-| Queries | 46 timed operations, of which 19 are ours | whole standard suites; a selection rule only for agent memory and cross-model ([query selection](query-selection.md)) |
+| Data model | documents and graphs from our own generators, SQL analytics on TPC-H-shaped documents | lanes by the shape of the data and the workload: table OLTP and OLAP, document OLTP and OLAP, graph, vector, text search, time series, key-value, cross-model, lifecycle |
+| Queries | 46 timed operations, of which 19 are ours | whole standard suites; a selection rule only for cross-model queries ([query selection](query-selection.md)) |
 | Joins | the three extra document analytics were chosen to need no join | TPC-H's 22 queries run; a join an engine cannot express is a cell that says so |
 | Exclusions | LSQB Q6 and Q9 left out at the full SF1 network | the list is fixed before the run; a query nobody finishes stays as a censored column |
 | Datasets | synthetic generators plus SIFT and DEEP vectors | pinned public datasets, small and large from the start, seeded subsets with published checksums |
@@ -33,36 +33,33 @@ The next run is not comparable with earlier runs, because the data model changed
 
 A lane is a shape of data and a kind of workload, not an engine. Two reasons, decided on #118 on 2026-12-02: no engine is forced into a shape it was not built for, and a lane that mixes shapes could be tuned towards a multi-model engine such as ArcadeDB without anyone noticing, which is what #239 rules out. The cost is more lanes and the same data in two shapes.
 
-There are twelve lanes, each its own section of the page, and they are never ranked against each other: table OLTP, table OLAP, document OLTP, document OLAP, graph, vector, agent memory, text search, cross-model, lifecycle, time series, and key-value. OLTP lanes measure point lookups, inserts, updates and small transactions, with concurrent clients, as latency and throughput. OLAP lanes measure scans, aggregates and joins, as time to answer. The two kinds answer different questions, so no table, score or chart combines them. A table lane and a document lane are not shown side by side on one page either.
+There are eleven lanes, each its own section of the page, and they are never ranked against each other: table OLTP, table OLAP, document OLTP, document OLAP, graph, vector, text search, cross-model, lifecycle, time series, and key-value. OLTP lanes measure point lookups, inserts, updates and small transactions, with concurrent clients, as latency and throughput. OLAP lanes measure scans, aggregates and joins, as time to answer. The two kinds answer different questions, so no table, score or chart combines them. A table lane and a document lane are not shown side by side on one page either.
 
 | Lane | Workload and what is measured | Data (small / large) | Queries from |
 |---|---|---|---|
-| Table OLTP | point lookups, inserts, updates, small transactions, concurrent clients; latency and throughput | TPC-H tables SF1 / SF10 and TPC-C; OpenAlex flattened to tables | TPC-C, TPC-H refresh functions, logical queries over the OpenAlex tables |
-| Table OLAP | scans, aggregates and joins of one to three tables; time to answer | TPC-H SF1 / SF10; OpenAlex flattened to tables | TPC-H Q1 to Q22 whole, logical queries over the OpenAlex tables |
+| Table OLTP | point lookups, inserts, updates, small transactions, concurrent clients; latency and throughput | TPC-H tables SF1 / SF10 and TPC-C | TPC-C and the TPC-H refresh functions |
+| Table OLAP | scans, aggregates and joins of one to three tables; time to answer | TPC-H SF1 / SF10 | TPC-H Q1 to Q22 whole |
 | Document OLTP | read by key, insert, partial update of a nested value, upsert, delete; latency and throughput | OpenAlex works, seeded subset, about 1M / up to about 4M (3M if records average about 12 KB) | D01 to D03 and D08 to D11 |
 | Document OLAP | filtered scans, range, nested and array filters, group and aggregate; time to answer | the same OpenAlex subset | D04 to D07, D12 and D13 |
 | Graph | multi-hop and pattern queries | LDBC SNB and LSQB at SF1 / SF10 | LDBC SNB Interactive v2 and BI, LSQB, whole |
 | Vector | nearest-neighbour search, with and without filters | Caselaw single-vector set (1,536 dimensions) and Cohere Wikipedia (768), 1M, 3M and the published large size | logical vector queries and the shared manifest of [tiervec#338](https://github.com/humemai/tiervec/issues/338) |
-| Agent memory | records, vectors, text and a small graph, per tenant | LongMemEval `S` / `M`, 1,536 dimensions | 16 queries read from the code of memory frameworks |
-| Text search | BM25 retrieval, Boolean classes and hybrid; relevance and latency | BEIR NQ (small, scored) and HotpotQA (large, scored); Cohere Wikipedia text on the published prefixes, unscored | BEIR queries; classes from search benchmarks and framework code ([3.8](#38-text-search-lane)) |
-| Time series | ingest and queries over host metrics; time to answer | TSBS `devops`, 100 hosts / a larger `--scale` bounded by memory | the 15 TSBS `devops` query types, whole ([3.9](#39-time-series-lane)) |
-| Key-value | point get, update, insert, scan and read-modify-write; latency and throughput | YCSB records, 1,000,000 / a larger count bounded by memory | YCSB workloads A to F, whole ([3.10](#310-key-value-lane)) |
-| Cross-model | vector search, graph hop and record read or write in one operation, with and without a transaction | Semantic Scholar Open Data once its Datasets API serves a download, until then Caselaw with the CourtListener citation map; about 1M / about 5M papers | C1 to C9 and one trial, from the cross-model classes of the memory frameworks ([3.11](#311-cross-model-lane)) |
-| Lifecycle | growth with updates and deletes, maintenance, clean restart, `kill -9` recovery and lost writes | Caselaw vectors with their attributes, 1M / 3M | ten steps of a designed mix, two durability classes ([3.12](#312-lifecycle-lane)) |
+| Text search | BM25 retrieval, Boolean classes and hybrid; relevance and latency | BEIR NQ (small, scored) and HotpotQA (large, scored); Cohere Wikipedia text on the published prefixes, unscored | BEIR queries; classes from search benchmarks and framework code ([3.7](#37-text-search-lane)) |
+| Time series | ingest and queries over host metrics; time to answer | TSBS `devops`, 100 hosts / a larger `--scale` bounded by memory | the 15 TSBS `devops` query types, whole ([3.8](#38-time-series-lane)) |
+| Key-value | point get, update, insert, scan and read-modify-write; latency and throughput | YCSB records, 1,000,000 / a larger count bounded by memory | YCSB workloads A to F, whole ([3.9](#39-key-value-lane)) |
+| Cross-model | vector search, graph hop and record read or write in one operation, with and without a transaction | Semantic Scholar Open Data once its Datasets API serves a download, until then Caselaw with the CourtListener citation map; about 1M / about 5M papers | C1 to C9 and one trial, from the cross-model classes of the memory frameworks ([3.10](#310-cross-model-lane)) |
+| Lifecycle | growth with updates and deletes, maintenance, clean restart, `kill -9` recovery and lost writes | Caselaw vectors with their attributes, 1M / 3M | ten steps of a designed mix, two durability classes ([3.11](#311-lifecycle-lane)) |
 
 The 26.12 rows already split this way. The `l1tpc` cells carry an `oltp` and an `olap` workload at the sizes `tpch1` and `tpch10`, and the page has separate documents tables (`docs_oltp`, `docs_olap`) and graph tables (`l2`, `l2olap`). The table lanes keep that split and the same two sizes, so a 26.12 row and a new row of the same lane are laid out the same way, even though the runs do not compare. The graph lane keeps its own two tables, Interactive (transactional) and BI with LSQB (analytical).
 
-The table lanes and the document lanes run the same canonical OpenAlex data, produced by one program from the pinned source, in two shapes. Each shape is shown only in its own sections. SQL engines run tables natively and documents as JSON columns. Document engines run documents natively and tables as collections, with `$lookup` or an embedded copy, and the cell names the form. ArcadeDB runs both with its table-like and document types.
-
-**One optional later view.** For the multi-model engines that run both shapes (ArcadeDB, CrateDB, PostgreSQL, SurrealDB), a later view may show "the same engine on the same data as tables and as documents", one engine at a time, to show what the shape does to that engine. It is not a ranking across engines, it is not part of the first run, and nothing in the lanes above depends on it.
+The table lanes run TPC-H and TPC-C and the document lanes run OpenAlex works, so the two shapes do not share a dataset, and each is shown only in its own sections. SQL engines run tables natively and documents as JSON columns. Document engines run documents natively and the TPC tables as collections, with `$lookup` or an embedded copy, and the cell names the form. ArcadeDB runs both with its table-like and document types.
 
 **Added since the first version: full text, time series and key-value.** All three were candidates on #118 and were parked, and all three now run, each as its own lane:
 
-- Full text ([3.8](#38-text-search-lane)). The analyzer problem is handled by stating one aligned analyzer and running a second, vendor-idiom configuration beside it, and the thin usage evidence (the only query-log study we found is from 1998) is said on the page.
-- Time series ([3.9](#39-time-series-lane)) returns with TSBS exactly as published. The 26.12 rows stay as measured.
-- Key-value ([3.10](#310-key-value-lane)) runs YCSB exactly as published. Its operations also run as point operations in the OLTP lanes, but YCSB's flat records and its workload mixes are measured as the suite defines them, and its usage evidence is the strongest of any lane.
+- Full text ([3.7](#37-text-search-lane)). The analyzer problem is handled by stating one aligned analyzer and running a second, vendor-idiom configuration beside it, and the thin usage evidence (the only query-log study we found is from 1998) is said on the page.
+- Time series ([3.8](#38-time-series-lane)) returns with TSBS exactly as published. The 26.12 rows stay as measured.
+- Key-value ([3.9](#39-key-value-lane)) runs YCSB exactly as published. Its operations also run as point operations in the OLTP lanes, but YCSB's flat records and its workload mixes are measured as the suite defines them, and its usage evidence is the strongest of any lane.
 
-**Parked: sparse vectors.** Learned sparse retrieval is a note of the text lane ([3.8](#38-text-search-lane)), not a lane. The 26.12 sparse rows stay as measured.
+**Parked: sparse vectors.** Learned sparse retrieval is a note of the text lane ([3.7](#37-text-search-lane)), not a lane. The 26.12 sparse rows stay as measured.
 
 ## 3. The lanes
 
@@ -97,7 +94,6 @@ Non-commercial data is credited and downloaded from the source, never re-hosted 
 | Dataset | What we do to it | Why, and the check |
 |---|---|---|
 | OpenAlex works (document lanes) | a seeded subset by `SHA-256(seed + id)` rank; records kept as published | new data: no published benchmark file exists to compare with. The id list and file hashes are published |
-| OpenAlex flattened to tables (table lanes) | a deterministic mapping from the same subset, by our own flattener | no published flat form exists. A load-time equivalence check ties it to the JSON and fails the build on a mismatch ([3.1](#31-table-oltp)) |
 | TPC-H | the official TPC-H tools 3.0.1: `dbgen` 3.0.1, unmodified (built from a copy of the kit with `gcc -std=gnu89 -fcommon`; no source patch, and the output keeps its trailing `\|` delimiter). Checked: row counts, the 22 reference answers, the reference data lines and the reference update-set lines ([3.1](#31-table-oltp)) | TPC's own generator code as published. At SF1 its output is byte for byte equal to the 2.17.3 output of the `gregrahn/tpch-kit` we used before (SHA-256 of all eight tables), so data generated with either kit is the same |
 | Caselaw vectors, 1,536 dimensions | the published single-vector set, exactly: the first 1,000,000 base rows with `caselaw_gt_1M` for small, the whole 7,414,023 with `caselaw_gt` for large, the published queries. The 3,000,000 prefix is our own derivation, labelled, with its answers recomputed | published files and published ground truth exactly where they exist (decided on #118, 2026-12-02). No published 3M file exists. The attributes of the source (date, court) are used as they are |
 | Cohere Wikipedia vectors, 768 dimensions | the published Big-ANN prefixes, exactly: the first 1,000,000 rows with `wikipedia-1M` and the first 10,000,000 rows with `wikipedia-10M`, and the 5,000 published queries. The 3,000,000 prefix is our own derivation, labelled, with its answers recomputed. Recall is judged by score with a tolerance of about 1e-4, not by id | no 1M or 10M base file is published: the sizes are prefixes of the 35,000,000-row base file. The published answers swap near-tied neighbours between sizes (13 of 5,000 queries differ between the 1M and 10M files, all by score differences of at most 9.5e-6), so an id match would cost recall that no engine can earn. Licence and row order are *to verify before the run* |
@@ -105,10 +101,10 @@ Non-commercial data is credited and downloaded from the source, never re-hosted 
 | Null handling in the equality rule | absent and `null` are equal in every compared answer ([3.3](#33-document-oltp)) | a rule of comparison, not a change to the data: engines differ in what they store and return, and CrateDB returns explicit nulls |
 | Filter attributes at 768 dimensions | synthetic attributes, labelled synthetic | the Cohere files carry no attributes. Caselaw's real attributes are never replaced |
 | SIFT1M and the ann-benchmarks `deep-image-96-angular` file (9,990,000 base vectors; it is not Big-ANN's Deep 10M) | exactly as published: all queries (10,000), the rows as shipped with no L2 normalisation in our code (engines are given the angular, that is cosine, metric), and the published ground truth at the published sizes, 1,000,000 and 9,990,000. A smaller subset has no published answers and would be labelled as our derivation | for comparison with ann-benchmarks; no deviation |
-| BEIR NQ and HotpotQA (text lane) | the published zips, unmodified: the corpus, every test query and the qrels, no subset | published files exactly; the md5 of the BEIR README is recorded beside our SHA-256 ([3.8](#38-text-search-lane)) |
+| BEIR NQ and HotpotQA (text lane) | the published zips, unmodified: the corpus, every test query and the qrels, no subset | published files exactly; the md5 of the BEIR README is recorded beside our SHA-256 ([3.7](#37-text-search-lane)) |
 | Cohere Wikipedia text (text lane) | the text of the same published prefixes as the vector lane, nothing else added | unscored. Its alignment with the published vectors is *to verify before the run* |
 | Text query lists (Boolean classes) | derived by one seeded program under an engine-independent tokenizer, by a rule fixed before any engine runs | no published list exists. Labelled as ours |
-| Semantic Scholar subset (cross-model lane) | a closure or an induced subgraph chosen by a numeric criterion fixed before any engine runs ([3.11](#311-cross-model-lane)) | a random subset has almost no edges. The files are used as published |
+| Semantic Scholar subset (cross-model lane) | a closure or an induced subgraph chosen by a numeric criterion fixed before any engine runs ([3.10](#310-cross-model-lane)) | a random subset has almost no edges. The files are used as published |
 | TSBS | the official generator at a pinned commit with its full command line and a stated seed, and the standard `devops` queries | no deviation. The query text we write for engines without a TSBS target is published |
 | YCSB | release 0.17.0, workloads A to F with their mixes and distributions, the default field count and size | no deviation |
 | Lifecycle data | the Caselaw prefixes of the shared manifest with their real attributes; the churn schedule is seeded and published | the 10 : 2 : 1 mix is designed (tier D) and says so |
@@ -121,21 +117,19 @@ Non-commercial data is credited and downloaded from the source, never re-hosted 
 
 ### 3.1 Table OLTP
 
-**Data.** One canonical dataset in table shape, shared with [3.2](#32-table-olap).
+**Data.** TPC-H, shared with [3.2](#32-table-olap), and TPC-C for the transactions.
 
-| | TPC-H 3.0.1 | OpenAlex flattened to tables |
-|---|---|---|
-| Source | the specification from the TPC; the data is generated with TPC's official `dbgen` 3.0.1. The kit is downloaded by hand from tpc.org after a registration form and its zip is recorded by SHA-256 (`97ccb34cd122d78c2e06e2419e50957f934256868b37c02d0b88aefd9d13a84a`); the data itself is never downloaded | one seeded subset of the OpenAlex works snapshot (the same subset as the document lanes, [3.3](#33-document-oltp)) |
-| Licence | the TPC EULA (v2.2, clause 4c) allows research use if results are "clearly identified as not being comparable to TPC Benchmark Results"; every TPC-H table says so. The generated data is not re-hosted: we publish checksums and the command | CC0 1.0 |
-| Small / large | SF1 (8,661,245 rows across the eight tables, from Table 3 of the specification) / SF10 (about 86.6 million rows, about 10 GB, *to verify before the run*) | about 1M works / up to about 4M works (3M if records average about 12 KB) |
-| Seed and checksums | `dbgen` 3.0.1 from the kit zip with the SHA-256 above, with its command line (it has no seed option; its seeds are fixed in the source); SHA-256 of the output files and order-independent row hashes per table | the same ranked subset as the document lanes; SHA-256 of every output file |
-| Tables | the eight TPC-H tables | `works`, `work_authorships`, `work_topics`, `work_locations`, 27 more child tables for the other arrays and maps of a work, and the derived `institutions` and `topics`: 31 mapped tables and 2 derived, listed in `experiments/tablelanes/openalex/MAPPING.md` |
+| | TPC-H 3.0.1 |
+|---|---|
+| Source | the specification from the TPC; the data is generated with TPC's official `dbgen` 3.0.1. The kit is downloaded by hand from tpc.org after a registration form and its zip is recorded by SHA-256 (`97ccb34cd122d78c2e06e2419e50957f934256868b37c02d0b88aefd9d13a84a`); the data itself is never downloaded |
+| Licence | the TPC EULA (v2.2, clause 4c) allows research use if results are "clearly identified as not being comparable to TPC Benchmark Results"; every TPC-H table says so. The generated data is not re-hosted: we publish checksums and the command |
+| Small / large | SF1 (8,661,245 rows across the eight tables, from Table 3 of the specification) / SF10 (about 86.6 million rows, about 10 GB, *to verify before the run*) |
+| Seed and checksums | `dbgen` 3.0.1 from the kit zip with the SHA-256 above, with its command line (it has no seed option; its seeds are fixed in the source); SHA-256 of the output files and order-independent row hashes per table |
+| Tables | the eight TPC-H tables |
 
-We use TPC's `dbgen` source and not a reimplementation. The kit is the official TPC-H tools 3.0.1 from tpc.org, and `dbgen` is built unmodified from a copy of it: no source patch is needed, and the output keeps the original trailing `|` delimiter. The output was checked at SF1: 8,661,245 rows, equal to the specification for every one of the eight tables; 22 of 22 query answers equal the kit's reference answers (run in DuckDB); 2,973 of 2,973 reference data lines appear byte for byte in the output; and the update sets from `dbgen -U 150` match the reference update lines (26,741 of 26,741 lines of the kit's `u1`, `u75` and `u150` chunks). The 3.0.1 output equals the 2.17.3 output of the `gregrahn/tpch-kit` we first used: the SHA-256 of all eight SF1 tables is the same ([8.3](#83-to-verify-before-the-run)). A faster reimplementation exists but we could not check its claim of byte-identical output, and the documentation of another generator reportedly notes small differences from the specification (*to verify before the run*). A one to three table join on the OpenAlex tables is works, authorships and institutions.
+We use TPC's `dbgen` source and not a reimplementation. The kit is the official TPC-H tools 3.0.1 from tpc.org, and `dbgen` is built unmodified from a copy of it: no source patch is needed, and the output keeps the original trailing `|` delimiter. The output was checked at SF1: 8,661,245 rows, equal to the specification for every one of the eight tables; 22 of 22 query answers equal the kit's reference answers (run in DuckDB); 2,973 of 2,973 reference data lines appear byte for byte in the output; and the update sets from `dbgen -U 150` match the reference update lines (26,741 of 26,741 lines of the kit's `u1`, `u75` and `u150` chunks). The 3.0.1 output equals the 2.17.3 output of the `gregrahn/tpch-kit` we first used: the SHA-256 of all eight SF1 tables is the same ([8.3](#83-to-verify-before-the-run)). A faster reimplementation exists but we could not check its claim of byte-identical output, and the documentation of another generator reportedly notes small differences from the specification (*to verify before the run*).
 
-The flattener is our own, written to a specification in the manifest and hashed. The OpenAlex project publishes example flatten scripts without a licence statement we could find, so we do not use them. An equivalence check runs at load and fails the build on a mismatch: the row count of each table equals the number of corresponding array elements summed over the documents, the sums of `cited_by_count` agree, and an order-independent hash of (work id, authorship position, author id) computed from the JSON equals the one computed from the table. It ties the two shapes to one canonical dataset; it does not compare lanes.
-
-**Queries.** Transactions follow TPC-C as in the [draft](preregistration-draft.md#relational-transactions-tpc-c-5110) (New-Order, Payment, Order-Status, Delivery, Stock-Level), plus the TPC-H refresh functions RF1 (insert) and RF2 (delete). The 26.12 `oltp` cells run six operations on the TPC-H tables (new-order, payment, insert, read, update, delete), and the same operation classes continue. On the OpenAlex tables, four logical queries: point lookup by id, update one authorship row, insert into `work_topics`, and delete an entity from all tables in one transaction.
+**Queries.** Transactions follow TPC-C as in the [draft](preregistration-draft.md#relational-transactions-tpc-c-5110) (New-Order, Payment, Order-Status, Delivery, Stock-Level), plus the TPC-H refresh functions RF1 (insert) and RF2 (delete). The 26.12 `oltp` cells run six operations on the TPC-H tables (new-order, payment, insert, read, update, delete), and the same operation classes continue.
 
 | # | Logical query | Evidence | Tier |
 |---|---|---|---|
@@ -149,13 +143,13 @@ Evidence: tier A (measured production mix) for rows 2 and 4; tier D (designed mi
 
 **Clients.** An OLTP lane reports latency and throughput at fixed client counts, registered before the run. The draft's rule 4 (one serial client per cell) is changed accordingly before the rules freeze ([8.2](#82-open-questions)). Served and in-process engines stay in separate deployment classes.
 
-**Who runs what.** SQL engines run the SQL text of the suite; document and multi-model engines run their own form, named in the cell (roster and forms in [section 6](#6-engines-and-how-each-is-queried)). **Answers.** TPC-C has no answer set, so after every cell the twelve consistency conditions of its Clause 3.3.2 are checked, and a cell that fails one is `wrong`. Writes on the OpenAlex tables are compared by state: the touched rows are read back and compared. **Cannot run.** An engine without multi-statement transactions gets `cannot express` for the transaction row, with the documentation of the pinned version.
+**Who runs what.** SQL engines run the SQL text of the suite; document and multi-model engines run their own form, named in the cell (roster and forms in [section 6](#6-engines-and-how-each-is-queried)). **Answers.** TPC-C has no answer set, so after every cell the twelve consistency conditions of its Clause 3.3.2 are checked, and a cell that fails one is `wrong`. **Cannot run.** An engine without multi-statement transactions gets `cannot express` for the transaction row, with the documentation of the pinned version.
 
 ### 3.2 Table OLAP
 
-**Data.** The same TPC-H and OpenAlex tables as [3.1](#31-table-oltp), at the same small and large sizes.
+**Data.** The same TPC-H tables as [3.1](#31-table-oltp), at the same small and large sizes.
 
-**Queries.** TPC-H runs whole: Q1 to Q22, with the validation parameters at SF1 and `qgen` bindings under a published seed. On the OpenAlex tables, three logical queries: a filtered scan on `publication_year` and `type`, an aggregate by topic (`GROUP BY` on `primary_topic_id`), and a join of works, authorships and institutions with an aggregate. The 2026 documents analytics avoided joins because ArcadeDB's SQL has no ad hoc join; here they are in. The ranked classes say which TPC-H queries a reader should look at first (few joins first; Q2, Q9 and Q21 are the expensive tail).
+**Queries.** TPC-H runs whole: Q1 to Q22, with the validation parameters at SF1 and `qgen` bindings under a published seed. The 2026 documents analytics avoided joins because ArcadeDB's SQL has no ad hoc join; here they are in. The ranked classes say which TPC-H queries a reader should look at first (few joins first; Q2, Q9 and Q21 are the expensive tail).
 
 | # | Logical query | Evidence | Tier |
 |---|---|---|---|
@@ -169,7 +163,7 @@ Evidence: tier A (measured production mix) for rows 2 and 4; tier D (designed mi
 
 Evidence: tier A (measured production mix, relational analytics) for rows 1, 2 and 4 to 7; tier D (designed mix) for row 3. A repeated-parameter case for TPC-H Q1 and Q6 is a proposal for row 6, not a decision.
 
-**Who runs what.** As in [3.1](#31-table-oltp). **Answers.** At SF1 with validation parameters, the TPC answer set under the specification's precision rule (counts exact, ratios within 1%). At SF10 and for the other bindings, the agreed result of two independent implementations, PostgreSQL and DuckDB. On the OpenAlex tables, the same two engines agree first. **Cannot run.** An engine whose language has no ad hoc join gets `cannot express` for the join queries, or `rewrite` where one of its forms returns the same answer (ArcadeDB's forms are in [6.2](#62-join-forms-where-sql-has-no-ad-hoc-join)). A time to answer over the cap is `>cap`.
+**Who runs what.** As in [3.1](#31-table-oltp). **Answers.** At SF1 with validation parameters, the TPC answer set under the specification's precision rule (counts exact, ratios within 1%). At SF10 and for the other bindings, the agreed result of two independent implementations, PostgreSQL and DuckDB. **Cannot run.** An engine whose language has no ad hoc join gets `cannot express` for the join queries, or `rewrite` where one of its forms returns the same answer (ArcadeDB's forms are in [6.2](#62-join-forms-where-sql-has-no-ad-hoc-join)). A time to answer over the cap is `>cap`.
 
 ### 3.3 Document OLTP
 
@@ -312,46 +306,11 @@ The 1,536-dimension large set is 45.55 GB of fp32 before any index, so with an i
 | 7 | fetch by id after search | cross-model class in 3 of 5 frameworks | B |
 | 8 | the same cells at 768 and at 1,536 dimensions | VectorDBBench cases at 768 and 1,536 | D |
 
-Evidence: tier B (framework code and defaults) for rows 1 to 7; tier D (designed cases) for row 8. No production study of filter share, selectivity, k or write rates exists. Row 4 needs text, which the vector files do not carry, so it runs in the text lane (Q8, [3.8](#38-text-search-lane)) and in the memory lane as X2, and not here.
+Evidence: tier B (framework code and defaults) for rows 1 to 7; tier D (designed cases) for row 8. No production study of filter share, selectivity, k or write rates exists. Row 4 needs text, which the vector files do not carry, so it runs in the text lane (Q8, [3.7](#37-text-search-lane)) and in the cross-model lane as C5, and not here.
 
 **Who runs what.** Dense-vector engines and multi-model engines run their native search; the filter form is the engine's own. **Cannot run.** A recall below the target is `not reached`, printed with the best recall reached, and is not shown as a fast time.
 
-### 3.7 Agent memory lane
-
-**Dataset: LongMemEval.** `S` is the small size and `M` the large size, both MIT, from one Hugging Face repository, both with a published SHA-256.
-
-| | `S` | `M` |
-|---|---|---|
-| File | `longmemeval_s_cleaned.json`, 277,383,467 bytes | `longmemeval_m_cleaned.json`, 2,737,100,077 bytes (9.9 times `S`) |
-| SHA-256 | `d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442` | `9d79e5524794a2e6900a3aa9cb7d9152c5a3e8319c9a87c25494ba1eacee495f` |
-| Tenants | 500 instances, one chat history each | 500 instances, about 500 sessions each |
-| Volume | 44 to 57 sessions and 466 to 616 turns per tenant in the first 21 instances read; about 252,000 turns in total (an estimate) | about 2.5 million turns in total (an estimate) |
-
-One tenant per history, one record per turn, a vector per turn at 1,536 dimensions from a pinned open embedding model (not chosen yet, [8.2](#82-open-questions)), computed once and published with its checksum, and a graph built from the conversation's own structure (session to turn, and next-turn edges). Entity extraction needs an LLM and is out of the first version (decided 2026-11-30). We use only the conversation structure, never the questions or answers, so the weaknesses of LLM-judge scoring do not enter. A session shared by two tenants is stored once per tenant, since tenants are isolated.
-
-The large size is about tenant count and per-tenant volume, not memory pressure: `M` has about 5,000 turns per tenant (an estimate), so per-tenant queries stay far under a millisecond and the tables would rank round trips. The deployment classes and a null-operation row per engine in the draft are the answer to that, and the page says it under the table.
-
-**Queries.** Nine single-model queries and seven cross-model ones, read from the code of mem0, Graphiti, Letta, LangMem and Cognee at pinned commits by a script, with a class counted when at least two of the five frameworks issue it (decided 2026-11-30). The full list with parameters is in the [draft](preregistration-draft.md#the-candidates-as-queries); the single-model ones are:
-
-| Id | Logical query | Frameworks issuing it (of five) | Tier |
-|---|---|---|---|
-| M1 | top-k by vector within one tenant | 5 | B |
-| M2 | read memories by id, in batch | 4 | B |
-| M3 | update one memory's text and vector, and one edge's validity time | 4 | B |
-| M4 | delete one memory and its history | 4 | B |
-| M5 | batch insert of a turn's new memories and a history row | 3 | B |
-| M6 | write by key (insert or replace) | 3 | B |
-| M7 | BM25 top-k within one tenant | 3 | B |
-| M8 | neighbourhood of the top-k seeds, up to 3 hops, within one tenant | 2 | B |
-| M9 | the last N records of one session | 2 | B |
-
-X1 to X7 combine two models in one call: read-before-write, fused text and vector search, search-before-write, vector search joined to record reads, graph expansion from vector seeds, a graph write with vectors in one transaction, and text search joined to record reads.
-
-Evidence: tier B for every row (code of five frameworks at pinned commits). The threshold of two of five was set after a first reading had shown that only Graphiti and Cognee expand a graph, which is disclosed and decided; at three of five, M8, M9 and every graph pair drop out. Framework code moves fast, so the count is re-derived for every run and never between runs.
-
-**Who runs what.** Multi-model engines and composed stacks (for example a vector store plus a graph store) run the queries; the form is the engine's own. **Answers.** Exact per tenant: brute-force top-k for M1 and for the seeds of M8 and X5, set equality for M8, and a match check for M7. The answer checks of the other twelve queries are not written yet and must be before the rules freeze, because no cell counts as answered without one. **Cannot run.** An operation with no store-level call in an engine is `cannot express`; fusion is computed in the client, the same for every engine. The same X classes run on one shared corpus in the cross-model lane ([3.11](#311-cross-model-lane)), and memory over time in the lifecycle lane ([3.12](#312-lifecycle-lane)).
-
-### 3.8 Text search lane
+### 3.7 Text search lane
 
 Text search is a lane of its own. The reasons it was parked (the analyzer changes the answer, thin usage evidence) are handled by stating the analyzer, running a second vendor-idiom configuration beside it, and saying plainly how thin the evidence is.
 
@@ -432,7 +391,7 @@ Outcomes follow the shared rule ([3.0](#30-what-every-lane-shares)). A set that 
 
 **Who runs what.** The roster is in [6.1](#61-roster-per-lane) and the matrix of the operations in [6.4](#64-text-search-matrix). **Cannot run.** An operation without a form in the engine's documented language is `cannot express` with what was tried (for example phrase and prefix in the DuckDB `match_bm25` function), and an engine whose index is static is `cannot` for Q9.
 
-### 3.9 Time series lane
+### 3.8 Time series lane
 
 The lane returns with the Time Series Benchmark Suite (TSBS), exactly as published: its generator, its `devops` use case and its query types, unmodified.
 
@@ -464,7 +423,7 @@ The generator cannot produce three query types for CrateDB: `cpu-max-all-1`, `cp
 
 **Who runs what.** The roster is in [6.1](#61-roster-per-lane). Engines with a time-series type run it (ArcadeDB's native type, TimescaleDB, QuestDB, MongoDB's time-series collection, Redis TimeSeries), and the other engines run a plain table or collection with an index on host and time, so the table shows what the type buys over the engine it extends. The cell names the form. **Cannot run.** A query with no form in an engine's language is `cannot express`; a query over the cap is `>cap`.
 
-### 3.10 Key-value lane
+### 3.9 Key-value lane
 
 The lane runs the Yahoo! Cloud Serving Benchmark (YCSB) exactly as published: the core workloads A to F at release 0.17.0, with their mixes and distributions unchanged.
 
@@ -497,9 +456,9 @@ The lane runs the Yahoo! Cloud Serving Benchmark (YCSB) exactly as published: th
 
 **Who runs what.** The roster is in [6.1](#61-roster-per-lane). Key-value and multi-model engines run the native form; SQL, document and graph engines run a table or collection keyed by id with the fields as columns or as one document, and the cell names the form. **Cannot run.** An engine with no ordered range read gets `cannot express` for workload E, with what was tried.
 
-### 3.11 Cross-model lane
+### 3.10 Cross-model lane
 
-The lane asks what it costs, and what can be said at all, to answer a query that spans vector, graph and record models, with and without a transaction, in one engine against a composed stack. It is separate from the agent memory lane, which runs the same X classes per tenant on hundreds of turns, where every query is far under a millisecond and round trips rank the table. This lane runs them on one shared corpus of about a million vectors and a real graph, where the vector index, the hop fan-out and the transaction size matter. No table ranks the two lanes together.
+The lane asks what it costs, and what can be said at all, to answer a query that spans vector, graph and record models, with and without a transaction, in one engine against a composed stack. It runs the seven cross-model classes read from memory frameworks on one shared corpus of about a million vectors and a real graph, where the vector index, the hop fan-out and the transaction size matter.
 
 One table per engine and operation shows three things: the form (one statement, one transaction, glue, or cannot), whether the answer is right, and what it costs.
 
@@ -518,19 +477,31 @@ OpenAlex is not used here: it has no published vectors, and computing them is a 
 
 **The subset needs a rule that keeps edges.** A seeded random subset has almost none: with 1M papers drawn from 200M, an edge survives only if both ends do, which gives about 60,000 edges (0.06 per paper) if citations were uniform, against an average of 12 references per paper (2.4B edges over 200M papers; an estimate, since real citations cluster). Three rules are measured on a sample of the files: the closure of a seeded set of papers that have a vector, an abstract and a year (the seeds plus everything they cite that has a vector, with every edge inside the set); an induced subgraph of one field and a year window; an induced subgraph of a set of venues. The rule is fixed by a numeric criterion written before any engine runs, from the measured out-degree, in-degree and coverage. An example of the form, not a decision: a median out-degree inside the subset of at least 5, and at least 90 percent of the nodes with at least one edge. The sizes freeze after the same measurement: about 1M papers (3.07 GB of fp32 vectors) and about 5M (15.4 GB), vectors only, so records, text, edges and the index overhead per engine come on top, and the large size must fit in 64 GB for every engine ([3.0](#30-what-every-lane-shares)).
 
-**Queries.** The seven cross-model classes come from the code of five memory frameworks at pinned commits (X1 to X7 in [3.7](#37-agent-memory-lane)). Nine timed operations and one untimed trial:
+**Queries.** The seven cross-model classes come from the code of five memory frameworks at pinned commits, counted by a published script ([the draft](preregistration-draft.md#the-count)): a pair of models is a class when at least two of the five frameworks issue both in one call.
+
+| Class | Models in one call | Frameworks issuing it (of five) |
+|---|---|---|
+| X1 | record and write: read before write | 3 |
+| X2 | text and vector: fused search | 3 |
+| X3 | vector and write: search before write | 3 |
+| X4 | record and vector: vector search joined to record reads | 3 |
+| X5 | graph and vector: graph expansion from vector seeds | 2 |
+| X6 | graph and write: a graph write with vectors in one transaction | 2 |
+| X7 | record and text: text search joined to record reads | 2 |
+
+Nine timed operations and one untimed trial:
 
 | Id | Logical operation on the corpus | X class (frameworks issuing it, of five) | Tier | Timed |
 |---|---|---|---|---|
 | C1 | vector top-10 for a query paper, then fetch title, year, venue and citation count of the hits | X4, record and vector (3) | B | yes |
-| C2 | vector top-10 restricted by a record attribute (year range, field), exact candidate set | M1 with a filter (5 of 5 scope their vector search) | B | yes |
+| C2 | vector top-10 restricted by a record attribute (year range, field), exact candidate set | the vector search that all five scope, with a filter (5 of 5) | B | yes |
 | C3 | vector top-10, then the papers each hit cites (1 hop), with attributes | X5, graph and vector (2: Graphiti, Cognee) | B | yes |
 | C4 | vector top-10, then 2 hops, keep year at least Y, return the 10 most cited | X5 with a record filter and an order | B (pattern), D (filter and order) | yes |
 | C5 | BM25 on title and abstract fused with the vector by reciprocal rank fusion, in the client | X2, text and vector (3) | B | parked until the text lane runs |
 | C6 | read a paper and its references, then update one counter and one validity field, in one transaction | X1, read before write (3) | B | yes |
 | C7 | vector top-10, one hop, `views = views + 1` on each touched paper, in one transaction | X3 and X5 combined; the combination is ours | D | yes |
 | C8 | insert a paper with its vector and its edges in one transaction | X6, graph write (2) | B | yes |
-| C9 | delete a paper, its vector and its edges in one transaction, then check that C1 and C3 never return it | M4 delete (4), made cross-model; the visibility check is ours | B (delete), D (check) | yes, plus the check |
+| C9 | delete a paper, its vector and its edges in one transaction, then check that C1 and C3 never return it | delete (4 of 5 issue it), made cross-model; the visibility check is ours | B (delete), D (check) | yes, plus the check |
 | T1 | atomicity trial: inject a failure between the record write and the vector write, 40 trials, count torn state | the 26.12 `atomicity` workload | D | untimed, a count |
 
 The reads and writes are 5 and 4 with C5 included; the mix is a design choice and says so. With and without a transaction: C3 and C4 run as plain reads and C7 adds the update inside a transaction, so the cost of atomicity is C7 minus C3 on the same engine. An engine that cannot put the vector step inside a transaction prints the form `update only`. The list is the list: no operation is chosen or dropped after results are seen.
@@ -552,13 +523,13 @@ Evidence: tier B for the pattern of every operation except C7 and the check of C
 
 **Composed stacks** are counted, in their own deployment class, because a composed stack is several processes by definition and its round trips are the point of the lane. The two compositions of 26.12 are the roster: Qdrant with Neo4j and SQLite, and SQLite with Lance and LadybugDB. Their glue code is written once, published, and shown to one maintainer of each product before the run; a cell with glue prints its glue share (the time in the client between calls). In 26.12 the atomicity trial tore state in 40 of 40 trials on both stacks, and on MongoDB the vector search cannot run inside a multi-document transaction (the error text was measured on the pinned version), which is why the form is printed.
 
-**Metrics.** Per operation and engine: p50, p95 and p99 of end-to-end latency after warm-up, recall@10 (or the best recall if `not reached`), the form, the glue share for `S` cells, and for C6 to C9 the counts of committed, rolled back and error. For T1: the torn count and the torn state. C6 to C9 run in both durability classes ([3.12](#312-lifecycle-lane)), because a cross-model transaction that cannot sync is not comparable with one that can. One stream, no concurrent clients, in the first run.
+**Metrics.** Per operation and engine: p50, p95 and p99 of end-to-end latency after warm-up, recall@10 (or the best recall if `not reached`), the form, the glue share for `S` cells, and for C6 to C9 the counts of committed, rolled back and error. For T1: the torn count and the torn state. C6 to C9 run in both durability classes ([3.11](#311-lifecycle-lane)), because a cross-model transaction that cannot sync is not comparable with one that can. One stream, no concurrent clients, in the first run.
 
 **Parked.** C5 until the text lane runs; X7 (text and record, 2 of 5 frameworks); isolation anomalies across models (a study of its own); concurrent clients; 1,536 dimensions here (they live in the vector lane).
 
-### 3.12 Lifecycle lane
+### 3.11 Lifecycle lane
 
-The lane shows what a long-lived store costs and what survives a failure. Agent memory is changed all the time: memories are added, rewritten (A-Mem updates as delete plus add), deleted and expired (the LangGraph store has a sweep). Five things are measured: growth, maintenance, clean restart, recovery after `kill -9`, and durability.
+The lane shows what a long-lived store costs and what survives a failure. A long-lived store is changed all the time: records are added, rewritten (A-Mem updates as delete plus add), deleted and expired (the LangGraph store has a sweep). Five things are measured: growth, maintenance, clean restart, recovery after `kill -9`, and durability.
 
 **Dataset.** No new data. The Caselaw vectors of the shared manifest ([3.6](#36-vector-lane)) with their real attributes (`date_filed`, `court_full_name`, `court_jurisdiction`, `court_type` and the case id), as nested prefixes: small 1,000,000 vectors (6.14 GB at 1,536 dimensions, fp32) and large 3,000,000 (18.43 GB; the 3 million prefix is our derivation, as in the vector lane). Ten million would be 61 GB, over the memory bound, and is parked. The same bytes serve the vector lane and tiervec. Whether OpenAI's terms and the CDLA licence allow the vectors to be used this way is *to verify before the run*, as it is for the vector lane.
 
@@ -609,22 +580,22 @@ Per-step series are reported, not one average: a step-10 figure and the ratio of
 
 The lane is black-box across engines, with an external kill only, so no engine, including those we maintain, can gain from named internal fault points. HumemDB and tiervec enter only under the rules for engines we maintain, and their own crash tests are not part of the results.
 
-**Evidence.** The counts in the table come from a reading of seven frameworks: the five of the memory lane counted by script, plus A-Mem and the LangGraph store counted by hand. Tier B for the kinds of operation (frameworks insert, update and delete), tier D for every ratio, and the maintenance, restart and kill measurements are ours. Parked: power loss, replication and failover, backup and restore, engine upgrades across versions, native TTL (one framework), the 10M size, and the graph, time-series and sparse situations of 26.12.
+**Evidence.** The counts in the table come from a reading of seven frameworks: the five of the cross-model count, counted by script, plus A-Mem and the LangGraph store counted by hand. Tier B for the kinds of operation (frameworks insert, update and delete), tier D for every ratio, and the maintenance, restart and kill measurements are ours. Parked: power loss, replication and failover, backup and restore, engine upgrades across versions, native TTL (one framework), the 10M size, and the graph, time-series and sparse situations of 26.12.
 
 ## 4. The shared core of eight classes
 
 The same eight logical classes recur across the lanes, which is why one N can be defended for every model. This is a map for the reader, not a table on the page: the first four classes are OLTP in the table and document lanes, the other four are OLAP, and the lanes stay separate sections. The first four exist in every lane, and they are also the operations where an in-process engine ranks ahead of a served one by the round trip alone, so those tables are split by deployment class.
 
-| Class | Table (OLTP, then OLAP) | Document (OLTP, then OLAP) | Graph | Vector | Agent memory |
-|---|---|---|---|---|---|
-| get one record by key | primary-key read | D01 | IS1 point read | fetch by id | M2 (4 of 5) |
-| insert one or a batch | `INSERT`, `COPY` | D02, D03 | INS1 to INS8 | insert batch | M5, M6 (3 of 5) |
-| update one record by key | `UPDATE` by key | D08, D09 | property update | update a vector | M3 (4 of 5) |
-| delete by key | `DELETE` | D11 | DEL1 to DEL8 | delete, then search | M4 (4 of 5) |
-| filtered scan, then aggregate | TPC-H Q1, Q6 | D12 | LSQB aggregates | filtered top-k | n/a |
-| top-k by score or order | `ORDER BY ... LIMIT` | D04 | top-k friends | vector top-k | M1 (5 of 5) |
-| range scan by key or time | range, `BETWEEN` | D05 | n/a | n/a | M9 (2 of 5) |
-| neighbour or join expansion | join of one to three tables | join-like lookup (capability) | 1 to 3 hops | fetch by id after search | M8 (2 of 5) |
+| Class | Table (OLTP, then OLAP) | Document (OLTP, then OLAP) | Graph | Vector |
+|---|---|---|---|---|
+| get one record by key | primary-key read | D01 | IS1 point read | fetch by id |
+| insert one or a batch | `INSERT`, `COPY` | D02, D03 | INS1 to INS8 | insert batch |
+| update one record by key | `UPDATE` by key | D08, D09 | property update | update a vector |
+| delete by key | `DELETE` | D11 | DEL1 to DEL8 | delete, then search |
+| filtered scan, then aggregate | TPC-H Q1, Q6 | D12 | LSQB aggregates | filtered top-k |
+| top-k by score or order | `ORDER BY ... LIMIT` | D04 | top-k friends | vector top-k |
+| range scan by key or time | range, `BETWEEN` | D05 | n/a | n/a |
+| neighbour or join expansion | join of one to three tables | join-like lookup (capability) | 1 to 3 hops | fetch by id after search |
 
 The newer lanes map onto the same classes. In YCSB, read, update, insert and scan are the get, update, insert and range-scan classes. In TSBS, `lastpoint` is the last value (top-k by time), the `single-groupby` and `cpu-max-all` queries are range scans with an aggregate, and `double-groupby` is a filtered scan then aggregate. Text search is top-k by score. The cross-model lane combines vector top-k with fetch by id and neighbour expansion, and the lifecycle lane repeats insert, update and delete over time.
 
@@ -635,7 +606,6 @@ The newer lanes map onto the same classes. In YCSB, read, update, insert and sca
 **Dataset versions are recorded like engine versions.** If a dataset is versioned, the run notes the version, so that a later run can adopt the next version, just as every database version is noted. The manifest of every run records, for each dataset, its release or revision id, its source URL, its bytes, its SHA-256 and its licence, next to the engine versions. The ids are:
 
 - OpenAlex: the release (`2026-10-14` for the first run), and the Semantic Scholar release if access is granted.
-- LongMemEval: the Hugging Face revision.
 - TPC-H: the SHA-256 of the official kit zip and the `dbgen` version (3.0.1).
 - LDBC and LSQB: the data set and the commits of the generator, the parameters and the queries.
 - Vector files (Caselaw, Cohere Wikipedia, SIFT1M, the ann-benchmarks Deep file): the file hashes of the published files.
@@ -681,7 +651,6 @@ The engines the repository already runs come first, each list in alphabetical or
 | Document OLTP and OLAP | ArangoDB, ArcadeDB, CrateDB, MongoDB, SurrealDB; DuckDB, PostgreSQL and SQLite as JSON baselines | Couchbase, Elasticsearch (or OpenSearch); DynamoDB and Cosmos DB listed as `cannot` from their documentation |
 | Graph | ArangoDB, ArcadeDB (embedded and server), DuckDB with DuckPGQ, LadybugDB, Memgraph, MongoDB, Neo4j, PostgreSQL with AGE, SurrealDB | HumemDB |
 | Vector | ArangoDB, ArcadeDB (embedded and server), DuckDB (VSS), LadybugDB, MongoDB, pgvector, Qdrant, Redis, SQLite (sqlite-vec) | Milvus; tiervec reads the same manifest, and whether it runs as an arm is not decided here |
-| Agent memory | ArangoDB, ArcadeDB, DuckDB, LadybugDB, Memgraph, MongoDB, PostgreSQL with AGE, SurrealDB, and composed stacks (an embedded SQLite, Lance and LadybugDB stack; Qdrant with Neo4j) | HumemDB |
 | Text search | ArangoDB (ArangoSearch), ArcadeDB, CrateDB, DuckDB (`fts`), Elasticsearch, MongoDB (Search through `mongot`, and `$text` as a not-BM25 arm), Neo4j (fulltext index), PostgreSQL (`tsvector`, shown as `partial`), SQLite (FTS5), SurrealDB | PostgreSQL with a BM25 extension on its own image, labelled; OpenSearch; Meilisearch and Typesense for the Boolean and latency classes only (not BM25); Qdrant, Milvus, LanceDB and Chroma for the hybrid class only if their text path is BM25 |
 | Time series | with a time-series type: ArcadeDB (native type, embedded and server), MongoDB (time-series collection), QuestDB, Redis (TimeSeries), TimescaleDB; on plain tables: ArangoDB, CrateDB, DuckDB, PostgreSQL, SQLite, SurrealDB (embedded and server); ArcadeDB's document form too | none chosen yet |
 | Key-value | Redis; as keyed tables or collections: ArangoDB, ArcadeDB, CrateDB, DuckDB, MongoDB, PostgreSQL, SQLite, SurrealDB | dedicated key-value stores, chosen when the roster freezes |
@@ -789,11 +758,11 @@ A run of the text operations on a seven-document example in each engine's own la
 | CrateDB 6.4.7 | Lucene scoring through `MATCH` | not found (U) | the order differs from the other engines, from shard-local statistics |
 | PostgreSQL 18.7 | no BM25 in core | none | `ts_rank` ties on the example; Boolean classes ran; `partial` |
 
-On the example the sets of matching documents agreed for a single term, AND, phrase, hit count, a filter and prefix wherever the form exists, and the scores and the order did not. Elasticsearch, ArcadeDB and ArangoSearch gave identical scores for the same index, which shows that the Lucene-family engines agree among themselves and are no neutral reference for the rest. That is the split of [3.8](#38-text-search-lane): sets and counts must be equal, scores and order may differ. A PostgreSQL BM25 extension (`pg_search`, `pg_textsearch`, VectorChord-BM25) was not available in the stock image and is a later arm; the vendor performance claims for the three are unbenchmarked.
+On the example the sets of matching documents agreed for a single term, AND, phrase, hit count, a filter and prefix wherever the form exists, and the scores and the order did not. Elasticsearch, ArcadeDB and ArangoSearch gave identical scores for the same index, which shows that the Lucene-family engines agree among themselves and are no neutral reference for the rest. That is the split of [3.7](#37-text-search-lane): sets and counts must be equal, scores and order may differ. A PostgreSQL BM25 extension (`pg_search`, `pg_textsearch`, VectorChord-BM25) was not available in the stock image and is a later arm; the vendor performance claims for the three are unbenchmarked.
 
 ### 6.5 Cross-model matrix
 
-The plan of the forms for [3.11](#311-cross-model-lane), one cell per engine and operation. Codes: `1` one statement or one pipeline; `T` several statements in one engine transaction; `S` several statements or calls with no shared snapshot; `X` cannot (no form in the documented language of the pinned version); `?` unknown, to test. After the slash: **V** from a 26.12 row or a check of ours, **D** from documentation or general knowledge and not verified for the pinned version. No cell is a published claim: every `D` and `?` is *to verify before the run*, in a study like the document matrix of [6.3](#63-document-lanes-matrix).
+The plan of the forms for [3.10](#310-cross-model-lane), one cell per engine and operation. Codes: `1` one statement or one pipeline; `T` several statements in one engine transaction; `S` several statements or calls with no shared snapshot; `X` cannot (no form in the documented language of the pinned version); `?` unknown, to test. After the slash: **V** from a 26.12 row or a check of ours, **D** from documentation or general knowledge and not verified for the pinned version. No cell is a published claim: every `D` and `?` is *to verify before the run*, in a study like the document matrix of [6.3](#63-document-lanes-matrix).
 
 | Class | ArcadeDB | PostgreSQL, pgvector (and AGE) | DuckDB (VSS, DuckPGQ) | SurrealDB | MongoDB (and `mongot`) | ArangoDB | Neo4j | Memgraph | LadybugDB | Qdrant, Neo4j, SQLite | SQLite, Lance, LadybugDB |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -811,7 +780,7 @@ Where the vector step cannot join the transaction (MongoDB, by engine rule) or w
 
 ### 6.6 Durability settings
 
-The two classes of [3.12](#312-lifecycle-lane), as the repository's harness sets them and reads them back onto each row.
+The two classes of [3.11](#311-lifecycle-lane), as the repository's harness sets them and reads them back onto each row.
 
 | Engine | Relaxed | Strict | Note |
 |---|---|---|---|
@@ -836,7 +805,7 @@ The two classes of [3.12](#312-lifecycle-lane), as the repository's harness sets
 
 From February 2027 the new host is the only benchmark host, so 2027 is a single-host year. No rows of this design are measured in 2026, and the date of the next run is not promised here.
 
-- **Everything at the large size.** TPC-H SF10, OpenAlex at the large size, LDBC and LSQB SF10, LongMemEval `M`, and the published large vector sizes (10,000,000 at 768 dimensions and 7,414,023 at 1,536), BEIR HotpotQA and the Cohere text at 10,000,000 rows, the large TSBS and YCSB sizes, the large cross-model corpus, and the 3,000,000-vector lifecycle run. Small sizes run first.
+- **Everything at the large size.** TPC-H SF10, OpenAlex at the large size, LDBC and LSQB SF10, and the published large vector sizes (10,000,000 at 768 dimensions and 7,414,023 at 1,536), BEIR HotpotQA and the Cohere text at 10,000,000 rows, the large TSBS and YCSB sizes, the large cross-model corpus, and the 3,000,000-vector lifecycle run. Small sizes run first.
 - **The large run's method:** one cell at a time and alone, caps fixed in advance and equal for every engine, canary cells at the start, the middle and the end of the pass.
 - **Memory is not the reason.** The current host has 61 GB and the new one 64 GB. The large sizes are meant to fit, with their indexes, in memory on 64 GB (our reading of "large", [8.2](#82-open-questions)), and the table says so; nothing here measures larger-than-memory behaviour, except the 1,536-dimension large vector set, which with an index may exceed memory (45.55 GB of fp32 before the index). What the new host changes is CPU, storage and time.
 - **Old rows stay history** with the old host named and are not compared with the new rows.
@@ -850,17 +819,14 @@ From February 2027 the new host is the only benchmark host, so 2027 is a single-
 | Risk | What the design does about it |
 |---|---|
 | Round trips decide the ranking of point operations when in-process and served engines share a table | tables are split by deployment class, with a null-operation row per engine (draft, D1 to D4) |
-| OpenAlex is the home ground of document engines by the lane's own definition | the same canonical data runs as tables in the table lanes, each shape shown only in its own sections; a later optional view per multi-model engine (the same engine on the same data as tables and as documents) shows the effect of the shape and is not a ranking across engines |
+| OpenAlex is the home ground of document engines by the lane's own definition | SQL engines run the same documents as JSON columns and stay as baselines ([3.3](#33-document-oltp)), and the page says whose home ground the lane is |
 | OpenAlex releases change, the host publishes no content hashes, and a release may be withdrawn | one release is pinned and recorded in the manifest like an engine version, our own hashes are the only integrity record, and the derived subset is CC0 and archived with its checksum ([5](#5-runs)) |
 | Record size on the real subset is unknown (the slice read averages 6,285 bytes, the snapshot suggests about 12 KB) | sizes freeze after a measurement, before any engine runs |
 | Evidence is thin for documents, graphs and vectors (tiers B to D) | every query table carries its tier line, and no row is shown as a measured share unless it is tier A |
-| LongMemEval's large size is about volume, not memory pressure | stated under the table; a null-operation row per engine; synthetic tenant multipliers are not used unless pre-registered and labelled |
-| Producing 1,536-dimension embeddings locally is expensive: the estimate on #321 for 10 million passages with a 1.8 billion parameter open model is 132 to 351 days on the benchmark host, from assumed speeds, not measurements | the model and the time for `M` (about a quarter of that count, an estimate of an estimate) are settled before the registration |
 | Caselaw is one domain, Wikipedia's row order is unknown, and Cohere's licence is unconfirmed | disclosed under the table; no mixing of sets; Cohere is not used until its licence is read at the source |
 | TPC and LDBC terms | TPC results are labelled not comparable to TPC Benchmark Results, and generated TPC data is not re-hosted; LDBC data is under the LDBC Data set licence, which does not license the words "LDBC benchmark" for results, so the graph lane carries "This is not an LDBC Benchmark" and the data is downloaded from the source and never re-hosted |
 | A parallel verdict may be UNDECIDED for many cells | reported as such; a cell that does not pass stays solo and is labelled |
 | Engines we maintain (ArcadeDB, HumemDB) | the draft's rules: one review issue per engine before the run, tagged releases only, rows published whatever they show, a difference needs non-overlapping runs and a ratio of at least 1.3 |
-| Twelve of the sixteen memory queries have no answer check yet | they are written before the rules freeze; until then those cells cannot count as answered |
 | The matrix cells for engines we did not run (Couchbase, Elasticsearch, DynamoDB, Cosmos DB) are from documentation | marked K or D; each is re-checked before the run |
 | BM25 results depend on the analyzer, and most text engines share one library, so they agree with each other | two configurations per engine, aligned and vendor idiom; sets and counts must be equal and scores and order may differ; no engine is the reference; the expected sets come from our own program |
 | PostgreSQL core has no BM25, and extension claims are vendors' own | core is shown as `partial` with `ts_rank`; an extension is a later, labelled arm |
@@ -875,23 +841,21 @@ From February 2027 the new host is the only benchmark host, so 2027 is a single-
 
 ### 8.2 Open questions
 
-Settled, and stated in the lane sections: full text, time series and key-value are lanes; no engine is the reference of the text lane and no paid API is used; MS MARCO is excluded; PostgreSQL core is `partial` for text and a BM25 extension is a later labelled arm; the cross-model lane is separate from the memory lane and composed stacks are counted with their glue shown to their maintainers first; the lifecycle mix is a designed one with a sensitivity pilot; power loss is parked; an engine without a vector model shows `does not apply` for the vector parts; sparse vectors are parked.
+Settled, and stated in the lane sections: full text, time series and key-value are lanes; no engine is the reference of the text lane and no paid API is used; MS MARCO is excluded; PostgreSQL core is `partial` for text and a BM25 extension is a later labelled arm; composed stacks are counted in the cross-model lane with their glue shown to their maintainers first; the lifecycle mix is a designed one with a sensitivity pilot; power loss is parked; an engine without a vector model shows `does not apply` for the vector parts; sparse vectors are parked.
 
-1. **How many queries per lane.** We show the top 5 to 8 classes per lane (5 for table OLTP, 7 for table OLAP, 8 for graph and vector, 9 plus 7 for memory) and 13 for documents, split into 7 OLTP and 6 OLAP queries. The suites run whole where they exist (the 15 TSBS `devops` types, YCSB's six workloads), the text lane has 9 classes, and the cross-model lane 9 operations and one trial. Is that the right N, or should every lane have the same?
+1. **How many queries per lane.** We show the top 5 to 8 classes per lane (5 for table OLTP, 7 for table OLAP, 8 for graph and vector) and 13 for documents, split into 7 OLTP and 6 OLAP queries. The suites run whole where they exist (the 15 TSBS `devops` types, YCSB's six workloads), the text lane has 9 classes, and the cross-model lane 9 operations and one trial. Is that the right N, or should every lane have the same?
 2. **Concurrency in the OLTP lanes.** OLTP lanes measure concurrent clients, which changes the draft's rule 4 (one serial client per cell). Which client counts, and does an in-process engine run them with threads or processes?
 3. **OLTP mixes for tables.** TPC-C stays as in the draft. Sysbench's default transaction and TATP are cheap designed mixes (tier D), 15 to 25 years old. Include them, or only TPC-C and YCSB?
-4. **Frameworks in the memory count.** A-Mem and the LangGraph store both have small public store layers and support the existing ranking. Adding them reopens the pin set of the draft and the threshold arithmetic.
-5. **The embedding model** for the memory lane at 1,536 dimensions, and whether `M` is affordable to embed.
-6. **Graph reachability.** The ranked classes include variable-length reachability, which has no suite query. Write one, or leave the class covered by IC1?
-7. **Sizes of the newer lanes.** The large TSBS `--scale` (the draft proposes 1,000 hosts), the large YCSB record count (the draft proposes 10,000,000), and the lifecycle kill counts (50 kills at the small size and 10 at the large size per engine and class, sized by the host's time, so the page says "no loss in N kills"). Are these enough?
-8. **Repetitions at the large size.** The draft says n=3 per cell at both sizes; this design says n=5 for the small sizes, solo and parallel. What is n for large?
-9. **The OpenAlex sizes**, about 1M and up to about 4M works (3M if records average about 12 KB; bounded by memory, see section 3.0), and the default for records that carry no `type`.
-10. **tiervec as an arm.** It reads the same manifest. Does it also run as an engine, under the rules for engines we maintain?
-11. **What "large" means.** We sized large to fit with indexes in memory on the 64 GB host, about 4 to 10 times the small size, because the two hosts differ by 3 GB. If large should exceed memory, the sizes change (SF30, 8M works).
-12. **Later datasets.** TPC-DS (valid result sizes start at 1 TB, so only later), Wikidata as a second document dataset, an NYC taxi table as a one-table add-on (no licence statement on its page), and SF30 as a third size for TPC-H or LDBC.
-13. **The optional per-engine view** (the same engine on the same data as tables and as documents: ArcadeDB, CrateDB, PostgreSQL, SurrealDB). Is it worth building after the first run, and does it show one engine at a time only?
-14. **The Semantic Scholar Datasets API.** Access to the API was granted on 2026-12-02 and the Graph API works, but the Datasets API returned HTTP 429 so far. The cross-model lane uses Semantic Scholar Open Data once a Datasets request succeeds. Until then the lane stays on Caselaw with the CourtListener citation map, whose join is unproven.
-15. **The numeric criterion for the cross-model subset.** The subset rule (closure, a field and a year window, or a set of venues) is chosen by a numeric criterion on measured out-degree, in-degree and coverage, written in the registration before any engine runs. Its values are not fixed yet.
+4. **Frameworks in the cross-model count.** A-Mem and the LangGraph store both have small public store layers and support the existing ranking. Adding them reopens the pin set of the draft and the threshold arithmetic.
+5. **Graph reachability.** The ranked classes include variable-length reachability, which has no suite query. Write one, or leave the class covered by IC1?
+6. **Sizes of the newer lanes.** The large TSBS `--scale` (the draft proposes 1,000 hosts), the large YCSB record count (the draft proposes 10,000,000), and the lifecycle kill counts (50 kills at the small size and 10 at the large size per engine and class, sized by the host's time, so the page says "no loss in N kills"). Are these enough?
+7. **Repetitions at the large size.** The draft says n=3 per cell at both sizes; this design says n=5 for the small sizes, solo and parallel. What is n for large?
+8. **The OpenAlex sizes**, about 1M and up to about 4M works (3M if records average about 12 KB; bounded by memory, see section 3.0), and the default for records that carry no `type`.
+9. **tiervec as an arm.** It reads the same manifest. Does it also run as an engine, under the rules for engines we maintain?
+10. **What "large" means.** We sized large to fit with indexes in memory on the 64 GB host, about 4 to 10 times the small size, because the two hosts differ by 3 GB. If large should exceed memory, the sizes change (SF30, 8M works).
+11. **Later datasets.** TPC-DS (valid result sizes start at 1 TB, so only later), Wikidata as a second document dataset, an NYC taxi table as a one-table add-on (no licence statement on its page), and SF30 as a third size for TPC-H or LDBC.
+12. **The Semantic Scholar Datasets API.** Access to the API was granted on 2026-12-02 and the Graph API works, but the Datasets API returned HTTP 429 so far. The cross-model lane uses Semantic Scholar Open Data once a Datasets request succeeds. Until then the lane stays on Caselaw with the CourtListener citation map, whose join is unproven.
+13. **The numeric criterion for the cross-model subset.** The subset rule (closure, a field and a year window, or a set of venues) is chosen by a numeric criterion on measured out-degree, in-degree and coverage, written in the registration before any engine runs. Its values are not fixed yet.
 
 ### 8.3 To verify before the run
 
@@ -907,14 +871,12 @@ Every item below is a statement above that we could not check. The cells and siz
 8. LDBC and LSQB node and edge counts at SF10.
 9. Cohere Wikipedia: the licence of its embeddings at the source (the card answered HTTP 401; apache-2.0 is reported second hand), the row order against the Hugging Face dataset and how the 35,000,000 rows were chosen from it, how its 5,000 queries were chosen, and whether the published answers are right beyond the first 20,202 base rows (their semantics, the negated inner product, and the prefix claim were checked on those rows only). Resolved for the small size on 2026-12-02: `wikipedia-100K` and `wikipedia-1M` are finite, sorted, have no repeated id in any row, and the stored scores of 300 queries recompute to within 1.8e-5; the answers of the 10M size and the choice of the 5,000 queries stay open. Resolved on 2026-12-02: the published 1M and 10M answer files exist, no 10M base file exists (the sizes are prefixes of the 35M file), the 5,000 published queries are used and the second 5,000 are no longer needed.
 10. Caselaw: unit length beyond the small prefix (the 1,000,000 base rows and all 89,812 queries are within 1.5e-7 of 1), the order of the base rows, whether near-ties occur in the published answers, and no host checksum. Resolved on 2026-12-02: the stored scores of 300 queries recompute to within 1e-7 for `caselaw_gt_100K` and `caselaw_gt_1M`, with no repeated id in any row; the 1,532 in the description is a typo (the file headers say 1,536), and the published per-vector answers belong to the 7,414,023-vector single-vector set, not to the 9,533,846-vector file, whose published answers are Chamfer distances per document.
-11. The totals of turns in LongMemEval `S` and `M` (estimated from 21 instances and the file-size ratio), and the share of sessions repeated across tenants (14 of 1,032 session ids in a sample).
-12. The embedding model for the memory lane and the time to embed `M`.
-13. Every K and D cell that is left in the document matrix: Couchbase, Elasticsearch, DynamoDB and Cosmos DB, and the K cells left for PostgreSQL, DuckDB and SQLite, plus the SQLite transaction cell (the check was inconclusive) and the DynamoDB count cell. MongoDB, SurrealDB, CrateDB and ArangoDB were run on their pinned versions, so their cells and their pins are no longer in this list.
-14. Whether the statements ArcadeDB could not run on the snapshot (document updates and nested indexes, listed under the study table) are intended for the released 26.12.1.
-15. Whether the documentation of the other TPC-H generators we considered really notes differences from the specification (we read it only as a search snippet).
-16. The Big-ANN filter files of the Caselaw single-vector set (filtered answers, query filters, metadata) were seen by size only and their content is not read; the rules reused at 3 million are checked against the published description but not run.
-17. Text search. The Pyserini BM25 baselines for NQ and HotpotQA (the page was read in part) and the analyzer Anserini uses; the BEIR licences and md5 values at the source; the dimension of the published BGE-base-en-v1.5 vectors; the k1 and b control of ArcadeDB, `mongot`, Neo4j and CrateDB; the hybrid statement and the insert-then-searchable behaviour of every engine (not run); that the Cohere text rows align with the published vectors and that query texts exist for the 5,000 published query vectors; whether the data of the sparse track carries the MS MARCO terms; the vendor claims about PostgreSQL BM25 extensions.
-18. Time series. The two reference texts for PostgreSQL and DuckDB; the large `--scale` after a memory measurement; the time-series features of each engine at its pinned version.
-19. Key-value. The order of the workloads on the YCSB wiki, the large record count, and the YCSB binding or our own driver for each engine.
-20. Cross-model. The Semantic Scholar terms of use, its content hashes, whether the SPECTER2 vectors are normalised and which metric they are meant for; the densities of the three subset rules; the join of the CourtListener citation map to the Caselaw ids and its coverage; every `D` and `?` cell of [6.5](#65-cross-model-matrix).
-21. Lifecycle. Whether OpenAI's terms and the CDLA licence allow the Caselaw vectors in this use; which engines have a compaction or vacuum command (ArcadeDB's included); the WAL settings of Qdrant; that the acknowledgement log survives the kill for every client form, embedded and served.
+11. Every K and D cell that is left in the document matrix: Couchbase, Elasticsearch, DynamoDB and Cosmos DB, and the K cells left for PostgreSQL, DuckDB and SQLite, plus the SQLite transaction cell (the check was inconclusive) and the DynamoDB count cell. MongoDB, SurrealDB, CrateDB and ArangoDB were run on their pinned versions, so their cells and their pins are no longer in this list.
+12. Whether the statements ArcadeDB could not run on the snapshot (document updates and nested indexes, listed under the study table) are intended for the released 26.12.1.
+13. Whether the documentation of the other TPC-H generators we considered really notes differences from the specification (we read it only as a search snippet).
+14. The Big-ANN filter files of the Caselaw single-vector set (filtered answers, query filters, metadata) were seen by size only and their content is not read; the rules reused at 3 million are checked against the published description but not run.
+15. Text search. The Pyserini BM25 baselines for NQ and HotpotQA (the page was read in part) and the analyzer Anserini uses; the BEIR licences and md5 values at the source; the dimension of the published BGE-base-en-v1.5 vectors; the k1 and b control of ArcadeDB, `mongot`, Neo4j and CrateDB; the hybrid statement and the insert-then-searchable behaviour of every engine (not run); that the Cohere text rows align with the published vectors and that query texts exist for the 5,000 published query vectors; whether the data of the sparse track carries the MS MARCO terms; the vendor claims about PostgreSQL BM25 extensions.
+16. Time series. The two reference texts for PostgreSQL and DuckDB; the large `--scale` after a memory measurement; the time-series features of each engine at its pinned version.
+17. Key-value. The order of the workloads on the YCSB wiki, the large record count, and the YCSB binding or our own driver for each engine.
+18. Cross-model. The Semantic Scholar terms of use, its content hashes, whether the SPECTER2 vectors are normalised and which metric they are meant for; the densities of the three subset rules; the join of the CourtListener citation map to the Caselaw ids and its coverage; every `D` and `?` cell of [6.5](#65-cross-model-matrix).
+19. Lifecycle. Whether OpenAI's terms and the CDLA licence allow the Caselaw vectors in this use; which engines have a compaction or vacuum command (ArcadeDB's included); the WAL settings of Qdrant; that the acknowledgement log survives the kill for every client form, embedded and served.

@@ -27,7 +27,7 @@ MMDBBench's document analytics avoid joins by construction, because ArcadeDB's S
 
 The rules that keep the design neutral, and the places where today's MMDBBench falls short of them, are in [Neutrality](#neutrality).
 
-For the next MMDBBench (#118, designed in [The next design](next-design.md)), the evidence points to two rules. Where a suite with a specification and an answer set exists, run the whole suite unchanged. Use the selection rule only where no suite exists: agent memory and cross-model queries. That is a recommendation; the decisions are listed in [What this changes](#what-this-changes).
+For the next MMDBBench (#118, designed in [The next design](next-design.md)), the evidence points to two rules. Where a suite with a specification and an answer set exists, run the whole suite unchanged. Use the selection rule only where no suite exists: cross-model queries. That is a recommendation; the decisions are listed in [What this changes](#what-this-changes).
 
 ## Comparison by model
 
@@ -41,9 +41,9 @@ For the next MMDBBench (#118, designed in [The next design](next-design.md)), th
 | Sparse vectors | weak | Big-ANN 2023 sparse | 1 / 0 / 0 | none for search |
 | Full text | relevance sets, no load data | BEIR, Lucene task types | no lane | all of it |
 | Time series | moderate: Gorilla, Monarch | TSBS, TSM-Bench | 2 / 3 / 1 | recency, concurrent ingest |
-| Agent memory, cross-model | framework code; benchmarks score answers | mem0, Graphiti, Letta | 0 / 0 / 4 | tenant filter, BM25 fusion |
+| Cross-model | framework code; benchmarks score answers | mem0, Graphiti, Letta | 0 / 0 / 4 | tenant filter, BM25 fusion |
 
-S is standard and unchanged, A is adapted from a standard, and O is ours. The graph row adds the transactional table (`l2`) and the analytics table (`l2olap`). The agent-memory row is the cross-model table (`e2`).
+S is standard and unchanged, A is adapted from a standard, and O is ours. The graph row adds the transactional table (`l2`) and the analytics table (`l2olap`). The cross-model row is the cross-model table (`e2`).
 
 ## Part 1: what real workloads look like
 
@@ -248,7 +248,9 @@ TSBS gives no reason for its choice of queries. It has no paper, is vendor-run, 
 
 **Inference.** By count, recent single-series queries dominate. By cost, all-host aggregations dominate. Ingest runs at the same time as queries, and TSBS does not test that.
 
-### Agent memory
+### Memory frameworks as a source
+
+MMDBBench has no agent memory lane. The code of memory frameworks is a source of evidence for the cross-model classes and for the filter and fusion rows of the vector and text lanes.
 
 **The benchmarks.** [LoCoMo](https://arxiv.org/abs/2402.17753) (ACL 2024), [LongMemEval](https://github.com/xiaowu0162/LongMemEval) (ICLR 2025), and [MemoryAgentBench](https://github.com/HUST-AI-HYZ/MemoryAgentBench) score answer quality with an LLM judge. None of them reports a database operation.
 
@@ -307,7 +309,7 @@ Each candidate is described by features that do not depend on any engine. The sh
 | Vector | filter and its selectivity, k, dimensions, in or out of distribution, concurrent writes | Big-ANN tracks, VectorDBBench cases, framework code |
 | Full text | term, boolean, phrase, top-k with count, filtered, hybrid | Lucene tasks, search-benchmark-game, framework code |
 | Time series | window age, series fan-in, aggregation, threshold, downsampling, concurrent ingest | Gorilla, Monarch, TSBS, TSM-Bench |
-| Agent memory | the operation sequence of one turn | framework code at pinned commits |
+| Cross-model | the operation sequence of one turn | framework code at pinned commits |
 
 The choke points of the matching standard (the LDBC list above, the TPC-H choke points) are a coverage requirement on top of the weights.
 
@@ -628,7 +630,7 @@ The draft that applies decisions 1, 7, and 10 for review is [Pre-registration of
 | Sahu et al. | self-selected survey of 89 | graph stratum shares |
 | FinBench | one production ratio | graph write share |
 | LDBC SNB specification | technical report; v2 not yet audited | graph specifications |
-| Framework operation tables | read from code; totals are inference; the code changes fast | the agent-memory workload |
+| Framework operation tables | read from code; totals are inference; the code changes fast | the cross-model classes |
 | Big-ANN 2023 streaming | caching bug fixed after the results; our runbook count not reconciled with the paper | streaming design |
 | Redbench v2, DBTest 2026 | new, no independent reproduction | the "fixed list misses repetition" point |
 

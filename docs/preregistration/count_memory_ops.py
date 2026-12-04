@@ -4,8 +4,7 @@
 Reads source text only: nothing is imported, installed or run. The script fetches each listed file from
 raw.githubusercontent.com at the pinned commit into a cache directory, matches every store call against the
 pattern table below, and writes one row per (framework, operation class) with the call-site count and the
-line numbers. The candidate rule of the pre-registration (docs/preregistration-draft.md, "Agent memory and
-cross-model") is applied to these rows by `--candidates`.
+line numbers. The candidate rule of the pre-registration (docs/preregistration-draft.md, "Cross-model") is applied to these rows by `--candidates`.
 
 Usage:
     uv run --no-project python -I count_memory_ops.py --cache DIR --tsv memory-ops.tsv --md memory-ops.md

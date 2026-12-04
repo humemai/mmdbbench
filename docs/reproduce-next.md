@@ -166,19 +166,7 @@ go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
 mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp
 ```
 
-#### LongMemEval S, cleaned (agent memory lane)
-
-- Used for: agent memory lane, small size.
-- How: download from Hugging Face at a pinned revision.
-- Licence: MIT.
-- Pinned revision: `98d7416c24c778c2fee6e6f3006e7a073259d48f`.
-
-| file | where | bytes | sha256 |
-|---|---|---|---|
-| `longmemeval-s/longmemeval_s_cleaned.json` | [URL](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_s_cleaned.json) | 277,383,467 | `d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442` |
-| `longmemeval-s/README.md` | [URL](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/README.md) | 626 | `fe31783d4e5d132681a25e4192e85def8edd214094939879f5283818c0a4a3e0` |
-
-The files listed above add up to 23.16 GB (23,160,170,933 bytes), the TPC-H kit zip excluded.
+The files listed above add up to 22.88 GB (22,882,786,840 bytes), the TPC-H kit zip excluded.
 
 #### Vector files: counts, dimensions and the host checksum
 
@@ -216,7 +204,7 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 #### Not in the manifest yet
 
-- **OpenAlex works, seeded subset (document lanes, table lanes after flattening)**: release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is not drawn yet.
+- **OpenAlex works, seeded subset (document lanes)**: release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is not drawn yet.
 - **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
 - **BEIR NQ (text search lane)**: the published BEIR zip; not downloaded and not in the manifest yet.
 - **Cohere Wikipedia text (text search lane, unscored)**: not downloaded and not in the manifest yet.
@@ -252,7 +240,7 @@ $DL plan --data-root $ROOT --work $W --run-name YY.MM && $DL parallel --data-roo
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.
 - LDBC SNB and LSQB: the LDBC data licence. A result must not call itself an LDBC benchmark result.
 - The vector sets: see the licence line of each set above. The Cohere Wikipedia embeddings have a licence that is not confirmed from its source, and the page says so until it is.
-- YCSB (Apache-2.0), TSBS (MIT) and LongMemEval (MIT).
+- YCSB (Apache-2.0) and TSBS (MIT).
 
 ## What this page does not cover
 

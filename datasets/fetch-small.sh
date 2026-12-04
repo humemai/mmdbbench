@@ -58,12 +58,7 @@ get_ycsb_1m() {
   fetch "https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-0.17.0.tar.gz" "ycsb-1m/ycsb-0.17.0.tar.gz"
 }
 
-get_longmemeval_s() {
-  fetch "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_s_cleaned.json" "longmemeval-s/longmemeval_s_cleaned.json"
-  fetch "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/README.md" "longmemeval-s/README.md"
-}
-
-ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m longmemeval-s"
+ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m"
 if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi
 if [ "$1" = "all" ]; then set -- $ids; fi
 for id in "$@"; do

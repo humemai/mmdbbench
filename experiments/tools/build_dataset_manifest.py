@@ -96,18 +96,11 @@ DATASETS = [
             "> ../tsbs-devops-s100/data/devops_influx_s100.lp",
         ],
     },
-    {
-        "id": "longmemeval-s",
-        "name": "LongMemEval S, cleaned (agent memory lane)",
-        "private": ("longmemeval", None),
-        "use": "agent memory lane, small size",
-        "how": "download from Hugging Face at a pinned revision",
-    },
 ]
 
 # Small-size datasets that have no verified manifest yet. They are listed so the guide is complete; nothing about them is claimed.
 PENDING = [
-    {"id": "openalex-works", "name": "OpenAlex works, seeded subset (document lanes, table lanes after flattening)",
+    {"id": "openalex-works", "name": "OpenAlex works, seeded subset (document lanes)",
      "state": "release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is not drawn yet"},
     {"id": "sift1m-deep96", "name": "SIFT1M and Deep (96 dimensions), the classic vector rows",
      "state": "sources are the ann-benchmarks files; not in the manifest yet"},
@@ -186,12 +179,6 @@ def from_private(root):
                     files.append(file_entry(f, "%s/%s" % (d["id"], f["file"]), "generated", {"command": f["source"]}, rows=f.get("rows"), group="queries"))
             entry["licence"] = "MIT (TSBS code); the generated data is synthetic"
             entry["note"] = "tsbs_generate_queries failed for three of the 45 combinations of query type and format (cratedb: cpu-max-all-1, cpu-max-all-8, high-cpu-all), so 42 query files exist"
-        elif src_dir == "longmemeval":
-            m = load("longmemeval/manifest.json")
-            for f in m["files"]:
-                files.append(file_entry(f, "%s/%s" % (d["id"], f["file"]), "download", {"url": f["url"]}))
-            entry["licence"] = m["licence"]
-            entry["revision"] = m["revision"]
         entry["files"] = files
         out.append(entry)
     return {"schema": 1, "size": "small", "retrieved": "2026-12-02", "datasets": out, "pending": PENDING}

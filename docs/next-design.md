@@ -200,7 +200,7 @@ Evidence: `measured` for rows 1, 2 and 4 to 7; `designed` for row 3. A repeated-
 
 ### 3.3 Document OLTP
 
-**Dataset: OpenAlex works.** A seeded subset of the OpenAlex works snapshot, in JSON Lines, the real nested records. Source `s3://openalex/data/jsonl/works/` (anonymous access), release `2026-10-14`. CC0 1.0, so we may publish the derived subset. The release holds 464,765,485 works in 1,898 files, 675.3 GB gzipped. OpenAlex is run by a non-profit and publishes a manifest with record counts, but no content hashes.
+**Dataset: OpenAlex works.** A seeded subset of the OpenAlex works snapshot, in JSON Lines, the real nested records. Source `s3://openalex/data/jsonl/works/` (anonymous access), release `2026-10-14`. CC0 1.0, so we publish the derived subset: both sizes (small 1,000,000 works, large 4,197,423 works, small inside large) are the public Hugging Face dataset [`humemai/mmdbbench-openalex`](https://huggingface.co/datasets/humemai/mmdbbench-openalex), with the id lists and a `SHA256SUMS` file. The release holds 464,765,485 works in 1,898 files, 675.3 GB gzipped. OpenAlex is run by a non-profit and publishes a manifest with record counts, but no content hashes.
 
 | Item | Rule |
 |---|---|

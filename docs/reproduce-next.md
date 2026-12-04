@@ -258,6 +258,30 @@ $TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-roo
 
 `experiments/tslane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TS smoke --work $HOME/build-scratch/tslane-smoke`. `--parallel` also plans and runs the parallel pass.
 
+## Key-value lane: harness and smoke
+
+The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/kvlane`, and its rules are fixed in `experiments/kvlane/PREREG-kvlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, a durability class. It runs SQLite and DuckDB as one keyed table, and Redis as an adapter that is skipped when no server answers. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+
+YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan and the final table are checked against it outside the clock. There are no data files to download. The client counts are a placeholder parameter until the registration freezes them.
+
+```bash
+KV="uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 python -I experiments/kvlane/kv_cli.py"
+ROOT=$HOME/bench-data/kvlane-inputs W=$HOME/bench-data/kvlane-study
+$KV make-inputs --data-root $ROOT --profile small          # the six trace files and inputs.json
+$KV check-data --data-root $ROOT --work $W
+$KV prepare --data-root $ROOT --work $W                    # trace hashes, operation counts, the digest the loaded table must have
+for b in sqlite duckdb redis; do
+  $KV load --data-root $ROOT --work $W --backend $b --mode bulk                                  # the state the runs use
+  $KV load --data-root $ROOT --work $W --backend $b --mode transactional --durability strict      # measured beside it, same digest
+  $KV integrity --data-root $ROOT --work $W --backend $b        # untimed: every record against the template
+  $KV qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each operation
+done
+$KV solo --data-root $ROOT --work $W --run-name YY.MM
+$KV plan --data-root $ROOT --work $W --run-name YY.MM && $KV parallel --data-root $ROOT --work $W --run-name YY.MM && $KV analyze --data-root $ROOT --work $W --run-name YY.MM
+```
+
+`experiments/kvlane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/kvlane-smoke` uses the `tiny` profile, and `--parallel` also plans and runs the parallel pass.
+
 ## Licences
 
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.

@@ -3,6 +3,11 @@
 An engine is loaded once into a store directory (`load`), then every run calls `open(store, run_dir, writable)` and works on that store: a
 read-only open of the file (SQLite, DuckDB), or a copy of it in the run's own directory or volume (writes, and every run of a database that
 takes a lock or a data directory of its own: PostgreSQL, ArcadeDB). Settings are asked from the running engine, never assumed.
+
+Durability (design 3.0 and 6.6): the class of every write cell is `bounded`, with the closest documented setting of each engine set explicitly, and `strict`
+is the class of the check cell only. An engine that has no relaxed setting (DuckDB) runs the one setting it has and carries the flag `stricter`; an engine whose
+class cannot be reached carries `class unreachable`. Both flags, the setting as read back and the engine's loss window (the words of section 6.6) go on every
+write row through `durability_fields()`.
 """
 import os
 import shutil
@@ -18,11 +23,15 @@ EXPERIMENTS = os.path.dirname(HERE)
 if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
 
+import bounded_class as bc  # noqa: E402
+
 # postgres:18.7 by digest: the tag can move, the digest cannot.
 PG_IMAGE = os.environ.get("TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328")
 LABEL = "mmdb.table_lanes=1"
 RUN_LABEL = "mmdb.table_lanes.run=" + os.environ.get("TABLELANES_RUN_ID", "manual")
 DB = "tpch"
+
+CLASS_BOUNDED, CLASS_STRICT = bc.BOUNDED, bc.STRICT
 
 # The rewrite rules each engine may use, in the order tried (PREREG section 4). Dates are ISO text in SQLite and ArcadeDB.
 RULES = {
@@ -43,12 +52,46 @@ class Engine:
     ph = "?"
     has_txn = True
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="strict"):
-        if durability != "strict":
-            raise ValueError(f"durability class {durability!r} is not registered: the one class of the next run is 'strict' (design 3.0)")
-        self.cpus, self.mem_gb, self.durability = cpus, mem_gb, durability
+    # Durability (design 3.0 and 6.6). DESIGN_ROW is the key of the engine's row in `bounded_class.ROWS`, which holds the words of 6.6 (the setting, the loss window,
+    # the flag) and the rules of the class; None for an engine class that declares nothing (a stub, or the engine of a lane whose kit declares its own), which
+    # puts no durability fields on its rows. CLASS_SETTINGS is what this kit reads back from the running engine at each class, {setting: value}, and checks.
+    DESIGN_ROW = None
+    CLASS_SETTINGS = {CLASS_BOUNDED: {}, CLASS_STRICT: {}}
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS):
+        self.cpus, self.mem_gb, self.durability = cpus, mem_gb, bc.check_class(durability)
         self.cx = None
         self.extra = {}
+
+    @classmethod
+    def declares_durability(cls):
+        return cls.DESIGN_ROW is not None
+
+    @classmethod
+    def has_check_cell(cls):
+        """The check cell runs an engine a second time at `strict`. An engine that is stricter than the class, or whose class cannot be reached, has only the one
+        cell (the Flag column of 6.6), and an engine class that is a stub has no cell to check."""
+        return cls.declares_durability() and not getattr(cls, "STUB", False) and bc.has_check_cell(cls.DESIGN_ROW)
+
+    def durability_flag(self):
+        """`stricter`, `class unreachable` or None, from the Flag column of 6.6."""
+        return bc.flag_of(self.DESIGN_ROW)
+
+    def durability_fields(self):
+        """The fields every write row carries about durability (design 3.0): the class, the setting asked and the setting READ BACK from the running engine, the
+        loss window of 6.6 and whether it is within 1 s, the engine's row of 6.6 and the flag. Call it after `open`: the read-back is the engine's answer."""
+        got = self.settings()
+        readback = {k: got.get(k) for k in self.CLASS_SETTINGS[self.durability]}
+        out = bc.row_fields(self.DESIGN_ROW, self.durability, readback)
+        out.update({"durability_class": self.durability, "durability_flag": self.durability_flag()})
+        return out
+
+    # a short untimed pass of single-statement commits, for the count of durability calls (design 3.0); in-process engines only
+    def probe_open(self, run_dir):
+        raise NotImplementedError(f"{self.name} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer")
+
+    def probe_commit(self, i):
+        raise NotImplementedError
 
     def forms(self):
         return tpch.chain(RULES[self.name])
@@ -70,7 +113,7 @@ class Engine:
         return {}
 
     def expected_settings(self):
-        return {}
+        return dict(self.CLASS_SETTINGS[self.durability])
 
     def settings_ok(self):
         got, want = self.settings(), self.expected_settings()
@@ -133,6 +176,8 @@ class SQLiteEngine(Engine):
     name = "sqlite"
     FILE = "tpch.sqlite"   # a lane family with another data set names its own file
     TYPES = {"int": "INTEGER", "dec": "REAL", "text": "TEXT", "date": "TEXT"}
+    DESIGN_ROW = "sqlite"
+    CLASS_SETTINGS = {CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"}, CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"}}
 
     def load(self, data_dir, store):
         import sqlite3
@@ -143,7 +188,7 @@ class SQLiteEngine(Engine):
                 os.remove(path + suffix)
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute("PRAGMA synchronous=OFF")   # the bulk load only; every run sets `strict` (FULL) explicitly
+        cx.execute("PRAGMA synchronous=OFF")   # the bulk load only; every run sets its class (NORMAL or FULL) explicitly
         t0 = time.time()
         counts = {}
         for t in tpch.LOAD_ORDER:
@@ -181,8 +226,20 @@ class SQLiteEngine(Engine):
             self.cx.execute("PRAGMA journal_mode=WAL")
         else:
             self.cx = sqlite3.connect(f"file:{src}?mode=ro", uri=True, isolation_level=None)
-        self.cx.execute("PRAGMA synchronous=FULL")
+        self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
         self.sqlite3 = sqlite3
+
+    def probe_open(self, run_dir):
+        import sqlite3
+        os.makedirs(run_dir, exist_ok=True)
+        self.sqlite3 = sqlite3
+        self.cx = sqlite3.connect(os.path.join(run_dir, "probe.sqlite"), isolation_level=None)
+        self.cx.execute("PRAGMA journal_mode=WAL")
+        self.cx.execute(f"PRAGMA synchronous={self.CLASS_SETTINGS[self.durability]['synchronous']}")
+        self.cx.execute("CREATE TABLE probe (id INTEGER PRIMARY KEY, v TEXT)")
+
+    def probe_commit(self, i):
+        self.cx.execute("INSERT INTO probe VALUES (?, 'x')", (i,))
 
     def close(self):
         if self.cx:
@@ -198,7 +255,8 @@ class SQLiteEngine(Engine):
                 "journal_mode": c.execute("PRAGMA journal_mode").fetchone()[0].upper(), "cache_size": c.execute("PRAGMA cache_size").fetchone()[0]}
 
     def expected_settings(self):
-        return {"synchronous": "FULL"}
+        # `journal_mode` is read back onto the row, and the open of a write run sets WAL explicitly; the check is on the class's own setting, as it was
+        return {"synchronous": self.CLASS_SETTINGS[self.durability]["synchronous"]}
 
     def query(self, sql):
         return self.cx.execute(sql).fetchall()
@@ -223,6 +281,7 @@ class DuckDBEngine(Engine):
     name = "duckdb"
     FILE = "tpch.duckdb"
     TYPES = {"int": "INTEGER", "dec": "DECIMAL(15,2)", "text": "VARCHAR", "date": "DATE"}
+    DESIGN_ROW = "duckdb"
 
     def load(self, data_dir, store):
         import duckdb
@@ -265,6 +324,16 @@ class DuckDBEngine(Engine):
             self.cx.close()
             self.cx = None
 
+    def probe_open(self, run_dir):
+        import duckdb
+        self.duckdb = duckdb
+        os.makedirs(run_dir, exist_ok=True)
+        self.cx = duckdb.connect(os.path.join(run_dir, "probe.duckdb"))
+        self.cx.execute("CREATE TABLE probe (id INTEGER, v VARCHAR)")
+
+    def probe_commit(self, i):
+        self.cx.execute("INSERT INTO probe VALUES (?, 'x')", [i])
+
     def duckdb_memory_limit(self):
         # the vendor's default proportion (80 percent of the memory it may use) of this cell's budget, not of the host
         return f"{int(self.mem_gb * 1024 * 0.8)}MiB"
@@ -298,6 +367,9 @@ class PostgresEngine(Engine):
     klass = "served"
     ph = "%s"
     TYPES = {"int": "INTEGER", "dec": "DECIMAL(15,2)", "text": "VARCHAR", "date": "DATE"}
+    # `fsync` stays on at both classes; `bounded` turns the wait at commit off and leaves the 200 ms writer delay, which makes the window 3 x 200 ms
+    DESIGN_ROW = "postgresql"
+    CLASS_SETTINGS = {CLASS_BOUNDED: {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"}, CLASS_STRICT: {"synchronous_commit": "on", "fsync": "on"}}
 
     def memory_mb(self):
         # the vendor's recommended proportions of this cell's budget: shared_buffers 25 percent, effective_cache_size 75 percent
@@ -374,7 +446,7 @@ class PostgresEngine(Engine):
                             PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
-        cx0 = self._start(self.run_vol, None, ("-c", "synchronous_commit=on"))
+        cx0 = self._start(self.run_vol, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"))
         cx0.close()
         self.cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
 
@@ -416,13 +488,12 @@ class PostgresEngine(Engine):
         return "postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + PG_IMAGE.split("@")[-1][:19]
 
     def settings(self):
-        keys = ["synchronous_commit", "fsync", "shared_buffers", "work_mem", "max_parallel_workers_per_gather", "effective_cache_size"]
+        keys = ["synchronous_commit", "fsync", "wal_writer_delay", "shared_buffers", "work_mem", "max_parallel_workers_per_gather", "effective_cache_size"]
         return {k: self.cx.execute(f"SHOW {k}").fetchone()[0] for k in keys}
 
     def expected_settings(self):
         sb, ec = self.memory_mb()
-        return {"synchronous_commit": "on", "fsync": "on",
-                "shared_buffers": self._pg_size(sb), "effective_cache_size": self._pg_size(ec)}
+        return {**self.CLASS_SETTINGS[self.durability], "shared_buffers": self._pg_size(sb), "effective_cache_size": self._pg_size(ec)}
 
     def query(self, sql):
         return self.cx.execute(sql).fetchall()
@@ -447,6 +518,10 @@ class PostgresEngine(Engine):
 class ArcadeEngine(Engine):
     name = "arcadedb_embedded"
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
+    # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an
+    # `ALTER DATABASE` that reads back at once and takes effect only after a reopen (design 6.6).
+    DESIGN_ROW = "arcadedb"
+    CLASS_SETTINGS = {CLASS_BOUNDED: {"txWalFlush": 0}, CLASS_STRICT: {"txWalFlush": 1}}
 
     def _lib(self):
         import _arcadedb_import
@@ -455,7 +530,8 @@ class ArcadeEngine(Engine):
         return _arcadedb_import.load()
 
     def _kw(self):
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.bc.arcade_jvm_args(cls="strict")}}
+        flush = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
+        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"}}
 
     def load(self, data_dir, store):
         arcadedb = self._lib()
@@ -486,7 +562,7 @@ class ArcadeEngine(Engine):
         for t, cols, uniq in tpch.INDEXES:
             db.command("sql", f"CREATE INDEX ON {t} ({', '.join(cols)}) {'UNIQUE' if uniq else 'NOTUNIQUE'}")
         db.close()
-        return {"build_s": time.time() - t0, "rows": counts, "ingest_path": "`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), class `strict` set explicitly"}
+        return {"build_s": time.time() - t0, "rows": counts, "ingest_path": f"`insert_many(parallel=True)` batches of 20,000 (the engine's batch insert API), `txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}` (class `{self.durability}`) set explicitly"}
 
     def open(self, store, run_dir, writable):
         arcadedb = self._lib()
@@ -506,10 +582,27 @@ class ArcadeEngine(Engine):
         return "arcadedb " + self.ai.dist_version()
 
     def settings(self):
-        return {"durability": self.bc.arcade_durability_readback(fallback_cls=self.durability, db=self.db), "heap": f"{max(1, int(self.mem_gb * 0.75))}g"}
+        return {"txWalFlush": self.tx_wal_flush(), "heap": f"{max(1, int(self.mem_gb * 0.75))}g"}
 
-    def expected_settings(self):
-        return {}
+    def probe_open(self, run_dir):
+        arcadedb = self._lib()
+        os.makedirs(run_dir, exist_ok=True)
+        path = os.path.join(run_dir, "probe-db")
+        shutil.rmtree(path, ignore_errors=True)
+        self.db = self.cx = arcadedb.create_database(path, **self._kw())
+        self.db.command("sql", "CREATE DOCUMENT TYPE Probe")
+
+    def probe_commit(self, i):
+        self.db.begin()
+        self.db.command("sql", "INSERT INTO Probe SET id = ?, v = 'x'", i)
+        self.db.commit()
+
+    def tx_wal_flush(self):
+        """`txWalFlush` as the opened database reports it (`SELECT settings FROM schema:database`), or None when it cannot be asked: a row without it is `not run`."""
+        try:
+            return int(self.bc.engine_database_settings(self.db)["arcadedb.txWalFlush"])
+        except Exception:
+            return None
 
     def query(self, sql):
         return [tuple(d.values()) for d in self.db.query("sql", sql).to_list()]

@@ -2,6 +2,7 @@
 # One claim of the table-lane study, started by the host's Worker as `bash ./run_ab.sh` with OUT=<phase> in the environment (PREREG-pass-1.md).
 # Phases: check, load, qualify, solo, then plan, parallel, analyze (or `par`, the three in one claim). The second pass (PREREG-pass-2) adds reuse (import the
 # solo rows of the first pass, then the solo runs of TL_ONLY), and `parallel` takes TL_ROUNDS (A-B) to run part of the schedule. Run them in this order, one claim each; each reads what the earlier ones wrote under $TL_WORK.
+# Every write cell runs in the class `bounded`; `solo` also runs the check cell `read_modify_write@strict` (n=3), which the parallel phases leave out.
 # Environment: TL_DATA (the dbgen folder: data/, updates/, queries-validation/, answers/), TL_WORK (the study folder), TL_RUN (run name, YY.MM),
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), TL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB),
 # TL_ONLY (comma list of workloads for `solo`, e.g. q17), TL_SOLO_ROWS and TL_SOLO_SHA256 (reuse), TL_ROUNDS (parallel), TABLELANES_PG_IMAGE (default: the digest pinned in table_engines.py; `docker pull` it first).

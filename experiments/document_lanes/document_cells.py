@@ -1,7 +1,7 @@
 """The cells of the document lanes (design 3.3 and 3.4, queries D01 to D13) as data, and the executor of one run.
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`table_core.cell_id`). Reads have no durability class (`-`),
-writes run in the one class, `strict`. The logical definitions below are the design page's own words; a definition the page leaves open is marked
+writes run in the one class, `bounded`, and D02 also runs once at `strict` (the check cell, solo, small size only). The logical definitions below are the design page's own words; a definition the page leaves open is marked
 `question` and listed in the pull request, not decided here.
 """
 import os
@@ -17,6 +17,7 @@ if TL not in sys.path:
 import document_data as data  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_core as core  # noqa: E402
+import table_engines as tengines  # noqa: E402
 
 HARNESS = "document_lanes/1"
 LANE_OLTP, LANE_OLAP = "document_oltp", "document_olap"
@@ -70,14 +71,21 @@ ARGS = {
 }
 
 
-def cell_list(backends, scale, durabilities=("strict",)):
+# The smallest write operation of the lane family also runs once at `strict`, beside its `bounded` twin (design 3.0, the check cell).
+CHECK_WORKLOAD = "D02"
+
+
+def cell_list(backends, scale):
+    """Every cell for the given engines: reads have no class (`-`), writes run at `bounded`, and D02 also at `strict` for an engine that has a relaxed setting
+    to compare with (an engine that is stricter than the class, or a stub, has only the one cell)."""
     out = []
     for b in backends:
         for w in OLTP_READ + OLAP:
             out.append({"backend": b, "lane": BY_ID[w]["lane"], "scale": scale, "workload": w, "durability_class": "-"})
         for w in OLTP_WRITE:
-            for d in durabilities:
-                out.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": d})
+            out.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": tengines.CLASS_BOUNDED})
+            if w == CHECK_WORKLOAD and tcells.has_check_cell(b, scale):
+                out.append({"backend": b, "lane": LANE_OLTP, "scale": scale, "workload": w, "durability_class": tengines.CLASS_STRICT})
     return out
 
 

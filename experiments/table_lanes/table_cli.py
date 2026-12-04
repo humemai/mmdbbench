@@ -10,6 +10,7 @@
   parallel     the two-slot parallel pass
   analyze      verdict per cell, class verdicts, the A/A control, a markdown table
   run-one      (internal) one run in this process, prints one ROW line
+  durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
   smoke-data   tiny-scale data from the official dbgen, for smoke.sh (never a study input)
 
 Run with the engines' packages in one environment, for example
@@ -71,8 +72,8 @@ def cmd_prepare(a):
     return 0
 
 
-def make_engine(name, a):
-    return engines.ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=getattr(a, "durability", "strict"))
+def make_engine(name, a, durability=None):
+    return engines.ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", engines.CLASS_BOUNDED))
 
 
 def cmd_load(a):
@@ -164,7 +165,8 @@ def _load_ctx(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], argparse.Namespace(cpus=a.cpus, mem_gb=a.mem_gb, durability="strict"))
+    # the engine runs at the class of its cell; a read has no class and runs at the one class of the study
+    eng = make_engine(cell["backend"], a, None if cell["durability_class"] == "-" else cell["durability_class"])
     qs = tpch.load_queries(os.path.join(a.data_root, "queries-validation")) if cell["lane"] == cells.LANE_OLAP else None
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = json.load(open(fpath)) if os.path.exists(fpath) else {}
@@ -206,13 +208,13 @@ def cmd_solo(a):
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if c["lane"] == cells.LANE_OLAP and not f.get("form")])
-    driver.solo_pass(ctx, [(c, c["lane"] != cells.LANE_OLAP or bool(f.get("form"))) for c, f in cs], reps=a.reps)
+    driver.solo_pass(ctx, [(c, c["lane"] != cells.LANE_OLAP or bool(f.get("form"))) for c, f in cs], reps=a.reps, check_reps=core.CHECK_RUNS)
     return 0
 
 
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
-    stats = analyze.solo_stats(rows)
+    stats = core.schedulable(analyze.solo_stats(rows))     # the check cell is solo only
     sched = core.build_schedule(stats)
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
@@ -261,6 +263,14 @@ def cmd_analyze(a):
         n[c["verdict"]] = n.get(c["verdict"], 0) + 1
     print("verdicts", n, "classes", v["classes"], "A/A clean", v["aa_clean"])
     return 0
+
+
+def cmd_durability(a):
+    """Untimed: per class, the setting read back from the opened engine and the durability calls per commit under a tracer (design 3.0). In-process engines."""
+    os.makedirs(a.work, exist_ok=True)
+    out = cells.durability_check(a.backend, a.cpus, a.work, a.commits)
+    json.dump(out, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
+    return 1 if any(not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed" for v in out.values() if isinstance(v, dict)) else 0
 
 
 def cmd_smoke_data(a):
@@ -318,6 +328,8 @@ def parser():
     s = sub.add_parser("parallel"); common(s, True); s.set_defaults(f=cmd_parallel)
     s = sub.add_parser("import-solo"); common(s); s.add_argument("--source", required=True); s.add_argument("--source-sha256", required=True); s.set_defaults(f=cmd_import_solo)
     s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
+    s = sub.add_parser("durability"); s.add_argument("--work", required=True); s.add_argument("--backend", required=True, choices=BACKENDS)
+    s.add_argument("--cpus", default="14,15"); s.add_argument("--commits", type=int, default=300); s.set_defaults(f=cmd_durability)
     s = sub.add_parser("smoke-data"); common(s, True)
     s.add_argument("--dbgen-dir", required=True, help="the built dbgen folder of the TPC-H kit (smoke data only)")
     s.add_argument("--sf", default="0.01"); s.set_defaults(f=cmd_smoke_data)

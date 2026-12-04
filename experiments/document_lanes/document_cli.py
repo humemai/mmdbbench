@@ -8,6 +8,7 @@
   load         load one engine once into a store
   qualify      untimed: pick each cell's form per engine and check its answer (writes forms_<engine>.json)
   capabilities untimed: replace a document, rollback, distinct nested values, join-like lookup, time to live, text search (works or cannot)
+  durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (table_driver, table_core, table_analyze), over these cells
   run-one      (internal) one run in this process, prints one ROW line
   smoke        every step on a tiny data root: every cell once per engine, then the cells and outcomes table
@@ -34,6 +35,7 @@ import document_engines as de  # noqa: E402
 import table_analyze as analyze  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
+import table_engines as tengines  # noqa: E402
 
 
 
@@ -61,7 +63,7 @@ def read_json(path, gz=False):
 
 
 def make_engine(name, a, durability=None):
-    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", "strict"))
+    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", tengines.CLASS_BOUNDED))
 
 
 def check(a):
@@ -156,9 +158,19 @@ def cmd_capabilities(a):
     return 0
 
 
+def cmd_durability(a):
+    """Untimed: per class, the setting read back from the opened engine and the durability calls per commit under a tracer (design 3.0). In-process engines;
+    the document engines are the table engines with another schema, so the probe is theirs."""
+    os.makedirs(a.work, exist_ok=True)
+    out = dc.tcells.durability_check(a.backend, a.cpus, a.work, a.commits)
+    json.dump(out, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
+    return 1 if any(not v.get("settings_ok", True) or v.get("sync_check", {}).get("status") == "failed" for v in out.values() if isinstance(v, dict)) else 0
+
+
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], a, "strict")
+    # the engine runs at the class of its cell; a read has no class and runs at the one class of the study
+    eng = make_engine(cell["backend"], a, None if cell["durability_class"] == "-" else cell["durability_class"])
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     params = read_json(p(a.work, "params.json"))
@@ -199,13 +211,13 @@ def cmd_solo(a):
     cs = study_cells(a)
     ctx = mkctx(a)
     driver.static_rows(ctx, [(c, f) for c, f in cs if not f.get("form")])
-    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs], reps=a.reps)
+    driver.solo_pass(ctx, [(c, bool(f.get("form"))) for c, f in cs], reps=a.reps, check_reps=core.CHECK_RUNS)
     return 0
 
 
 def cmd_plan(a):
     rows = core.read_rows(p(a.work, "rows.jsonl"))
-    sched = core.build_schedule(analyze.solo_stats(rows))
+    sched = core.build_schedule(core.schedulable(analyze.solo_stats(rows)))     # the check cell is solo only
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     print(f"schedule: {len(sched['units'])} units, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
@@ -376,6 +388,8 @@ def parser():
     s = sub.add_parser("load"); common(s); s.add_argument("--backend", required=True, choices=list(de.ENGINES)); s.set_defaults(f=cmd_load)
     s = sub.add_parser("qualify"); common(s); s.add_argument("--backend", required=True, choices=list(de.ENGINES)); s.set_defaults(f=cmd_qualify)
     s = sub.add_parser("capabilities"); common(s); s.add_argument("--backend", required=True, choices=list(de.ENGINES)); s.set_defaults(f=cmd_capabilities)
+    s = sub.add_parser("durability"); s.add_argument("--work", required=True); s.add_argument("--backend", required=True, choices=list(de.ENGINES))
+    s.add_argument("--cpus", default="14,15"); s.add_argument("--commits", type=int, default=300); s.set_defaults(f=cmd_durability)
     s = sub.add_parser("run-one"); common(s)
     s.add_argument("--cell-json", required=True); s.add_argument("--claim-cpus", required=True); s.add_argument("--run-dir", required=True); s.set_defaults(f=cmd_run_one)
     s = sub.add_parser("solo"); common(s, True); s.add_argument("--reps", type=int, default=core.N_RUNS); s.set_defaults(f=cmd_solo)

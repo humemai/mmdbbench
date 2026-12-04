@@ -161,8 +161,9 @@ def record(ctx, row, reason):
 
 # ---------------------------------------------------------------- solo
 
-def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print):
-    """cells: [(cell, has_form)]. Repetition-major; engine order shuffled per repetition. Returns the rows written."""
+def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print, check_reps=None):
+    """cells: [(cell, has_form)]. Repetition-major; engine order shuffled per repetition. A `@strict` check cell runs `check_reps` times when it is given
+    (the kits that register the check cell pass `core.CHECK_RUNS`). Returns the rows written."""
     rng = random.Random(seed)
     written = []
     backends = sorted({c["backend"] for c, _ in cells})
@@ -171,7 +172,7 @@ def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print):
         rng.shuffle(order)
         for b in order:
             for cell, ok in [x for x in cells if x[0]["backend"] == b]:
-                if not ok:
+                if not ok or (check_reps is not None and core.is_check_cell(core.cell_id(cell)) and rep > check_reps):
                     continue
                 for attempt in range(core.MAX_TOPUP + 1):
                     r = Run(cell, ctx["solo_cpus"], ctx["solo_cpus"], ctx, "data", "solo", {"rep": rep, "topup": attempt})

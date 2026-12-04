@@ -235,6 +235,29 @@ $DL plan --data-root $ROOT --work $W --run-name YY.MM && $DL parallel --data-roo
 
 `experiments/doclanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$DL smoke --work $HOME/build-scratch/doclanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root made from the kit's six-work smoke pool. `--parallel` also plans and runs the parallel pass.
 
+## Time-series lane: harness and smoke
+
+The harness of the time-series lane (the 15 TSBS `devops` query types and the load, section 3.8 of [The next design](next-design.md)) is `experiments/tslane`, and its rules are fixed in `experiments/tslane/PREREG-tslane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule, A/A control and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. The load is two cells that are never merged, `ingest-bulk` and `ingest-txn`, and the transactional one runs in both durability classes with the engine's real setting read back onto the row. It runs SQLite and DuckDB on plain tables as the reference adapters. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+
+`generate` calls the real `tsbs_generate_data` when it is on `PATH` (or named by `TSBS_GEN`) and records its command line and the pinned commit that you state with `--tsbs-commit`. When the binary is not there it writes a stand-in that has the same line protocol, measurements and point counts and different numbers. The stand-in is not the TSBS generator, is labelled in `inputs.json` and in every row, and is never data of a published figure. `shape-check` lists the differences between a real output and the stand-in's schema. The query bindings are drawn by our seeded program with the shape of each TSBS query, because the query generator of TSBS writes files that Python cannot read.
+
+```bash
+TS="uv run --no-project --with duckdb==2.0.1 python -I experiments/tslane/ts_cli.py"
+ROOT=$HOME/bench-data/tslane-inputs W=$HOME/bench-data/tslane-study
+$TS generate --data-root $ROOT --scale 100 --tsbs-commit <pinned commit>     # the real binary on PATH; add --standin for the stand-in
+$TS check-data --data-root $ROOT --work $W --deep
+$TS prepare --data-root $ROOT --work $W                  # seeded bindings, the oracle's answers
+$TS print-queries --work $W --out $W/queries_sql.md      # the SQL text that is published beside the reference answers
+for b in sqlite duckdb; do
+  $TS load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
+  $TS qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each query, the two ingest modes equal, the classes read back
+done
+$TS solo --data-root $ROOT --work $W --run-name YY.MM
+$TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-root $ROOT --work $W --run-name YY.MM && $TS analyze --data-root $ROOT --work $W --run-name YY.MM
+```
+
+`experiments/tslane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TS smoke --work $HOME/build-scratch/tslane-smoke`. `--parallel` also plans and runs the parallel pass.
+
 ## Licences
 
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.

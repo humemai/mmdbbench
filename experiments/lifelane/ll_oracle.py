@@ -107,8 +107,7 @@ def check_invariants(model, state, content_bad, ledger, acked, issued, klass, op
                "note": "" if opened["ok"] else "needs manual step: " + str(opened.get("error", ""))[:200]}
     lost_ops = d.get("lost_ops")
     lost = d["lost_writes"] if p is not None else d["lost_rows"]
-    strict = klass == "strict"
-    r["L2"] = {"status": ("pass" if not lost else "fail") if strict else "result", "lost_writes": lost, "lost_suffix_ops": lost_ops if p is not None else None,
+    r["L2"] = {"status": "pass" if not lost else "fail", "lost_writes": lost, "lost_suffix_ops": lost_ops if p is not None else None,
                "class": klass}
     r["L3"] = {"status": "pass" if p is not None else "fail", "prefix": p, "note": "" if p is not None else
                ("torn at operation %d" % d["torn_op"] if "torn_op" in d else f"not a prefix: {d['missing']} missing, {d['extra']} extra, {d['stale']} stale")}
@@ -135,7 +134,7 @@ def check_invariants(model, state, content_bad, ledger, acked, issued, klass, op
 
 
 def failures(inv):
-    """The invariants that failed (a `result` is never a failure; relaxed L2 is a result)."""
+    """The invariants that failed (a `result` is never a failure)."""
     return sorted(k for k, v in inv["invariants"].items() if v["status"] == "fail")
 
 

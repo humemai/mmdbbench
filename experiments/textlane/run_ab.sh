@@ -34,10 +34,7 @@ case "$OUT" in
   load)    for b in ${REAL//,/ }; do
              for d in ${DATASETS//,/ }; do
                for c in ${CONFIGS//,/ }; do
-                 cli load "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c" --mode bulk
-                 cli load "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c" --mode transactional --durability relaxed
-                 cli load "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c" --mode transactional --durability strict
-                 cli modes "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c"
+                 cli load "${COMMON[@]}" --backend "$b" --dataset "$d" --config "$c"
                done
              done
            done ;;

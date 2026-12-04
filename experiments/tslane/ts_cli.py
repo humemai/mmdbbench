@@ -7,7 +7,7 @@
   prepare      draw the seeded bindings of the 15 query types and compute the expected answers (the oracle)
   print-queries  the SQL text of each query type for the first binding (the text that is published beside the reference answers)
   load         bulk-load one engine once into a store (the state the read cells run on)
-  qualify      untimed: pick each query's form per engine and check its answer; check that the two ingest modes give the same state; read back the classes
+  qualify      untimed: pick each query's form per engine and check its answer; check that the bulk-loaded state equals the manifest; read back the strict class
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (tl_driver, tl_core, tl_analyze), over these cells
   run-one      (internal) one run in this process, prints one ROW line
   smoke        every step on a tiny stand-in data root: every cell once per engine, then the cells and outcomes table
@@ -60,7 +60,10 @@ def read_json(path, gz=False):
 
 
 def make_engine(name, a, durability=None):
-    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", "relaxed"))
+    durability = durability or getattr(a, "durability", "strict")
+    if durability != "strict":
+        raise SystemExit(f"durability class {durability!r} is not registered: the only class is `strict` (design 3.0); pass `strict` or leave the option out")
+    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability)
 
 
 def check(a, deep=False):
@@ -182,29 +185,27 @@ def cmd_qualify(a):
         print(a.backend, q, forms[q]["outcome"], forms[q].get("form", ""))
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
-    # the two ingest modes give the same state (design 3.0); the class of each mode is read back from the running engine
-    modes = tc.qualify_modes(lambda d: make_engine(a.backend, a, d), data.files_of(a.data_root), params["profile"], man["tables"], p(a.work, "run", "modes-" + a.backend))
-    modes["bulk_path"] = eng.BULK_PATH
-    json.dump(modes, open(p(a.work, f"modes_{a.backend}.json"), "w"), indent=1)
-    print(a.backend, "ingest modes: equal to the manifest" if modes["bulk"]["equal_to_manifest"] and modes["transactional"]["equal_to_manifest"] else "INGEST MODES DIFFER FROM THE MANIFEST",
-          "| modes equal" if modes["modes_equal"] else "| MODES DIFFER")
+    # the bulk-loaded state is the manifest's (design 3.0); the strict class is read back from the running engine
+    load = tc.qualify_load(lambda d: make_engine(a.backend, a, d), data.files_of(a.data_root), params["profile"], man["tables"], p(a.work, "run", "load-" + a.backend))
+    load["bulk_path"] = eng.BULK_PATH
+    json.dump(load, open(p(a.work, f"load_{a.backend}.json"), "w"), indent=1)
+    print(a.backend, "bulk load: equal to the manifest" if load["equal_to_manifest"] else "BULK LOAD DIFFERS FROM THE MANIFEST")
     dur = {}
-    for d in ("relaxed", "strict"):
-        e = make_engine(a.backend, a, d)
-        e.fresh = True
-        e.open(None, p(a.work, "run", f"dur-{a.backend}-{d}"), True)
-        ok, bad = e.settings_ok()
-        dur[d] = {"readback": e.durability_readback(), "settings_ok": ok, "differs": bad}
-        e.close()
+    e = make_engine(a.backend, a, "strict")
+    e.fresh = True
+    e.open(None, p(a.work, "run", f"dur-{a.backend}-strict"), True)
+    ok, bad = e.settings_ok()
+    dur["strict"] = {"readback": e.durability_readback(), "settings_ok": ok, "differs": bad}
+    e.close()
     dur["fsync_count_check"] = {"status": "not run", "reason": "design 3.0 counts fsync and fdatasync calls against commits with a tracer on the host, in a short untimed pass; this kit has no tracer"}
     json.dump(dur, open(p(a.work, f"durability_{a.backend}.json"), "w"), indent=1, default=str)
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)
-    return 1 if not modes["modes_equal"] or not modes["bulk"]["equal_to_manifest"] else 0
+    return 0 if load["equal_to_manifest"] else 1
 
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
-    eng = make_engine(cell["backend"], a, "strict" if cell["durability_class"] == "strict" else "relaxed")
+    eng = make_engine(cell["backend"], a, "strict")
     fpath = p(a.work, f"forms_{cell['backend']}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
     params = read_json(p(a.work, "params.json"))
@@ -235,7 +236,7 @@ def study_cells(a):
             if getattr(ENGINES[b], "STUB", False):
                 f = stub_form(ENGINES[b], w)
             elif w in tc.INGEST:
-                f = {"form": "ingest", "outcome": "answered"}       # a load has no form to qualify: the modes are checked by `qualify`
+                f = {"form": "ingest", "outcome": "answered"}       # a load has no form to qualify: its state is checked by `qualify`
             else:
                 f = forms.get(w, {})
             out.append((c, f))

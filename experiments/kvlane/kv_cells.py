@@ -1,7 +1,7 @@
 """The cells of the key-value lane (design 3.9: YCSB 0.17.0 workloads A to F) as data, and the executor of one run.
 
 A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`tl_core.cell_id`). The workload part carries the registered
-client count: `A.c8` is workload A with 8 clients. Workload C only reads and has no durability class (`-`); the other five write and run at `relaxed` and
+client count: `A.c8` is workload A with 8 clients. Workload C only reads and has no durability class (`-`); the other five write and run in the one class,
 `strict`. Every run starts from a fresh copy of the loaded store and replays one recorded trace (`kv_data`), so a cell does not depend on the cells run before.
 """
 import array
@@ -80,13 +80,12 @@ def split_workload(name):
     return letter, int(c)
 
 
-def cell_list(backends, scale=SCALE, clients=CLIENT_COUNTS, durabilities=("relaxed", "strict")):
+def cell_list(backends, scale=SCALE, clients=CLIENT_COUNTS):
     out = []
     for b in backends:
         for w in data.RUN_ORDER:
             for c in clients:
-                for d in (durabilities if w in WRITE_WORKLOADS else ("-",)):
-                    out.append({"backend": b, "lane": LANE, "scale": scale, "workload": workload_name(w, c), "durability_class": d})
+                out.append({"backend": b, "lane": LANE, "scale": scale, "workload": workload_name(w, c), "durability_class": "strict" if w in WRITE_WORKLOADS else "-"})
     return out
 
 

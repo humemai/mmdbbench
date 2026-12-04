@@ -1,6 +1,6 @@
 # Pre-registration: the text-search lane, small size, solo and parallel
 
-Status: written before the first run of the harness on the study's data and before any timed row. Refs #118 (design, section 3.7 of `docs/next-design.md`, with 3.0 for the durability classes and the ingest modes, 6.1 for the roster, 6.4 for the text search matrix and 6.6 for the durability settings), #239 (no choice that favours one engine), #195 (parallel method), #254 (run names). It contains no figure from any result. A constant changed after the first timed row makes it another study. It follows the registrations of the key-value, time-series and document lanes (`experiments/kvlane/PREREG-kvlane.md`, `experiments/tslane/PREREG-tslane.md`, `experiments/doclanes/PREREG-doclanes.md`) and through them the table lanes' (`experiments/tablelanes/PREREG.md`, `PREREG-parallel-v2.md`, `PREREG-parallel-v3.md`) and says what is the same and what is new; every rule of those files that this file does not replace holds here, and the code that runs the passes is theirs (imported, not copied).
+Status: written before the first run of the harness on the study's data and before any timed row. Refs #118 (design, section 3.7 of `docs/next-design.md`, with 3.0 for the durability class and the load path, 6.1 for the roster, 6.4 for the text search matrix and 6.6 for the durability settings), #239 (no choice that favours one engine), #195 (parallel method), #254 (run names). It contains no figure from any result. A constant changed after the first timed row makes it another study. It follows the registrations of the key-value, time-series and document lanes (`experiments/kvlane/PREREG-kvlane.md`, `experiments/tslane/PREREG-tslane.md`, `experiments/doclanes/PREREG-doclanes.md`) and through them the table lanes' (`experiments/tablelanes/PREREG.md`, `PREREG-parallel-v2.md`, `PREREG-parallel-v3.md`) and says what is the same and what is new; every rule of those files that this file does not replace holds here, and the code that runs the passes is theirs (imported, not copied).
 
 Rows of this study are never pooled with rows of another study.
 
@@ -8,7 +8,7 @@ Items marked PLACEHOLDER are values that the design leaves open. They are parame
 
 ## 1. Question
 
-For each cell of the text-search lane (the query classes Q1 to Q8, the load in two ingest modes, and the two write cells), in each of the two configurations of the design (aligned and vendor idiom): what is its latency or build time when it runs alone, how relevant are the answers of the scored classes (nDCG@10 and recall@100), and does a parallel run (two cells at once, each on half of the performance cores) give the same figure within a bound fixed from the anchor runs of the pass? Engines are compared inside the lane and only in the lane's own table. In-process and served engines are separate deployment classes and are never merged. Relevance and speed are never combined into one score (design 3.7, "Metrics"). No figure of this study ranks the text lane against another lane.
+For each cell of the text-search lane (the query classes Q1 to Q8, the load by the bulk path, and the two write cells), in each of the two configurations of the design (aligned and vendor idiom): what is its latency or build time when it runs alone, how relevant are the answers of the scored classes (nDCG@10 and recall@100), and does a parallel run (two cells at once, each on half of the performance cores) give the same figure within a bound fixed from the anchor runs of the pass? Engines are compared inside the lane and only in the lane's own table. In-process and served engines are separate deployment classes and are never merged. Relevance and speed are never combined into one score (design 3.7, "Metrics"). No figure of this study ranks the text lane against another lane.
 
 ## 2. Data
 
@@ -50,7 +50,7 @@ Same tuning rules for every engine, fixed here. The design's two configurations 
 | SQLite (the stock `sqlite3` of the Python build) | `fts5(id UNINDEXED, share UNINDEXED, contents, tokenize='unicode61 remove_diacritics 0')` | `fts5(id UNINDEXED, share UNINDEXED, title, text, tokenize='porter unicode61')`; FTS5 has no stop word list | `bm25()` with k1 1.2 and b 0.75 fixed in the source, not settable | in-process |
 | DuckDB 2.0.1 `fts` (when the package and the extension are available) | `create_fts_index` with `stemmer='none'`, `stopwords='none'`, `ignore='[^\p{L}\p{N}]+'`, `strip_accents=0`, `lower=1` | the defaults of `create_fts_index` on `title` and `text` (Porter, English stop words, ASCII letters only) | `match_bm25(..., k := 1.2, b := 0.75)` per query (aligned), its defaults (vendor idiom) | in-process |
 
-- The memory budget, the pinned cpus, the durability classes and the read-back of every setting are those of the table lanes (`PREREG.md` section 3) and of design 6.6. A read-back that differs makes the cell `not run`. DuckDB flushes at commit and has no setting to turn that off, so its relaxed class is flagged `stricter` (design 3.0, 6.6).
+- The memory budget, the pinned cpus, the durability classes and the read-back of every setting are those of the table lanes (`PREREG.md` section 3) and of design 6.6. A read-back that differs makes the cell `not run`. DuckDB flushes at commit and has no setting to turn that off, so it is flagged `stricter` in the one class, `strict` (design 3.0, 6.6).
 - Indexes: each engine gets the index its own vendor documents for text search, created at the load, and publishes it (`index_plan()` and the load record). No index is added or removed after results are seen (design 3.0, #239).
 - A query is a binding, a list of terms and an operator built by one program, and each engine writes its own statement from it (design 3.7). The exact statement text lives in the adapter (`tx_engines.py`) and is printed by the row's form and the engine's `ANALYZER` record; a statement text per cell is not stored in the row yet (PLACEHOLDER).
 - Engines of the design's roster (6.1) that this harness does not run (Elasticsearch, ArcadeDB, ArangoDB, MongoDB Search and `$text`, Neo4j, CrateDB, SurrealDB, PostgreSQL) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. PostgreSQL core is shown `partial` and MongoDB `$text` `not BM25` when they join, as the design says (3.7). Their cells are never filled in from documentation by this harness. An engine whose package or extension is missing in the environment gets the same rows with that reason.
@@ -69,7 +69,7 @@ Every (engine, class) pair ends in one outcome of the design: `answered`, `rewri
 
 ## 5. Cells
 
-Cell ids are `backend/lane/scale/workload@durability`. The scale is the dataset (`beir_nq`, `beir_hotpotqa`, `cohere_text`) and the workload is the class and the configuration, `Q2.aligned`, `Q2.vendor`, `load-bulk.aligned`. Queries and the bulk load have no durability class (`-`); the transactional load and the write cells run at `relaxed` and `strict`.
+Cell ids are `backend/lane/scale/workload@durability`. The scale is the dataset (`beir_nq`, `beir_hotpotqa`, `cohere_text`) and the workload is the class and the configuration, `Q2.aligned`, `Q2.vendor`, `load-bulk.aligned`. Queries and the bulk load have no durability class (`-`); the write cells run at `strict`, the one registered class.
 
 | cell | lane | datasets | what is timed | answer check |
 |---|---|---|---|---|
@@ -82,11 +82,10 @@ Cell ids are `backend/lane/scale/workload@durability`. The scale is the dataset 
 | Q7 | `text_query` | Cohere text | 3-character prefix, top 10 | as Q1 |
 | Q8 | `text_query` | NQ | BM25 top 60, vector top 60 and fusion in the client, top 10 | scored; the vector top 60 equals brute force on a sample |
 | load-bulk | `text_load` | every dataset | the corpus through the documented bulk path, index build included | state: count and digest equal the oracle's |
-| load-txn | `text_load` | every dataset | the corpus in transactions of 1,000 passages, index build included | state: the same |
 | insert-batch | `text_write` | every dataset | PLACEHOLDER 1,000 new passages in batches of 100, index current | state: count is before plus inserted, every marker found once |
 | Q9 | `text_write` | every dataset | one passage inserted, then the wait until its marker is searchable; PLACEHOLDER 200 passages | state as insert-batch; the design says design only until a harness exists, so no figure of it is a result |
 
-- The two ingest modes are two cells and are never merged (design 3.0). The index step is timed inside each load and reported apart (`index_build_s`, `load_s`); the figure of the cell (`build_s`) is the whole load with the index build.
+- The load is one cell per configuration, by the bulk path only (design 3.0). The index step is timed inside each load and reported apart (`index_build_s`, `load_s`); the figure of the cell (`build_s`) is the whole load with the index build.
 - Each query cell runs on the stored load of its engine and configuration, read only. Each write cell runs on a copy of the stored load; each load cell builds a fresh database in its own run directory. So no cell depends on the cells run before it.
 - A scored class (Q2, Q8) carries nDCG@10 and recall@100, the number of judged queries and the SHA-256 of the TREC run file it wrote (`runs/<cell>.run`, the first run of a cell writes it, top 100 per query, `query Q0 doc rank score tag`).
 
@@ -98,7 +97,7 @@ A run is one fresh process pinned by `taskset` to its cpus, as in the table lane
 - A timed execution is one engine call from the binding to the ids as Python values. Checks run after the clock has stopped. The cap of one execution is 300 s through the watchdog of the shared envelope; a cold execution above 60 s leaves one timed execution (`COLD_REDUCE_S`).
 - Load cells: the passages are read and prepared before the clock, and for a bulk path that reads a file, that file is written before the clock. The clock covers the inserts or the bulk path and the index build. The cap of one load is PLACEHOLDER 3,600 s, equal for every engine. The decision metric is `build_s`.
 - Write cells: the first 10 percent of the operations are untimed, then the timed ones, one clock pair per operation. The decision metrics are `median_ms` and, for the batches, `ops_per_s` (passages per second). After the clock the count and every marker are checked.
-- Covariates, the host-state record, foreign CPU and the `foreign_top` names are those of the table lanes. The row also carries the configuration, the analyzer text, the BM25 setting, the ingest mode, the form, the class flag (`stricter`) where it applies and the settings read back.
+- Covariates, the host-state record, foreign CPU and the `foreign_top` names are those of the table lanes. The row also carries the configuration, the analyzer text, the BM25 setting, the ingest path, the form, the class flag (`stricter`) where it applies and the settings read back.
 - Index size: the load record carries `store_bytes`; it is not a decision metric.
 
 ## 7. Solo pass
@@ -132,11 +131,12 @@ Applied before any timing (at `qualify` and at `load`) and again from every time
 - Relevance is computed by our own function (`tx_data.evaluate`): nDCG@10 with linear gain (DCG of the first 10 distinct ranked ids over the DCG of the best ordering of the judged ids, as `ndcg_cut` of `trec_eval`) and recall@100 (judged-relevant ids, judgement of at least 1, among the first 100 distinct ranked ids over all of them), averaged over the judged queries; a judged query that a run lacks scores 0. A test checks it against a hand-computed fixture. The design also names `pytrec_eval` and a cross-check of one engine with `trec_eval` through Pyserini: that cross-check is not built here (PLACEHOLDER; the TREC run files are written so that it can be run). BEIR's evaluator averages over the queries present in both the run and the qrels; the two are equal when a run answers every judged query, and they differ only for a run that omits a query.
 - A `wrong` cell gets a written harness audit before anything is published.
 
-## 10. Durability classes and ingest modes (design 3.0)
+## 10. Durability class and load path (design 3.0)
 
-- Every cell that writes runs in two classes, `relaxed` and `strict`, and the real setting is read back from the running engine onto the row, not the one asked for. Read-only query cells commit nothing and have no class. The write cells here are the transactional load, the incremental inserts and Q9.
-- Every engine loads in two modes and the load is reported per mode and never merged. `bulk` is the engine's documented bulk-load path, timed on its own and labelled with the path it used (SQLite: one transaction of batches with `synchronous=OFF`; DuckDB: `COPY` from a CSV file), and takes no class; the row says so and gives the setting read back. `transactional` loads in batches of 1,000 passages through the normal write path and runs in both classes. Index build time is counted in both modes: SQLite's step is the FTS5 `optimize` command after the inserts, DuckDB's is `create_fts_index` after the load.
-- Before any timing the state that each mode produces is checked: count and an order-independent digest of (id, share, flat text) must equal the digest that `prepare` computed from the corpus (`modes`), so a read cell does not depend on the mode. The runs read the bulk-loaded store; the other modes load beside it and are measured as their own rows.
+- Every cell that writes runs in one class, `strict`: an acknowledged commit is on stable storage before the acknowledgement. It is configured explicitly for each engine from the strict column of design 6.6 and the real setting is read back from the running engine onto the row, not the one asked for. Read-only query cells commit nothing and have no class. The write cells here are the incremental inserts and Q9.
+- Every engine loads its data by one path, the engine's documented bulk-load path, timed on its own and named on the row (SQLite: `executemany` in one transaction; DuckDB: `COPY` from a CSV file). The path takes no class; the row says so, the engine is configured strict and the setting read back is on the row. The transactional write path is measured by the insert cells (`insert-batch`, Q9), not by a second load. Index build time is counted in the load: SQLite's step is the FTS5 `optimize` command after the inserts, DuckDB's is `create_fts_index` after the load.
+
+- Before any timing the state that the load produces is checked: count and an order-independent digest of (id, share, flat text) must equal the digest that `prepare` computed from the corpus (the `load` command does it), so a read cell does not depend on the load.
 
 ## 11. Decisions of the harness author, to confirm before the freeze
 
@@ -148,7 +148,7 @@ Applied before any timing (at `qualify` and at `load`) and again from every time
 6. In the vendor idiom the harness sends the same lowercase tokens as in the aligned one and the engine's own analyzer stems them; the harness does not stem or remove stop words itself. A query whose terms are all stop words returns nothing.
 7. Duplicate tokens of a query are sent once.
 8. The write cells use copies of seeded corpus passages with a marker token (section 2), so that the scored corpus is not altered and a passage can be found by one rare token.
-9. SQLite's index step is `optimize` and DuckDB's is the pragma that builds the index; each is counted as `index_build_s` in both modes. DuckDB's relaxed class is flagged `stricter`.
+9. SQLite's index step is `optimize` and DuckDB's is the pragma that builds the index; each is counted as `index_build_s`. DuckDB is flagged `stricter`.
 10. The cap of one load is 3,600 s (the time-series lane's). The cap of one write operation is 300 s.
 11. The vector oracle of Q8 is exact brute force on a sample of queries and must equal the engine's top 60 as a set. Ties at the 60th place are broken by the id in the oracle only.
 12. The ids returned by an engine are compared as text; BEIR ids are strings.

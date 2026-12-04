@@ -1,6 +1,6 @@
 """Engines of the key-value lane behind one small interface (design 3.9, 6.1).
 
-An engine is loaded once into a store (`load`, in an ingest mode), then every run calls `open(store, run_dir, writable)` and works on that store: the same
+An engine is loaded once into a store (`load`, by its documented bulk path), then every run calls `open(store, run_dir, writable)` and works on that store: the same
 contract as the table lanes' and the document lanes' engines, whose classes these extend (settings read back from the running engine, clone per writing run).
 What is new is the session: one client is one session, and a run with N clients opens N of them, each in its own process (the registered client mode; a
 thread is an opt-in, see `kv_cells.CLIENT_MODES`), so that every client has its own connection (SQLite, DuckDB) or its own socket (Redis). A process opens its
@@ -37,9 +37,7 @@ for p_ in (HERE, TL):
 import kv_data as data  # noqa: E402
 import tl_engines as tl  # noqa: E402
 
-TX_BATCH = 1000          # rows per transaction of the `transactional` ingest mode (design 3.0: the batches of the OLTP lanes, D03 inserts 1,000)
 BULK_BATCH = 5000
-INGEST_MODES = ("bulk", "transactional")
 KINDS = ["read", "update", "insert", "scan", "rmw"]
 
 
@@ -48,13 +46,13 @@ def read_spec(data_dir):
         return json.load(fh)
 
 
-def sqlite_session(path, ro, strict):
+def sqlite_session(path, ro):
     """The session of one SQLite client (in the process that calls it)."""
     import sqlite3
     cx = (sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120) if ro else
           sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120))
     if not ro:
-        cx.execute(f"PRAGMA synchronous={'FULL' if strict else 'NORMAL'}")
+        cx.execute("PRAGMA synchronous=FULL")             # the strict setting, set explicitly
     return SQLSession(cx)
 
 
@@ -122,12 +120,13 @@ class SQLSession:
 
 
 class KVMixin:
-    """What the engines share: the forms, the ingest mode, the digest of a loaded store, the count."""
+    """What the engines share: the forms, the load path, the digest of a loaded store, the count."""
     FORMS = {}
     SCAN_CELLS = set()
     STUB = False
     CLIENT_MODE = None                # None: the global client mode (`kv_cells.client_mode`); an engine class may fix its own
     MULTI_PROCESS_WRITERS = True      # False: the engine lets one process write to the store, so several writing clients cannot be separate processes
+    INGEST_PATH = ""
     TABLE_DDL = f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})"
 
     @classmethod
@@ -136,7 +135,7 @@ class KVMixin:
         return None
 
     def class_flag(self):
-        """`stricter` when the engine syncs at every commit and has no setting to turn that off, and the class asked for is relaxed (design 3.0)."""
+        """`stricter` when the engine syncs at every commit and has no setting to turn that off, (design 3.0): flagged and no change needed."""
         return None
 
     def forms_of(self, kind):
@@ -153,7 +152,7 @@ class KVMixin:
 
     def run_stats(self):
         flag = self.class_flag()
-        return {"class_flag": flag, "ingest_mode": self.ingest} if flag else {"ingest_mode": self.ingest}
+        return {"class_flag": flag, "ingest_path": self.INGEST_PATH} if flag else {"ingest_path": self.INGEST_PATH}
 
     def count(self):
         s = self.session()
@@ -183,15 +182,17 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "usertable.sqlite"
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="relaxed", ingest="bulk"):
+    def __init__(self, cpus="0-5", mem_gb=6, durability="strict"):
         super().__init__(cpus, mem_gb, durability)
-        self.ingest, self.path = ingest, None
+        self.path = None
 
     def _connect(self, path, ro=False):
         import sqlite3
         cx = (sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120) if ro else
               sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120))
         return cx
+
+    INGEST_PATH = "executemany in batches of 5,000 inside one transaction (SQLite has no bulk loader in its Python client), `synchronous=FULL` set explicitly"
 
     def load(self, data_dir, store):
         import sqlite3
@@ -203,42 +204,29 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
                 os.remove(path + suffix)
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
-        # bulk: the documented fast path of the engine, one transaction with the sync off (a load, never a class); transactional: batches through the normal
-        # write path in the class of this engine object
-        sync = "OFF" if self.ingest == "bulk" else ("FULL" if self.durability == "strict" else "NORMAL")
-        cx.execute(f"PRAGMA synchronous={sync}")
-        t0, n, batch, size = time.time(), 0, [], BULK_BATCH if self.ingest == "bulk" else TX_BATCH
+        cx.execute("PRAGMA synchronous=FULL")         # the strict setting, set explicitly: the one commit at the end of the load is a synced one
+        t0, n, batch = time.time(), 0, []
         cx.execute(self.TABLE_DDL)
         sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
-        if self.ingest == "bulk":
-            cx.execute("BEGIN")
+        cx.execute("BEGIN")
         for _, k, v in data.iter_records(spec["recordcount"]):
             batch.append((k, *v))
             n += 1
-            if len(batch) >= size:
-                self._flush(cx, sql, batch)
+            if len(batch) >= BULK_BATCH:
+                cx.executemany(sql, batch)
                 batch = []
         if batch:
-            self._flush(cx, sql, batch)
-        if self.ingest == "bulk":
-            cx.execute("COMMIT")
+            cx.executemany(sql, batch)
+        cx.execute("COMMIT")
         read_back = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[cx.execute("PRAGMA synchronous").fetchone()[0]]
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
         build = time.time() - t0
         self.path = path
         dig = self.digest_of(path)
-        return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_mode": self.ingest,
-                "load_durability": {"requested": "none (bulk path)" if self.ingest == "bulk" else self.durability, "synchronous": read_back},
+        return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
+                "load_durability": {"requested": self.durability, "synchronous": read_back},
                 "digest": dig["digest"], "digest_rows": dig["rows"]}
-
-    def _flush(self, cx, sql, batch):
-        if self.ingest == "bulk":
-            cx.executemany(sql, batch)
-        else:
-            cx.execute("BEGIN")
-            cx.executemany(sql, batch)
-            cx.execute("COMMIT")
 
     def digest_of(self, path):
         cx = self._connect(path, ro=True)
@@ -254,7 +242,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         self.writable = writable
 
     def client_spec(self):
-        return sqlite_session, {"path": self.path, "ro": not self.writable, "strict": self.durability == "strict"}
+        return sqlite_session, {"path": self.path, "ro": not self.writable}
 
     def session(self):
         fn, kw = self.client_spec()
@@ -270,9 +258,10 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
     name = "duckdb"
     FILE = "usertable.duckdb"
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="relaxed", ingest="bulk"):
+    INGEST_PATH = "COPY from a CSV file"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability="strict"):
         super().__init__(cpus, mem_gb, durability)
-        self.ingest = ingest
 
     @classmethod
     def unavailable_reason(cls):
@@ -281,7 +270,8 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
         return None
 
     def class_flag(self):
-        return "stricter" if self.durability == "relaxed" else None
+        # fsync at commit and no setting to turn it off: strict by construction, flagged `stricter` and no change needed (design 3.0, 6.6)
+        return "stricter"
 
     def load(self, data_dir, store):
         import duckdb
@@ -294,37 +284,21 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
         cx = duckdb.connect(path, config={"memory_limit": self.duckdb_memory_limit()})
         t0, n = time.time(), 0
         cx.execute(self.TABLE_DDL)
-        if self.ingest == "bulk":
-            csv_path = os.path.join(store, "load.csv")
-            with open(csv_path, "w", newline="") as fh:        # the documented bulk path: COPY from a CSV file (no value has a comma, a quote or a newline)
-                w = csv.writer(fh)
-                for _, k, v in data.iter_records(spec["recordcount"]):
-                    w.writerow([k, *v])
-                    n += 1
-            cx.execute(f"COPY {data.TABLE} FROM '{csv_path}' (FORMAT csv, HEADER false)")
-            os.remove(csv_path)
-        else:
-            sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
-            batch = []
+        csv_path = os.path.join(store, "load.csv")
+        with open(csv_path, "w", newline="") as fh:        # the documented bulk path: COPY from a CSV file (no value has a comma, a quote or a newline)
+            w = csv.writer(fh)
             for _, k, v in data.iter_records(spec["recordcount"]):
-                batch.append([k, *v])
+                w.writerow([k, *v])
                 n += 1
-                if len(batch) >= TX_BATCH:
-                    cx.execute("BEGIN")
-                    cx.executemany(sql, batch)
-                    cx.execute("COMMIT")
-                    batch = []
-            if batch:
-                cx.execute("BEGIN")
-                cx.executemany(sql, batch)
-                cx.execute("COMMIT")
+        cx.execute(f"COPY {data.TABLE} FROM '{csv_path}' (FORMAT csv, HEADER false)")
+        os.remove(csv_path)
         cx.execute("CHECKPOINT")
         build = time.time() - t0
         cols = ", ".join(data.FIELDS)
         dig = data.table_digest((r[0], r[1:]) for r in cx.execute(f"SELECT {data.KEY_COLUMN}, {cols} FROM {data.TABLE}").fetchall())
         cx.close()
-        return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_mode": self.ingest,
-                "load_durability": {"requested": "none (COPY)" if self.ingest == "bulk" else self.durability, "fsync": "at commit, not configurable"},
+        return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
+                "load_durability": {"requested": self.durability, "fsync": "at commit, not configurable"},
                 "digest": dig["digest"], "digest_rows": dig["rows"]}
 
     MULTI_PROCESS_WRITERS = False     # one process opens a DuckDB file for writing; processes may open it read-only side by side
@@ -409,16 +383,18 @@ class RedisSession:
 
 class KVRedis(tl.Engine):
     """Redis as the one key-value engine of the roster. The server is a separate process: `KV_REDIS_URL` (default `redis://127.0.0.1:6379/0`) names it, and
-    every `open` empties it and loads the records again (untimed, inside `open`), since a server cannot be cloned the way a store file is. Classes: relaxed is
-    `appendonly no` (RDB snapshots), strict is `appendonly yes` with `appendfsync always` (design 6.6); both are set with CONFIG SET and read back."""
+    every `open` empties it and loads the records again (untimed, inside `open`), since a server cannot be cloned the way a store file is. The class is strict:
+    `appendonly yes` with `appendfsync always` (design 6.6), set explicitly with CONFIG SET and read back (the default, `appendonly no` with RDB snapshots, is not timed)."""
     name = "redis"
     klass = "served"
     FORMS, SCAN_CELLS, STUB = {}, set(), False
     URL_ENV = "KV_REDIS_URL"
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="relaxed", ingest="bulk"):
+    INGEST_PATH = "a pipeline of HSET and ZADD commands, 1,000 records per execute, into a flushed server"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability="strict"):
         super().__init__(cpus, mem_gb, durability)
-        self.ingest, self.client, self.spec = ingest, None, None
+        self.client, self.spec = None, None
 
     @classmethod
     def url(cls):
@@ -457,8 +433,8 @@ class KVRedis(tl.Engine):
         t0 = time.time()
         self._fill(self._connect(), spec["recordcount"])
         dig = self.digest()
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: dig["rows"]}, "indexes": self.index_plan(), "ingest_mode": self.ingest,
-                "load_durability": {"requested": "none (pipeline)", "appendonly": "see settings"}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {"build_s": time.time() - t0, "rows": {data.TABLE: dig["rows"]}, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
+                "load_durability": {"requested": self.durability, "appendonly": "set to yes with appendfsync always at `open`, read back in `settings`"}, "digest": dig["digest"], "digest_rows": dig["rows"]}
 
     def _fill(self, r, n):
         r.flushall()
@@ -475,10 +451,8 @@ class KVRedis(tl.Engine):
             self.spec = json.load(fh)
         self.client = self._connect()
         self._fill(self.client, self.spec["recordcount"])      # a server is not cloned: every run, reads included, starts from a freshly loaded server
-        strict = self.durability == "strict"
-        self.client.config_set("appendonly", "yes" if strict else "no")
-        if strict:
-            self.client.config_set("appendfsync", "always")
+        self.client.config_set("appendonly", "yes")
+        self.client.config_set("appendfsync", "always")
         self.cx = self.client
 
     def close(self):
@@ -491,7 +465,7 @@ class KVRedis(tl.Engine):
         return {"appendonly": self.client.config_get("appendonly")["appendonly"], "appendfsync": self.client.config_get("appendfsync")["appendfsync"]}
 
     def expected_settings(self):
-        return {"appendonly": "yes" if self.durability == "strict" else "no", **({"appendfsync": "always"} if self.durability == "strict" else {})}
+        return {"appendonly": "yes", "appendfsync": "always"}
 
     MULTI_PROCESS_WRITERS = True
 
@@ -518,7 +492,7 @@ class KVRedis(tl.Engine):
         yield from RedisSession(self._connect()).all_rows()
 
     def run_stats(self):
-        return {"ingest_mode": self.ingest}
+        return {"ingest_path": self.INGEST_PATH}
 
     def is_syntax_error(self, exc):
         return False

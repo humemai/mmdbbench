@@ -5,8 +5,7 @@
                against the design's), or files already unpacked (--adopt KEY); writes `inputs.json` (SHA-256 of every file). Nothing is downloaded
   check-data   verify the data root against its SHA-256 manifest
   prepare      per dataset: the seeded query lists, the expected sets, the load digest and the documents of the write cells (writes params.json)
-  load         load one engine once into a store, in a configuration and an ingest mode, and check the digest of the loaded state
-  modes        untimed: the state of the two ingest modes is the same (count and digest equal the oracle's)
+  load         load one engine once into a store by its documented bulk path, in a configuration, and check the count and digest of the loaded state against the oracle's
   qualify      untimed: pick each class's form per engine and configuration and check its answer (writes forms_<engine>.<config>.<dataset>.json)
   capabilities untimed: BM25 parameter control, analyzer choice, an engine's own fusion (works or cannot)
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (tl_driver, tl_core, tl_analyze), over these cells
@@ -63,16 +62,15 @@ def stub(name):
     return getattr(ENGINES[name], "STUB", False)
 
 
-def make_engine(name, a, durability=None, config=None, dataset=None, mode=None):
+def make_engine(name, a, durability=None, config=None, dataset=None):
     if stub(name):
         return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb)
-    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", "relaxed"), ingest=mode or getattr(a, "mode", "bulk"),
+    return ENGINES[name](cpus=a.cpus, mem_gb=a.mem_gb, durability=durability or getattr(a, "durability", "strict"),
                          config=config or getattr(a, "config", "aligned"), dataset=dataset or getattr(a, "dataset", "nq"))
 
 
-def store_of(work, dataset, backend, config, mode="bulk", durability="relaxed"):
-    name = f"{backend}.{config}" + ("" if mode == "bulk" else f".{mode}.{durability}")
-    return p(work, "store", dataset, name)
+def store_of(work, dataset, backend, config):
+    return p(work, "store", dataset, f"{backend}.{config}")
 
 
 def check(a):
@@ -160,25 +158,15 @@ def cmd_load(a):
         print(f"{a.backend}: skipped, {why}")
         return 0
     eng = make_engine(a.backend, a)
-    store = store_of(a.work, a.dataset, a.backend, a.config, a.mode, a.durability)
+    store = store_of(a.work, a.dataset, a.backend, a.config)
     info = eng.load(a.data_root, store)
     want = params["datasets"][a.dataset]["digest"]
     info["digest_ok"] = info["digest"] == want["digest"] and info["digest_rows"] == want["rows"]
     info.update({"backend": a.backend, "inputs_sha256": params["inputs_sha256"], "ts_utc": core.now_utc()})
     json.dump(info, open(p(store, "load.json"), "w"), indent=1, default=str)
-    print(a.backend, a.config, a.mode, "loaded in", round(info["build_s"], 2), "s (index", round(info["index_build_s"], 2), "s)", info["rows"], "digest",
+    print(a.backend, a.config, "loaded in", round(info["build_s"], 2), "s (index", round(info["index_build_s"], 2), "s)", info["rows"], "digest",
           "equal to the oracle's" if info["digest_ok"] else "DIFFERS")
     return 0 if info["digest_ok"] else 1
-
-
-def cmd_modes(a):
-    params = read_json(p(a.work, "params.json"))
-    mk = lambda dur, mode: make_engine(a.backend, a, dur, mode=mode)
-    r = tc.qualify_modes(mk, a.data_root, a.dataset, params["datasets"][a.dataset]["digest"], p(a.work, "run", f"modes-{a.backend}"))
-    shutil.rmtree(p(a.work, "run", f"modes-{a.backend}"), ignore_errors=True)
-    json.dump(r, open(p(a.work, f"modes_{a.backend}.{a.config}.{a.dataset}.json"), "w"), indent=1)
-    print(a.backend, a.dataset, "modes equal" if r["modes_equal"] else "MODES DIFFER", "bulk equal to the oracle" if r["bulk"]["equal_to_oracle"] else "bulk DIFFERS")
-    return 0 if r["modes_equal"] and r["bulk"]["equal_to_oracle"] else 1
 
 
 def classify(eng):
@@ -225,8 +213,7 @@ def cmd_run_one(a):
     cell = json.loads(a.cell_json)
     cls, config = tc.split_workload(cell["workload"])
     key = data.BY_SCALE[cell["scale"]]
-    eng = make_engine(cell["backend"], a, "strict" if cell["durability_class"] == "strict" else "relaxed", config, key,
-                      "transactional" if cls == tc.LOAD_TXN else "bulk")
+    eng = make_engine(cell["backend"], a, "strict", config, key)
     fp = p(a.work, f"forms_{cell['backend']}.{config}.{key}.json")
     forms = read_json(fp) if os.path.exists(fp) else {}
     ds = ds_ctx(a, read_json(p(a.work, "params.json")), key)
@@ -361,7 +348,7 @@ def cmd_smoke(a):
     data.write_synthetic(root, "tiny", n_docs=a.n_docs)
     sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, profile="tiny", solo_cpus=a.cpus, slot_a=a.slot_a, slot_b=a.slot_b,
                              nice=19, run_name="smoke", allow_foreign=True, gate_wait_s=1, backends=a.backends, only=a.only, reps=1, rounds="", allow_problems=True,
-                             datasets=",".join(DATASET_KEYS), configs=a.configs, mode="bulk", durability="relaxed", config="aligned", dataset="nq")
+                             datasets=",".join(DATASET_KEYS), configs=a.configs, durability="strict", config="aligned", dataset="nq")
     os.makedirs(sub.work)
     cmd_check_data(sub)
     if cmd_prepare(sub):
@@ -379,7 +366,6 @@ def cmd_smoke(a):
                     cmd_qualify(sub)
                     if key == "nq":
                         cmd_capabilities(sub)
-                        cmd_modes(sub)
                 except Exception as e:
                     print(f"{b} {cfg} {key}: {type(e).__name__}: {str(e)[:300]}")
     cmd_solo(sub)
@@ -431,9 +417,7 @@ def parser():
     s.add_argument("--n-docs", type=int, default=200); s.set_defaults(f=cmd_make_inputs)
     s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
-    s = sub.add_parser("load"); common(s); target(s); s.add_argument("--mode", default="bulk", choices=te.INGEST_MODES)
-    s.add_argument("--durability", default="relaxed", choices=("relaxed", "strict"), help="the class of a transactional load (a bulk load takes none)"); s.set_defaults(f=cmd_load)
-    s = sub.add_parser("modes"); common(s); target(s); s.set_defaults(f=cmd_modes)
+    s = sub.add_parser("load"); common(s); target(s); s.add_argument("--durability", default="strict", choices=("strict",), help="the one registered class; the bulk path takes none, the engine is configured strict and read back"); s.set_defaults(f=cmd_load)
     s = sub.add_parser("qualify"); common(s); target(s); s.set_defaults(f=cmd_qualify)
     s = sub.add_parser("capabilities"); common(s); target(s); s.set_defaults(f=cmd_capabilities)
     s = sub.add_parser("run-one"); common(s)

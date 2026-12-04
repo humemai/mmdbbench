@@ -52,9 +52,9 @@ def test_the_registered_cells_are_the_cells_of_the_code():
         assert f"`{w}`" in PREREG, w
     assert len(cells.OLAP) == 22 and cells.OLAP[0] == "q01"
     allc = cells.cell_list(["sqlite"], "tpch_sf1")
-    assert len(allc) == 22 + 1 + 6 * 2
+    assert len(allc) == 22 + 1 + 6
     assert {c["durability_class"] for c in allc if c["lane"] == cells.LANE_OLAP} == {"-"}
-    assert {c["durability_class"] for c in allc if c["workload"] == "update"} == {"relaxed", "strict"}
+    assert {c["durability_class"] for c in allc if c["workload"] == "update"} == {"strict"}
 
 
 def test_the_input_manifest_lists_the_kit_files_and_nothing_else():
@@ -188,7 +188,7 @@ def _stats(n, seed=1, oltp_every=3):
     r = random.Random(seed)
     def cid(i):
         e = ("sqlite", "duckdb")[i % 2]
-        return f"{e}/tables_oltp/tpch_sf1/w{i:02d}@relaxed" if i % oltp_every == 0 else f"{e}/tables_olap/tpch_sf1/q{i:02d}@-"
+        return f"{e}/tables_oltp/tpch_sf1/w{i:02d}@strict" if i % oltp_every == 0 else f"{e}/tables_olap/tpch_sf1/q{i:02d}@-"
     return [{"id": cid(i), "rss": r.random(), "io_rate": r.random(), "cores": r.random(), "heat": r.random(), "wall": 0.2 + i * 0.1} for i in range(n)]
 
 
@@ -450,16 +450,17 @@ def _ws():
 @pytest.fixture()
 def sqlite_engine(tmp_path):
     _tiny_data(str(tmp_path / "d"))
-    eng = engines.SQLiteEngine(durability="relaxed")
+    eng = engines.SQLiteEngine(durability="strict")
     info = eng.load(str(tmp_path / "d"), str(tmp_path / "store"))
     assert info["rows"]["lineitem"] == 10 and info["rows"]["customer"] == 5
+    assert "executemany" in info["ingest_path"]
     return eng, str(tmp_path / "store"), str(tmp_path / "run")
 
 
 @pytest.mark.parametrize("workload", ["point_read", "insert", "update", "delete", "rmw_txn", "rf1", "rf2"])
 def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload):
     eng, store, run = sqlite_engine
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": workload, "durability_class": "relaxed"}
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": workload, "durability_class": "strict"}
     eng.open(store, run, cells.is_write(cell))
     row = cells.run_oltp(eng, cell, _ws(), dict(cell))
     eng.close()
@@ -471,7 +472,7 @@ def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload)
 
 def test_a_wrong_state_is_reported_wrong(sqlite_engine):
     eng, store, run = sqlite_engine
-    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "relaxed"}
+    cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "strict"}
     eng.open(store, run, True)
     real = eng.exec
     eng.exec = lambda sql, params=(): None if sql.startswith("UPDATE customer") else real(sql, params)   # a write that does nothing
@@ -753,3 +754,13 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
         assert re.search(rf"(^|[|\s]){claim}[|)]", wrapper, re.M), claim
     assert "ROUNDS=16-20" in wrapper and "ONLY=q17" in wrapper
     assert subprocess.run(["bash", os.path.join(out, "run_ab.sh")], capture_output=True, env=dict(os.environ, OUT="nonsense"), cwd=out).returncode == 2
+
+
+def test_only_strict_is_registered(sqlite_engine):
+    eng, store, run = sqlite_engine
+    for bad in ("relaxed", "off", ""):
+        with pytest.raises(ValueError, match="strict"):
+            engines.SQLiteEngine(durability=bad)
+    assert engines.SQLiteEngine().durability == "strict"
+    assert engines.SQLiteEngine().expected_settings() == {"synchronous": "FULL"}
+    assert all(c["durability_class"] in ("-", "strict") for c in cells.cell_list(["sqlite", "duckdb"], "tpch_sf1"))

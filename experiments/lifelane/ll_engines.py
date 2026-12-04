@@ -9,7 +9,7 @@ SIGKILL of the process that holds it. One class is one engine: records, the two 
   integrity()          the engine's native check (L7), else a full scan that counts rows and index entries
 
 Engines that run here: sqlite (the stock `sqlite3`; records and attributes, the vector part is `does not apply` without sqlite-vec) and duckdb (when installed).
-`DOUBLES` are test doubles with deliberate faults, named `double-*`: they exist so that the tests can show that the oracle catches a lossy mode, a gap, a torn
+`DOUBLES` are test doubles with deliberate faults, named `double-*`: they exist so that the tests can show that the oracle catches a lost acknowledged write, a gap, a torn
 operation and a return of a deleted id. A double is never a roster engine and its rows say `engine_kind: test double`.
 Engines of the roster that have no class here are stubs: their cells are rows with outcome `not run` and the reason, never a missing row.
 """
@@ -26,40 +26,53 @@ import ll_data as data  # noqa: E402
 
 # ---------------------------------------------------------------- design 6.6: the durability settings of the engines of the lifecycle lane
 
-# engine, key, relaxed, strict, note (verbatim from the table of 6.6; a test compares them with the page), then the flags the harness derives:
-# by_construction: syncs at every commit with no setting to turn that off (flagged `stricter` in the relaxed class); unreachable: cannot reach strict; unread: not read yet
+# engine, key, engine default (information, never timed), strict (the one registered class), note (verbatim from the table of 6.6; a test compares them with the
+# page), then the flags the harness derives: by_construction: syncs at every commit with no setting to turn that off (flagged `stricter`); unreachable: cannot reach
+# strict (flagged `class unreachable`); unread: not read yet
+CLASS = "strict"          # the one registered durability class (design 3.0)
+
+
+def require_strict(durability):
+    """The only registered class is `strict`: any other value is an error that names the fix."""
+    if durability != CLASS:
+        raise ValueError(f"durability class {durability!r} is not registered: the only class is {CLASS!r} (design 3.0, one durability class for every write); pass {CLASS!r}")
+    return durability
+
+
+
 DURABILITY = [
     ("ArcadeDB", "arcadedb", "`txWalFlush=0`, no flush at commit", "`txWalFlush=1`, data-only sync at every commit", "per database", {}),
-    ("SQLite (also under sqlite-vec)", "sqlite", "WAL, `synchronous=NORMAL`", "WAL, `synchronous=FULL`", "", {}),
+    ("SQLite (also under sqlite-vec)", "sqlite", "`synchronous=FULL` (the library default)", "WAL, `synchronous=FULL`", "WAL is set explicitly", {}),
     ("DuckDB", "duckdb", "fsync at commit, not configurable", "the same", "strict by construction", {"by_construction": True}),
     ("LadybugDB", "ladybugdb", "fsync at commit, not configurable", "the same", "strict by construction", {"by_construction": True}),
     ("Neo4j", "neo4j", "fsync at commit, no setting found in `SHOW SETTINGS`", "the same", "strict by construction", {"by_construction": True}),
-    ("PostgreSQL (all variants)", "postgresql", "`synchronous_commit=off`", "`synchronous_commit=on`", "fsync stays on in both", {}),
+    ("PostgreSQL (all variants)", "postgresql", "`synchronous_commit=on`", "`synchronous_commit=on`", "fsync stays on", {}),
     ("MongoDB", "mongodb", "`w=1, j=false` (journal flushed every 100 ms)", "`j=true`", "", {}),
     ("SurrealDB embedded", "surrealdb_embedded", "SurrealKV, `SURREAL_SYNC_DATA` unset", "`SURREAL_SYNC_DATA=true`", "", {}),
     ("SurrealDB served", "surrealdb_served", "RocksDB, `sync=never`", "`sync=every`", "read back from the startup log", {}),
     ("ArangoDB", "arangodb", "`waitForSync=false` (WAL synced every 100 ms)", "`waitForSync=true`", "", {}),
     ("Memgraph", "memgraph", "WAL on, flush every 100,000 transactions", "flush every transaction", "", {}),
-    ("CrateDB", "cratedb", "translog `ASYNC`, sync interval 5 s", "translog `REQUEST`", "", {}),
+    ("CrateDB", "cratedb", "translog `REQUEST`", "translog `REQUEST`", "", {}),
     ("Redis", "redis", "no AOF, RDB snapshots", "AOF `appendfsync always`", "RDB loses everything since the last snapshot at a kill", {}),
     ("Chroma", "chroma", "fsync at commit, not configurable", "the same", "strict by construction", {"by_construction": True}),
     ("LanceDB", "lancedb", "no sync at commit, not configurable", "cannot reach strict", "`class unreachable`", {"unreachable": True}),
     ("Qdrant", "qdrant", "its WAL settings are not read yet", "", "needed for the composed stack", {"unread": True}),
 ]
-BY_KEY = {r[1]: dict(zip(("engine", "key", "relaxed", "strict", "note", "flags"), r)) for r in DURABILITY}
+BY_KEY = {r[1]: dict(zip(("engine", "key", "default", "strict", "note", "flags"), r)) for r in DURABILITY}
 
 
 def class_flag(key, klass):
-    """`stricter` (a by-construction engine asked for relaxed), `class unreachable` (cannot reach the class asked for), `settings not read`, or None (design 3.0)."""
+    """`stricter` (a by-construction engine: no change needed), `class unreachable` (cannot reach strict), `settings not read`, or None (design 3.0)."""
+    require_strict(klass)
     row = BY_KEY.get(key)
     if row is None:
         return None
     f = row["flags"]
     if f.get("unread"):
         return "settings not read"
-    if f.get("unreachable") and klass == "strict":
+    if f.get("unreachable"):
         return "class unreachable"
-    if f.get("by_construction") and klass == "relaxed":
+    if f.get("by_construction"):
         return "stricter"
     return None
 
@@ -89,7 +102,7 @@ class LifeEngine:
     FORMS = {}
 
     def __init__(self, path, durability, seed, dim):
-        self.path, self.durability, self.seed, self.dim = path, durability, seed, dim
+        self.path, self.durability, self.seed, self.dim = path, require_strict(durability), seed, dim
         self.cx = None
         self.vdim = dim if self.has_vector else 0
 
@@ -118,14 +131,15 @@ class SQLiteLife(LifeEngine):
     COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
 
     @classmethod
-    def expected_settings(cls, durability="relaxed"):
-        return {"journal_mode": "wal", "synchronous": "FULL" if durability == "strict" else "NORMAL"}
+    def expected_settings(cls, durability="strict"):
+        require_strict(durability)
+        return {"journal_mode": "wal", "synchronous": "FULL"}
 
     def _connect(self):
         import sqlite3
         cx = sqlite3.connect(os.path.join(self.path, self.FILE), isolation_level=None, timeout=60)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute(f"PRAGMA synchronous={'FULL' if self.durability == 'strict' else 'NORMAL'}")
+        cx.execute("PRAGMA synchronous=FULL")        # strict, set explicitly and read back
         return cx
 
     def open(self, create=False):
@@ -224,7 +238,8 @@ class DuckDBLife(SQLiteLife):
         return None if importlib.util.find_spec("duckdb") else "the duckdb package is not installed in this environment"
 
     @classmethod
-    def expected_settings(cls, durability="relaxed"):
+    def expected_settings(cls, durability="strict"):
+        require_strict(durability)
         return {"fsync": "at commit, not configurable"}
 
     def open(self, create=False):
@@ -295,13 +310,12 @@ class DuckDBLife(SQLiteLife):
 # ---------------------------------------------------------------- test doubles (never roster engines)
 
 class BufferedDouble(SQLiteLife):
-    """TEST DOUBLE of an engine that acknowledges a write that is still in a buffer: in the relaxed class it keeps up to `LIFELANE_DOUBLE_FLUSH` operations in process
-    memory and applies them together, so a SIGKILL loses the unflushed suffix, as a WAL buffer that is not yet written would. In the strict class it applies every
-    operation before it answers, unless `LYING` is set (a double that claims strict and buffers: L2 must fail)."""
+    """TEST DOUBLE of an engine that acknowledges a write that is still in a buffer although the class is `strict` (the only class): it keeps up to
+    `LIFELANE_DOUBLE_FLUSH` operations in process memory and applies them together, so a SIGKILL loses the unflushed suffix, as a WAL buffer that is not yet
+    written would. The oracle must fail L2 on it. It is a fault of the engine, not a registered class: the test sets the environment variable."""
     name = "double-buffered"
     key = "double-buffered"
     double = True
-    LYING = False
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -309,7 +323,7 @@ class BufferedDouble(SQLiteLife):
         self.flush_every = int(os.environ.get("LIFELANE_DOUBLE_FLUSH", "7"))
 
     def apply(self, op, payload):
-        if op["k"] in ("maintain", "checkpoint") or (self.durability == "strict" and not self.LYING):
+        if op["k"] in ("maintain", "checkpoint"):
             self.flush()
             return super().apply(op, payload)
         self.buf.append((op, payload))
@@ -344,12 +358,6 @@ class BufferedDouble(SQLiteLife):
     def close(self):
         self.flush()
         super().close()
-
-
-class LyingStrictDouble(BufferedDouble):
-    name = "double-buffered-lying"
-    key = "double-buffered-lying"
-    LYING = True
 
 
 class GapDouble(SQLiteLife):
@@ -395,7 +403,7 @@ class TornDouble(SQLiteLife):
 
 
 ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife)}
-DOUBLES = {c.key: c for c in (BufferedDouble, LyingStrictDouble, GapDouble, ResurrectDouble, TornDouble)}
+DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
 STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "mongodb", "neo4j", "postgresql", "redis", "surrealdb_embedded",
                                   "surrealdb_served", "qdrant")}

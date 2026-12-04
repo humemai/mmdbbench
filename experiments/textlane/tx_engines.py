@@ -1,6 +1,6 @@
 """Engines of the text-search lane behind one small interface (design 3.7, 6.1, 6.4).
 
-An engine object is one (engine, configuration, durability class, ingest mode, dataset). The configuration is one of the two of the design, `aligned` and
+An engine object is one (engine, configuration, dataset), run in the one durability class `strict`. The configuration is one of the two of the design, `aligned` and
 `vendor` (`tx_data.CONFIG_SPEC`); each engine class says in `ANALYZER` what it does for each. A store is loaded once per (engine, configuration, dataset) by
 `load`, then every run calls `open(store, run_dir, writable)`, the contract of the table lanes' engines whose class these extend (settings read back from the
 running engine, a copy of the store for a writing run, `fresh` for a run that loads).
@@ -36,9 +36,7 @@ for p_ in (HERE, TL):
 import tx_data as data  # noqa: E402
 import tl_engines as tl  # noqa: E402
 
-TX_BATCH = 1000          # documents per transaction of the `transactional` ingest mode (design 3.0: the batches of the OLTP lanes, D03 inserts 1,000)
 BULK_BATCH = 5000
-INGEST_MODES = ("bulk", "transactional")
 VISIBLE_CAP_S = 30.0     # the poll of an insert that is never searchable stops here and the operation is an error
 CLASSES = ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8"]
 DEFAULT_FORMS = {"Q1": ["q_term"], "Q2": ["q_or"], "Q3": ["q_and"], "Q4": ["q_phrase"], "Q5": ["q_count"], "Q6": ["q_filtered"], "Q7": ["q_prefix"], "Q8": ["hybrid"],
@@ -70,7 +68,7 @@ class TextMixin:
         return self.FORMS.get(wl, DEFAULT_FORMS.get(wl, [wl]))
 
     def run_stats(self):
-        out = {"config": self.config, "ingest_mode": self.ingest, "analyzer": self.ANALYZER.get(self.config, {}).get("analyzer"),
+        out = {"config": self.config, "analyzer": self.ANALYZER.get(self.config, {}).get("analyzer"),
                "bm25": self.ANALYZER.get(self.config, {}).get("bm25")}
         flag = self.class_flag()
         if flag:
@@ -110,13 +108,13 @@ class TextMixin:
         raise NotImplementedError("the adapter has no fusion feature of its own: the lane fuses in the client with reciprocal rank fusion")
 
     def load(self, data_dir, store):
-        """Load the dataset into `store` once, in this object's ingest mode, and return the load record (timings, state digest, settings read back)."""
+        """Load the dataset into `store` once, by the engine's documented bulk-load path, and return the load record (timings, state digest, settings read back)."""
         prep = data.prep_docs(os.path.join(data_dir, self.dataset, data.CORPUS))
         self.fresh = True
         self.open(None, store, True)
         try:
-            rows = self.prepare_rows(prep, self.ingest, store)
-            info = self.ingest_rows(rows, self.ingest, store)
+            rows = self.prepare_rows(prep, store)
+            info = self.ingest_rows(rows, store)
             dig = self.digest()
             self.finish_store()
             n = self.count()
@@ -124,7 +122,7 @@ class TextMixin:
         finally:
             self.close()
         return {"build_s": info["load_s"] + info["index_build_s"], "load_s": info["load_s"], "index_build_s": info["index_build_s"], "rows": {"docs": n},
-                "store_bytes": size, "indexes": self.index_plan(), "ingest_mode": self.ingest, "ingest_path": info["path"], "load_durability": info["load_durability"],
+                "store_bytes": size, "indexes": self.index_plan(), "ingest_path": info["path"], "load_durability": info["load_durability"],
                 "digest": dig["digest"], "digest_rows": dig["rows"], "config": self.config, "dataset": self.dataset}
 
     def state_digest(self):
@@ -145,9 +143,9 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
                    "index": "fts5(id UNINDEXED, share UNINDEXED, title, text, tokenize='porter unicode61')"},
     }
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="relaxed", ingest="bulk", config="aligned", dataset="nq"):
+    def __init__(self, cpus="0-5", mem_gb=6, durability="strict", config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.ingest, self.config, self.dataset, self.path = ingest, config, dataset, None
+        self.config, self.dataset, self.path = config, dataset, None
 
     # state ------------------------------------------------------------
     def _connect(self, path, ro=False):
@@ -181,9 +179,9 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
         else:
             self.path = os.path.join(store, self.FILE)
             self.cx = self._connect(self.path, ro=True)
-        self.cx.execute(f"PRAGMA synchronous={'FULL' if self.durability == 'strict' else 'NORMAL'}")
+        self.cx.execute("PRAGMA synchronous=FULL")        # strict, set explicitly and read back (`durability_readback`)
 
-    def prepare_rows(self, prep, mode, run_dir):
+    def prepare_rows(self, prep, run_dir):
         """Outside the clock: the rows in the shape of this configuration's table."""
         if self.config == "aligned":
             return [(i, share, data.flat_text(t, x)) for i, share, t, x in prep]
@@ -192,30 +190,22 @@ class TextSQLite(TextMixin, tl.SQLiteEngine):
     def _insert_sql(self):
         return "INSERT INTO fts(id, share, contents) VALUES (?, ?, ?)" if self.config == "aligned" else "INSERT INTO fts(id, share, title, text) VALUES (?, ?, ?, ?)"
 
-    def ingest_rows(self, rows, mode, run_dir):
-        """The load, timed by the caller as a whole; the steps are timed inside so that the load and the index build are reported apart. Bulk: one transaction
-        with the sync off (a load, never a class). Transactional: batches of `TX_BATCH` through the normal write path in this object's class."""
+    def ingest_rows(self, rows, run_dir):
+        """The load, timed by the caller as a whole; the steps are timed inside so that the load and the index build are reported apart. The documented bulk
+        path of FTS5: `executemany` in one transaction. The path takes no class; the engine is configured strict and the setting is read back."""
         cx = self.cx
-        sync = "OFF" if mode == "bulk" else ("FULL" if self.durability == "strict" else "NORMAL")
-        cx.execute(f"PRAGMA synchronous={sync}")
         sql = self._insert_sql()
         t0 = time.perf_counter()
-        if mode == "bulk":
-            cx.execute("BEGIN")
-            for i in range(0, len(rows), BULK_BATCH):
-                cx.executemany(sql, rows[i:i + BULK_BATCH])
-            cx.execute("COMMIT")
-        else:
-            for i in range(0, len(rows), TX_BATCH):
-                cx.execute("BEGIN")
-                cx.executemany(sql, rows[i:i + TX_BATCH])
-                cx.execute("COMMIT")
+        cx.execute("BEGIN")
+        for i in range(0, len(rows), BULK_BATCH):
+            cx.executemany(sql, rows[i:i + BULK_BATCH])
+        cx.execute("COMMIT")
         t1 = time.perf_counter()
-        cx.execute("INSERT INTO fts(fts) VALUES('optimize')")      # the index step: merge the segments into one (counted in both modes)
+        cx.execute("INSERT INTO fts(fts) VALUES('optimize')")      # the index step: merge the segments into one
         t2 = time.perf_counter()
         back = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}[cx.execute("PRAGMA synchronous").fetchone()[0]]
-        return {"path": "executemany in one transaction" if mode == "bulk" else f"executemany in transactions of {TX_BATCH}", "load_s": t1 - t0, "index_build_s": t2 - t1,
-                "load_durability": {"requested": "none (bulk path)" if mode == "bulk" else self.durability, "synchronous": back}}
+        return {"path": "executemany in one transaction", "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": "none (bulk path); the engine is configured strict", "synchronous": back}}
 
     def finish_store(self):
         self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -332,9 +322,9 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
                    "index": "PRAGMA create_fts_index('docs', 'id', 'title', 'text')"},
     }
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="relaxed", ingest="bulk", config="aligned", dataset="nq"):
+    def __init__(self, cpus="0-5", mem_gb=6, durability="strict", config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.ingest, self.config, self.dataset, self.path = ingest, config, dataset, None
+        self.config, self.dataset, self.path = config, dataset, None
         self.FORMS = {"insert-batch": ["insert_batch", "insert_batch_rebuild"], "Q9": ["insert_visible"]}
 
     @classmethod
@@ -358,7 +348,7 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         return cls._fts_state or None
 
     def class_flag(self):
-        return "stricter" if self.durability == "relaxed" else None
+        return "stricter"        # fsync at commit with no setting to turn it off: strict by construction
 
     def _ddl(self):
         return ("CREATE TABLE docs (id VARCHAR, share INTEGER, contents VARCHAR)" if self.config == "aligned" else
@@ -394,36 +384,24 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
             self.cx = duckdb.connect(self.path, read_only=True, config=cfg)
             self.cx.execute("LOAD fts")
 
-    def prepare_rows(self, prep, mode, run_dir):
+    def prepare_rows(self, prep, run_dir):
         rows = [(i, share, data.flat_text(t, x)) for i, share, t, x in prep] if self.config == "aligned" else [(i, share, t, x) for i, share, t, x in prep]
-        if mode != "bulk":
-            return rows
         os.makedirs(run_dir, exist_ok=True)
         path = os.path.join(run_dir, "load.csv")
         with open(path, "w", newline="", encoding="utf-8") as fh:        # the documented bulk path: COPY from a CSV file
             csv.writer(fh, quoting=csv.QUOTE_ALL).writerows(rows)      # all fields quoted: an empty title is an empty string, not a null
         return {"csv": path, "rows": len(rows)}
 
-    def ingest_rows(self, rows, mode, run_dir):
+    def ingest_rows(self, rows, run_dir):
         cx = self.cx
         t0 = time.perf_counter()
-        if mode == "bulk":
-            cx.execute(f"COPY docs FROM '{rows['csv']}' (FORMAT csv, HEADER false, DELIMITER ',', QUOTE '\"', ESCAPE '\"', AUTO_DETECT false, STRICT_MODE false, NULLSTR '\\x01NULL')")      # strict_mode off: fields hold line breaks; a null string no field has, so '' stays ''
-            path = "COPY from a CSV file"
-        else:
-            sql = f"INSERT INTO docs VALUES ({', '.join('?' * len(rows[0]))})" if rows else None
-            for i in range(0, len(rows), TX_BATCH):
-                cx.execute("BEGIN")
-                cx.executemany(sql, rows[i:i + TX_BATCH])
-                cx.execute("COMMIT")
-            path = f"executemany in transactions of {TX_BATCH}"
+        cx.execute(f"COPY docs FROM '{rows['csv']}' (FORMAT csv, HEADER false, DELIMITER ',', QUOTE '\"', ESCAPE '\"', AUTO_DETECT false, STRICT_MODE false, NULLSTR '\\x01NULL')")      # strict_mode off: fields hold line breaks; a null string no field has, so '' stays ''
         t1 = time.perf_counter()
         self._index()
         t2 = time.perf_counter()
-        if mode == "bulk":
-            os.remove(rows["csv"])
-        return {"path": path, "load_s": t1 - t0, "index_build_s": t2 - t1,
-                "load_durability": {"requested": "none (COPY)" if mode == "bulk" else self.durability, "fsync": "at commit, not configurable"}}
+        os.remove(rows["csv"])
+        return {"path": "COPY from a CSV file", "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": "none (COPY); fsync at commit, not configurable", "fsync": "at commit, not configurable"}}
 
     def finish_store(self):
         self.cx.execute("CHECKPOINT")
@@ -526,9 +504,9 @@ class StubEngine(tl.Engine):
     reason = "the engine class is a stub: not implemented in this harness"
     FORMS, SCAN_CELLS, ANALYZER = {}, set(), {}
 
-    def __init__(self, cpus="0-5", mem_gb=6, durability="relaxed", ingest="bulk", config="aligned", dataset="nq"):
+    def __init__(self, cpus="0-5", mem_gb=6, durability="strict", config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)
-        self.ingest, self.config, self.dataset = ingest, config, dataset
+        self.config, self.dataset = config, dataset
 
     @classmethod
     def unavailable_reason(cls):

@@ -221,7 +221,7 @@ def test_an_operation_is_acknowledged_only_after_the_engine_returned_success(tmp
     ops[1] = dict(ops[1], lo=ops[0]["lo"], hi=ops[0]["hi"])          # a second insert of the same ids: the engine refuses it
     bad = data.Schedule(SMALL, ops)
     with pytest.raises(RuntimeError):
-        kill.run_life(bad, "sqlite", "relaxed", str(tmp_path / "life"), [], dim=8, model=data.Model(s))
+        kill.run_life(bad, "sqlite", "strict", str(tmp_path / "life"), [], dim=8, model=data.Model(s))
     assert oracle.read_acks(str(tmp_path / "life" / "ack.log")) == [(0, [0])]
 
 
@@ -232,7 +232,7 @@ def mdl():
     return data.Model(data.generate(SMALL))
 
 
-def check(m, state, acked, issued, klass="relaxed", ledger=None, bad=(), native=None, vector=None):
+def check(m, state, acked, issued, klass="strict", ledger=None, bad=(), native=None, vector=None):
     k = max(0, min(len(m.ops), acked))
     a = m.ledger_a(k) if ledger is None else ledger
     return oracle.check_invariants(m, state, list(bad), (a, data.LEDGER_TOTAL - a), acked, issued, klass, {"ok": True, "s": 0.01}, native=native, vector=vector)
@@ -245,14 +245,13 @@ def test_a_complete_prefix_passes_everything(mdl):
     assert r["invariants"]["L6"]["status"] == "does not apply" and r["invariants"]["L7"]["status"] == "pass"
 
 
-def test_a_lost_suffix_is_a_result_in_relaxed_and_a_failure_in_strict(mdl):
+def test_a_lost_acknowledged_suffix_is_a_failure(mdl):
     k, lost = 40, 6
     state = dict(mdl.after(k - lost))
-    relaxed, strict = check(mdl, state, k, k, "relaxed", ledger=mdl.ledger_a(k - lost)), check(mdl, state, k, k, "strict", ledger=mdl.ledger_a(k - lost))
-    assert oracle.failures(relaxed) == [] and relaxed["invariants"]["L2"]["status"] == "result"
-    assert relaxed["invariants"]["L2"]["lost_suffix_ops"] == lost and relaxed["invariants"]["L3"]["prefix"] == k - lost
-    assert relaxed["invariants"]["L2"]["lost_writes"] == mdl.writes_after[k] - mdl.writes_after[k - lost]
-    assert oracle.failures(strict) == ["L2"]
+    r = check(mdl, state, k, k, "strict", ledger=mdl.ledger_a(k - lost))
+    assert oracle.failures(r) == ["L2"] and r["invariants"]["L2"]["status"] == "fail"
+    assert r["invariants"]["L2"]["lost_suffix_ops"] == lost and r["invariants"]["L3"]["prefix"] == k - lost
+    assert r["invariants"]["L2"]["lost_writes"] == mdl.writes_after[k] - mdl.writes_after[k - lost]
 
 
 def test_an_unacknowledged_operation_that_is_present_is_counted_and_allowed(mdl):
@@ -260,14 +259,13 @@ def test_an_unacknowledged_operation_that_is_present_is_counted_and_allowed(mdl)
     assert oracle.failures(r) == [] and r["invariants"]["L8"]["unacked_present"] == 1
 
 
-def test_a_gap_is_a_failure_in_both_classes(mdl):
+def test_a_gap_is_a_failure(mdl):
     k = next(j for j in range(30, len(mdl.ops)) if mdl.ops[j]["k"] == "update")
     state = dict(mdl.after(k + 6))
     victim = mdl.ops[k]["id"]
     state[victim] = mdl.ops[k]["ver"] - 1            # one earlier update is missing while later operations are present
-    for klass in ("relaxed", "strict"):
-        r = check(mdl, state, k + 6, k + 6, klass, ledger=mdl.ledger_a(k + 6))
-        assert "L3" in oracle.failures(r) and r["invariants"]["L3"]["status"] == "fail"
+    r = check(mdl, state, k + 6, k + 6, "strict", ledger=mdl.ledger_a(k + 6))
+    assert "L3" in oracle.failures(r) and r["invariants"]["L3"]["status"] == "fail"
 
 
 def test_a_partly_present_batch_is_torn(mdl):
@@ -275,7 +273,7 @@ def test_a_partly_present_batch_is_torn(mdl):
     state = dict(mdl.after(j))
     eff = sorted(mdl.effect(j))
     state.update({i: 0 for i in eff[:len(eff) // 2]})
-    r = check(mdl, state, j, j + 1, "relaxed", ledger=mdl.ledger_a(j))
+    r = check(mdl, state, j, j + 1, "strict", ledger=mdl.ledger_a(j))
     assert "L4" in oracle.failures(r) and r["diagnosis"]["torn_op"] == j and r["diagnosis"]["torn_part"] == len(eff) // 2
 
 
@@ -314,7 +312,7 @@ def test_vector_checks_name_a_deleted_id_that_returns_and_a_recall_below_the_flo
     assert not stale["ok"] and stale["deleted_returned"] == 1 and stale["not_live_returned"] == 1
     poor = oracle.check_vector(lambda q, k, f: [1, 3], live, qs, fl, lambda i: exact[i], 2)
     assert not poor["ok"] and poor["not_live_returned"] == 0 and poor["recall_at_10"] < oracle.L6_RECALL_FLOOR
-    inv = oracle.check_invariants(data.Model(data.generate(SMALL)), {}, [], (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE), 0, 0, "relaxed", {"ok": True}, vector=stale)
+    inv = oracle.check_invariants(data.Model(data.generate(SMALL)), {}, [], (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE), 0, 0, "strict", {"ok": True}, vector=stale)
     assert inv["invariants"]["L6"]["status"] == "fail"
 
 
@@ -404,8 +402,8 @@ def points(s, kinds_at):
     return sorted(out, key=lambda k: k.op_no)
 
 
-@pytest.mark.parametrize("klass", ["relaxed", "strict"])
-def test_sqlite_survives_ten_seeded_kills_with_no_loss(tmp_path, pids, klass):
+def test_sqlite_survives_ten_seeded_kills_with_no_loss(tmp_path, pids):
+    klass = "strict"
     s = data.generate(data.kill_life(data.params_of("tiny")))
     pts, _ = kill.plan_kills(s, 10)
     life = kill.run_life(s, "sqlite", klass, str(tmp_path / "life"), pts, dim=8, expect=le.SQLiteLife.expected_settings(klass))
@@ -413,7 +411,7 @@ def test_sqlite_survives_ten_seeded_kills_with_no_loss(tmp_path, pids, klass):
     assert life["completed"] and len(ks) == 10 and life["final"] == {"state_equal": True, "bad_rows": 0, "ledger_ok": True, "rows": life["final"]["rows"]}
     assert all(k["failures"] == [] and k["invariants"]["L2"]["lost_writes"] == 0 and k["invariants"]["L7"]["status"] == "pass" and k["settings_ok"] for k in ks)
     assert {k["window"] for k in ks} == set(data.WINDOWS) and {k["landed"] for k in ks} <= {"in flight", "after acknowledgement"}
-    assert kill.summary(ks, klass) == "no loss in 10 kills" and "durable" not in kill.summary(ks, klass)
+    assert kill.summary(ks) == "no loss in 10 kills" and "durable" not in kill.summary(ks)
     assert len(pids) >= 10 and all(gone(p_) for p_ in pids)
 
 
@@ -424,27 +422,18 @@ def test_kill_by_the_same_seed_makes_the_same_points(tmp_path, pids):
     assert [(k["window"], k["op_no"]) for k in life["kills"]] == [(k.window, k.op_no) for k in a]
 
 
-def test_the_oracle_catches_a_relaxed_class_with_a_simulated_unflushed_buffer(tmp_path, pids, monkeypatch):
+def test_the_oracle_catches_an_engine_that_acknowledges_from_a_buffer(tmp_path, pids, monkeypatch):
     monkeypatch.setenv("LIFELANE_DOUBLE_FLUSH", "7")
     s = data.generate(SMALL)
     pts = points(s, [("update", 3, 0.5), ("update", 9, 0.5), ("delete", 2, 0.5), ("maintain", 1, 0.5)])
-    life = kill.run_life(s, "double-buffered", "relaxed", str(tmp_path / "life"), pts, dim=8, delay_floor_s=0.05)
+    life = kill.run_life(s, "double-buffered", "strict", str(tmp_path / "life"), pts, dim=8, delay_floor_s=0.05)
     ks = life["kills"]
     lost = sum(k["invariants"]["L2"]["lost_writes"] for k in ks)
     assert lost > 0 and any(k["invariants"]["L2"]["lost_suffix_ops"] for k in ks)
-    assert all(k["failures"] == [] and k["invariants"]["L3"]["status"] == "pass" for k in ks) and life["completed"] and life["final"]["state_equal"]
-    assert kill.summary(ks, "relaxed").startswith("lost ") and "prefix" in kill.summary(ks, "relaxed")
+    assert any(k["failures"] == ["L2"] for k in ks) and all(set(k["failures"]) <= {"L2"} and k["invariants"]["L3"]["status"] == "pass" for k in ks)
+    assert life["completed"] and life["final"]["state_equal"]
+    assert kill.summary(ks).startswith("L2 failed in ") and "lost acknowledged writes" in kill.summary(ks) and "no loss" not in kill.summary(ks)
     assert all(gone(p_) for p_ in pids)
-
-
-def test_the_same_double_in_strict_loses_nothing_and_a_lying_strict_double_fails_l2(tmp_path, pids, monkeypatch):
-    monkeypatch.setenv("LIFELANE_DOUBLE_FLUSH", "7")
-    s = data.generate(SMALL)
-    pts = points(s, [("update", 3, 0.5), ("update", 9, 0.5), ("delete", 2, 0.5)])
-    honest = kill.run_life(s, "double-buffered", "strict", str(tmp_path / "a"), pts, dim=8, delay_floor_s=0.05)
-    assert sum(k["invariants"]["L2"]["lost_writes"] for k in honest["kills"]) == 0 and all(k["failures"] == [] for k in honest["kills"])
-    liar = kill.run_life(s, "double-buffered-lying", "strict", str(tmp_path / "b"), pts, dim=8, delay_floor_s=0.05)
-    assert any("L2" in k["failures"] for k in liar["kills"]) and "L2" in kill.summary(liar["kills"], "strict") and "no loss" not in kill.summary(liar["kills"], "strict")
 
 
 def test_the_oracle_catches_a_gap(tmp_path, pids):
@@ -490,11 +479,11 @@ def run_cell(a, backend, workload, klass):
 
 
 def test_growth_life_on_sqlite_measures_every_column(study, lanes):
-    row = run_cell(study, "sqlite", "growth", "relaxed")
+    row = run_cell(study, "sqlite", "growth", "strict")
     assert row["outcome"] == "answered" and row["answer_ok"] and len(row["steps"]) == 10
     assert row["kind"] == "standin" and all(s["kind"] == "standin" for s in row["steps"])
     assert row["vector"] == "does not apply (SQLite without sqlite-vec)" and row["engine_kind"] == "engine" and row["class_flag"] is None
-    assert row["settings"] == {"journal_mode": "wal", "synchronous": "NORMAL"} and row["settings_ok"] is True and row["engine_version"].startswith("sqlite ")
+    assert row["settings"] == {"journal_mode": "wal", "synchronous": "FULL"} and row["settings_ok"] is True and row["engine_version"].startswith("sqlite ")
     for s in row["steps"]:
         assert s["live_rows"] > 0 and s["size_bytes"] > 0 and s["size_per_live_row"] == s["size_bytes"] / s["live_rows"] and s["load_rate_rows_s"] > 0
         assert s["probe"]["point_get_wrong"] == 0 and s["probe"]["count_by_court_wrong"] == 0 and s["probe"]["vector"] == "does not apply" and s["probe"]["recall_at_10"] is None
@@ -516,8 +505,8 @@ def test_the_class_is_read_back_from_the_running_engine(study, lanes):
 
 
 def test_a_setting_that_differs_is_not_run(study, lanes, monkeypatch):
-    monkeypatch.setattr(le.SQLiteLife, "expected_settings", classmethod(lambda cls, durability="relaxed": {"journal_mode": "wal", "synchronous": "OFF"}))
-    row = run_cell(study, "sqlite", "growth", "relaxed")
+    monkeypatch.setattr(le.SQLiteLife, "expected_settings", classmethod(lambda cls, durability="strict": {"journal_mode": "wal", "synchronous": "OFF"}))
+    row = run_cell(study, "sqlite", "growth", "strict")
     assert row["outcome"] == "not run" and "settings read back differ" in row["error"] and row["settings_ok"] is False
 
 
@@ -531,15 +520,15 @@ def test_kill_cell_on_sqlite(study, lanes):
 
 def test_a_double_is_refused_without_the_flag_and_flagged_when_run(study, lanes):
     study.allow_doubles = False
-    row = run_cell(study, "double-buffered", "kill", "relaxed")
+    row = run_cell(study, "double-buffered", "kill", "strict")
     study.allow_doubles = True
     assert row["outcome"] == "not run" and "not an engine" in row["error"]
-    assert le.engine_class("double-buffered").double and lc.base_row("double-buffered", "relaxed")["engine_kind"] == "test double"
+    assert le.engine_class("double-buffered").double and lc.base_row("double-buffered", "strict")["engine_kind"] == "test double"
 
 
 @pytest.mark.skipif(importlib.util.find_spec("duckdb") is None, reason="duckdb is not installed here")
-def test_duckdb_runs_and_is_flagged_stricter_in_the_relaxed_class(study, lanes):
-    row = run_cell(study, "duckdb", "growth", "relaxed")
+def test_duckdb_runs_and_is_flagged_stricter(study, lanes):
+    row = run_cell(study, "duckdb", "growth", "strict")
     assert row["outcome"] == "answered" and row["class_flag"] == "stricter" and row["steps"][4]["maintain"]["form"].startswith("CHECKPOINT")
     assert run_cell(study, "duckdb", "kill", "strict")["failures"] == []
 
@@ -555,10 +544,19 @@ def test_page_cache_helpers_run_on_a_real_file(tmp_path):
 
 def test_stub_and_class_unreachable_rows(study, lanes):
     assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
-    r = run_cell(study, "lancedb", "growth", "relaxed")
+    r = run_cell(study, "arangodb", "growth", "strict")
     assert r["outcome"] == "not run" and r["class_flag"] is None and "stub" in r["error"]
-    assert run_cell(study, "qdrant", "kill", "relaxed")["class_flag"] == "settings not read"
-    assert run_cell(study, "neo4j", "kill", "relaxed")["class_flag"] == "stricter" and run_cell(study, "neo4j", "kill", "strict")["class_flag"] is None
+    assert run_cell(study, "qdrant", "kill", "strict")["class_flag"] == "settings not read"
+    assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
+
+
+def test_only_strict_is_registered(study, lanes):
+    with pytest.raises(ValueError, match="only class is 'strict'"):
+        le.class_flag("sqlite", "relaxed")
+    with pytest.raises(ValueError, match="pass 'strict'"):
+        le.SQLiteLife.expected_settings("relaxed")
+    assert lc.cell_list(["sqlite"], "tiny") == [{"backend": "sqlite", "lane": lc.LANE, "scale": "tiny", "workload": w, "durability_class": "strict"} for w in lc.WORKLOADS]
+    assert not hasattr(le, "LyingStrictDouble") and "double-buffered-lying" not in le.DOUBLES
 
 
 def test_every_engine_of_the_lifecycle_roster_has_a_class_or_a_stub_and_a_settings_row():
@@ -573,10 +571,11 @@ def test_every_engine_of_the_lifecycle_roster_has_a_class_or_a_stub_and_a_settin
 def test_durability_settings_equal_the_table_of_design_66():
     sec = DESIGN[DESIGN.index("### 6.6 Durability settings"):DESIGN.index("## 7.")]
     rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in sec.splitlines() if ln.startswith("| ") and not ln.startswith("| Engine") and not ln.startswith("|---")]
-    assert [tuple(r) for r in rows] == [(e, rel, strict, note) for e, _, rel, strict, note, _ in le.DURABILITY]
-    flags = {k: (le.class_flag(k, "relaxed"), le.class_flag(k, "strict")) for k in le.BY_KEY}
-    assert flags["duckdb"] == ("stricter", None) and flags["sqlite"] == (None, None) and flags["lancedb"] == (None, "class unreachable") and flags["qdrant"][0] == "settings not read"
-    assert all(flags[k][0] == "stricter" for k in ("ladybugdb", "neo4j", "chroma"))
+    assert [tuple(r) for r in rows] == [(e, default, strict, note) for e, _, default, strict, note, _ in le.DURABILITY]
+    assert "| Engine | Engine default (information, not timed) | Strict (timed) | Note |" in sec
+    flags = {k: le.class_flag(k, "strict") for k in le.BY_KEY}
+    assert flags["duckdb"] == "stricter" and flags["sqlite"] is None and flags["lancedb"] == "class unreachable" and flags["qdrant"] == "settings not read"
+    assert all(flags[k] == "stricter" for k in ("ladybugdb", "neo4j", "chroma"))
 
 
 # ---------------------------------------------------------------- series and tables
@@ -597,13 +596,13 @@ def fake_growth(backend, klass, scale_load=1.0, vec=False):
 
 
 def test_series_has_intervals_drift_and_the_step_ratio():
-    rows = [fake_growth("sqlite", "relaxed", 1.0), fake_growth("sqlite", "relaxed", 1.2), fake_growth("duckdb", "strict", 1.0, vec=True)]
+    rows = [fake_growth("sqlite", "strict", 1.0), fake_growth("sqlite", "strict", 1.2), fake_growth("duckdb", "strict", 1.0, vec=True)]
     ser = series.series(rows)
     sq = [r for r in ser if r["backend"] == "sqlite"]
     assert len(sq) == 10 and all(r["runs"] == 2 and r["kind"] == "standin" for r in sq)
     assert sq[0]["point_get_drift"] == 1.0 and sq[9]["point_get_drift"] == pytest.approx(1.5 / 1.05) and sq[3]["load_rate_lo"] is not None
     assert [r for r in ser if r["backend"] == "duckdb"][9]["recall_drift"] == pytest.approx(-0.09)
-    m, lo, hi = series.step_ratio(rows, "sqlite", "relaxed", "load_rate_rows_s")
+    m, lo, hi = series.step_ratio(rows, "sqlite", "strict", "load_rate_rows_s")
     assert m == pytest.approx((1 + 1 / 10) / (1 + 1)) and lo is not None
     md = series.measurements_md(rows)
     for head in ("Per-step series", "Space after maintenance", "Clean restart and memory after restart", "Ratio of step 10 to step 1", "Kill and continue", "kind `standin`"):
@@ -628,7 +627,7 @@ def test_no_pass_logic_is_copied():
 
 
 def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
-    cells = lc.cell_list(["sqlite", "duckdb"], "tiny")
+    cells = lc.cell_list(["sqlite", "duckdb", "neo4j", "chroma"], "tiny")      # four engines at one class: the same eight cells as before the second class went
     stats = [{"id": core.cell_id(c), "rss": float(i % 7), "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == [] and len(cells) == 8
@@ -644,7 +643,7 @@ def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
 
 
 def test_table_lanes_are_unchanged_without_setup():
-    assert core.LANES == ["tables_olap", "tables_oltp"] and not core.is_oltp("x/lifecycle/s/growth@relaxed")
+    assert core.LANES == ["tables_olap", "tables_oltp"] and not core.is_oltp("x/lifecycle/s/growth@strict")
 
 
 def test_setup_names_the_lane_and_the_driver(lanes):
@@ -659,7 +658,7 @@ def test_shared_pieces_are_imported_not_copied():
 # ---------------------------------------------------------------- the registration and the code agree
 
 def test_prereg_states_the_constants_and_the_kill_limit():
-    for needle in ("`kind: standin`", "PLACEHOLDER", "10 : 2 : 1", "batches of 100", "`relaxed`", "`strict`", "`stricter`", "`class unreachable`", "`does not apply`",
+    for needle in ("`kind: standin`", "PLACEHOLDER", "10 : 2 : 1", "batches of 100", "one class", "`strict`", "`stricter`", "`class unreachable`", "`does not apply`",
                    "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "SIGKILL", "acknowledgement log", "no loss in N kills", "a process kill cannot show the fsync difference",
                    "never `durable`", "`double-`", "10 seeded points", "five windows", "`W=3`", "bootstrap"):
         assert needle in PREREG, needle

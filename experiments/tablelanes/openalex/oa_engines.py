@@ -178,7 +178,7 @@ class SQLiteOA(OAEngine):
         cx.execute("ANALYZE")
         cx.close()
         self.cx = sqlite3.connect(path, isolation_level=None)
-        self.cx.execute("PRAGMA synchronous=NORMAL")
+        self.cx.execute("PRAGMA synchronous=FULL")
         return {"build_s": time.time() - t0, "rows": counts}
 
     def version(self):
@@ -345,7 +345,7 @@ class ArcadeOA(OAEngine):
         return _arcadedb_import.load()
 
     def _kw(self):
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.bc.arcade_jvm_args(cls="relaxed")}}
+        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": self.bc.arcade_jvm_args(cls="strict")}}
 
     def load(self, tables_dir, store):
         arcadedb = self._lib()

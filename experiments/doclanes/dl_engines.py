@@ -1,10 +1,10 @@
 """Engines of the document lanes. The four that run here reuse the table lanes' engine classes (container, clone per run, cpuset, settings read-back,
-durability classes) and only change what they store and how they answer the thirteen queries:
+durability class) and only change what they store and how they answer the thirteen queries:
 
   sqlite, duckdb, postgresql   documents as a JSON column (`works(id, doc)`), the JSON functions of the engine; baselines by design (3.3)
   arcadedb_embedded            a document type `Work` with the document API forms of SQL that the pinned release has (no PostgreSQL-style SQL yet)
 
-The same tuning rules hold for every engine: the memory budget of the cell in the vendor's proportion, the durability class, and the indexes the vendor
+The same tuning rules hold for every engine: the memory budget of the cell in the vendor's proportion, the durability class `strict` set explicitly, and the indexes the vendor
 documents for the registered predicates, created after the load (`index_plan()` names them; a predicate with no index form is a scan and the cell says so).
 Engines that exist in the design's roster but are not implemented here are stubs whose cells end `not run` with that reason, never a missing row.
 
@@ -124,7 +124,7 @@ class DocSQLite(DocBase, tl.SQLiteEngine):
         cx.execute("ANALYZE")
         cx.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": {"works": n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan()}
+        return {"build_s": time.time() - t0, "rows": {"works": n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_path": "batched `executemany` INSERT, one transaction (SQLite has no bulk-load tool), `synchronous=OFF` for the load"}
 
     def d01(self, key):
         r = self.cx.execute("SELECT doc FROM works WHERE id = ?", (key,)).fetchone()
@@ -229,7 +229,7 @@ class DocDuckDB(DocBase, tl.DuckDBEngine):
             cx.executemany("INSERT INTO works VALUES (?, ?)", batch)
         cx.execute("CHECKPOINT")
         cx.close()
-        return {"build_s": time.time() - t0, "rows": {"works": n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan()}
+        return {"build_s": time.time() - t0, "rows": {"works": n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_path": "batched `executemany` INSERT of 2,000 rows into a JSON column (no CSV or Appender path is used)"}
 
     def d01(self, key):
         r = self.cx.execute("SELECT doc FROM works WHERE id = ?", [key]).fetchone()
@@ -354,7 +354,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
         tl._sh("docker", "rm", "-f", self.cname)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": tl.PG_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": {"works": n}, "volume": vol, "indexes": self.index_plan()}
+        return {"build_s": time.time() - t0, "rows": {"works": n}, "volume": vol, "indexes": self.index_plan(), "ingest_path": "`COPY FROM STDIN` (PostgreSQL's documented bulk-load path)"}
 
     def d01(self, key):
         r = self.cx.execute("SELECT doc FROM works WHERE id = %s", (key,)).fetchone()
@@ -457,7 +457,7 @@ class DocArcade(DocBase, tl.ArcadeEngine):
         db.command("sql", "CREATE INDEX ON Work (type, publication_year) NOTUNIQUE")
         db.command("sql", "CREATE INDEX ON Work (cited_by_count) NOTUNIQUE")
         db.close()
-        return {"build_s": time.time() - t0, "rows": {"works": n}, "indexes": self.index_plan()}
+        return {"build_s": time.time() - t0, "rows": {"works": n}, "indexes": self.index_plan(), "ingest_path": "`insert_many(parallel=True)` batches of 2,000 (the engine's batch insert API), class `strict` set explicitly"}
 
     def present_ids(self, ids):
         out = []

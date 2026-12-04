@@ -26,9 +26,7 @@ case "$OUT" in
   inputs)  cli make-inputs --data-root "$KV_DATA" --profile "${KV_PROFILE:-small}" ;;
   check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}" ;;
   load)    for b in ${REAL//,/ }; do
-             cli load "${COMMON[@]}" --backend "$b" --mode bulk
-             cli load "${COMMON[@]}" --backend "$b" --mode transactional --durability relaxed
-             cli load "${COMMON[@]}" --backend "$b" --mode transactional --durability strict
+             cli load "${COMMON[@]}" --backend "$b"
              cli integrity "${COMMON[@]}" --backend "$b"
            done ;;
   qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; done ;;

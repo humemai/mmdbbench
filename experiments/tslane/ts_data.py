@@ -38,7 +38,7 @@ INTERVAL = "10s"
 USE_CASE = "devops"
 
 # Sizes. `small` is the registration's (design 3.8: 100 hosts, one day, 10 s). `tiny` is the tests and the smoke (10 hosts, 10 minutes apart; the 8-host queries need at least 8), `micro` the
-# shortest smoke. `K` is the number of bindings of a query type, `batch_points` the points of one transaction in the transactional load (TSBS's
+# shortest smoke. `K` is the number of bindings of a query type, `batch_points` the points of one batch of the load (TSBS's
 # loader default batch size is 10,000).
 PROFILES = {
     "small": {"scale": 100, "interval": "10s", "K": 5, "batch_points": 10_000},
@@ -274,7 +274,7 @@ def read_points(paths, schema=None, intern=None):
 
 def prepare_batches(paths, batch_points):
     """Everything an ingest needs, read BEFORE the clock (as the 26.12 lane did): (schema, batches, counts). A batch is `{measurement: [rows]}` of
-    `batch_points` consecutive lines of the file, the unit of one transaction in the transactional mode (TSBS's loader batches lines the same way)."""
+    `batch_points` consecutive lines of the file, the unit of one batch of the load (TSBS's loader batches lines the same way)."""
     sch, batches, cur, n, counts = Schema(), [], {}, 0, {}
     intern = {}
     for m, row in read_points(paths, sch, intern):

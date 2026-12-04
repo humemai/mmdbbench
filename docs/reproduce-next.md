@@ -237,7 +237,7 @@ $DL plan --data-root $ROOT --work $W --run-name YY.MM && $DL parallel --data-roo
 
 ## Time-series lane: harness and smoke
 
-The harness of the time-series lane (the 15 TSBS `devops` query types and the load, section 3.8 of [The next design](next-design.md)) is `experiments/tslane`, and its rules are fixed in `experiments/tslane/PREREG-tslane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule, A/A control and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. The load is two cells that are never merged, `ingest-bulk` and `ingest-txn`, and the transactional one runs in both durability classes with the engine's real setting read back onto the row. It runs SQLite and DuckDB on plain tables as the reference adapters. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+The harness of the time-series lane (the 15 TSBS `devops` query types and the load, section 3.8 of [The next design](next-design.md)) is `experiments/tslane`, and its rules are fixed in `experiments/tslane/PREREG-tslane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule, A/A control and verdict code, with the lane names changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. The load is one cell, `ingest-bulk`, by the engine's bulk path, with the engine's real strict setting read back onto the row. It runs SQLite and DuckDB on plain tables as the reference adapters. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
 
 `generate` calls the real `tsbs_generate_data` when it is on `PATH` (or named by `TSBS_GEN`) and records its command line and the pinned commit that you state with `--tsbs-commit`. When the binary is not there it writes a stand-in that has the same line protocol, measurements and point counts and different numbers. The stand-in is not the TSBS generator, is labelled in `inputs.json` and in every row, and is never data of a published figure. `shape-check` lists the differences between a real output and the stand-in's schema. The query bindings are drawn by our seeded program with the shape of each TSBS query, because the query generator of TSBS writes files that Python cannot read.
 
@@ -250,7 +250,7 @@ $TS prepare --data-root $ROOT --work $W                  # seeded bindings, the 
 $TS print-queries --work $W --out $W/queries_sql.md      # the SQL text that is published beside the reference answers
 for b in sqlite duckdb; do
   $TS load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
-  $TS qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each query, the two ingest modes equal, the classes read back
+  $TS qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each query, the bulk-loaded state equal to the manifest, the strict setting read back
 done
 $TS solo --data-root $ROOT --work $W --run-name YY.MM
 $TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-root $ROOT --work $W --run-name YY.MM && $TS analyze --data-root $ROOT --work $W --run-name YY.MM
@@ -260,7 +260,7 @@ $TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-roo
 
 ## Key-value lane: harness and smoke
 
-The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/kvlane`, and its rules are fixed in `experiments/kvlane/PREREG-kvlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, a durability class. It runs SQLite and DuckDB as one keyed table, and Redis as an adapter that is skipped when no server answers. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
+The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/kvlane`, and its rules are fixed in `experiments/kvlane/PREREG-kvlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, the `strict` class. It runs SQLite and DuckDB as one keyed table, and Redis as an adapter that is skipped when no server answers. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
 
 YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan and the final table are checked against it outside the clock. There are no data files to download. The client counts are a placeholder parameter until the registration freezes them.
 
@@ -271,8 +271,7 @@ $KV make-inputs --data-root $ROOT --profile small          # the six trace files
 $KV check-data --data-root $ROOT --work $W
 $KV prepare --data-root $ROOT --work $W                    # trace hashes, operation counts, the digest the loaded table must have
 for b in sqlite duckdb redis; do
-  $KV load --data-root $ROOT --work $W --backend $b --mode bulk                                  # the state the runs use
-  $KV load --data-root $ROOT --work $W --backend $b --mode transactional --durability strict      # measured beside it, same digest
+  $KV load --data-root $ROOT --work $W --backend $b                                              # the bulk path, the state the runs use
   $KV integrity --data-root $ROOT --work $W --backend $b        # untimed: every record against the template
   $KV qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each operation
 done
@@ -293,7 +292,7 @@ $LL make-inputs --data-root $ROOT --profile small          # the growth and the 
 $LL check-data --data-root $ROOT --work $W
 $LL prepare --data-root $ROOT --work $W                    # schedule hashes, operation counts, the digest of the final model state
 $LL engines                                               # the durability settings of 6.6 with the flags the harness derives
-for b in sqlite duckdb; do for w in growth kill; do for d in relaxed strict; do
+for b in sqlite duckdb; do for w in growth kill; do for d in strict; do
   $LL cell --data-root $ROOT --work $W --cell-json "{\"backend\": \"$b\", \"lane\": \"lifecycle\", \"scale\": \"small\", \"workload\": \"$w\", \"durability_class\": \"$d\"}"
 done; done; done
 $LL series --work $W                                      # per-step series and the measurements tables
@@ -301,11 +300,11 @@ $LL solo --data-root $ROOT --work $W --run-name YY.MM
 $LL plan --data-root $ROOT --work $W --run-name YY.MM && $LL parallel --data-root $ROOT --work $W --run-name YY.MM && $LL analyze --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`experiments/lifelane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine and class, and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifelane-smoke`.
+`experiments/lifelane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root, runs every cell once per engine in the `strict` class, and prints the outcome table and the measurements tables from the rows it wrote (it is never a result of the study): `$LL smoke --work $HOME/build-scratch/lifelane-smoke`.
 
 ## Text search lane: harness and smoke
 
-The harness of the text search lane (BM25 retrieval on BEIR NQ and HotpotQA, the Boolean classes, the hybrid class and the two ingest modes, section 3.7 of [The next design](next-design.md)) is `experiments/textlane`, and its rules are fixed in `experiments/textlane/PREREG-textlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed). A cell is a query class (or a load, or a write cell) in one of the two configurations of the design, the aligned analyzer and the vendor idiom, and, for the cells that write, a durability class. It runs SQLite FTS5 and DuckDB `fts` as reference adapters. A relevance figure (nDCG@10 and recall@100) is computed by our own function from a top-100 run, and the run file is written in TREC format so that `pytrec_eval` or `trec_eval` can check it.
+The harness of the text search lane (BM25 retrieval on BEIR NQ and HotpotQA, the Boolean classes, the hybrid class and the bulk load, section 3.7 of [The next design](next-design.md)) is `experiments/textlane`, and its rules are fixed in `experiments/textlane/PREREG-textlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane names changed). A cell is a query class (or a load, or a write cell) in one of the two configurations of the design, the aligned analyzer and the vendor idiom, and, for the cells that write, the `strict` class. It runs SQLite FTS5 and DuckDB `fts` as reference adapters. A relevance figure (nDCG@10 and recall@100) is computed by our own function from a top-100 run, and the run file is written in TREC format so that `pytrec_eval` or `trec_eval` can check it.
 
 The kit downloads nothing. A BEIR zip that is already on disk is unpacked after its md5 is compared with the one the design records, and the SHA-256 of every file goes into `inputs.json`. The first data root holds BEIR NQ and the Cohere Wikipedia text prefix (the large size adds HotpotQA). The hybrid class needs the published BGE-base-en-v1.5 vectors in a raw float32 layout; the converter is a placeholder, so without them Q8 ends `cannot express`.
 
@@ -316,9 +315,7 @@ $TX make-inputs --data-root $ROOT --zip nq=/path/to/nq.zip --adopt cohere      #
 $TX check-data --data-root $ROOT --work $W
 $TX prepare --data-root $ROOT --work $W                  # the seeded query lists, the expected sets, the load digest, the write cells' passages
 for b in sqlite duckdb; do for d in nq cohere; do for c in aligned vendor; do
-  $TX load --data-root $ROOT --work $W --backend $b --dataset $d --config $c --mode bulk                              # the state the runs use
-  $TX load --data-root $ROOT --work $W --backend $b --dataset $d --config $c --mode transactional --durability strict # measured beside it, same digest
-  $TX modes --data-root $ROOT --work $W --backend $b --dataset $d --config $c    # untimed: both ingest modes give one state
+  $TX load --data-root $ROOT --work $W --backend $b --dataset $d --config $c         # the bulk path, the state the runs use, checked against the oracle's digest
   $TX qualify --data-root $ROOT --work $W --backend $b --dataset $d --config $c  # untimed: the form of each class
 done; done; done
 $TX solo --data-root $ROOT --work $W --run-name YY.MM

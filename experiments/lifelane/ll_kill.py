@@ -223,11 +223,11 @@ def check_failed_open(opened):
     return {"L1": {"status": "fail", "open_s": opened.get("s"), "note": "needs manual step: " + str(opened.get("error", ""))[:200]}}
 
 
-def summary(kill_rows, klass):
+def summary(kill_rows):
     """The sentence the page may print: what the kills showed, never `durable` (a process kill cannot show the fsync difference, design 3.11)."""
     n = len(kill_rows)
     lost = sum((k["invariants"].get("L2", {}).get("lost_writes") or 0) for k in kill_rows if "L2" in k["invariants"])
     fails = sorted({f for k in kill_rows for f in k.get("failures", [])} | {"L1" for k in kill_rows if k["invariants"].get("L1", {}).get("status") == "fail"})
     if fails:
         return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}"
-    return f"no loss in {n} kills" if lost == 0 else f"lost {lost} acknowledged writes in {n} kills (class {klass}); every state was a prefix of the issued order"
+    return f"no loss in {n} kills"

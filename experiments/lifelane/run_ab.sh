@@ -25,8 +25,8 @@ mkdir -p "$LL_WORK"
 case "$OUT" in
   inputs)  cli make-inputs --data-root "$LL_DATA" --profile "$PROFILE" ;;
   check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}" ;;
-  growth)  for b in ${REAL//,/ }; do for d in relaxed strict; do cell "$b" growth "$d"; done; done ;;
-  kill)    for b in ${REAL//,/ }; do for d in relaxed strict; do cell "$b" kill "$d"; done; done ;;
+  growth)  for b in ${REAL//,/ }; do cell "$b" growth strict; done ;;
+  kill)    for b in ${REAL//,/ }; do cell "$b" kill strict; done ;;
   series)  cli series --work "$LL_WORK" ;;
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ;;
   plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ;;

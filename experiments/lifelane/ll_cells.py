@@ -1,7 +1,7 @@
 """The cells of the lifecycle lane and the executor of one run (design 3.11): the growth life, the kill life, their measurements and the series output.
 
 A cell is (backend, lane, scale, workload, durability class) as in the table lanes. The lane is `lifecycle`; the workload is `growth` (ten steps, with the
-maintenance and the clean restarts) or `kill` (the first three steps killed at seeded points); both run at `relaxed` and `strict`. The row of a cell carries its
+maintenance and the clean restarts) or `kill` (the first three steps killed at seeded points); both run in the one class, `strict`. The row of a cell carries its
 steps (`steps`), and every row says `kind: standin` while the source is the seeded stand-in.
 """
 import os
@@ -40,8 +40,8 @@ class Cfg:
     drop_cache: bool = True
 
 
-def cell_list(backends, scale, durabilities=("relaxed", "strict")):
-    return [{"backend": b, "lane": LANE, "scale": scale, "workload": w, "durability_class": d} for b in backends for w in WORKLOADS for d in durabilities]
+def cell_list(backends, scale):
+    return [{"backend": b, "lane": LANE, "scale": scale, "workload": w, "durability_class": engines.CLASS} for b in backends for w in WORKLOADS]
 
 
 def base_row(engine_key, klass):
@@ -109,7 +109,7 @@ class LifeHandle(tl.Engine):
     """The harness side of an engine that runs in a worker process. `open` starts the worker and creates the schema; the settings come back from it."""
     klass = "in-process"
 
-    def __init__(self, name, cpus="0-5", mem_gb=6, durability="relaxed", seed=data.SEED, dim=16, nice=None):
+    def __init__(self, name, cpus="0-5", mem_gb=6, durability="strict", seed=data.SEED, dim=16, nice=None):
         super().__init__(cpus, mem_gb, durability)
         self.name, self.seed, self.dim, self.nice = name, seed, dim, nice
         self.worker, self.info, self.store, self.root = None, {}, None, None
@@ -316,7 +316,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             life = kill.run_life(sched, key, klass, os.path.join(run_dir, "life"), pts, seed=seed, dim=sched.params.dim, log=log, model=model, expect=eng.expected_settings())
             ks = life["kills"]
             row.update({"kills": [dict(k, **base) for k in ks], "kills_planned": cfg.kills, "kills_done": len(ks), "short_windows": short, "completed": life["completed"],
-                        "final": life.get("final"), "summary": kill.summary(ks, klass) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})
+                        "final": life.get("final"), "summary": kill.summary(ks) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})
             fails = sorted({f for k in ks for f in k.get("failures", [])})
             row["failures"] = fails
             rec = [k["recovery_s"] * 1000 for k in ks if k.get("recovery_s")]
@@ -327,5 +327,5 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
     return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, True, body, harness=HARNESS)
 
 
-PROCESS_KILL_NOTE = ("A SIGKILL of the process leaves the operating system's page cache intact, so data that reached write() survives in both classes: the kill shows "
+PROCESS_KILL_NOTE = ("A SIGKILL of the process leaves the operating system's page cache intact, so data that reached write() survives even where no sync was made: the kill shows "
                      "in-process buffering, atomicity and recovery and does not show the difference an fsync makes. Results read 'no loss in N kills', never 'durable'.")

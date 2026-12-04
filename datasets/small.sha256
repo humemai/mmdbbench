@@ -27,8 +27,6 @@ b491c73deb27c53cb8a98a57c06f3fa7d71a298f1b7a34c5a80d076f7bc93dd6  ldbc-snb-sf1/o
 1fc17c19426c2ea04e4b2119b28a8813323b8d0b4f7a6731bb7b8445dd9cf707  ldbc-snb-sf1/validation_params-interactive-v1.0.0-sf0.1-to-sf10.tar.zst
 0d56264a388720addeb30cc6d5cd15f52c22505b87cc6cbff448ae4f30c2615d  lsqb-sf1/social-network-sf1-merged-fk.tar.zst
 a92b8799c9b8077c62fd70aaf8e91f3d5c53cf1b36acd30dddd3fbaea63a9404  lsqb-sf1/social-network-sf1-projected-fk.tar.zst
-5dd1a3d4dd7ac336eadccc83b097c811e142cfe1b23fc278f247054a1892c0e0  ycsb-1m/0.17.0.tar.gz
-d80d8b67c4b1da9c7d9dc0d40cdd9a651f0c0f44e580aea00fb3f86cffb6f5cc  ycsb-1m/ycsb-0.17.0.tar.gz
 f76990c7f0acc0a71d5966acbe91f9e5fa56531a3e2d474c86dcb6183ba9f6d4  tsbs-devops-s100/data/devops_influx_s100.lp
 fa5e2e1cd3c1811826509522a3b6f60a6b7a058b0cc738550470177beaaf685b  tsbs-devops-s100/queries/devops_timescaledb_single-groupby-1-1-1.txt
 85b969c77e2a5fe0965f5e7e9868df5d40df8de83f039f81f56de46ab438ef44  tsbs-devops-s100/queries/devops_timescaledb_single-groupby-1-1-12.txt

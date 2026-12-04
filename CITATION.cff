@@ -11,7 +11,7 @@ authors:
 repository-code: "https://github.com/humemai/mmdbbench"
 url: "https://humem.ai/research/mmdbbench"
 abstract: >-
-  An open, independent benchmark of databases that serve several data models: tables, time series, documents, graphs, key-values and vectors.
+  An open, independent benchmark of databases that serve several data models: tables, time series, documents, graphs and vectors.
   Multi-model and single-model databases run the same tasks as peers. The same tasks run on the same machine with published settings, and every
   result is tied to the exact engine version. Tasks are written in SQL, Cypher and native query languages, on x86 Linux, and the raw result rows are open.
 license: Apache-2.0
@@ -27,5 +27,4 @@ keywords:
   - vector search
   - time series
   - multi-model database
-  - key-value store
   - document database

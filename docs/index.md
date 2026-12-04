@@ -1,6 +1,6 @@
 # MMDBBench
 
-MMDBBench is an open, independent benchmark of databases that serve several data models: tables, time series, documents, graphs, key-values, and vectors. Multi-model databases and the single-model databases built for each model run the same tasks as peers, so a reader can see how each engine does on each task, however it is built. Tasks are written in SQL, Cypher, and each engine's native language, and run on x86 Linux. MMDBBench runs the same tasks on the same machine with published settings, records every result with the exact engine version
+MMDBBench is an open, independent benchmark of databases that serve several data models: tables, time series, documents, graphs, and vectors. Multi-model databases and the single-model databases built for each model run the same tasks as peers, so a reader can see how each engine does on each task, however it is built. Tasks are written in SQL, Cypher, and each engine's native language, and run on x86 Linux. MMDBBench runs the same tasks on the same machine with published settings, records every result with the exact engine version
 that produced it, and keeps the history, so a number can always be traced and a change can always be seen.
 
 !!! note "Status"
@@ -10,7 +10,7 @@ that produced it, and keeps the history, so a number can always be traced and a 
 
 ## Lanes
 
-The lanes of the 26.12 run. The next run groups its lanes by the shape of the data and the workload (table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, key-value, cross-model, lifecycle); see [The next design](next-design.md).
+The lanes of the 26.12 run. The next run groups its lanes by the shape of the data and the workload (table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP, vector, text search, time series, cross-model, lifecycle); see [The next design](next-design.md).
 
 | lane | what it measures |
 |---|---|

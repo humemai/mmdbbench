@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23481288.svg)](https://doi.org/10.5281/zenodo.23481288)
 
-An open, independent benchmark of databases that serve several data models: tables, time series, documents, graphs, key-values, and vectors. Multi-model databases and the single-model databases built for each model run the same tasks as peers. The tasks run on the same x86 Linux machine with published settings and pinned versions, in SQL, Cypher, and native query languages, and the raw result rows are open, so anyone can check a result and any maintainer can tell us when a setting is not what they recommend.
+An open, independent benchmark of databases that serve several data models: tables, time series, documents, graphs, and vectors. Multi-model databases and the single-model databases built for each model run the same tasks as peers. The tasks run on the same x86 Linux machine with published settings and pinned versions, in SQL, Cypher, and native query languages, and the raw result rows are open, so anyone can check a result and any maintainer can tell us when a setting is not what they recommend.
 
 ## Why
 
@@ -21,7 +21,7 @@ One cell for one engine on a clean checkout, with `uv` and nothing else: `e2` ta
 
 The results page shows the 26.12 run as measured, in six lanes: tables (documents and SQL analytics), graphs (interactive and analytical queries), vectors (dense and sparse), time series, cross-model queries, and lifecycle (durability and restarts). Engines are compared inside each lane; an engine appears only in the lanes it is built for.
 
-The next run groups its lanes by the shape of the data and the workload instead, in six sections that are never ranked against each other (table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP), plus vector, text search, time series, key-value, cross-model, and lifecycle. Its design is in [docs/next-design.md](docs/next-design.md), and [docs/reproduce-next.md](docs/reproduce-next.md) tells you how to get every dataset of its small size and check it by SHA-256 (the manifest is `datasets/manifest.json`).
+The next run groups its lanes by the shape of the data and the workload instead, in six sections that are never ranked against each other (table OLTP, table OLAP, document OLTP, document OLAP, graph OLTP, graph OLAP), plus vector, text search, time series, cross-model, and lifecycle. Its design is in [docs/next-design.md](docs/next-design.md), and [docs/reproduce-next.md](docs/reproduce-next.md) tells you how to get every dataset of its small size and check it by SHA-256 (the manifest is `datasets/manifest.json`).
 
 ## Status
 

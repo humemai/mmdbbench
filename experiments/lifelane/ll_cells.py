@@ -1,4 +1,4 @@
-"""The cells of the lifecycle lane and the executor of one run (design 3.11): the growth life, the kill life, their measurements and the series output.
+"""The cells of the lifecycle lane and the executor of one run (design 3.10): the growth life, the kill life, their measurements and the series output.
 
 A cell is (backend, lane, scale, workload, durability class) as in the table lanes. The lane is `lifecycle`; the workload is `growth` (ten steps, with the
 maintenance and the clean restarts) or `kill` (the first three steps killed at seeded points); both run at `relaxed` and `strict`. The row of a cell carries its
@@ -27,8 +27,8 @@ import tl_engines as tl  # noqa: E402
 HARNESS = "lifelane/1"
 LANE = "lifecycle"
 WORKLOADS = ("growth", "kill")
-COLD_MAX_RESIDENT = 0.10     # PLACEHOLDER: the share of the data files that may be resident in the page cache for a reopen to count as cold (design 3.11: "verified cold")
-KILLS_SMALL = 10             # kills of one life (design 3.11: 10 seeded points; the plan is 5 lives at the small size, 1 life at the large size, per engine and class)
+COLD_MAX_RESIDENT = 0.10     # PLACEHOLDER: the share of the data files that may be resident in the page cache for a reopen to count as cold (design 3.10: "verified cold")
+KILLS_SMALL = 10             # kills of one life (design 3.10: 10 seeded points; the plan is 5 lives at the small size, 1 life at the large size, per engine and class)
 
 
 @dataclass
@@ -202,7 +202,7 @@ def mem_of(w):
 
 
 def measure_restart(h, ids, cfg, log=lambda *_: None):
-    """Clean restart (design 3.11): stop time; then two reopens, warm (the page cache as the run left it) and cold (the data files dropped from the cache and the
+    """Clean restart (design 3.10): stop time; then two reopens, warm (the page cache as the run left it) and cold (the data files dropped from the cache and the
     residency read back), each timed to the first answer, which must equal the answer before the stop. Memory of the worker before the stop, after the first
     answer and at idle."""
     w = h.worker

@@ -599,7 +599,7 @@ For the current plans:
 - **#118:** table-shaped data allows TPC-H's 22 queries and LDBC SNB's SQL and Cypher reference implementations on the same data. This document gives the rule for the query list.
 - **[#105](https://github.com/humemai/mmdbbench/issues/105):** the per-turn operations of the frameworks give a derived agent-memory workload: tenant-filtered vector search, BM25 fusion, and read-before-write.
 - **[#47](https://github.com/humemai/mmdbbench/issues/47):** the e2 operations are ours. A derived memory-turn workload could replace them or sit beside them.
-- **The planned text and key-value lanes** (the #118 comment of 2026-11-22): BEIR queries with Lucene's task types and the hybrid search, and YCSB with one production mix.
+- **The planned text lane** (the #118 comment of 2026-11-22): BEIR queries with Lucene's task types and the hybrid search.
 
 Open decisions, each with a recommendation. All of them are the owner's to make.
 

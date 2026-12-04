@@ -1,4 +1,4 @@
-"""The acknowledgement log, and the invariants L1 to L8 of the kill and continue test (design 3.11) against the model.
+"""The acknowledgement log, and the invariants L1 to L8 of the kill and continue test (design 3.10) against the model.
 
 The client appends the operation number to a side file with one unbuffered `os.write` on a descriptor opened `O_APPEND`, only after the engine returned success.
 Nothing here is buffered by Python, and nothing is synced: a process kill leaves the operating system's file cache intact, which is the property the log needs. After a
@@ -141,7 +141,7 @@ def failures(inv):
 
 def check_vector(search, live, qs, filters, exact, k=10, floor=L6_RECALL_FLOOR, deleted=()):
     """L6 and the recall probe. `search(q, k, court_type)` returns ids; `live` the set of ids present; `exact(qi)` the exact top-k ids over the present set.
-    A search that returns an id outside `live` is `wrong`; a deleted id that returns is counted separately (design 3.11: `wrong`)."""
+    A search that returns an id outside `live` is `wrong`; a deleted id that returns is counted separately (design 3.10: `wrong`)."""
     dead, bad_ids, hits, total = 0, 0, 0, 0
     deleted = set(deleted)
     for qi, (q, f) in enumerate(zip(qs, filters)):

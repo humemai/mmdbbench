@@ -38,7 +38,7 @@ import tl_driver as driver  # noqa: E402
 
 def setup():
     """Tell the shared harness this lane before anything reads a cell id (called by `main`, never at import). Every cell of the lane is an OLTP cell for the pass
-    code: 20 runs per side, and the verdict is printed as it comes: a lifecycle cell is disk-bound and memory-bound, so UNDECIDED or FAIL is expected (design 3.11)."""
+    code: 20 runs per side, and the verdict is printed as it comes: a lifecycle cell is disk-bound and memory-bound, so UNDECIDED or FAIL is expected (design 3.10)."""
     core.HARNESS = lc.HARNESS
     core.use_lanes((lc.LANE,), (lc.LANE,))
     driver.CLI = os.path.abspath(__file__)

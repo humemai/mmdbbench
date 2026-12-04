@@ -1,4 +1,4 @@
-"""The per-step series and the measurements tables of the lifecycle lane (design 3.11, "What is measured"), from the rows of a study.
+"""The per-step series and the measurements tables of the lifecycle lane (design 3.10, "What is measured"), from the rows of a study.
 
 Per-step series are reported, not one average: for every (engine, class, step) the median over the runs with a bootstrap interval where there are two or more, the
 drift of each probe against step 1 of the same run, and the ratio of step 10 to step 1. Every row of the output says `kind` (standin while the source is the stand-in).

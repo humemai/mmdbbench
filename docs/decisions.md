@@ -45,3 +45,11 @@ The document query ids are renumbered so that each lane is contiguous: document 
 The graph lane is split like the table and document lanes: graph OLTP is LDBC SNB Interactive v2 (IC, IS, INS, DEL), and graph OLAP is SNB BI and LSQB, as the 26.12 tables `l2` and `l2olap` already were. The next run therefore has twelve lanes, not the eleven that the entry above and the text of [#307](https://github.com/humemai/mmdbbench/pull/307) say.
 
 Every cell that measures a write runs in two durability classes, `relaxed` and `strict`, side by side, because engines handle `fsync` and the write-ahead log differently and one setting for all would favour some. The classes are compared, not forced to one setting, the real setting is read back onto the row, and strict is checked by counting `fsync` calls against commits. Read-only lanes need no classes. The initial load has two ingest modes, `bulk` and `transactional`, reported per mode and never merged. Before this, only the lifecycle lane had the classes. See [The next design](next-design.md#30-what-every-lane-shares) and [#308](https://github.com/humemai/mmdbbench/issues/308).
+
+## The next run has no key-value lane (2026-12-04)
+
+The key-value lane, YCSB workloads A to F at release 0.17.0, is dropped, so the next run has eleven lanes, not twelve. Key-value is widely used in production (Redis, RocksDB, memcached, ZippyDB), but the engines in the roster are not key-value stores, and a YCSB lane would mostly measure the cost of faking a key-value store on a table or document engine. Its operations are already measured: point get, insert, update, scan and read-modify-write run as operations inside the table OLTP and document OLTP lanes.
+
+The harness of the lane, its registration and its tests, and the YCSB entry of the dataset manifest, are removed from the tree. The kit stays in git history: it was added in `27530c3b05a1cf4ca9fc32070aa8e499bcbd0cd1` (#315), changed to process clients in `aced11602750af214cc8139c4cea16c621cf406c` (#317), and given its DuckDB-only thread row set in `bcd770318df2b14df597c7de01128be8a12c22ae` (#322).
+
+Revisit if dedicated key-value stores join the roster.

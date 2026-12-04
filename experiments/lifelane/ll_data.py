@@ -1,4 +1,4 @@
-"""The data, the seeded churn schedule and the model of the lifecycle lane (design 3.11, with 3.0 and 3.6).
+"""The data, the seeded churn schedule and the model of the lifecycle lane (design 3.10, with 3.0 and 3.6).
 
 `kind: standin`. The real Caselaw vectors of the shared manifest (design 3.6) are not downloaded by this harness. `StandinSource` is a seeded synthetic set of the
 same shape: a case id, the real attribute names (`court_full_name`, `court_jurisdiction`, `court_type`, `date_filed`) and a small-dimension vector. Every row,
@@ -161,7 +161,7 @@ class Params:
         return cls(**{k: (tuple(v) if isinstance(v, list) else v) for k, v in d.items()})
 
 
-PROFILES = {   # n, batch and dim of the profiles. tiny and micro exist for tests and the smoke; small and large are the sizes of design 3.11 (1,000,000 and 3,000,000)
+PROFILES = {   # n, batch and dim of the profiles. tiny and micro exist for tests and the smoke; small and large are the sizes of design 3.10 (1,000,000 and 3,000,000)
     "tiny": dict(n=1_000, batch=10, dim=8, timed_per_kind=20, queries=10, point_gets=20),
     "micro": dict(n=20_000, batch=100, dim=16, timed_per_kind=200, queries=20, point_gets=100),
     "small": dict(n=1_000_000, batch=100, dim=16),

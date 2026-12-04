@@ -135,17 +135,6 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 | `lsqb-sf1/social-network-sf1-merged-fk.tar.zst` | [URL](https://datasets.ldbcouncil.org/lsqb/social-network-sf1-merged-fk.tar.zst) | 43,893,909 | `0d56264a388720addeb30cc6d5cd15f52c22505b87cc6cbff448ae4f30c2615d` |
 | `lsqb-sf1/social-network-sf1-projected-fk.tar.zst` | [URL](https://datasets.ldbcouncil.org/lsqb/social-network-sf1-projected-fk.tar.zst) | 67,249,618 | `a92b8799c9b8077c62fd70aaf8e91f3d5c53cf1b36acd30dddd3fbaea63a9404` |
 
-#### YCSB 0.17.0 (key-value lane)
-
-- Used for: key-value lane, small size: workloads A to F at 1,000,000 records.
-- How: download the release; YCSB generates its records at run time, so there are no data files and no seed.
-- Licence: Apache-2.0.
-
-| file | where | bytes | sha256 |
-|---|---|---|---|
-| `ycsb-1m/0.17.0.tar.gz` | [URL](https://github.com/brianfrankcooper/YCSB/archive/refs/tags/0.17.0.tar.gz) | 444,445 | `5dd1a3d4dd7ac336eadccc83b097c811e142cfe1b23fc278f247054a1892c0e0` |
-| `ycsb-1m/ycsb-0.17.0.tar.gz` | [URL](https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-0.17.0.tar.gz) | 708,154,435 | `d80d8b67c4b1da9c7d9dc0d40cdd9a651f0c0f44e580aea00fb3f86cffb6f5cc` |
-
 #### TSBS devops, 100 hosts (time series lane)
 
 - Used for: time series lane, small size: three days at a 10 second interval, 23,328,000 points.
@@ -166,7 +155,7 @@ go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
 mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp
 ```
 
-The files listed above add up to 22.88 GB (22,882,786,840 bytes), the TPC-H kit zip excluded.
+The files listed above add up to 22.17 GB (22,174,187,960 bytes), the TPC-H kit zip excluded.
 
 #### Vector files: counts, dimensions and the host checksum
 
@@ -258,33 +247,9 @@ $TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-roo
 
 `experiments/tslane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TS smoke --work $HOME/build-scratch/tslane-smoke`. `--parallel` also plans and runs the parallel pass.
 
-## Key-value lane: harness and smoke
-
-The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/kvlane`, and its rules are fixed in `experiments/kvlane/PREREG-kvlane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, a durability class. It runs SQLite and DuckDB as one keyed table, and Redis as an adapter that is skipped when no server answers. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.
-
-YCSB 0.17.0 has no seed, so the harness generates the request stream of each workload once by the rules of the 0.17.0 sources, writes it as a trace file with a SHA-256, and every engine replays that file. The values follow the `dataintegrity=true` template of YCSB, and every read, scan and the final table are checked against it outside the clock. There are no data files to download. The client counts are a placeholder parameter until the registration freezes them.
-
-```bash
-KV="uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 python -I experiments/kvlane/kv_cli.py"
-ROOT=$HOME/bench-data/kvlane-inputs W=$HOME/bench-data/kvlane-study
-$KV make-inputs --data-root $ROOT --profile small          # the six trace files and inputs.json
-$KV check-data --data-root $ROOT --work $W
-$KV prepare --data-root $ROOT --work $W                    # trace hashes, operation counts, the digest the loaded table must have
-for b in sqlite duckdb redis; do
-  $KV load --data-root $ROOT --work $W --backend $b --mode bulk                                  # the state the runs use
-  $KV load --data-root $ROOT --work $W --backend $b --mode transactional --durability strict      # measured beside it, same digest
-  $KV integrity --data-root $ROOT --work $W --backend $b        # untimed: every record against the template
-  $KV qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each operation
-done
-$KV solo --data-root $ROOT --work $W --run-name YY.MM
-$KV plan --data-root $ROOT --work $W --run-name YY.MM && $KV parallel --data-root $ROOT --work $W --run-name YY.MM && $KV analyze --data-root $ROOT --work $W --run-name YY.MM
-```
-
-`experiments/kvlane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$KV smoke --work $HOME/build-scratch/kvlane-smoke` uses the `tiny` profile, and `--parallel` also plans and runs the parallel pass.
-
 ## Lifecycle lane: harness and smoke
 
-The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.11 of [The next design](next-design.md)) is `experiments/lifelane`, and its rules are fixed in `experiments/lifelane/PREREG-lifelane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants L1 to L8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. It runs SQLite (records and attributes; the vector part is `does not apply` without sqlite-vec) and DuckDB when installed. The other engines of the roster have stub classes: their cells are rows that say `not run` and why, with the class flags of 6.6.
+The harness of the lifecycle lane (ten growth steps of insert, update, delete, expire and maintain, clean restart, and `kill -9` with an acknowledgement-log oracle, section 3.10 of [The next design](next-design.md)) is `experiments/lifelane`, and its rules are fixed in `experiments/lifelane/PREREG-lifelane.md` before any timed run. The real Caselaw vectors of the shared manifest are not read by the harness yet: it runs on a seeded synthetic stand-in of the same shape, and every file and every row says `kind: standin`. An embedded engine runs in a worker process, and the kill is a SIGKILL of that worker from outside at seeded points inside five windows. The model derives the exact live set and versions at every operation number from the seeded schedule, the harness appends the operation number to a side file after the engine returned success, and after each restart the invariants L1 to L8 are checked and the run continues. A process kill cannot show the fsync difference between the classes, so a result reads `no loss in N kills`. It runs SQLite (records and attributes; the vector part is `does not apply` without sqlite-vec) and DuckDB when installed. The other engines of the roster have stub classes: their cells are rows that say `not run` and why, with the class flags of 6.6.
 
 ```bash
 LL="uv run --no-project --with numpy --with duckdb==2.0.1 python -I experiments/lifelane/ll_cli.py"
@@ -332,7 +297,7 @@ $TX plan --data-root $ROOT --work $W --run-name YY.MM && $TX parallel --data-roo
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.
 - LDBC SNB and LSQB: the LDBC data licence. A result must not call itself an LDBC benchmark result.
 - The vector sets: see the licence line of each set above. The Cohere Wikipedia embeddings have a licence that is not confirmed from its source, and the page says so until it is.
-- YCSB (Apache-2.0) and TSBS (MIT).
+- TSBS (MIT).
 
 ## What this page does not cover
 

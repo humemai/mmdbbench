@@ -418,33 +418,6 @@
    ]
   },
   {
-   "id": "ycsb-1m",
-   "name": "YCSB 0.17.0 (key-value lane)",
-   "use": "key-value lane, small size: workloads A to F at 1,000,000 records",
-   "how": "download the release; YCSB generates its records at run time, so there are no data files and no seed",
-   "licence": "Apache-2.0",
-   "files": [
-    {
-     "path": "ycsb-1m/0.17.0.tar.gz",
-     "kind": "download",
-     "url": "https://github.com/brianfrankcooper/YCSB/archive/refs/tags/0.17.0.tar.gz",
-     "bytes": 444445,
-     "sha256": "5dd1a3d4dd7ac336eadccc83b097c811e142cfe1b23fc278f247054a1892c0e0",
-     "version": "0.17.0",
-     "md5": "a9c203e2d896c604f88b446529dcd3c9"
-    },
-    {
-     "path": "ycsb-1m/ycsb-0.17.0.tar.gz",
-     "kind": "download",
-     "url": "https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-0.17.0.tar.gz",
-     "bytes": 708154435,
-     "sha256": "d80d8b67c4b1da9c7d9dc0d40cdd9a651f0c0f44e580aea00fb3f86cffb6f5cc",
-     "version": "0.17.0",
-     "md5": "8210a0a351ea1ced4f98863065dc56b4"
-    }
-   ]
-  },
-  {
    "id": "tsbs-devops-s100",
    "name": "TSBS devops, 100 hosts (time series lane)",
    "use": "time series lane, small size: three days at a 10 second interval, 23,328,000 points",

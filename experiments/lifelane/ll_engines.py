@@ -65,7 +65,7 @@ def class_flag(key, klass):
 
 
 def dir_bytes(path):
-    """Bytes on disk of a data directory: data, index and log files together (design 3.11, size)."""
+    """Bytes on disk of a data directory: data, index and log files together (design 3.10, size)."""
     total = 0
     for root, _, files in os.walk(path):
         for f in files:

@@ -76,13 +76,6 @@ DATASETS = [
         "source_repo": "https://github.com/ldbc/lsqb at commit 3e455f6255cb",
     },
     {
-        "id": "ycsb-1m",
-        "name": "YCSB 0.17.0 (key-value lane)",
-        "private": ("ycsb-1m", "downloads/"),
-        "use": "key-value lane, small size: workloads A to F at 1,000,000 records",
-        "how": "download the release; YCSB generates its records at run time, so there are no data files and no seed",
-    },
-    {
         "id": "tsbs-devops-s100",
         "name": "TSBS devops, 100 hosts (time series lane)",
         "private": ("tsbs-devops-s100", None),
@@ -163,7 +156,7 @@ def from_private(root):
                     files.append(file_entry(f, "tpch-sf1/" + f["file"][5:], "generated", {"command": "dbgen -v -f -s 1"}, rows=f.get("rows")))
             entry["licence"] = "TPC EULA v2.2: use allowed, results must be labelled not comparable to TPC Benchmark Results (clause 4c); do not re-host"
             entry["equals"] = "The output of the official 3.0.1 dbgen at SF1 is byte for byte equal to that of dbgen 2.17.3, table by table (same SHA-256)."
-        elif src_dir in ("ldbc-snb-sf1", "lsqb-sf1", "ycsb-1m"):
+        elif src_dir in ("ldbc-snb-sf1", "lsqb-sf1"):
             m = load(src_dir + "/manifest.json")
             for f in m["files"]:
                 if f["file"].startswith(prefix):

@@ -22,6 +22,8 @@ Lanes, 2026-12-04 ([#306](https://github.com/humemai/mmdbbench/issues/306)): the
 
 Ids, graph lanes and durability, 2026-12-04 ([#308](https://github.com/humemai/mmdbbench/issues/308)): the document query ids are contiguous per lane (OLTP D01 to D07, OLAP D08 to D13; old D08 to D11 are now D04 to D07, old D04 to D07 are now D08 to D11). The graph lane is split into graph OLTP and graph OLAP, so the next run has twelve lanes, not eleven. Every write cell runs in two durability classes and the initial load in two ingest modes, `bulk` and `transactional`. The reasons are in [Decisions](decisions.md).
 
+Lanes, 2026-12-04 ([#324](https://github.com/humemai/mmdbbench/issues/324)): the key-value lane (YCSB A to F) is dropped, so the next run has eleven lanes, not twelve. Point get, insert, update, scan and read-modify-write stay measured as operations inside the table OLTP and document OLTP lanes. The harness of the lane and the YCSB entry of the dataset manifest are removed (the harness is in git history, #315, #317 and #322); sections after 3.9 of the design are renumbered (cross-model is 3.9, lifecycle is 3.10). Reasoning in [Decisions](decisions.md).
+
 ## 2026-11 (the instrument of run 26.12)
 
 The benchmark was renamed from DBBench to MMDBBench on 2026-11-07 and refocused on multi-model databases. The protocol version is unchanged.

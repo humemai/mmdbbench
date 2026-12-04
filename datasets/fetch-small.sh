@@ -53,12 +53,7 @@ get_lsqb_sf1() {
   fetch "https://datasets.ldbcouncil.org/lsqb/social-network-sf1-projected-fk.tar.zst" "lsqb-sf1/social-network-sf1-projected-fk.tar.zst"
 }
 
-get_ycsb_1m() {
-  fetch "https://github.com/brianfrankcooper/YCSB/archive/refs/tags/0.17.0.tar.gz" "ycsb-1m/0.17.0.tar.gz"
-  fetch "https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-0.17.0.tar.gz" "ycsb-1m/ycsb-0.17.0.tar.gz"
-}
-
-ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m"
+ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1"
 if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi
 if [ "$1" = "all" ]; then set -- $ids; fi
 for id in "$@"; do

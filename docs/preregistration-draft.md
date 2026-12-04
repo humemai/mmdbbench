@@ -7,7 +7,7 @@
 
 The next MMDBBench (#118) models its data as tables and compares full PostgreSQL-style SQL with `JOIN`, Cypher, vector search, and text search on them. This document fixes, before any run, what it measures:
 
-- **Standard suites, whole and unchanged, wherever a specification and an answer set exist** (the owner's decision of 2026-11-30): TPC-H, TPC-C, YCSB, LDBC SNB Interactive v2, LDBC SNB BI, LSQB, the ANN-Benchmarks files, the Big-ANN 2023 tracks, BEIR, and TSBS. Each one runs every query its specification lists, with its own parameters, at a small and a large size (the Big-ANN filtered and out-of-distribution tracks define one size, see [Dense vectors](#dense-vectors)).
+- **Standard suites, whole and unchanged, wherever a specification and an answer set exist** (the owner's decision of 2026-11-30): TPC-H, TPC-C, LDBC SNB Interactive v2, LDBC SNB BI, LSQB, the ANN-Benchmarks files, the Big-ANN 2023 tracks, BEIR, and TSBS. Each one runs every query its specification lists, with its own parameters, at a small and a large size (the Big-ANN filtered and out-of-distribution tracks define one size, see [Dense vectors](#dense-vectors)).
 - **A written selection rule only for cross-model queries**, where no suite exists. The candidates come from the code of five agent-memory frameworks at pinned commits (mem0, Graphiti, Letta, LangMem, Cognee), counted by a published script.
 - **No favouring of any engine**: caps, budgets, and recall targets are fixed numbers or all engines' medians; one rewrite list for all; every (engine, query) pair is reported as one of the seven outcomes of [the method](query-selection.md#outcomes-per-engine-query).
 - **One way of measuring, and a written rule for a difference** (added 2026-12-01, from the review on #118): in-process and served engines are ranked apart ([Deployment classes](#deployment-classes)), the measured quantity and every engine setting are fixed here ([What a cell measures](#what-a-cell-measures)), and a difference is claimed only under [a fixed rule](#when-two-cells-differ), the same for the engines we maintain ([Engines we maintain](#engines-we-maintain)).
@@ -20,7 +20,6 @@ The suites are not measurements of real traffic, and running them unchanged does
 |---|---|---|---|---|---|
 | Relational analytics | TPC-H 3.0.1 | Q1 to Q22, RF1, RF2 | SF1 | SF10 | TPC answer set (SF1); two references (SF10) |
 | Relational transactions | TPC-C 5.11.0 | 5 transactions, spec mix | 10 warehouses | 100 warehouses | consistency conditions 1 to 12 |
-| Key-value | YCSB 0.17.0 | workloads A to F | 1M records | 10M records | `dataintegrity=true` |
 | Graph transactions | LDBC SNB Interactive v2 | IC1 to IC13, IC14v2, IS1 to IS7, INS1 to INS8, DEL1 to DEL8 | SF1 | SF10 | cross-validated reference results |
 | Graph analytics | LDBC SNB BI 1.0.3.1 | BI1 to BI20 (28 variants), batches | SF1 | SF10 | published SF10 file; cross-validation (SF1) |
 | Graph analytics | LSQB | Q1 to Q9 | SF1 | SF10 | `expected-output.csv` |
@@ -31,7 +30,7 @@ The suites are not measurements of real traffic, and running them unchanged does
 | Time series | TSBS | devops 15, iot 13 query types | 100 hosts or trucks | 1,000 | cross-validated reference results |
 | Cross-model | the rule below | 7 cross-model candidates | per rule | per rule | exact by brute force for the vector step (X2, X3, X5); not written yet for the rest |
 
-Sizes in the table are *proposed* where the suite does not fix them (TPC-C, YCSB, TSBS); TPC-H's and LDBC's are valid scale factors of those suites (verified: TPC-H Clause 4.1.3.1 lists 1, 10, 30, and up; the LDBC repositories ship SF1 and SF10 data or parameters, see below). Every size follows the decision on #118 of 2026-11-21: every dataset has a small and a large size from the start. Three rows do not fit that sentence yet: the Big-ANN filtered and out-of-distribution tracks define one size (open decision 7), and for ANN-Benchmarks and BEIR the small and the large size are different datasets, not one dataset at two scales.
+Sizes in the table are *proposed* where the suite does not fix them (TPC-C, TSBS); TPC-H's and LDBC's are valid scale factors of those suites (verified: TPC-H Clause 4.1.3.1 lists 1, 10, 30, and up; the LDBC repositories ship SF1 and SF10 data or parameters, see below). Every size follows the decision on #118 of 2026-11-21: every dataset has a small and a large size from the start. Three rows do not fit that sentence yet: the Big-ANN filtered and out-of-distribution tracks define one size (open decision 7), and for ANN-Benchmarks and BEIR the small and the large size are different datasets, not one dataset at two scales.
 
 ## Rules that hold for every suite
 
@@ -47,7 +46,7 @@ Where a suite has a specification but no answer set (TPC-H at SF10, LDBC Interac
 
 ## Deployment classes
 
-*Added 2026-12-01, from [the review on #118](https://github.com/humemai/mmdbbench/issues/118#issuecomment-7300937562) (threat 1).* With one serial client and no think time (rule 4), a served engine pays a round trip on every operation that an in-process call does not pay: tens of microseconds over loopback against about one in process. On point operations (YCSB, the TPC-C transactions, IS1 to IS7) that is 10 to 50 times and decides the order; on TPC-H and BI it is under 1 percent (the review's estimates, inference). Without these rules the point-operation tables rank the round trip, in favour of the engines we maintain, which both have an in-process arm.
+*Added 2026-12-01, from [the review on #118](https://github.com/humemai/mmdbbench/issues/118#issuecomment-7300937562) (threat 1).* With one serial client and no think time (rule 4), a served engine pays a round trip on every operation that an in-process call does not pay: tens of microseconds over loopback against about one in process. On point operations (the TPC-C transactions, IS1 to IS7) that is 10 to 50 times and decides the order; on TPC-H and BI it is under 1 percent (the review's estimates, inference). Without these rules the point-operation tables rank the round trip, in favour of the engines we maintain, which both have an in-process arm.
 
 - **D1. Two classes.** *In-process*: the engine is a library in the client's process (for example ArcadeDB embedded, DuckDB, SQLite, HumemDB, LadybugDB). *Served*: the client talks to a server process on the same host over a network connection (in the 2026 harness, a server container on the cell's network that shares the cell's cpuset, PROTOCOL.md section 3). A composed stack is served when any of its parts is. Why: the two classes price different work, and only the class says which.
 - **D2. Separate tables or groups.** Every results table shows the two classes as separate tables or as clearly separated groups, every row names its class, and coverage (rule 5) is counted per class. The split holds for every table, the ones where the round trip is small included. Why: no table then needs a judgment about whether it is bound by the round trip.
@@ -64,7 +63,7 @@ Where a suite has a specification but no answer set (TPC-H at SF10, LDBC Interac
 - **T4. Iterations.** Each query runs K timed bindings (rule 3) times W timed runs per binding, fixed per suite in the table below before any run, never per engine, and never after a time has been seen (PROTOCOL.md section 2, F4). K x W is the iteration count of C2. A query whose budget cannot buy five iterations is abandoned after its cold execution, as PROTOCOL.md section 2 already says. Why: a count chosen after seeing a time is a choice that moves the number.
 - **T5. Statistic.** A binding's value is the median of its W runs; a query's value in one repetition is the median over its K bindings; the printed cell is the median of its n repetitions (C5), with their range beside it (B1). A p99 is printed only where one repetition holds at least 1,000 timed samples. The cold numbers of PROTOCOL.md section 2 (`cold_first_query_ms`, and `cold_<q>_ms`, here the first execution of the query in the cell, which is its first warm-up execution) are printed beside the warm value and never mixed into it. This replaces section 2's warm median over every iteration after the first (`warm_<q>_p50_ms`). Why: one statistic, named in advance, for every engine.
 - **T6. Cache state at the start.** After the load and the engine's settle step (PROTOCOL.md section 2), the engine is stopped and started again (a server restarted, an in-process database closed and opened by a new client process) and the host's page cache is dropped, so that every engine starts its queries from its own files. Then come the cold execution, the warm-up, and the timed runs. *Proposed*, open decision 15. Why: cold against warm is several times for an engine that reads its index from disk and nothing for one that keeps it in memory, and what a load leaves in memory differs by engine.
-- **T7. Run order.** Inside a cell: load, settle, restart (T6), then the queries in the order the suite's specification lists them, each with its warm-up and then its timed runs, and the writes where the suite places them (BI: one batch of writes first, and YCSB's workload order, both as in their sections below). Each repetition is a cell of its own with its own load (one build per repetition, PROTOCOL.md section 2, F4). Across cells: repetition 1 of every cell of a size, then repetition 2, then repetition 3, as the 2026-11 pass ran (PROTOCOL.md section 1). The order of engines inside a repetition is part of threat 9 ([still open](#still-open-from-the-review)). Why: an order fixed in advance cannot be chosen to suit an engine.
+- **T7. Run order.** Inside a cell: load, settle, restart (T6), then the queries in the order the suite's specification lists them, each with its warm-up and then its timed runs, and the writes where the suite places them (BI: one batch of writes first, as in its section below). Each repetition is a cell of its own with its own load (one build per repetition, PROTOCOL.md section 2, F4). Across cells: repetition 1 of every cell of a size, then repetition 2, then repetition 3, as the 2026-11 pass ran (PROTOCOL.md section 1). The order of engines inside a repetition is part of threat 9 ([still open](#still-open-from-the-review)). Why: an order fixed in advance cannot be chosen to suit an engine.
 - **T8. Settings read back.** Every engine runs as shipped, or with a setting changed by a written rule in one of the four categories of PROTOCOL.md section 7, and durability is made comparable by class (relaxed and strict, every timed write at both, ingest at one: PROTOCOL.md sections 2 and 3). Each engine's settings are listed in the [appendix](#appendix-settings-per-engine), frozen with this document. Every value is read back from the running engine into each result row, and a cell whose read-back differs from the appendix is `not run`, with the reason. This extends the heap check of PROTOCOL.md section 2 (a heap that disagrees with the request fails the cell) and the override registry of section 7 to every setting in the appendix. Why: configuration moves joins by 2 to 10 times and single-row writes by 10 to 100 times (the review's estimates, inference), and a setting the row does not show cannot be checked.
 - **T9. First repetition.** Repetition 1 stays in the cell like any other: no run is dropped, replaced or reported alone because of its position. The printed value is the median (T5), so one slow first repetition does not move it, and every repetition's value is in the row. A cell where repetition 1 is more than twice the median of the later repetitions carries the mark "first repetition slower" with the ratio, computed by `experiments/first_rep_check.py` from the rows, the same for every engine. Why: dropping repetition 1 is a choice made after seeing the number, and the mark costs nothing. On the 1,450 cell-metrics of the 2026-11 rows with repetitions 1 to 3, 34 (2.3 percent) pass the threshold, spread over 12 of 45 backends, so no one engine or lane explains them. The cause of a marked cell is a separate question ([#273](https://github.com/humemai/mmdbbench/issues/273)); if an engine setting is found to be the cause, the setting rule of PROTOCOL.md section 7 applies to every engine.
 
@@ -75,7 +74,6 @@ Iterations per suite (*proposed*, open decision 17):
 | TPC-H Q1 to Q22; SNB Interactive IC1 to IC13, IC14v2, IS1 to IS7; SNB BI variants; TSBS query types | 30 per query (rule 3; BI's own count per variant) | 1 | 30 |
 | LSQB Q1 to Q9 | 1 (the queries take no parameters) | 5 | 5 |
 | TPC-C | 10,000 transactions in the minimum mix | 1 | about 400 to 4,500 per transaction type |
-| YCSB A to F | the workload's 1,000,000 operations | 1 | 1,000,000 per workload |
 | Writes from a suite's update data (TPC-H RF1 and RF2, SNB INS1 to INS8 and DEL1 to DEL8, BI batches) | 30 refresh pairs; 30 of each update, in the stream's order; the power test's one batch | 1 | 30, or 1 for the batch |
 | Dense, sparse, and full-text queries | every test or dev query of the set, or the track's runbook | 1 | the query set (for example 10,000 for SIFT) |
 | Cross-model, X1 to X7 | 1,000 per query, from a published seed | 1 | 1,000 |
@@ -96,13 +94,6 @@ Iterations per suite (*proposed*, open decision 17):
 - **Deviations.** No keying or think times (Clause 5.2.5 makes them mandatory for a TPC result; verified), one serial client, no terminal emulation, no tpmC. Every table names these.
 - **Answers.** TPC-C has no answer set (verified: correctness is by consistency conditions and ACID tests). After every cell, the twelve consistency conditions of Clause 3.3.2 are checked; a cell that fails one is `wrong`.
 - **Source.** A generator and transaction texts from [BenchBase](https://github.com/cmu-db/benchbase) (Apache-2.0; its `LICENSE` is the short notice; last commit 2025-12-13; verified), or our own from the specification. *Open*: which.
-
-## Key-value: YCSB 0.17.0
-
-- **Workloads.** A to F at tag `0.17.0` (commit `4b19340`; verified), with their mixes and distributions unchanged: A read 0.5 update 0.5; B read 0.95 update 0.05; C read 1; D read 0.95 insert 0.05, `latest`; E scan 0.95 insert 0.05, `maxscanlength=100`, uniform scan length; F read 0.5 read-modify-write 0.5; all others `zipfian` (verified in `workloads/workloada` to `workloadf`).
-- **Records.** The CoreWorkload defaults: 10 fields of 100 bytes, constant length (verified, `CoreWorkload.java` lines 89 and 116).
-- **Size.** The workload files set `recordcount=1000` and `operationcount=1000` (verified), which YCSB treats as parameters. *Proposed*: 1,000,000 records (small) and 10,000,000 (large), 1,000,000 operations per workload at both, load once, workloads in the order A, B, C, F, D, E (the order the YCSB wiki gives, so that D and E's inserts come last; claim, to be read before freeze).
-- **Answers.** `dataintegrity=true`, which checks every returned field against the generator's template (verified, `CoreWorkload.java` lines 175 to 180; it requires constant field length, which the defaults give).
 
 ## Graph transactions: LDBC SNB Interactive v2
 
@@ -263,7 +254,7 @@ The seven cross-model candidates become the queries X1 to X7, each one query spe
 
 Fusion and reranking run in the framework, so X2 times the two store reads and leaves the fusion to the client, the same for every engine. An engine that can fuse in one call may do so under rewrite R7.
 
-**Data.** The data of the cross-model queries is the corpus of the cross-model lane ([the design](next-design.md#310-cross-model-lane)).
+**Data.** The data of the cross-model queries is the corpus of the cross-model lane ([the design](next-design.md#39-cross-model-lane)).
 
 **Answers.** Exact: brute-force top-k for the vector step of X2, X3, and X5, and set equality for the hop of X5. The answer checks of the other queries are not written yet. They must be before freeze, because under rule 1 no cell counts as answered without one.
 
@@ -323,7 +314,6 @@ A rewrite not on the list makes the cell `cannot express`, with the text tried. 
 | LDBC Graphalytics | algorithms (BFS, PageRank, WCC, CDLP, LCC, SSSP), not queries; last release 2023-04-12 (verified) |
 | LDBC FinBench | v0.2 is work in progress (verified in its README); revisit at a release |
 | JOB, DSB, Redbench | optimizer stress tests or synthesised workloads, not suites with an answer set per engine family |
-| YCSB production mixes (Cao 2020) | no specification or answer set; the owner's decision limits the selection rule to cross-model queries |
 | Document-shaped JSON lanes | no suite with a specification and answer set; under #118 the data is table-shaped, and a document store keeps one document per row |
 | The 2026 hand-written queries | ours, not a suite; the 2026 rows stay as history and are not compared with the new host's rows (#118, 2026-11-23) |
 | Lifecycle and restart | operational measurements, not queries; kept as declared measurements outside this list |
@@ -335,7 +325,6 @@ A rewrite not on the list makes the cell `cannot express`, with the text tried. 
 | Source | Licence | What it requires of us |
 |---|---|---|
 | TPC-H, TPC-C | TPC EULA 2.2 for the tools (verified) | results "clearly identified as not being comparable to TPC Benchmark Results" (Clause 4.c); "Derived from" before the benchmark name, the disclaimer of Policies 6.20 Clause 8.1.5, every deviation noted, no TPC metric (QphH, tpmC) (verified) |
-| YCSB | Apache-2.0 | attribution |
 | LDBC SNB, BI, LSQB | code Apache-2.0, specification CC BY 4.0 (verified); no licence found for the generated data | attribution; the LDBC fair use page suggests "These are not LDBC Benchmark Results" (verified) |
 | ANN-Benchmarks | MIT (code); no dataset licence stated (verified) | attribution; flag: SIFT (INRIA TEXMEX) and Deep1B (Yandex) terms not read |
 | Big-ANN 2023 | MIT (code); YFCC CLIP and Text2Image CC BY 4.0; MS MARCO "Free NC", SPLADE CC BY-NC-SA; MS Turing "non-commercial research purposes only" (verified on the track page; the README's sparse row says CC BY 4.0 and disagrees) | attribution with the licence named; kept, downloaded from the source, never re-hosted (decided 2026-11-30, below) |
@@ -346,7 +335,7 @@ A rewrite not on the list makes the cell `cannot express`, with the text tried. 
 
 **Non-commercial and GPL data, decided on 2026-11-30.** MS MARCO, MS Turing, SPLADE, SciFact, and SCIDOCS stay in the instrument, because MMDBBench is free public research and sells nothing. Every page that shows results on a dataset credits the dataset and names its licence, and every dataset is downloaded from its source: MMDBBench never re-hosts the data. This includes the ground truth that ships with a dataset (rule 7).
 
-The statement for every page that shows these results (*proposed*): "These workloads are derived from TPC-H, TPC-C, YCSB, LDBC SNB, LSQB, ANN-Benchmarks, Big-ANN, BEIR, and TSBS. They are not comparable to published TPC results, these are not LDBC Benchmark Results, and the deviations from each specification are listed on this page."
+The statement for every page that shows these results (*proposed*): "These workloads are derived from TPC-H, TPC-C, LDBC SNB, LSQB, ANN-Benchmarks, Big-ANN, BEIR, and TSBS. They are not comparable to published TPC results, these are not LDBC Benchmark Results, and the deviations from each specification are listed on this page."
 
 ## Open decisions
 
@@ -355,9 +344,9 @@ Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendati
 | # | Decision | Recommendation |
 |---|---|---|
 | 1 | the threshold of S4 and S5 | **decided 2026-11-30:** two of five |
-| 2 | the data of the cross-model queries | the corpus of the cross-model lane, [Semantic Scholar Open Data once its Datasets API serves a download, until then Caselaw with the CourtListener citation map](next-design.md#310-cross-model-lane) |
+| 2 | the data of the cross-model queries | the corpus of the cross-model lane, [Semantic Scholar Open Data once its Datasets API serves a download, until then Caselaw with the CourtListener citation map](next-design.md#39-cross-model-lane) |
 | 3 | the TPC-C implementation | BenchBase's generator and texts, with its version pinned |
-| 4 | the sizes marked *proposed* (TPC-C, YCSB, TSBS, BEIR split) | as drafted; fix them in the review |
+| 4 | the sizes marked *proposed* (TPC-C, TSBS, BEIR split) | as drafted; fix them in the review |
 | 5 | the reference implementations where a suite names none | PostgreSQL and DuckDB |
 | 6 | the non-commercial and GPL data terms (MS MARCO, MS Turing, SPLADE, SciFact, SCIDOCS) | **decided 2026-11-30:** kept; each dataset and its licence credited on the page, downloaded from the source, never re-hosted ([Licences and fair use](#licences-and-fair-use)) |
 | 7 | the filtered and OOD tracks, which have no small size | large size only, not a subset of our own |
@@ -367,7 +356,7 @@ Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendati
 | 11 | how `not reached` and a recall between 0.93 and 0.95 are counted (C4 against rule 5) | `not reached` counts as `over cap`: not answered, never bold; the measured recall is printed beside every vector latency |
 | 12 | the client of each served engine (D4; shortfall 5 of the method) | the vendor's documented client for every served engine as the headline, and the same client for the null operation; ArcadeDB's minimal HTTP client of 2026 (PROTOCOL.md section 7) only as context |
 | 13 | the ranked arm where an engine has more than one arm in one class (D3: ArcadeDB's native and JVM builds) | the build of the vendor's default install for that form: in-process the `arcadedb` wheel, the native build ("the default install" in PAGE-SPEC.md); served the server image's plain tag, the JVM build (inference from the tags: `-native` is the variant) |
-| 14 | warm-up bindings (T3): disjoint from the timed ones, or one pass over the timed bindings themselves as the review proposed | disjoint wherever the suite's generator can make more (TPC-H `qgen`, YCSB, TSBS, the held-out vector and text queries), the timed bindings only where the set is fixed; PROTOCOL.md section 2 already asks for warm queries disjoint from cold ones |
+| 14 | warm-up bindings (T3): disjoint from the timed ones, or one pass over the timed bindings themselves as the review proposed | disjoint wherever the suite's generator can make more (TPC-H `qgen`, TSBS, the held-out vector and text queries), the timed bindings only where the set is fixed; PROTOCOL.md section 2 already asks for warm queries disjoint from cold ones |
 | 15 | the cache state at the start of a cell (T6) | restart after the load and drop the host's page cache, for every engine; on the new host this needs a root helper like `host/bench-cgroup-grant` (PROTOCOL.md section 2) |
 | 16 | "result out" (T1): the driver's documented fetch path, fully materialized, or conversion to Python built-in types inside the clock for every engine | the documented path, fully materialized, with the plain row-by-row path timed beside it where the two differ, as the 2026 time-series lane does (PROTOCOL.md section 7) |
 | 17 | the iteration counts of T4 | as drafted; fix them in the review |
@@ -390,14 +379,13 @@ Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendati
 - **10.** Answer checks that can pass a wrong answer: each reference checked at SF1 against the suite's answer set, a third implementation in another language family where one exists, and one BM25 analyzer specification for BEIR.
 - **11.** The cross-model classes' inputs: a dated rule that picks the five frameworks, coverage with and without the five candidates that exist only at threshold two, and the unparsed `other` share per framework.
 - **12.** Data that moves or that a company may not use: source, retrieval date, SHA-256, size, and licence per file; a source that disappears makes its cells `not run`; lanes on non-commercial data marked; engine licences read for clauses on publishing benchmark results.
-- **Still inconsistent** (the review's second list): C5 does not name the host and sizes of 2027 (decided: small sizes only until the new host of February 2027, one host for the year); X2's depth 60 against the mem0 default of 20 for its vector step (which gives 80); YCSB's single load against a reload before workload E (unverified); "two independent implementations" against PROTOCOL.md section 2's caution about engines that share a SQL dialect.
+- **Still inconsistent** (the review's second list): C5 does not name the host and sizes of 2027 (decided: small sizes only until the new host of February 2027, one host for the year); X2's depth 60 against the mem0 default of 20 for its vector step (which gives 80); "two independent implementations" against PROTOCOL.md section 2's caution about engines that share a SQL dialect.
 
 ## Not verified in this draft
 
 - The exact SF list of the Interactive v2 update streams, and v2's expected results at SF1 (we produce them).
 - The stored width of the sparse ground truth, the streaming track's average over checkpoints, and the recall thresholds of each Big-ANN track.
 - Whether `text2image-1M` has published ground truth.
-- The YCSB workload order (a claim of the YCSB wiki, not read).
 - Graphiti's RRF constant.
 - The order each suite's specification gives for its queries and writes (T7), to be read per suite before freeze.
 - The sizes behind D1, T3, and T8 (10 to 50 times, 2 to 10 times, 10 to 100 times) are the review's estimates from reasoning, not measurements.

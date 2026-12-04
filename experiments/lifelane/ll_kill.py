@@ -1,4 +1,4 @@
-"""The worker handle, the kill driver and the restart-and-continue loop (design 3.11, "Kill and continue").
+"""The worker handle, the kill driver and the restart-and-continue loop (design 3.10, "Kill and continue").
 
 The fault is SIGKILL of the worker process that holds the embedded engine, sent from outside at a seeded point inside one of five windows of the churn: a batch
 insert, an update, a delete batch, the maintenance command, and a checkpoint (the vector index build where the engine has one). The harness keeps the model and the
@@ -224,7 +224,7 @@ def check_failed_open(opened):
 
 
 def summary(kill_rows, klass):
-    """The sentence the page may print: what the kills showed, never `durable` (a process kill cannot show the fsync difference, design 3.11)."""
+    """The sentence the page may print: what the kills showed, never `durable` (a process kill cannot show the fsync difference, design 3.10)."""
     n = len(kill_rows)
     lost = sum((k["invariants"].get("L2", {}).get("lost_writes") or 0) for k in kill_rows if "L2" in k["invariants"])
     fails = sorted({f for k in kill_rows for f in k.get("failures", [])} | {"L1" for k in kill_rows if k["invariants"].get("L1", {}).get("status") == "fail"})

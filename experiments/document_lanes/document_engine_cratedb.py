@@ -7,7 +7,12 @@ What the class does, and why (the same text is in COMPARATORS.md, "CrateDB in th
   image       the pinned image `crate@sha256:978bd9be...` (6.4.7, the pin of the other lanes and of the durability audit), `-Cdiscovery.type=single-node`,
               `-Cprocessors` = the cell's cpus, `CRATE_HEAP_SIZE` the vendor's rule (`vendor_memory.cratedb_heap`: a quarter of the cap, 1 GB to 30.5 GB), `--memory` =
               `--memory-swap` = the cap, the cell's cpuset. One container per run, started from a copy of the loaded volume.
-  table       `works (id TEXT PRIMARY KEY, doc OBJECT(IGNORED) AS (...), abstract_inverted_index OBJECT(IGNORED))`: the work is one OBJECT column
+  table       created at load with `CLUSTERED INTO n SHARDS`, n = one per cpu of the cpus that run the load, 0 replicas, and RECORDED in the store (`store.json`: `shards`,
+              `replicas`). The shard count is a property of the stored table, not of a cell: the same store is opened by cells of other widths (a compare slot, the whole solo
+              lane), so `expected_settings` compares the read-back shards and replicas with that record, and the heap and the processors with the cell (`-Cprocessors`, the
+              heap rule), which the container sets at every open. The row carries the cell's width (`cell_cpus`) beside the shards, so a reader sees a store of 4 shards
+              opened by an 8 cpu cell. A store without the record is refused (load it again). The table is
+              `works (id TEXT PRIMARY KEY, doc OBJECT(IGNORED) AS (...), abstract_inverted_index OBJECT(IGNORED))`: the work is one OBJECT column
               and the inverted index of its abstract is a second one. The columns the registered predicates read are declared
               (`id`, `type`, `publication_year`, `cited_by_count`, `ids.doi`, `open_access.oa_status`, `topics[].id`) and indexed by the engine's default; every other
               field is an ignored field of the object: stored with the work, returned whole by a read by key, not indexed. This is the column policy of the
@@ -183,6 +188,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.cur = None
+        self.layout = None      # what the load recorded in the store (shards, replicas); set by `open`
 
     def index_plan(self):
         return ["works(id) primary key", "default index of the declared columns: doc.type, doc.publication_year, doc.cited_by_count (inverted index and doc values), "
@@ -281,7 +287,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
                 tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", "none"), check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
-            json.dump({"volume": vol, "image": CRATE_IMAGE}, fh)
+            json.dump({"volume": vol, "image": CRATE_IMAGE, "shards": shards, "replicas": 0}, fh)
         return {"build_s": time.time() - t0, "insert_s": ins_s, "rows": {"works": n}, "volume": vol, "store_bytes": size, "indexes": self.index_plan(), "server_version": version,
                 "ingest_path": f"`INSERT ... VALUES (?, ?)` with `bulk_args` over the HTTP endpoint (the client's `executemany`), {BULK_CHUNK} works per request, {BULK_THREADS} requests in flight; "
                                f"`{shards}` shards, 0 replicas, translog ASYNC with a {SYNC_INTERVAL} interval while loading; then `REFRESH TABLE` and `ANALYZE`; `CRATE_HEAP_SIZE={self.heap()}`"}
@@ -316,7 +322,10 @@ class DocCrateDB(de.DocBase, tl.Engine):
         return n
 
     def open(self, store, run_dir, writable):
-        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        meta = json.load(open(os.path.join(store, "store.json")))
+        if "shards" not in meta or "replicas" not in meta:
+            raise RuntimeError(f"{store}/store.json does not record the shards and replicas of the table: load the store again")
+        vol, self.layout = meta["volume"], {"number_of_shards": meta["shards"], "number_of_replicas": meta["replicas"]}
         self.run_vol = f"dl_crate_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
         r = subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
@@ -347,11 +356,16 @@ class DocCrateDB(de.DocBase, tl.Engine):
         d, sync, shards, replicas, refresh, policy = self._rows(SETTINGS_SQL)[0]
         heap, procs = self._rows("SELECT heap['max'], os_info['available_processors'] FROM sys.nodes")[0]
         return {"translog.durability": d, "translog.sync_interval_ms": sync, "number_of_shards": shards, "number_of_replicas": replicas,
-                "refresh_interval_ms": refresh, "table_column_policy": policy, "heap_max_mib": int(heap) // 1048576, "processors": procs, "heap_requested": self.heap()}
+                "refresh_interval_ms": refresh, "table_column_policy": policy, "heap_max_mib": int(heap) // 1048576, "processors": procs, "heap_requested": self.heap(),
+                "cell_cpus": cpu_count(self.cpus)}
 
     def expected_settings(self):
-        return {**self.CLASS_SETTINGS[self.durability], "number_of_shards": cpu_count(self.cpus), "number_of_replicas": 0,
-                "heap_max_mib": heap_mib(self.heap()), "processors": cpu_count(self.cpus)}
+        """The class of the cell, the heap and the processors of the cell, and the table as the load recorded it. The shards and the replicas are properties of the stored
+        table, fixed when it was created (one shard per cpu of the cpus that loaded it): a cell of another width opens the same store, so they are compared with the record
+        of the load (`store.json`), never with the cell's cpus. That the table is still the one that was loaded is what the comparison proves."""
+        if self.layout is None:
+            raise RuntimeError("expected_settings before open: the shards and replicas are read from the record of the load")
+        return {**self.CLASS_SETTINGS[self.durability], **self.layout, "heap_max_mib": heap_mib(self.heap()), "processors": cpu_count(self.cpus)}
 
     def is_syntax_error(self, exc):
         """A statement the server could not parse, plan or find a function for (`cannot express`); a rejected value or a missing document is an error."""

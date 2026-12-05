@@ -62,6 +62,7 @@ def test_the_check_cell_and_the_settings_of_6_6():
     assert [c["workload"] for c in cs if c["durability_class"] == "strict"] == ["D02"]
     assert not [c for c in dc.cell_list(["cratedb"], "openalex_large") if c["durability_class"] == "strict"]
     b, s = dcr.DocCrateDB(), dcr.DocCrateDB(durability="strict")
+    b.layout = s.layout = {"number_of_shards": 6, "number_of_replicas": 0}
     assert b.durability == "bounded" and b.expected_settings()["translog.durability"] == "ASYNC" and b.expected_settings()["translog.sync_interval_ms"] == 1000
     assert s.expected_settings()["translog.durability"] == "REQUEST" and "translog.sync_interval_ms" not in s.expected_settings()
     row = bc.row_of("cratedb")
@@ -200,6 +201,7 @@ def test_checks_refresh_before_a_count_or_a_scan_outside_the_clock():
 def test_the_settings_are_read_back_and_compared_with_the_class():
     rows = {"SELECT settings['translog']": [["ASYNC", 1000, 4, "0", 1000, "strict"]], "SELECT heap['max']": [[1073741824, 4]]}
     e = eng(answers=rows)
+    e.layout = {"number_of_shards": 4, "number_of_replicas": 0}
     got = e.settings()
     assert got["translog.durability"] == "ASYNC" and got["translog.sync_interval_ms"] == 1000 and got["heap_max_mib"] == 1024 and got["processors"] == 4
     assert e.settings_ok() == (True, {})
@@ -237,3 +239,29 @@ def test_the_class_docstring_and_the_comparators_page_name_the_settings():
     section = page.split("\n## CrateDB in the document lanes")[1]
     assert "translog.durability = 'ASYNC'" in section and "translog.durability = 'REQUEST'" in section and "crate==2.4.0" in section and "\u2014" not in section
     assert "crate==2.4.0" in TEXT("document_lanes", "run_ab.sh") and "crate==2.4.0" in TEXT("..", "docs", "reproduce-next.md")
+
+
+def test_the_shards_are_compared_with_the_record_of_the_load_not_with_the_cells_cpus():
+    # the 2026-12-05 smoke: a store loaded on 4 cpus (4 shards) opened by a solo cell of 8 cpus read back 4 shards against an expected 8 and every cell was voided
+    rows = {"SELECT settings['translog']": [["ASYNC", 1000, 4, "0", 1000, "strict"]], "SELECT heap['max']": [[1073741824, 8]]}
+    e = dcr.DocCrateDB(cpus="4-11", mem_gb=4)
+    e.cur = FakeCursor(answers=rows)
+    with pytest.raises(RuntimeError, match="before open"):
+        e.expected_settings()
+    e.layout = {"number_of_shards": 4, "number_of_replicas": 0}
+    assert e.settings()["cell_cpus"] == 8 and e.settings_ok() == (True, {})
+    # the check stays strict: a table that is not the one that was loaded, or processors that are not the cell's, still differ
+    rows["SELECT settings['translog']"] = [["ASYNC", 1000, 8, "0", 1000, "strict"]]
+    assert e.settings_ok() == (False, {"number_of_shards": (8, 4)})
+    rows["SELECT settings['translog']"] = [["ASYNC", 1000, 4, "0", 1000, "strict"]]
+    rows["SELECT heap['max']"] = [[1073741824, 4]]
+    assert e.settings_ok() == (False, {"processors": (4, 8)})
+
+
+def test_open_refuses_a_store_without_the_record_and_load_writes_it(tmp_path, monkeypatch):
+    import json
+    (tmp_path / "store.json").write_text(json.dumps({"volume": "v", "image": "i"}))
+    with pytest.raises(RuntimeError, match="load the store again"):
+        dcr.DocCrateDB(cpus="0-3", mem_gb=4).open(str(tmp_path), str(tmp_path / "run"), True)
+    src = open(dcr.__file__, encoding="utf-8").read()
+    assert '"shards": shards, "replicas": 0' in src

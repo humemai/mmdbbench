@@ -378,7 +378,7 @@ def test_prereg_has_no_results_and_neutral_wording():
 
 
 def test_every_engine_of_the_registration_exists():
-    for name in ("sqlite", "duckdb", "postgresql", "arcadedb_embedded", "mongodb"):
+    for name in ("sqlite", "duckdb", "postgresql", "arcadedb_embedded", "mongodb", "cratedb"):
         assert name in de.ENGINES
     for name in ("MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "Couchbase", "Elasticsearch"):
         assert name in PREREG and name.lower() in {**de.ENGINES, **de.STUBS}
@@ -427,7 +427,7 @@ def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_t
 
 def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6():
     """The rows are never typed: the shared module regenerates them from the design and the PREREG must hold exactly that block."""
-    keys = ["arcadedb", "duckdb", "mongodb", "postgresql", "sqlite", "surrealdb_served"]
+    keys = ["arcadedb", "cratedb", "duckdb", "mongodb", "postgresql", "sqlite", "surrealdb_served"]
     assert bc.generated_block(keys) in PREREG and bc.splice(PREREG, keys) == PREREG
 
 

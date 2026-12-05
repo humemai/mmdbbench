@@ -18,9 +18,8 @@ What the class does, and why (the same text is in COMPARATORS.md, "CrateDB in th
               field is an ignored field of the object: stored with the work, returned whole by a read by key, not indexed. This is the column policy of the
               object (`IGNORED`), chosen because the engine's `DYNAMIC` policy infers a column type from the first value it sees and refuses the work after it when a
               later one has another shape (a loaded sample of OpenAlex works: 68 of 300 works refused, for a field that was `null` in one work and a list in the next),
-              and because the keys of `abstract_inverted_index` are words. That one field is a column of its own: inside the object that declares columns, a word that is a
-              number (`7`, `13`) came back as the name of a declared column (`ids`, `authorships`) in 113 of 3,000 works (the engine reads such a key as a column id), and as a
-              column with no declared children it comes back as stored (0 of 3,000). The class splits the work into the two columns on a write and joins them on a read. `topics` is an array of objects with a declared `id` (`DYNAMIC` for the rest of each
+              and because the keys of `abstract_inverted_index` are words. That one field is a column of its own, as a precaution: a re-test of the one-column layout (the field as an ignored key
+              of `doc`) on 3,000 real works read every value back unchanged (0 of 3,000 differ), so the split is not a workaround for an engine fault. The class splits the work into the two columns on a write and joins them on a read. `topics` is an array of objects with a declared `id` (`DYNAMIC` for the rest of each
               element: an array of objects with a declared child returns only the declared children, so the rest of an element must be columns too). One shard per
               cpu of the cell and no replica (COMPARATORS.md, CrateDB settings table). The `id` column is the primary key of the table (the key of a work); the
               work as published, `id` included, is `doc`.

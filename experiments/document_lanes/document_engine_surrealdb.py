@@ -9,8 +9,8 @@ with its `id` as a record id; the class turns it into the key string, as the Arc
 which the lane's rule (absent equals null, design 3.3) already covers.
 
 How the data is loaded. The bulk form of the `INSERT` statement, `INSERT INTO works $docs RETURN NONE`, with 1,000 works per statement (the vendor's documented way to insert many records in one
-statement; `RETURN NONE` keeps the server from sending the records back). No load option of the server is changed. The indexes are defined after the load (`DEFINE INDEX`, which builds
-before it returns on a filled table; the class reads each index's status and stops if one is not `ready`), then the server is stopped cleanly so the volume holds a flushed store.
+statement; `RETURN NONE` keeps the server from sending the records back). No load option of the server is changed. A statement the server rejects as a transient transaction conflict (its text says "Try again"; the transaction was rolled back) is sent again, at most 8 attempts with a short growing sleep, and the number of retries is a field of the load row. The indexes are defined after the load (`DEFINE INDEX ... CONCURRENTLY`, a build in batches of
+its own transactions, which the class polls with `INFO FOR INDEX` until the status is `ready`; the plain form is one transaction over the whole table and failed with a retryable conflict on 1,000,000 works), then the server is stopped cleanly so the volume holds a flushed store.
 
 Indexes (the ones the vendor documents for the registered predicates, `index_plan()` names them):
 
@@ -67,12 +67,26 @@ IMAGE = os.environ.get("DOCLANES_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:5
 NS, DBNAME = "bench", "docs"
 LOAD_BATCH = 1000
 NONROOT = "65532:65532"      # the user the image runs as; a new volume is owned by root
+# The server's own words for a write that lost the optimistic check of the RocksDB storage layer: "Transaction conflict: Operation failed. Try again." and the "MemTable only contains changes newer than"
+# text (seen at the 5,049,342nd sequence number of a 1,000,000-work load, 2026-12-05). The transaction was rolled back, so the statement did not commit and the same statement may be sent again.
+CONFLICT_MARKS = ("transaction conflict", "try again")
+LOAD_CONFLICT_TRIES = 8      # attempts per load statement (the first one and seven retries); a statement that still conflicts after them fails the load
+INDEX_BUILD_WAIT_S = 4 * 3600    # how long the class waits for one index to become `ready`; after that the load fails with the last status
+INDEX_POLL_S = 5.0
+LOAD_CONFLICT_BACKOFF_S = 0.5    # sleep before retry k is k times this (0.5 s, 1 s, ..., 3.5 s)
+
+
+def is_transient_conflict(exc):
+    """True for the storage layer's retryable conflict (the server says "Try again"); any other error, a duplicate record id included, is not."""
+    t = f"{type(exc).__name__}: {exc}".lower()
+    return all(m in t for m in CONFLICT_MARKS)
 
 
 class DocSurreal(de.DocBase, tl.Engine):
     name = "surrealdb"
     klass = "served"
     TABLE = "works"
+    load_conflict_retries = 0
     DESIGN_ROW = "surrealdb_served"
     SCAN_CELLS = set()
     REPLACE_STMT = "UPDATE $rid CONTENT $doc"
@@ -126,10 +140,58 @@ class DocSurreal(de.DocBase, tl.Engine):
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
         tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, NONROOT, "/d")
 
+    def _retry_conflict(self, sql, vars=None):
+        """One statement of the load. A conflict the server marks as retryable rolled the whole statement back (one transaction), so sending it again cannot store a work twice; the count of
+        retries goes on the row. After LOAD_CONFLICT_TRIES attempts the last conflict is raised. Any other error is raised at once (a repeated record id fails the plain INSERT, never skipped)."""
+        for attempt in range(1, LOAD_CONFLICT_TRIES + 1):
+            try:
+                return self.cx.query(sql, vars)
+            except Exception as e:  # noqa: BLE001
+                if not is_transient_conflict(e) or attempt == LOAD_CONFLICT_TRIES:
+                    raise
+                self.load_conflict_retries += 1
+                print(f"surrealdb load: transient conflict on attempt {attempt} of {LOAD_CONFLICT_TRIES}, retrying the statement ({self.load_conflict_retries} so far): {str(e)[:160]}", flush=True)
+                time.sleep(LOAD_CONFLICT_BACKOFF_S * attempt)
+
+    def _load_statement(self, batch):
+        self._retry_conflict(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": batch})
+
+    def _define_index(self, name, fields):
+        """Define one index on the filled table and wait until the server reports it `ready`.
+
+        `CONCURRENTLY` makes the server build the index in the background in batches of their own transactions. The plain form builds it in ONE transaction that reads the whole table: on 1,000,000
+        real works that transaction outlived the storage layer's write history and failed with "Transaction conflict ... This transaction can be retried" (2026-12-05), and a send of the same
+        statement again repeats the same long transaction. The status is read until `ready`; `error` or the deadline fails the load, naming the last status.
+        """
+        self._retry_conflict(f"DEFINE INDEX {name} ON {self.TABLE} FIELDS {fields} CONCURRENTLY")
+        deadline = time.time() + INDEX_BUILD_WAIT_S
+        last = None
+        while True:
+            info = self._retry_conflict(f"INFO FOR INDEX {name} ON {self.TABLE}")
+            last = info["building"] if isinstance(info, dict) else info
+            st = last["status"] if isinstance(last, dict) else last
+            if st == "ready":
+                return last
+            if st == "error" or time.time() > deadline:
+                raise SystemExit(f"index {name} is {st} ({last}) after {'its build failed' if st == 'error' else 'the wait of ' + str(INDEX_BUILD_WAIT_S) + ' s'}")
+            time.sleep(INDEX_POLL_S)
+
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
+        self.load_conflict_retries = 0
         vol = f"tl_sdb_golden_{uuid.uuid4().hex[:8]}"
         self._prepare_volume(vol)
+        try:
+            return self._load_into(vol, data_dir, store)
+        except BaseException:
+            # a load that fails leaves no container and no half-loaded volume behind (the failed load of 2026-12-05 left both, 4 GB of memory held by a container nobody used)
+            if getattr(self, "cname", None):
+                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                self.cname = None
+            tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+            raise
+
+    def _load_into(self, vol, data_dir, store):
         t0 = time.time()
         self._start(vol)
         n, batch = 0, []
@@ -137,18 +199,15 @@ class DocSurreal(de.DocBase, tl.Engine):
             batch.append(d)
             n += 1
             if len(batch) >= LOAD_BATCH:
-                self.cx.query(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": batch})
+                self._load_statement(batch)
                 batch = []
         if batch:
-            self.cx.query(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": batch})
+            self._load_statement(batch)
         stored = self.count()
         if stored != n:
             raise SystemExit(f"stored {stored} of {n} works, the load lost records")
         for name, fields in self.INDEXES:
-            self.cx.query(f"DEFINE INDEX {name} ON {self.TABLE} FIELDS {fields}")
-            st = self.cx.query(f"INFO FOR INDEX {name} ON {self.TABLE}")["building"]["status"]
-            if st != "ready":
-                raise SystemExit(f"index {name} is {st} after its definition returned")
+            self._define_index(name, fields)
         tl._sh("docker", "stop", "-t", "120", self.cname)
         tl._sh("docker", "rm", "-f", self.cname)
         self.cname = None
@@ -156,8 +215,9 @@ class DocSurreal(de.DocBase, tl.Engine):
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": IMAGE}, fh)
         return {"build_s": time.time() - t0, "rows": {"works": n}, "volume": vol, "store_bytes": int(du[0]) if du else None, "indexes": self.index_plan(),
-                "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement over the WebSocket RPC (the bulk form of INSERT); indexes defined after the load; "
-                               f"RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`)"}
+                "load_conflict_retries": self.load_conflict_retries,
+                "ingest_path": f"`INSERT INTO works $docs RETURN NONE`, {LOAD_BATCH} works per statement over the WebSocket RPC (the bulk form of INSERT); indexes defined after the load (`DEFINE INDEX ... CONCURRENTLY`, then polled until `ready`); "
+                               f"RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`); a statement the server rejects as a transient transaction conflict is sent again, at most {LOAD_CONFLICT_TRIES} attempts"}
 
     def open(self, store, run_dir, writable):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]

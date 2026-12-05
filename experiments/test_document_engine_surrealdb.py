@@ -262,6 +262,125 @@ def test_capability_probes_run_the_statement_and_say_what_it_was(eng):
     assert eng.is_syntax_error(ValueError("Parse error: x")) and not eng.is_syntax_error(ValueError("connection closed"))
 
 
+CONFLICT = ("There was a problem with the key-value store: Transaction conflict: Operation failed. Try again.: Transaction could not check for conflicts for operation "
+            "at SequenceNumber 5049342 as the MemTable only contains changes newer than 5049349")
+
+
+def _loadable(monkeypatch, tmp_path, fail_times, exc=None, n=2500):
+    """A class whose load runs on a fake client that raises `exc` for the first `fail_times` INSERT statements (no sleep, no container)."""
+    calls = []
+    _fake_docker(monkeypatch, calls)
+    monkeypatch.setattr(ds.time, "sleep", lambda s: calls.append(["sleep", s]))
+    sh = tl._sh
+
+    class NoDu:
+        stdout = ""
+
+    monkeypatch.setattr(tl, "_sh", lambda *a, **kw: NoDu() if "du" in a else sh(*a, **kw))     # the size of the volume is not read here
+    monkeypatch.setattr(ds.DocSurreal, "load_files", lambda self, d: ["f"])
+    monkeypatch.setattr(ds.data, "iter_docs", lambda files: ((f"W{i}", {"id": f"W{i}"}, "") for i in range(n)))
+    e = ds.DocSurreal(cpus="12-15", mem_gb=4)
+    state = {"left": fail_times, "stored": 0}
+
+    def answer(sql, vars):
+        if sql.startswith("INSERT"):
+            if state["left"]:
+                state["left"] -= 1
+                raise (exc or RuntimeError(CONFLICT))
+            state["stored"] += len(vars["docs"])
+            return None
+        if sql.startswith("SELECT count()"):
+            return [{"n": state["stored"]}]
+        if sql.startswith("INFO FOR INDEX"):
+            return {"building": {"status": "ready"}}
+        return None
+
+    import surreal_common
+    monkeypatch.setattr(surreal_common, "served_client", lambda url=None, **kw: Fake(answer))
+    return e, calls, state
+
+
+def test_the_conflict_check_matches_only_the_servers_retryable_conflict():
+    assert ds.is_transient_conflict(RuntimeError(CONFLICT))
+    assert not ds.is_transient_conflict(RuntimeError("Database record `works:W1` already exists"))
+    assert not ds.is_transient_conflict(RuntimeError("Parse error: Try again"))
+    assert not ds.is_transient_conflict(ConnectionError("no close frame received or sent"))
+
+
+def test_a_transient_conflict_is_retried_and_counted_on_the_row(monkeypatch, tmp_path):
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=3)
+    info = e.load("data", str(tmp_path / "store"))
+    assert info["load_conflict_retries"] == 3 and info["rows"] == {"works": 2500} and state["stored"] == 2500       # every work stored once
+    assert [c[1] for c in calls if c[0] == "sleep"] == [0.5, 1.0, 1.5]
+
+
+def test_a_clean_load_reports_zero_retries(monkeypatch, tmp_path):
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=0)
+    assert e.load("data", str(tmp_path / "store"))["load_conflict_retries"] == 0 and not [c for c in calls if c[0] == "sleep"]
+
+
+def test_a_conflict_that_does_not_go_away_fails_the_load_after_the_bound(monkeypatch, tmp_path):
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10 ** 6)
+    with pytest.raises(RuntimeError, match="Transaction conflict"):
+        e.load("data", str(tmp_path / "store"))
+    assert len([c for c in calls if c[0] == "sleep"]) == ds.LOAD_CONFLICT_TRIES - 1 and state["left"] == 10 ** 6 - ds.LOAD_CONFLICT_TRIES
+
+
+def test_another_error_is_not_retried(monkeypatch, tmp_path):
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=1, exc=RuntimeError("Database record `works:W1` already exists"))
+    with pytest.raises(RuntimeError, match="already exists"):
+        e.load("data", str(tmp_path / "store"))
+    assert not [c for c in calls if c[0] == "sleep"]
+
+
+def test_an_index_is_built_concurrently_and_polled_until_ready(monkeypatch, eng):
+    monkeypatch.setattr(ds.time, "sleep", lambda s: None)
+    states = iter(["indexing", "indexing", "ready"])
+
+    def answer(sql, vars):
+        if sql.startswith("INFO FOR INDEX"):
+            return {"building": {"status": next(states), "initial": 7, "pending": 0}}
+
+    f = eng.cx = Fake(answer)
+    assert eng._define_index("ix_cbc", "cited_by_count")["status"] == "ready"
+    assert f.calls[0][0] == "DEFINE INDEX ix_cbc ON works FIELDS cited_by_count CONCURRENTLY" and len(f.calls) == 4
+
+
+def test_a_conflict_on_an_index_statement_is_retried_too(monkeypatch, eng):
+    monkeypatch.setattr(ds.time, "sleep", lambda s: None)
+    left = {"n": 2}
+
+    def answer(sql, vars):
+        if sql.startswith("INFO") and left["n"]:
+            left["n"] -= 1
+            raise RuntimeError(CONFLICT)
+        return {"building": {"status": "ready"}} if sql.startswith("INFO") else None
+
+    eng.cx = Fake(answer)
+    eng.load_conflict_retries = 0
+    eng._define_index("ix_doi", "ids.doi")
+    assert eng.load_conflict_retries == 2
+
+
+def test_an_index_that_fails_or_never_finishes_stops_the_load(monkeypatch, eng):
+    monkeypatch.setattr(ds.time, "sleep", lambda s: None)
+    eng.cx = Fake(lambda sql, vars: {"building": {"status": "error", "error": "x"}} if sql.startswith("INFO") else None)
+    with pytest.raises(SystemExit, match="ix_a is error"):
+        eng._define_index("ix_a", "a")
+    clock = iter(range(0, 10 ** 7, ds.INDEX_BUILD_WAIT_S // 3 + 1))
+    monkeypatch.setattr(ds.time, "time", lambda: next(clock))
+    eng.cx = Fake(lambda sql, vars: {"building": {"status": "indexing"}} if sql.startswith("INFO") else None)
+    with pytest.raises(SystemExit, match="ix_b is indexing"):
+        eng._define_index("ix_b", "b")
+
+
+def test_a_failed_load_removes_its_container_and_volume(monkeypatch, tmp_path):
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10 ** 6)
+    with pytest.raises(RuntimeError):
+        e.load("data", str(tmp_path / "store"))
+    assert any(c[:3] == ["docker", "rm", "-f"] for c in calls) and any(c[:4] == ["docker", "volume", "rm", "-f"] for c in calls) and e.cname is None
+
+
 def test_the_source_is_neutral_and_has_no_em_dash():
     assert chr(0x2014) not in SRC and chr(0x2014) not in COMPARATORS.split("## SurrealDB (served) in the document lanes")[1]
     for word in ("faster than", "slower than", "better than", "worse than", "fastest", "slowest"):

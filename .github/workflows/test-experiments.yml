@@ -1,9 +1,12 @@
 # Runs the benchmark harness's own tests (experiments/test_*.py: the runner's guards, the stage generator, the exporter, the publish gates,
 # and the test that every path the harness names resolves in this layout). No Docker, no timed cell and no engine runs here: the tests fake
 # docker and read the fixtures that are in the repository. It needs no data and no benchmark host.
+# It also runs once a day (03:47 UTC), so a change outside this repository is seen within a day (humemai/mmdbbench#379).
 name: Test Experiments
 
 on:
+  schedule:
+    - cron: '47 3 * * *'
   pull_request:
     paths:
       - 'experiments/**'

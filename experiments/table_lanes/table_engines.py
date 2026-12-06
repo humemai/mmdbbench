@@ -9,8 +9,10 @@ is the class of the check cell only. An engine that has no relaxed setting (Duck
 class cannot be reached carries `class unreachable`. Both flags, the setting as read back and the engine's loss window (the words of section 6.6) go on every
 write row through `durability_fields()`.
 """
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -44,6 +46,38 @@ RULES = {
 
 def _sh(*args, check=True, **kw):
     return subprocess.run(list(args), capture_output=True, text=True, check=check, **kw)
+
+
+# A run ends by SIGTERM when the driver stops a filler (table_driver.Run.kill). Python's default action ends the process with no `finally`, and a SIGTERM that
+# lands while `docker run -d` is in flight kills the docker client after the daemon has taken the request: the container then appears after the run's cleanup
+# and nothing removes it (#370). So the run turns the signals into SystemExit, which runs the `finally` and the engine's close, and a signal that arrives during
+# `docker run -d` waits until the call has returned and the container's name is recorded.
+_TERM = {"depth": 0, "pending": None}
+
+
+def _raise_term(signum, frame):
+    if _TERM["depth"]:
+        _TERM["pending"] = signum
+        return
+    raise SystemExit(128 + signum)
+
+
+def install_term_handlers():
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, _raise_term)
+
+
+@contextlib.contextmanager
+def term_deferred():
+    """A termination signal that arrives inside this block is raised as SystemExit when the block ends."""
+    _TERM["depth"] += 1
+    try:
+        yield
+    finally:
+        _TERM["depth"] -= 1
+        if not _TERM["depth"] and _TERM["pending"] is not None:
+            sig, _TERM["pending"] = _TERM["pending"], None
+            raise SystemExit(128 + sig)
 
 
 class Engine:
@@ -390,10 +424,12 @@ class PostgresEngine(Engine):
         if data_dir:
             args += ["-v", f"{data_dir}:/data:ro"]
         args += [PG_IMAGE, "postgres", *self.memory_flags(), *flags]
-        r = subprocess.run(args, capture_output=True, text=True)
+        # the name is recorded before the container exists, so close() removes it however `docker run -d` ends
+        self.cname = cname
+        with term_deferred():
+            r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
         port = _sh("docker", "port", cname, "5432/tcp").stdout.split(":")[-1].strip()
         import psycopg
         self.psycopg = psycopg

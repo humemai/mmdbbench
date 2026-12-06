@@ -1,0 +1,100 @@
+# ArcadeData/arcadedb-python#346, step 1: the memory footprint ladder (benchmarks/footprint-ladder). One fresh process per (repetition, engine): bare Python,
+# SQLite, DuckDB, and the native and JVM ArcadeDB wheels (pinned in run.py). It measures resident memory only. Hosted runners are shared, so a figure from here
+# is a memory figure of one run on one runner type, not a timing; the pinned laptop lane is the reference of the study.
+# By hand: full size (inputs below). On a pull request that changes the folder or this file: one repetition at a small size, as a check that it still runs.
+# Actions are pinned to full commit SHAs (lint-workflows.yml).
+name: Footprint ladder (#346)
+
+on:
+  pull_request:
+    paths:
+      - "benchmarks/footprint-ladder/**"
+      - ".github/workflows/footprint-ladder.yml"
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: "Repetitions of every engine"
+        required: false
+        default: "5"
+      rows_first:
+        description: "Rows of the first load"
+        required: false
+        default: "10000"
+      rows_more:
+        description: "Rows of the second load"
+        required: false
+        default: "100000"
+      points:
+        description: "Indexed point reads"
+        required: false
+        default: "200"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ladder:
+    name: ladder (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java for the JVM wheel
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup UV package manager
+        run: |
+          # The uv version is pinned in the install URL, with a retry.
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          uv --version
+
+      - name: Run the ladder
+        env:
+          REPS: ${{ github.event_name == 'workflow_dispatch' && inputs.reps || '1' }}
+          ROWS_FIRST: ${{ github.event_name == 'workflow_dispatch' && inputs.rows_first || '1000' }}
+          ROWS_MORE: ${{ github.event_name == 'workflow_dispatch' && inputs.rows_more || '2000' }}
+          POINTS: ${{ github.event_name == 'workflow_dispatch' && inputs.points || '20' }}
+        run: |
+          set -euo pipefail
+          uv run --no-project --python 3.12 python -I benchmarks/footprint-ladder/run.py \
+            --out "$RUNNER_TEMP/ladder" --reps "$REPS" --rows-first "$ROWS_FIRST" --rows-more "$ROWS_MORE" --points "$POINTS"
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Footprint ladder (memory, one run on a shared runner)"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/ladder/env.txt" 2> /dev/null || true
+            echo '```'
+            echo
+            cat "$RUNNER_TEMP/ladder/analysis.md" 2> /dev/null || echo "no analysis: the run did not finish"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the rows
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: footprint-ladder
+          path: |
+            ${{ runner.temp }}/ladder/rows.jsonl
+            ${{ runner.temp }}/ladder/analysis.md
+            ${{ runner.temp }}/ladder/env.txt
+          if-no-files-found: warn
+          retention-days: 30

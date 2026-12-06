@@ -110,32 +110,59 @@ def test_a_single_engine_arm_that_tore_is_caught(at, capsys):
     assert bad >= 1
 
 
-def test_every_table_prints_an_arcadedb_row(at, tmp_path, monkeypatch):
+def _engine_of(e):
+    import export_web
+    return export_web._engine_name(e)
+
+
+def test_every_printed_size_has_two_engines(at, tmp_path, monkeypatch):
     _results, payload = at
     monkeypatch.setattr(PC, "LIVE_JSON", tmp_path / "no-site-data.json")
-    checked, bad = PC._check_no_arcadedb_row_lost(payload)
+    checked, bad = PC._check_no_engine_row_lost(payload)
     assert bad == 0 and checked >= 10
 
 
-def test_a_table_that_lost_its_arcadedb_row_is_caught_unless_it_says_so(at, tmp_path, monkeypatch, capsys):
+def test_a_size_with_one_engine_is_caught_whichever_engine_it_is(at, tmp_path, monkeypatch, capsys):
+    """The rule names no engine: leaving one engine alone at a size fails the same for a comparator as for any other."""
     _results, payload = at
     monkeypatch.setattr(PC, "LIVE_JSON", tmp_path / "no-site-data.json")
     t = _table(payload, "docs_olap")
-    t["entries"] = [e for e in t["entries"] if not e.get("is_arcadedb")]
-    assert PC._check_no_arcadedb_row_lost(payload)[1] == 1
-    assert "LOST" in capsys.readouterr().out
-    t["conditions"] = ["ArcadeDB has no row on this table: " + "its analytics answers were not the question the comparators answered. " * 4]
-    assert PC._check_no_arcadedb_row_lost(payload)[1] == 0
+    keep = _engine_of(t["entries"][0])
+    t["entries"] = [e for e in t["entries"] if _engine_of(e) == keep]
+    assert PC._check_no_engine_row_lost(payload)[1] == 1
+    assert "THIN   table docs_olap" in capsys.readouterr().out
 
 
-def test_a_table_the_site_serves_with_arcadedb_and_the_export_dropped_is_caught(at, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("lost", ["ArcadeDB", "DuckDB"])
+def test_an_engine_that_lost_its_rows_is_caught_unless_the_table_says_so(at, tmp_path, monkeypatch, capsys, lost):
+    """The same for every engine: a row the site serves and the export dropped fails, a declared absence or a stated withdrawal passes."""
     _results, payload = at
-    live = {"tables": [{"id": "l2", "entries": [{"backend": "ArcadeDB (embedded)", "is_arcadedb": True}]}]}
+    tid = next(x["id"] for x in payload["tables"] if any(_engine_of(e) == lost for e in x["entries"]) and len({_engine_of(e) for e in x["entries"]}) >= 3)
+    t = _table(payload, tid)
+    live = {"tables": [{"id": tid, "entries": [dict(e) for e in t["entries"]]}]}
+    path = tmp_path / "dbbench-benchmarks.json"
+    path.write_text(json.dumps(live))
+    monkeypatch.setattr(PC, "LIVE_JSON", path)
+    t["entries"] = [e for e in t["entries"] if _engine_of(e) != lost]
+    t["declared_absences"] = []
+    t["conditions"] = []
+    assert PC._check_no_engine_row_lost(payload)[1] == 1
+    assert f"LOST   {lost} on table {tid}" in capsys.readouterr().out
+    t["declared_absences"] = [{"backend": f"{lost} (some arm)", "column": None, "kind": "not measured", "why": "no valid row"}]
+    assert PC._check_no_engine_row_lost(payload)[1] == 0
+    t["declared_absences"] = []
+    t["conditions"] = [f"{lost} has no row on this table: " + "its answers were not the question the other engines answered. " * 4]
+    assert PC._check_no_engine_row_lost(payload)[1] == 0
+
+
+def test_a_table_the_site_serves_and_the_export_dropped_is_caught_for_any_engine(at, tmp_path, monkeypatch, capsys):
+    _results, payload = at
+    live = {"tables": [{"id": "l2", "entries": [{"backend": "SomeEngine (embedded)"}]}]}
     path = tmp_path / "dbbench-benchmarks.json"
     path.write_text(json.dumps(live))
     monkeypatch.setattr(PC, "LIVE_JSON", path)
     payload["tables"] = [t for t in payload["tables"] if t["id"] != "l2"]
-    assert PC._check_no_arcadedb_row_lost(payload)[1] == 1
+    assert PC._check_no_engine_row_lost(payload)[1] == 1
     assert "LOST   table l2" in capsys.readouterr().out
 
 

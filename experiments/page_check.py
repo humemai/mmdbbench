@@ -8,8 +8,8 @@ the DEEP-10M table against the generated table (two generators aggregate
 independently, and a change to either alone moves one artifact and not the
 other); the atomicity counts against the artifact; every operation the query
 set owes a column, with every engine answering or declared; every backend the
-runner registers on its table; the multi-model table re-derived; no table
-losing its ArcadeDB row; every disk column in gibibytes; every number under a
+runner registers on its table; the multi-model table re-derived; every size a
+table prints with two engines, and no engine losing its rows without a statement; every disk column in gibibytes; every number under a
 table traced to a generator, a registered sentence or a row.
 
 The payload must be stamped with the one instrument the publish side renders
@@ -485,58 +485,64 @@ def _lanes_with_rows():
     return _lanes_with_rows._v
 
 
-def _check_no_arcadedb_row_lost(payload):
-    """Every table prints an ArcadeDB row, and none the site serves now has lost one.
+# Tables whose rows are not engines measured on one metric, so "two engines at a size" does not apply (the rule for the lost-row half still does).
+NOT_AN_ENGINE_COMPARISON = {
+    "e4": "its rows are document counts of one served path, split by client",
+    "multimodel": "a capability table: its columns say what each engine covers, and no metric is measured",
+}
 
-    A published table without our own engine in it is not a publish, it is a
-    deletion. A re-measure once withheld the ArcadeDB rows of a table (an
-    engine_version that identifies no build is withheld, correctly), the fresh
-    table carried only the comparators, the exporter said so in a line nobody
-    reads in a 200-line log, and no gate failed.
 
-    Two halves. The payload on its own: a table with entries and no ArcadeDB
-    row is a loss, unless the table declares the withdrawal. And against the
-    payload the site serves today (LIVE_JSON, when the site checkout has one):
-    a table that carried ArcadeDB there must still be here."""
-    _is_arc = lambda e: bool(e.get("is_arcadedb")) or str(e.get("backend", "")).startswith("ArcadeDB")
+def _check_no_engine_row_lost(payload):
+    """No table is published without a comparison, and no engine's row is lost from a table without a statement (humemai/mmdbbench#239).
+
+    MMDBBench is independent and every engine is a peer, so no engine is the subject of this gate. The rule is the exporter's own
+    (export_web.MIN_ENGINES_PER_SCALE): a size is published when at least two engines have a valid row there. Two halves.
+
+    The payload on its own: every size a table prints has at least two engines with a valid row. A table below that is a table
+    nobody can read a comparison from, and the exporter would have withheld the size.
+
+    And against the payload the site serves today (LIVE_JSON, when the site checkout has one): a table the site serves with entries
+    must still be here, and an engine that had an entry in a table there must still have one, or the table declares the absence
+    (a `declared_absences` record of that engine, or a condition a reader sees that says "<engine> has no row on this table" and
+    gives the reason). A re-measure once withheld one engine's rows of a table (an engine_version that identifies no build is
+    withheld, correctly), the fresh table carried only the others, the exporter said so in a line nobody reads in a 200-line log,
+    and no gate failed."""
+    import export_web as EW
     fresh = {t["id"]: t for t in payload.get("tables", [])}
     checked = bad = 0
-    # The FLAG is what the page shades and sorts by. A row whose label says
-    # ArcadeDB but whose flag is false renders unshaded among the comparators.
-    for tid, t in sorted(fresh.items()):
-        for e in t.get("entries", []):
-            if str(e.get("backend", "")).startswith("ArcadeDB") and not e.get("is_arcadedb"):
-                print(f"  UNFLAGGED {tid}: {e.get('backend')!r} reads ArcadeDB but is_arcadedb is false")
-                bad += 1
-
-    def _withdrawn(t):
-        # A WITHDRAWAL IS DECLARED, A LOSS IS NOT. Taking our own row down is
-        # sometimes the honest act (numbers that flatter us come down rather
-        # than stand with a caveat), so the table must say so in a condition a
-        # reader sees, naming ArcadeDB and giving the reason.
-        conds = " ".join(str(c) for c in t.get("conditions", []))
-        return "ArcadeDB has no row on this table" in conds and len(conds) > 200
 
     for tid, t in sorted(fresh.items()):
-        if not t.get("entries"):
+        if not t.get("entries") or tid in NOT_AN_ENGINE_COMPARISON:
             continue
         checked += 1
-        if any(_is_arc(e) for e in t["entries"]):
-            continue
-        if _withdrawn(t):
-            print(f"  WITHDRAWN {tid}: ArcadeDB's row is down by declaration, and the table says why")
-            continue
-        print(f"  LOST   table {tid}: no ArcadeDB row, {[e.get('backend') for e in t['entries']][:4]}")
-        bad += 1
+        _shown, thin = EW._publishable_scales(t["entries"])
+        if thin:
+            print(f"  THIN   table {tid}: fewer than {EW.MIN_ENGINES_PER_SCALE} engines have a valid row at {', '.join(map(str, thin))}")
+            bad += 1
+
+    def _engines(entries):
+        return {EW._engine_name(e) for e in entries}
+
+    def _declared(t, engine):
+        # A WITHDRAWAL IS DECLARED, A LOSS IS NOT. Taking an engine's row down is sometimes the honest act (numbers that
+        # flatter an engine come down rather than stand with a caveat), so the table must say so where a reader sees it.
+        if any(str(a.get("backend", "")).split(" (")[0].strip() == engine for a in t.get("declared_absences") or []):
+            return True
+        conds = " ".join(str(c) for c in t.get("conditions", []))
+        return f"{engine} has no row on this table" in conds and len(conds) > 200
 
     if not LIVE_JSON.exists():
         print(f"  (no data file at {LIVE_JSON}; nothing the site serves to compare against)")
         return checked, bad
     live = json.loads(LIVE_JSON.read_text(encoding="utf-8"))
-    live_has = {t["id"] for t in live.get("tables", []) if any(_is_arc(e) for e in t.get("entries", []))}
-    for tid in sorted(live_has):
+    live_tables = {t["id"]: t for t in live.get("tables", []) if t.get("entries")}
+    for tid in sorted(live_tables):
         checked += 1
         if tid in fresh:
+            for engine in sorted(_engines(live_tables[tid]["entries"]) - _engines(fresh[tid].get("entries", []))):
+                if not _declared(fresh[tid], engine):
+                    print(f"  LOST   {engine} on table {tid}: it has rows on the site, none in the export, and the table does not say why")
+                    bad += 1
             continue
         # LOST versus NOT YET MEASURED, and the ROWS decide which: a staged
         # landing legitimately lacks the tables whose lanes are still queued.
@@ -657,9 +663,9 @@ def main() -> int:
     a_checked, a_bad = _check_page_atomicity(payload)
     print(f"\n{a_checked} page count(s) checked against the artifact, "
           f"{a_bad} disagree")
-    print("\nno table loses its ArcadeDB row")
-    l_checked, l_bad = _check_no_arcadedb_row_lost(payload)
-    print(f"\n{l_checked} table(s) checked, {l_bad} lost ArcadeDB")
+    print("\nevery printed size has two engines, and no engine loses its rows from a table without a statement")
+    l_checked, l_bad = _check_no_engine_row_lost(payload)
+    print(f"\n{l_checked} table(s) checked, {l_bad} thin or with a lost row")
     c_bad, (c_exp, c_present, c_declared, c_undeclared) = _check_coverage(payload)
     print(f"\ncoverage: {c_exp} operation-engine cell(s) expected, "
           f"{c_present} present, {c_declared} absent and declared, "

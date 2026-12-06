@@ -164,6 +164,7 @@ def _load_ctx(a):
 
 
 def cmd_run_one(a):
+    engines.install_term_handlers()   # the driver ends a filler with SIGTERM: the engine must close first (#370)
     cell = json.loads(a.cell_json)
     # the engine runs at the class of its cell; a read has no class and runs at the one class of the study
     eng = make_engine(cell["backend"], a, None if cell["durability_class"] == "-" else cell["durability_class"])

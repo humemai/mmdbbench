@@ -448,6 +448,11 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         else:
             body(row, on_cap)
     except SystemExit:
+        # the run is being stopped (a SIGTERM turned into SystemExit): the engine still closes, so a container does not outlive the run (#370)
+        try:
+            eng.close()
+        except Exception:
+            pass
         raise
     except Exception as e:   # a failure is a result: the error text goes into the row
         row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"[:600], "metrics": {}})

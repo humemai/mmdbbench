@@ -679,6 +679,7 @@ def test_the_neighbour_slot_has_no_gap_between_fillers(tmp_path, monkeypatch):
     monkeypatch.setattr(driver, "time", clock)
     monkeypatch.setattr(driver.subprocess, "Popen", FakeProc)
     monkeypatch.setattr(driver, "_docker", fake_docker)
+    monkeypatch.setattr(driver, "_docker_lines", lambda *a: [])   # the sweep of ended runs (#370) reads labelled containers
     monkeypatch.setattr(driver, "temp_gate", lambda *a, **k: (True, None))
     mk = lambda q: {"backend": "duckdb", "lane": "table_olap", "scale": "tpch_small", "workload": q, "query": q, "durability_class": "-"}
     cb = {"fast": mk("q_fast"), "slow": mk("q_slow")}

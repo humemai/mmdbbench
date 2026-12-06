@@ -1,0 +1,120 @@
+"""table_lanes: a stopped filler leaves no PostgreSQL container behind (humemai/mmdbbench#370). Docker is faked; nothing here needs a daemon."""
+import os
+import signal
+import subprocess
+import sys
+import textwrap
+import types
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TL = os.path.join(HERE, "table_lanes")
+if TL not in sys.path:
+    sys.path.insert(0, TL)
+
+import table_cells as cells  # noqa: E402
+import table_driver as driver  # noqa: E402
+import table_engines as engines  # noqa: E402
+
+
+def _pg():
+    return engines.PostgresEngine(cpus="0", mem_gb=1)
+
+
+def test_the_container_name_is_recorded_before_docker_run_returns(monkeypatch):
+    """A stop that ends `docker run -d` early must still find the name: close() removes by name."""
+    calls = []
+
+    def run(argv, *a, **k):
+        calls.append(list(argv))
+        raise SystemExit(143)                                    # the stop arrives inside `docker run -d`
+
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    monkeypatch.setattr(engines, "_sh", lambda *a, **k: calls.append(list(a)) or types.SimpleNamespace(stdout="", stderr=""))
+    e = _pg()
+    with pytest.raises(SystemExit):
+        e._start("vol")
+    assert e.cname.startswith("tl-pg-")
+    e.close()
+    assert ["docker", "rm", "-f", e.cname] in calls
+
+
+def test_a_stop_during_docker_run_waits_for_the_call_then_exits(tmp_path):
+    """SIGTERM inside `term_deferred` is raised when the block ends, so the container's name is known; outside it ends the run through its `finally`."""
+    marker = tmp_path / "log"
+    script = textwrap.dedent(f"""
+        import sys, time
+        sys.path.insert(0, {TL!r})
+        import table_engines as engines
+        engines.install_term_handlers()
+        log = open({str(marker)!r}, "w")
+        try:
+            with engines.term_deferred():
+                print("ready", flush=True)
+                time.sleep(1.0)                                  # the `docker run -d` call
+                log.write("run returned\\n"); log.flush()
+            log.write("not reached\\n")
+        finally:
+            log.write("finally\\n"); log.close()
+    """)
+    p = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline().strip() == "ready"
+    p.send_signal(signal.SIGTERM)
+    assert p.wait(timeout=20) == 128 + signal.SIGTERM
+    assert marker.read_text() == "run returned\nfinally\n"
+
+
+def test_a_stopped_run_closes_its_engine(tmp_path):
+    """The envelope used to re-raise SystemExit before `eng.close()`: the container of a run ended by SIGTERM stayed up."""
+    closed = []
+
+    class Eng(engines.Engine):
+        def open(self, *a):
+            raise SystemExit(143)
+
+        def close(self):
+            closed.append(1)
+
+    cell = {"lane": "olap", "backend": "x", "workload": "w", "durability_class": "-"}
+    with pytest.raises(SystemExit):
+        cells.run_envelope(cell, Eng(), str(tmp_path), str(tmp_path), "0", lambda row, hard: None, False, lambda row, cap: None)
+    assert closed == [1]
+
+
+def test_kill_removes_what_the_stopped_child_started(monkeypatch):
+    log = []
+    monkeypatch.setattr(driver, "_docker", lambda *a: log.append(a) or [])
+    r = object.__new__(driver.Run)
+    r.p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    r.t1, r.run_id = None, "abc123abc123"
+    r.kill()
+    assert r.t1 is not None and r.p.poll() is not None
+    assert ("ps", "-aq", "--filter", "label=mmdb.table_lanes.run=abc123abc123") in log
+    assert "abc123abc123" in driver.ENDED
+
+
+def test_sweep_removes_a_container_created_after_its_run_was_cleaned_up(monkeypatch):
+    """The failure of 2026-12-04: the container appeared 9 ms after the filler ended and after `cleanup_run` had listed none."""
+    state = {"containers": [], "removed": []}
+
+    def lines(*a):
+        if a[0] == "ps":
+            return [f"{cid} {run}" for cid, run in state["containers"]]
+        return []
+
+    def docker(*a):
+        if a[0] == "ps":
+            return [cid for cid, run in state["containers"] if a[-1] == f"label=mmdb.table_lanes.run={run}"]
+        if a[0] == "rm":
+            state["removed"] += a[2:]
+        return []
+
+    monkeypatch.setattr(driver, "_docker", docker)
+    monkeypatch.setattr(driver, "_docker_lines", lines)
+    monkeypatch.setattr(driver, "ENDED", set())
+    driver.cleanup_run("run-late")                                       # lists nothing: the container does not exist yet
+    state["containers"] = [("late", "run-late"), ("live", "run-live"), ("other-study", "")]
+    assert state["removed"] == []
+    driver.sweep_ended()
+    assert state["removed"] == ["late"]                                  # a live run's container and a foreign one stay

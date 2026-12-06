@@ -27,13 +27,41 @@ def _docker(*a):
         return []
 
 
+def _docker_lines(*a):
+    try:
+        return subprocess.run(["docker", *a], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
 def foreign_containers():
     """Names of running containers that carry no label of this study."""
     ours = set(_docker("ps", "-q", "--filter", "label=mmdb.table_lanes=1"))
     return [c for c in _docker("ps", "-q") if c not in ours]
 
 
+# Runs this driver has ended. A container a run's docker client created after its cleanup (#370) carries the run's label, so a sweep by these ids finds it;
+# a container of any other run, another driver or another study is never listed here.
+ENDED = set()
+
+
+def _labelled(kind, key):
+    """(id or name, value of label `key`) of every container (`ps -a`) or volume that carries the label."""
+    fmt = '{{.ID}} {{.Label "' + key + '"}}' if kind == "ps" else '{{.Name}} {{.Label "' + key + '"}}'
+    args = ["ps", "-a", "--filter", f"label={key}", "--format", fmt] if kind == "ps" else ["volume", "ls", "--filter", f"label={key}", "--format", fmt]
+    return [ln.split() for ln in _docker_lines(*args)]
+
+
+def sweep_ended():
+    """Remove what a run left behind after its own cleanup: containers and volumes whose run label names a run this driver has ended."""
+    for kind, rm in (("ps", ["rm", "-f"]), ("volume", ["volume", "rm", "-f"])):
+        ids = [x[0] for x in _labelled(kind, "mmdb.table_lanes.run") if len(x) == 2 and x[1] in ENDED]
+        if ids:
+            _docker(*rm, *ids)
+
+
 def cleanup_run(run_id):
+    ENDED.add(run_id)
     ids = _docker("ps", "-aq", "--filter", f"label=mmdb.table_lanes.run={run_id}")
     if ids:
         _docker("rm", "-f", *ids)
@@ -84,6 +112,7 @@ class Run:
         return self.t1 is not None
 
     def kill(self):
+        """Stop the child (SIGTERM, then SIGKILL after 15 s) and remove what it started. The child closes its engine on SIGTERM; the cleanup is the second line."""
         if self.p.poll() is None:
             self.p.terminate()
             try:
@@ -92,6 +121,7 @@ class Run:
                 self.p.kill()
                 self.p.wait()
         self.poll()
+        cleanup_run(self.run_id)
 
     def finish(self, ctx):
         self.poll()
@@ -185,6 +215,7 @@ def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print, check_rep
                     log(f"solo rep {rep} {core.cell_id(row)} {row.get('outcome')} {'valid' if not reason else 'INVALID ' + reason}")
                     if not reason:
                         break
+            sweep_ended()
     return written
 
 
@@ -203,7 +234,15 @@ def _cell_by_id(cells):
 
 
 def run_unit(ctx, unit, cells_by_id, log=print):
-    """One unit of the schedule: a pair, an anchor or a drift check. Returns the rows written."""
+    """One unit of the schedule: a pair, an anchor or a drift check. Returns the rows written. What an ended run left running is removed before and after."""
+    sweep_ended()
+    try:
+        return _run_unit(ctx, unit, cells_by_id, log)
+    finally:
+        sweep_ended()
+
+
+def _run_unit(ctx, unit, cells_by_id, log=print):
     slots = ctx["slots"]
     claim = ctx["claim_cpus"]
     rows = []

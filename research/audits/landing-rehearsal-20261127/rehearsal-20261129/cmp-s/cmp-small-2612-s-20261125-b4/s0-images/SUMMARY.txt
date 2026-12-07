@@ -1,0 +1,29 @@
+# comparator rerun, claim s0-images: images of the plan, phase s, kit cmp-small-2612-s-20261125-b4, untimed, never a result
+# harness commit e7ddfe6548b8acc020d476ad0053e1787cba54c4 started 2026-11-26T05:22:06+0000 build client composed dense duckdb mongo-search pg-age pinned images 10
+# lane solo cpus 0-11 allowed 0-11 governor powersave package 67.0 C
+# kept the old dbbench:client as dbbench-prev:client-5c5d578a24a9
+# kept the old dbbench:composed as dbbench-prev:composed-3bf7c298e6d0
+# kept the old dbbench:dense as dbbench-prev:dense-07272e5b4e16
+# kept the old dbbench:duckdb as dbbench-prev:duckdb-529961295107
+# kept the old dbbench:mongo-search as dbbench-prev:mongo-search-153925ca842d
+# kept the old dbbench:pg-age as dbbench-prev:pg-age-c5e1d3a218c8
+PASS images/build client rc=0 t=60s id=sha256:7131cd492415c56e64f6b34dbacfeb9605be5a8a07ffc5679c681030d076c541
+PASS images/build composed rc=0 t=2s id=sha256:1bc37293bbb6226f6691f87e701c7ab5f1db1b9b79c465781699b2d871f0f18d
+PASS images/build dense rc=0 t=1s id=sha256:4391c61d4415be67457970778a46e208cee7eb543dab11f0d1bf84a5677abb83
+PASS images/build duckdb rc=0 t=1s id=sha256:2ce4d6ae624b9d9f38aec9578c06c8284cbf0dcfa142f75a4ebd07d53df256ba
+PASS images/build mongo-search rc=0 t=2s id=sha256:0779a3ee331f95237be358d1fb219b1917964213c5e09173c969dc9d08fe464d
+PASS images/build pg-age rc=0 t=2s id=sha256:6e1c6224563e0d135f3733d5c38f6f294fc47fe556c891a37e0e832e3845962e
+PASS pre/version_pin_check.py --runtime rc=0
+PASS pre/image_check composed: its first 6 layers are those of neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126
+PASS pre/image_check composed: /qdrant holds the 233 file(s) of qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad7 /qdrant
+PASS pre/image_check composed: /lib/x86_64-linux-gnu/libunwind-ptrace.so.0 holds the 1 file(s) of qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad7 /lib/x86_64-linux-gnu/libunwind-ptrace.so.0
+PASS pre/image_check composed: /lib/x86_64-linux-gnu/libunwind-x86_64.so.8 holds the 1 file(s) of qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad7 /lib/x86_64-linux-gnu/libunwind-x86_64.so.8
+PASS pre/image_check composed: /lib/x86_64-linux-gnu/libunwind.so.8 holds the 1 file(s) of qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad7 /lib/x86_64-linux-gnu/libunwind.so.8
+PASS pre/image_check composed: /usr/local/bin/composed-entrypoint.sh is the kit's docker-conf/composed-entrypoint.sh
+PASS pre/image_check mongo-search: its first 9 layers are those of mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239d
+PASS pre/image_check mongo-search: /mongot-community holds the 466 file(s) of mongodb/mongodb-community-search@sha256:4512001a59 /mongot-community
+PASS pre/image_check mongo-search: /mongot-community/config.default.yml is the kit's docker-conf/mongot-community.yml
+PASS pre/image_check mongo-search: /usr/local/bin/mongo-search-entrypoint.sh is the kit's docker-conf/mongo-search-entrypoint.sh
+PASS pre/image_check pg-age: its first 15 layers are those of pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45d
+PASS pre/image_check pg-age: postgresql-18-age is 1.8.0~rc0-2.pgdg12+2, pinned 1.8.0~rc0-2.pgdg12+2
+RESULT PASS images=6 built_or_pulled_ok=6 fail=0

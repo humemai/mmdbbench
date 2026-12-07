@@ -1,0 +1,2567 @@
+{
+ "plan_format": 1,
+ "host": "mini",
+ "seed": 1,
+ "layout_sha": "8fd9c1242f5fec19875460234a70084423481f554f43e84393d7ecf36065ff0f",
+ "topology_root": "/",
+ "thresholds": {
+  "band": 0.03,
+  "margin": 0.03,
+  "interval_inside": 0.06,
+  "accept_rounds": 10,
+  "reject_rounds": {
+   "2x": 3,
+   "1.3x": 5,
+   "below": 10
+  },
+  "ladder": [
+   3,
+   5,
+   10
+  ],
+  "big_ratio_low": 0.9,
+  "big_ratio_high": 1.1,
+  "gate_ok_fraction_min": 0.9,
+  "invalid_round_fraction_max": 0.1,
+  "bootstrap_resamples": 10000,
+  "bootstrap_seed": 1
+ },
+ "probes": {
+  "cpu": {
+   "what": "a fixed integer and floating point kernel on a working set that fits the L2 cache, run for the probe's time box on the lane's cores",
+   "cell_class": "compute",
+   "unit": "ops/s",
+   "better": "higher",
+   "duration_s": 60,
+   "timeout_s": 300
+  },
+  "membw": {
+   "what": "a streaming copy between two buffers that are each four times the size of the L3 cache",
+   "cell_class": "bw_heavy",
+   "unit": "MB/s",
+   "better": "higher",
+   "duration_s": 60,
+   "timeout_s": 300
+  },
+  "io": {
+   "what": "write, fsync, drop the cache and read back of a 64 MiB file in a scratch directory on the data disk, repeated for the time box",
+   "cell_class": "io_heavy",
+   "unit": "MB/s",
+   "better": "higher",
+   "duration_s": 90,
+   "timeout_s": 600
+  },
+  "ab": {
+   "what": "a small timed paired A/B in the style of tools/ab.py: arm A is the cpu kernel, arm B the same kernel plus a walk over a 16 MiB table; the arm order alternates, round 0 is dropped, and the value is the median of the per-round time ratios B over A",
+   "cell_class": "paired_ab",
+   "unit": "ratio",
+   "better": "none",
+   "duration_s": 120,
+   "timeout_s": 600
+  }
+ },
+ "lanes": [
+  {
+   "id": "solo",
+   "class": "solo",
+   "cpuset": "0-11",
+   "idle": "",
+   "foreign": "",
+   "purpose": "one paper cell alone, for an absolute number"
+  },
+  {
+   "id": "compare1",
+   "class": "compare",
+   "cpuset": "0,2",
+   "idle": "1,3",
+   "foreign": "",
+   "purpose": "a timed A/B study beside the other compare lanes"
+  },
+  {
+   "id": "compare2",
+   "class": "compare",
+   "cpuset": "4,6",
+   "idle": "5,7",
+   "foreign": "",
+   "purpose": "a timed A/B study beside the other compare lanes"
+  },
+  {
+   "id": "compare3",
+   "class": "compare",
+   "cpuset": "8,10",
+   "idle": "9,11",
+   "foreign": "",
+   "purpose": "a timed A/B study beside the other compare lanes"
+  },
+  {
+   "id": "bulk",
+   "class": "bulk",
+   "cpuset": "12-17",
+   "idle": "",
+   "foreign": "",
+   "purpose": "untimed work: builds, tests, data preparation, loads"
+  }
+ ],
+ "cases": [
+  {
+   "id": "alone-compare1",
+   "kind": "alone",
+   "busy": [
+    "compare1"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "0,2",
+     "idle": "1,3",
+     "locks": [],
+     "expect_mode": "solo",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "aa-compare1",
+   "kind": "aa",
+   "busy": [
+    "compare1"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "0,2",
+     "idle": "1,3",
+     "locks": [],
+     "expect_mode": "solo",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "with-compute",
+   "kind": "matrix",
+   "busy": [
+    "compare1",
+    "compare2"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "0,2",
+     "idle": "1,3",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "compare2": {
+     "role": "load",
+     "cpuset": "4,6",
+     "idle": "5,7",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": "cpu",
+     "load_probe": "cpu"
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "with-memory",
+   "kind": "matrix",
+   "busy": [
+    "compare1",
+    "compare2"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "0,2",
+     "idle": "1,3",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "compare2": {
+     "role": "load",
+     "cpuset": "4,6",
+     "idle": "5,7",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": "membw",
+     "load_probe": "membw"
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "with-compute-all",
+   "kind": "matrix",
+   "busy": [
+    "compare1",
+    "compare2",
+    "compare3"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "0,2",
+     "idle": "1,3",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "compare2": {
+     "role": "load",
+     "cpuset": "4,6",
+     "idle": "5,7",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": "cpu",
+     "load_probe": "cpu"
+    },
+    "compare3": {
+     "role": "load",
+     "cpuset": "8,10",
+     "idle": "9,11",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": "cpu",
+     "load_probe": "cpu"
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "with-memory-all",
+   "kind": "matrix",
+   "busy": [
+    "compare1",
+    "compare2",
+    "compare3"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "0,2",
+     "idle": "1,3",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "compare2": {
+     "role": "load",
+     "cpuset": "4,6",
+     "idle": "5,7",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": "membw",
+     "load_probe": "membw"
+    },
+    "compare3": {
+     "role": "load",
+     "cpuset": "8,10",
+     "idle": "9,11",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": "membw",
+     "load_probe": "membw"
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "with-bulk-stream",
+   "kind": "matrix",
+   "busy": [
+    "compare1",
+    "bulk"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "0,2",
+     "idle": "1,3",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "bulk": {
+     "role": "load",
+     "cpuset": "12-17",
+     "idle": "",
+     "locks": [
+      "bw_heavy"
+     ],
+     "expect_mode": "beside",
+     "load": "bw_heavy",
+     "load_probe": "membw"
+    }
+   },
+   "admission_today": "refused: lock-beside-compare:bw_heavy",
+   "override_needed": true
+  },
+  {
+   "id": "with-bulk-disk",
+   "kind": "matrix",
+   "busy": [
+    "compare1",
+    "bulk"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "0,2",
+     "idle": "1,3",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "bulk": {
+     "role": "load",
+     "cpuset": "12-17",
+     "idle": "",
+     "locks": [
+      "io_heavy"
+     ],
+     "expect_mode": "beside",
+     "load": "io_heavy",
+     "load_probe": "io"
+    }
+   },
+   "admission_today": "refused: lock-beside-compare:io_heavy",
+   "override_needed": true
+  }
+ ],
+ "not_run": [
+  {
+   "lanes": [
+    "solo",
+    "compare1"
+   ],
+   "reason": "the exclusion matrix keeps solo and compare1 apart, so no pair of them is run"
+  },
+  {
+   "lanes": [
+    "solo",
+    "compare2"
+   ],
+   "reason": "the exclusion matrix keeps solo and compare2 apart, so no pair of them is run"
+  },
+  {
+   "lanes": [
+    "solo",
+    "compare3"
+   ],
+   "reason": "the exclusion matrix keeps solo and compare3 apart, so no pair of them is run"
+  },
+  {
+   "lanes": [
+    "solo",
+    "bulk"
+   ],
+   "reason": "the exclusion matrix keeps solo and bulk apart, so no pair of them is run"
+  }
+ ],
+ "matrix": {
+  "victim_lane": "compare1",
+  "reference": "alone-compare1",
+  "control": "aa-compare1",
+  "max_busy": 4,
+  "neighbors": [
+   {
+    "id": "none",
+    "case": "alone-compare1",
+    "lanes": [],
+    "load": null,
+    "load_probe": null,
+    "locks": [],
+    "what": "nothing runs beside the victim (the reference; its A/A control is the second alone run)"
+   },
+   {
+    "id": "compute",
+    "case": "with-compute",
+    "lanes": [
+     "compare2"
+    ],
+    "load": "cpu",
+    "load_probe": "cpu",
+    "locks": [],
+    "what": "one other compare lane runs the cpu probe: a compute-bound compare cell beside the victim"
+   },
+   {
+    "id": "memory",
+    "case": "with-memory",
+    "lanes": [
+     "compare2"
+    ],
+    "load": "membw",
+    "load_probe": "membw",
+    "locks": [],
+    "what": "one other compare lane runs the membw probe: a memory-bound compare cell beside the victim"
+   },
+   {
+    "id": "compute-all",
+    "case": "with-compute-all",
+    "lanes": [
+     "compare2",
+     "compare3"
+    ],
+    "load": "cpu",
+    "load_probe": "cpu",
+    "locks": [],
+    "what": "every other compare lane runs the cpu probe: the compute-bound compare cells of the whole host"
+   },
+   {
+    "id": "memory-all",
+    "case": "with-memory-all",
+    "lanes": [
+     "compare2",
+     "compare3"
+    ],
+    "load": "membw",
+    "load_probe": "membw",
+    "locks": [],
+    "what": "every other compare lane runs the membw probe: the memory-bound compare cells of the whole host"
+   },
+   {
+    "id": "bulk-stream",
+    "case": "with-bulk-stream",
+    "lanes": [
+     "bulk"
+    ],
+    "load": "bw_heavy",
+    "load_probe": "membw",
+    "locks": [
+     "bw_heavy"
+    ],
+    "what": "the bulk lane runs the membw probe under the bw_heavy lock: bulk streaming and ingest"
+   },
+   {
+    "id": "bulk-disk",
+    "case": "with-bulk-disk",
+    "lanes": [
+     "bulk"
+    ],
+    "load": "io_heavy",
+    "load_probe": "io",
+    "locks": [
+     "io_heavy"
+    ],
+    "what": "the bulk lane runs the io probe under the io_heavy lock: disk-heavy bulk work"
+   }
+  ],
+  "skipped": [],
+  "note": "A cell is the victim's figure beside the neighbor over its figure alone in the same round; the verdict of a cell is the analyzer's rule for a case with one measured lane and one probe."
+ },
+ "preconditions": [
+  {
+   "id": "idle-host",
+   "text": "Before the first run no job runs in any lane, no benchmark study is queued to start in the window, and the Tower's status shows the host with no running job."
+  },
+  {
+   "id": "plan-only",
+   "text": "Only the runs of this plan run while the window is open. A job outside the plan that starts on the host makes the rounds it touches invalid."
+  },
+  {
+   "id": "thermal",
+   "text": "Before every run the package is at or below 70 C; the gate waits up to 900 s and then goes on and records gate_ok false."
+  },
+  {
+   "id": "turbo",
+   "text": "Turbo is off (no_turbo 1) for the whole window, as the profile says."
+  },
+  {
+   "id": "governor",
+   "text": "The CPU governor is powersave on the cores of every lane for the whole window."
+  },
+  {
+   "id": "memory",
+   "text": "At least 8 GB of memory is available before every run, and the lanes' memory caps are not exceeded."
+  },
+  {
+   "id": "kill-switch",
+   "text": "The kill switch is known: the file <state>/lanes/STOP stops every lane, and STOP.<lane> stops one. Every run has a dead-man deadline: the hours of the rung being run plus 30 minutes."
+  }
+ ],
+ "conditions": {
+  "keys": [
+   "layout_sha",
+   "cpuset",
+   "idle",
+   "no_turbo",
+   "governor",
+   "gate_max_c"
+  ],
+  "gate_max_c": 70,
+  "gate_cap_s": 900,
+  "expect_turbo": false,
+  "expect_governor": "powersave",
+  "memory_floor_gb": 8,
+  "note": "Two rows make a ratio only when these evidence fields are equal in both. Every case lists, per lane, the cpuset, the idle cores, the locks and the host_lane_mode its rows must record."
+ },
+ "row": {
+  "format": 1,
+  "keys": [
+   "plan_sha",
+   "run_id",
+   "round",
+   "case",
+   "probe",
+   "lane",
+   "status",
+   "value",
+   "unit",
+   "evidence"
+  ],
+  "statuses": [
+   "ok",
+   "timeout",
+   "failed"
+  ],
+  "evidence": [
+   "host_lane",
+   "host_lane_class",
+   "cpuset",
+   "idle",
+   "locks",
+   "pkg_c_start",
+   "freq_khz_start",
+   "no_turbo",
+   "governor",
+   "turbo_ok",
+   "governor_ok",
+   "gate_temp_c",
+   "gate_wait_s",
+   "gate_ok",
+   "gate_max_c",
+   "mem_avail_gb_start",
+   "layout_sha",
+   "qualification",
+   "pkg_c_end",
+   "freq_khz_end",
+   "throttle_ms",
+   "foreign_cpu_max",
+   "latency_us_max",
+   "latency_ok",
+   "host_lane_mode",
+   "host_co_runners",
+   "halted_by"
+  ]
+ },
+ "rounds": [
+  {
+   "round": 1,
+   "runs": [
+    {
+     "run_id": "r01-membw-with-bulk-disk",
+     "order": 1,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r01-membw-with-memory",
+     "order": 2,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r01-membw-with-bulk-stream",
+     "order": 3,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r01-membw-with-compute-all",
+     "order": 4,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r01-membw-with-compute",
+     "order": 5,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r01-membw-alone-compare1",
+     "order": 6,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r01-membw-aa-compare1",
+     "order": 7,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r01-membw-with-memory-all",
+     "order": 8,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r01-io-with-memory-all",
+     "order": 9,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r01-io-aa-compare1",
+     "order": 10,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r01-io-with-compute-all",
+     "order": 11,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r01-io-alone-compare1",
+     "order": 12,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r01-io-with-bulk-disk",
+     "order": 13,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r01-io-with-bulk-stream",
+     "order": 14,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r01-io-with-compute",
+     "order": 15,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r01-io-with-memory",
+     "order": 16,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r01-cpu-with-bulk-disk",
+     "order": 17,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r01-cpu-with-memory-all",
+     "order": 18,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r01-cpu-with-bulk-stream",
+     "order": 19,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r01-cpu-alone-compare1",
+     "order": 20,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r01-cpu-with-memory",
+     "order": 21,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r01-cpu-with-compute",
+     "order": 22,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r01-cpu-aa-compare1",
+     "order": 23,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r01-cpu-with-compute-all",
+     "order": 24,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r01-ab-with-bulk-disk",
+     "order": 25,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r01-ab-alone-compare1",
+     "order": 26,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r01-ab-with-memory-all",
+     "order": 27,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r01-ab-with-compute",
+     "order": 28,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r01-ab-with-compute-all",
+     "order": 29,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r01-ab-aa-compare1",
+     "order": 30,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r01-ab-with-bulk-stream",
+     "order": 31,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r01-ab-with-memory",
+     "order": 32,
+     "probe": "ab",
+     "case": "with-memory"
+    }
+   ]
+  },
+  {
+   "round": 2,
+   "runs": [
+    {
+     "run_id": "r02-ab-with-memory",
+     "order": 1,
+     "probe": "ab",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r02-ab-with-bulk-stream",
+     "order": 2,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r02-ab-aa-compare1",
+     "order": 3,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r02-ab-with-compute-all",
+     "order": 4,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r02-ab-with-compute",
+     "order": 5,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r02-ab-with-memory-all",
+     "order": 6,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r02-ab-alone-compare1",
+     "order": 7,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r02-ab-with-bulk-disk",
+     "order": 8,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r02-cpu-with-compute-all",
+     "order": 9,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r02-cpu-aa-compare1",
+     "order": 10,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r02-cpu-with-compute",
+     "order": 11,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r02-cpu-with-memory",
+     "order": 12,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r02-cpu-alone-compare1",
+     "order": 13,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r02-cpu-with-bulk-stream",
+     "order": 14,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r02-cpu-with-memory-all",
+     "order": 15,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r02-cpu-with-bulk-disk",
+     "order": 16,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r02-io-with-memory",
+     "order": 17,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r02-io-with-compute",
+     "order": 18,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r02-io-with-bulk-stream",
+     "order": 19,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r02-io-with-bulk-disk",
+     "order": 20,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r02-io-alone-compare1",
+     "order": 21,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r02-io-with-compute-all",
+     "order": 22,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r02-io-aa-compare1",
+     "order": 23,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r02-io-with-memory-all",
+     "order": 24,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r02-membw-with-memory-all",
+     "order": 25,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r02-membw-aa-compare1",
+     "order": 26,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r02-membw-alone-compare1",
+     "order": 27,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r02-membw-with-compute",
+     "order": 28,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r02-membw-with-compute-all",
+     "order": 29,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r02-membw-with-bulk-stream",
+     "order": 30,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r02-membw-with-memory",
+     "order": 31,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r02-membw-with-bulk-disk",
+     "order": 32,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    }
+   ]
+  },
+  {
+   "round": 3,
+   "runs": [
+    {
+     "run_id": "r03-membw-aa-compare1",
+     "order": 1,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r03-membw-with-bulk-disk",
+     "order": 2,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r03-membw-with-memory-all",
+     "order": 3,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r03-membw-with-memory",
+     "order": 4,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r03-membw-with-compute-all",
+     "order": 5,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r03-membw-with-compute",
+     "order": 6,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r03-membw-alone-compare1",
+     "order": 7,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r03-membw-with-bulk-stream",
+     "order": 8,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r03-cpu-with-compute",
+     "order": 9,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r03-cpu-aa-compare1",
+     "order": 10,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r03-cpu-with-bulk-stream",
+     "order": 11,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r03-cpu-alone-compare1",
+     "order": 12,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r03-cpu-with-compute-all",
+     "order": 13,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r03-cpu-with-bulk-disk",
+     "order": 14,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r03-cpu-with-memory",
+     "order": 15,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r03-cpu-with-memory-all",
+     "order": 16,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r03-ab-aa-compare1",
+     "order": 17,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r03-ab-with-memory-all",
+     "order": 18,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r03-ab-with-memory",
+     "order": 19,
+     "probe": "ab",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r03-ab-with-bulk-stream",
+     "order": 20,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r03-ab-with-bulk-disk",
+     "order": 21,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r03-ab-alone-compare1",
+     "order": 22,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r03-ab-with-compute-all",
+     "order": 23,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r03-ab-with-compute",
+     "order": 24,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r03-io-with-bulk-stream",
+     "order": 25,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r03-io-with-memory-all",
+     "order": 26,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r03-io-with-bulk-disk",
+     "order": 27,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r03-io-with-memory",
+     "order": 28,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r03-io-aa-compare1",
+     "order": 29,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r03-io-alone-compare1",
+     "order": 30,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r03-io-with-compute-all",
+     "order": 31,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r03-io-with-compute",
+     "order": 32,
+     "probe": "io",
+     "case": "with-compute"
+    }
+   ]
+  },
+  {
+   "round": 4,
+   "runs": [
+    {
+     "run_id": "r04-io-with-compute",
+     "order": 1,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r04-io-with-compute-all",
+     "order": 2,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r04-io-alone-compare1",
+     "order": 3,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r04-io-aa-compare1",
+     "order": 4,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r04-io-with-memory",
+     "order": 5,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r04-io-with-bulk-disk",
+     "order": 6,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r04-io-with-memory-all",
+     "order": 7,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r04-io-with-bulk-stream",
+     "order": 8,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r04-ab-with-compute",
+     "order": 9,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r04-ab-with-compute-all",
+     "order": 10,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r04-ab-alone-compare1",
+     "order": 11,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r04-ab-with-bulk-disk",
+     "order": 12,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r04-ab-with-bulk-stream",
+     "order": 13,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r04-ab-with-memory",
+     "order": 14,
+     "probe": "ab",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r04-ab-with-memory-all",
+     "order": 15,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r04-ab-aa-compare1",
+     "order": 16,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r04-cpu-with-memory-all",
+     "order": 17,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r04-cpu-with-memory",
+     "order": 18,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r04-cpu-with-bulk-disk",
+     "order": 19,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r04-cpu-with-compute-all",
+     "order": 20,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r04-cpu-alone-compare1",
+     "order": 21,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r04-cpu-with-bulk-stream",
+     "order": 22,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r04-cpu-aa-compare1",
+     "order": 23,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r04-cpu-with-compute",
+     "order": 24,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r04-membw-with-bulk-stream",
+     "order": 25,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r04-membw-alone-compare1",
+     "order": 26,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r04-membw-with-compute",
+     "order": 27,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r04-membw-with-compute-all",
+     "order": 28,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r04-membw-with-memory",
+     "order": 29,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r04-membw-with-memory-all",
+     "order": 30,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r04-membw-with-bulk-disk",
+     "order": 31,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r04-membw-aa-compare1",
+     "order": 32,
+     "probe": "membw",
+     "case": "aa-compare1"
+    }
+   ]
+  },
+  {
+   "round": 5,
+   "runs": [
+    {
+     "run_id": "r05-ab-with-bulk-stream",
+     "order": 1,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r05-ab-alone-compare1",
+     "order": 2,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r05-ab-with-compute",
+     "order": 3,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r05-ab-aa-compare1",
+     "order": 4,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r05-ab-with-compute-all",
+     "order": 5,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r05-ab-with-memory-all",
+     "order": 6,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r05-ab-with-bulk-disk",
+     "order": 7,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r05-ab-with-memory",
+     "order": 8,
+     "probe": "ab",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r05-cpu-with-bulk-stream",
+     "order": 9,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r05-cpu-with-bulk-disk",
+     "order": 10,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r05-cpu-aa-compare1",
+     "order": 11,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r05-cpu-alone-compare1",
+     "order": 12,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r05-cpu-with-compute",
+     "order": 13,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r05-cpu-with-compute-all",
+     "order": 14,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r05-cpu-with-memory-all",
+     "order": 15,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r05-cpu-with-memory",
+     "order": 16,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r05-membw-with-bulk-disk",
+     "order": 17,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r05-membw-aa-compare1",
+     "order": 18,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r05-membw-with-compute",
+     "order": 19,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r05-membw-with-bulk-stream",
+     "order": 20,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r05-membw-alone-compare1",
+     "order": 21,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r05-membw-with-memory-all",
+     "order": 22,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r05-membw-with-memory",
+     "order": 23,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r05-membw-with-compute-all",
+     "order": 24,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r05-io-with-bulk-stream",
+     "order": 25,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r05-io-with-bulk-disk",
+     "order": 26,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r05-io-with-compute-all",
+     "order": 27,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r05-io-with-compute",
+     "order": 28,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r05-io-alone-compare1",
+     "order": 29,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r05-io-with-memory",
+     "order": 30,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r05-io-with-memory-all",
+     "order": 31,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r05-io-aa-compare1",
+     "order": 32,
+     "probe": "io",
+     "case": "aa-compare1"
+    }
+   ]
+  },
+  {
+   "round": 6,
+   "runs": [
+    {
+     "run_id": "r06-io-aa-compare1",
+     "order": 1,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r06-io-with-memory-all",
+     "order": 2,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r06-io-with-memory",
+     "order": 3,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r06-io-alone-compare1",
+     "order": 4,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r06-io-with-compute",
+     "order": 5,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r06-io-with-compute-all",
+     "order": 6,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r06-io-with-bulk-disk",
+     "order": 7,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r06-io-with-bulk-stream",
+     "order": 8,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r06-membw-with-compute-all",
+     "order": 9,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r06-membw-with-memory",
+     "order": 10,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r06-membw-with-memory-all",
+     "order": 11,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r06-membw-alone-compare1",
+     "order": 12,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r06-membw-with-bulk-stream",
+     "order": 13,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r06-membw-with-compute",
+     "order": 14,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r06-membw-aa-compare1",
+     "order": 15,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r06-membw-with-bulk-disk",
+     "order": 16,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r06-cpu-with-memory",
+     "order": 17,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r06-cpu-with-memory-all",
+     "order": 18,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r06-cpu-with-compute-all",
+     "order": 19,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r06-cpu-with-compute",
+     "order": 20,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r06-cpu-alone-compare1",
+     "order": 21,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r06-cpu-aa-compare1",
+     "order": 22,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r06-cpu-with-bulk-disk",
+     "order": 23,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r06-cpu-with-bulk-stream",
+     "order": 24,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r06-ab-with-memory",
+     "order": 25,
+     "probe": "ab",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r06-ab-with-bulk-disk",
+     "order": 26,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r06-ab-with-memory-all",
+     "order": 27,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r06-ab-with-compute-all",
+     "order": 28,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r06-ab-aa-compare1",
+     "order": 29,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r06-ab-with-compute",
+     "order": 30,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r06-ab-alone-compare1",
+     "order": 31,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r06-ab-with-bulk-stream",
+     "order": 32,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    }
+   ]
+  },
+  {
+   "round": 7,
+   "runs": [
+    {
+     "run_id": "r07-cpu-with-compute",
+     "order": 1,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r07-cpu-with-memory-all",
+     "order": 2,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r07-cpu-with-memory",
+     "order": 3,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r07-cpu-with-bulk-stream",
+     "order": 4,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r07-cpu-aa-compare1",
+     "order": 5,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r07-cpu-alone-compare1",
+     "order": 6,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r07-cpu-with-compute-all",
+     "order": 7,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r07-cpu-with-bulk-disk",
+     "order": 8,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r07-io-with-compute",
+     "order": 9,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r07-io-with-memory-all",
+     "order": 10,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r07-io-with-compute-all",
+     "order": 11,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r07-io-alone-compare1",
+     "order": 12,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r07-io-aa-compare1",
+     "order": 13,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r07-io-with-bulk-stream",
+     "order": 14,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r07-io-with-memory",
+     "order": 15,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r07-io-with-bulk-disk",
+     "order": 16,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r07-ab-with-memory-all",
+     "order": 17,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r07-ab-with-compute-all",
+     "order": 18,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r07-ab-aa-compare1",
+     "order": 19,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r07-ab-with-bulk-disk",
+     "order": 20,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r07-ab-with-compute",
+     "order": 21,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r07-ab-with-memory",
+     "order": 22,
+     "probe": "ab",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r07-ab-with-bulk-stream",
+     "order": 23,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r07-ab-alone-compare1",
+     "order": 24,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r07-membw-with-bulk-disk",
+     "order": 25,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r07-membw-with-memory-all",
+     "order": 26,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r07-membw-alone-compare1",
+     "order": 27,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r07-membw-with-memory",
+     "order": 28,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r07-membw-with-compute-all",
+     "order": 29,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r07-membw-aa-compare1",
+     "order": 30,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r07-membw-with-compute",
+     "order": 31,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r07-membw-with-bulk-stream",
+     "order": 32,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    }
+   ]
+  },
+  {
+   "round": 8,
+   "runs": [
+    {
+     "run_id": "r08-membw-with-bulk-stream",
+     "order": 1,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r08-membw-with-compute",
+     "order": 2,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r08-membw-aa-compare1",
+     "order": 3,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r08-membw-with-compute-all",
+     "order": 4,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r08-membw-with-memory",
+     "order": 5,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r08-membw-alone-compare1",
+     "order": 6,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r08-membw-with-memory-all",
+     "order": 7,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r08-membw-with-bulk-disk",
+     "order": 8,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r08-ab-alone-compare1",
+     "order": 9,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r08-ab-with-bulk-stream",
+     "order": 10,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r08-ab-with-memory",
+     "order": 11,
+     "probe": "ab",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r08-ab-with-compute",
+     "order": 12,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r08-ab-with-bulk-disk",
+     "order": 13,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r08-ab-aa-compare1",
+     "order": 14,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r08-ab-with-compute-all",
+     "order": 15,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r08-ab-with-memory-all",
+     "order": 16,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r08-io-with-bulk-disk",
+     "order": 17,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r08-io-with-memory",
+     "order": 18,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r08-io-with-bulk-stream",
+     "order": 19,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r08-io-aa-compare1",
+     "order": 20,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r08-io-alone-compare1",
+     "order": 21,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r08-io-with-compute-all",
+     "order": 22,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r08-io-with-memory-all",
+     "order": 23,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r08-io-with-compute",
+     "order": 24,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r08-cpu-with-bulk-disk",
+     "order": 25,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r08-cpu-with-compute-all",
+     "order": 26,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r08-cpu-alone-compare1",
+     "order": 27,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r08-cpu-aa-compare1",
+     "order": 28,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r08-cpu-with-bulk-stream",
+     "order": 29,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r08-cpu-with-memory",
+     "order": 30,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r08-cpu-with-memory-all",
+     "order": 31,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r08-cpu-with-compute",
+     "order": 32,
+     "probe": "cpu",
+     "case": "with-compute"
+    }
+   ]
+  },
+  {
+   "round": 9,
+   "runs": [
+    {
+     "run_id": "r09-membw-with-bulk-disk",
+     "order": 1,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r09-membw-with-memory-all",
+     "order": 2,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r09-membw-alone-compare1",
+     "order": 3,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r09-membw-aa-compare1",
+     "order": 4,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r09-membw-with-bulk-stream",
+     "order": 5,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r09-membw-with-memory",
+     "order": 6,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r09-membw-with-compute",
+     "order": 7,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r09-membw-with-compute-all",
+     "order": 8,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r09-io-aa-compare1",
+     "order": 9,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r09-io-with-bulk-disk",
+     "order": 10,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r09-io-with-memory",
+     "order": 11,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r09-io-with-compute-all",
+     "order": 12,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r09-io-alone-compare1",
+     "order": 13,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r09-io-with-bulk-stream",
+     "order": 14,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r09-io-with-memory-all",
+     "order": 15,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r09-io-with-compute",
+     "order": 16,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r09-cpu-with-bulk-stream",
+     "order": 17,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r09-cpu-aa-compare1",
+     "order": 18,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r09-cpu-alone-compare1",
+     "order": 19,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r09-cpu-with-memory-all",
+     "order": 20,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r09-cpu-with-bulk-disk",
+     "order": 21,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r09-cpu-with-compute",
+     "order": 22,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r09-cpu-with-compute-all",
+     "order": 23,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r09-cpu-with-memory",
+     "order": 24,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r09-ab-with-compute",
+     "order": 25,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r09-ab-with-compute-all",
+     "order": 26,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r09-ab-with-memory-all",
+     "order": 27,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r09-ab-with-bulk-stream",
+     "order": 28,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r09-ab-alone-compare1",
+     "order": 29,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r09-ab-aa-compare1",
+     "order": 30,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r09-ab-with-bulk-disk",
+     "order": 31,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r09-ab-with-memory",
+     "order": 32,
+     "probe": "ab",
+     "case": "with-memory"
+    }
+   ]
+  },
+  {
+   "round": 10,
+   "runs": [
+    {
+     "run_id": "r10-ab-with-memory",
+     "order": 1,
+     "probe": "ab",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r10-ab-with-bulk-disk",
+     "order": 2,
+     "probe": "ab",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r10-ab-aa-compare1",
+     "order": 3,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r10-ab-alone-compare1",
+     "order": 4,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r10-ab-with-bulk-stream",
+     "order": 5,
+     "probe": "ab",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r10-ab-with-memory-all",
+     "order": 6,
+     "probe": "ab",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r10-ab-with-compute-all",
+     "order": 7,
+     "probe": "ab",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r10-ab-with-compute",
+     "order": 8,
+     "probe": "ab",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r10-cpu-with-memory",
+     "order": 9,
+     "probe": "cpu",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r10-cpu-with-compute-all",
+     "order": 10,
+     "probe": "cpu",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r10-cpu-with-compute",
+     "order": 11,
+     "probe": "cpu",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r10-cpu-with-bulk-disk",
+     "order": 12,
+     "probe": "cpu",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r10-cpu-with-memory-all",
+     "order": 13,
+     "probe": "cpu",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r10-cpu-alone-compare1",
+     "order": 14,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r10-cpu-aa-compare1",
+     "order": 15,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r10-cpu-with-bulk-stream",
+     "order": 16,
+     "probe": "cpu",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r10-io-with-compute",
+     "order": 17,
+     "probe": "io",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r10-io-with-memory-all",
+     "order": 18,
+     "probe": "io",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r10-io-with-bulk-stream",
+     "order": 19,
+     "probe": "io",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r10-io-alone-compare1",
+     "order": 20,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r10-io-with-compute-all",
+     "order": 21,
+     "probe": "io",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r10-io-with-memory",
+     "order": 22,
+     "probe": "io",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r10-io-with-bulk-disk",
+     "order": 23,
+     "probe": "io",
+     "case": "with-bulk-disk"
+    },
+    {
+     "run_id": "r10-io-aa-compare1",
+     "order": 24,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r10-membw-with-compute-all",
+     "order": 25,
+     "probe": "membw",
+     "case": "with-compute-all"
+    },
+    {
+     "run_id": "r10-membw-with-compute",
+     "order": 26,
+     "probe": "membw",
+     "case": "with-compute"
+    },
+    {
+     "run_id": "r10-membw-with-memory",
+     "order": 27,
+     "probe": "membw",
+     "case": "with-memory"
+    },
+    {
+     "run_id": "r10-membw-with-bulk-stream",
+     "order": 28,
+     "probe": "membw",
+     "case": "with-bulk-stream"
+    },
+    {
+     "run_id": "r10-membw-aa-compare1",
+     "order": 29,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r10-membw-alone-compare1",
+     "order": 30,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r10-membw-with-memory-all",
+     "order": 31,
+     "probe": "membw",
+     "case": "with-memory-all"
+    },
+    {
+     "run_id": "r10-membw-with-bulk-disk",
+     "order": 32,
+     "probe": "membw",
+     "case": "with-bulk-disk"
+    }
+   ]
+  }
+ ],
+ "hours": {
+  "assumed": true,
+  "note": "ASSUMED: each probe's duration_s plus a per-run overhead of the gate wait and the evidence write; the kit's own hours table replaces it once the probes exist",
+  "per_run_overhead_s": 40,
+  "by_rung": {
+   "3": 3.3,
+   "5": 5.4,
+   "10": 10.9
+  },
+  "cap": 10.9
+ },
+ "plan_sha": "002ff543713b48d7b52e3bb5540faa3d406d0a01b021690a2aceeef12e7a1e96"
+}

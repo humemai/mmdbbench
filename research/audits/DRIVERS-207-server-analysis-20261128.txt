@@ -1,0 +1,104 @@
+Set-Cookie in the server's response, by call: query no, command no, begin no, command no, commit no, batch no
+hx2 server study, phase main: 24 rounds
+
+== query1: 24 clean of 24 rounds
+wall_us (decides); httpx median of rounds 471.5; A/A 0.997 [0.973, 1.009]
+  httpx2 / httpx 0.865 [0.852, 0.872] rounds 0.476 to 0.944  LESS  difference -64.3 [-70.4, -60.7]  medians 409.8 and 471.5
+  http.client / httpx 0.327 [0.318, 0.332] rounds 0.169 to 0.360  LESS  difference -318.1 [-328.1, -314.2]  medians 155.0 and 471.5
+  http.client / httpx2 (information only) 0.379 [0.377, 0.382] rounds 0.354 to 0.408  LESS  difference -254.2 [-256.1, -251.0]  medians 155.0 and 409.8
+p50_us (information only); httpx median of rounds 460.2; A/A 0.998 [0.994, 1.002]
+  httpx2 / httpx 0.884 [0.881, 0.888] rounds 0.440 to 0.904  LESS  difference -53.3 [-55.4, -51.3]  medians 407.5 and 460.2
+  http.client / httpx 0.331 [0.329, 0.332] rounds 0.165 to 0.335  LESS  difference -307.3 [-309.7, -306.7]  medians 152.3 and 460.2
+  http.client / httpx2 (information only) 0.375 [0.373, 0.376] rounds 0.367 to 0.382  LESS  difference -255.1 [-255.9, -253.7]  medians 152.3 and 407.5
+cpu_us (information only); httpx median of rounds 424.8; A/A 0.994 [0.990, 1.000]
+  httpx2 / httpx 0.854 [0.849, 0.860] rounds 0.638 to 0.876  LESS  difference -62.4 [-64.5, -59.4]  medians 363.4 and 424.8
+  http.client / httpx 0.246 [0.245, 0.249] rounds 0.184 to 0.252  LESS  difference -320.3 [-322.1, -317.9]  medians 104.9 and 424.8
+  http.client / httpx2 (information only) 0.289 [0.288, 0.290] rounds 0.283 to 0.296  LESS  difference -258.2 [-259.8, -256.7]  medians 104.9 and 363.4
+rss_import_kib (information only); httpx median of rounds 43990.0; A/A 0.998 [0.992, 1.008]
+  httpx2 / httpx 0.962 [0.959, 0.967] rounds 0.947 to 0.975  LESS  difference -1688.0 [-1820.0, -1464.0]  medians 42350.0 and 43990.0
+  http.client / httpx 1.003 [0.993, 1.013] rounds 0.973 to 1.029  WITHIN  difference +112.0 [-292.0, +556.0]  medians 44002.0 and 43990.0
+  http.client / httpx2 (information only) 1.040 [1.037, 1.046] rounds 1.027 to 1.055  MORE  difference +1686.0 [+1564.0, +1944.0]  medians 44002.0 and 42350.0
+rss_peak_kib (information only); httpx median of rounds 47288.0; A/A 0.998 [0.992, 1.008]
+  httpx2 / httpx 0.956 [0.954, 0.960] rounds 0.941 to 0.969  LESS  difference -2084.0 [-2176.0, -1868.0]  medians 45262.0 and 47288.0
+  http.client / httpx 1.001 [0.993, 1.010] rounds 0.972 to 1.025  WITHIN  difference +30.0 [-352.0, +484.0]  medians 47226.0 and 47288.0
+  http.client / httpx2 (information only) 1.044 [1.042, 1.049] rounds 1.032 to 1.058  MORE  difference +1986.0 [+1900.0, +2228.0]  medians 47226.0 and 45262.0
+
+== txcommand: 24 clean of 24 rounds
+wall_us (decides); httpx median of rounds 1830.0; A/A 0.999 [0.955, 1.048]
+  httpx2 / httpx 0.853 [0.804, 0.869] rounds 0.663 to 0.912  LESS  difference -263.7 [-375.6, -231.0]  medians 1541.7 and 1830.0
+  http.client / httpx 0.296 [0.280, 0.302] rounds 0.207 to 0.316  LESS  difference -1295.8 [-1395.9, -1234.5]  medians 534.4 and 1830.0
+  http.client / httpx2 (information only) 0.347 [0.342, 0.351] rounds 0.272 to 0.399  LESS  difference -1001.8 [-1041.1, -992.0]  medians 534.4 and 1541.7
+p50_us (information only); httpx median of rounds 1723.7; A/A 0.997 [0.995, 1.011]
+  httpx2 / httpx 0.882 [0.878, 0.887] rounds 0.624 to 0.902  LESS  difference -203.1 [-210.8, -194.7]  medians 1521.6 and 1723.7
+  http.client / httpx 0.308 [0.306, 0.309] rounds 0.199 to 0.315  LESS  difference -1192.8 [-1200.2, -1184.4]  medians 531.0 and 1723.7
+  http.client / httpx2 (information only) 0.350 [0.346, 0.351] rounds 0.300 to 0.361  LESS  difference -990.3 [-995.6, -982.9]  medians 531.0 and 1521.6
+cpu_us (information only); httpx median of rounds 1647.4; A/A 0.998 [0.975, 1.022]
+  httpx2 / httpx 0.854 [0.837, 0.863] rounds 0.754 to 0.885  LESS  difference -236.3 [-275.1, -220.7]  medians 1411.2 and 1647.4
+  http.client / httpx 0.240 [0.234, 0.245] rounds 0.205 to 0.251  LESS  difference -1250.8 [-1297.5, -1227.6]  medians 397.0 and 1647.4
+  http.client / httpx2 (information only) 0.282 [0.279, 0.285] rounds 0.251 to 0.295  LESS  difference -1011.0 [-1025.4, -997.9]  medians 397.0 and 1411.2
+rss_import_kib (information only); httpx median of rounds 43904.0; A/A 1.000 [0.996, 1.002]
+  httpx2 / httpx 0.962 [0.958, 0.967] rounds 0.947 to 0.972  LESS  difference -1662.0 [-1872.0, -1468.0]  medians 42346.0 and 43904.0
+  http.client / httpx 0.999 [0.992, 1.003] rounds 0.974 to 1.023  WITHIN  difference -32.0 [-356.0, +148.0]  medians 43880.0 and 43904.0
+  http.client / httpx2 (information only) 1.038 [1.033, 1.042] rounds 1.024 to 1.056  MORE  difference +1588.0 [+1388.0, +1764.0]  medians 43880.0 and 42346.0
+rss_peak_kib (information only); httpx median of rounds 47170.0; A/A 1.000 [0.996, 1.003]
+  httpx2 / httpx 0.956 [0.952, 0.961] rounds 0.942 to 0.966  LESS  difference -2096.0 [-2268.0, -1852.0]  medians 45196.0 and 47170.0
+  http.client / httpx 0.998 [0.992, 1.002] rounds 0.973 to 1.021  WITHIN  difference -118.0 [-384.0, +112.0]  medians 47060.0 and 47170.0
+  http.client / httpx2 (information only) 1.043 [1.038, 1.047] rounds 1.031 to 1.059  MORE  difference +1924.0 [+1722.0, +2112.0]  medians 47060.0 and 45196.0
+
+== read100: 24 clean of 24 rounds
+wall_us (decides); httpx median of rounds 1121.4; A/A 1.001 [0.995, 1.005]
+  httpx2 / httpx 0.947 [0.941, 0.953] rounds 0.865 to 0.962  LESS  difference -59.1 [-65.8, -52.2]  medians 1062.8 and 1121.4
+  http.client / httpx 0.377 [0.375, 0.378] rounds 0.370 to 0.428  LESS  difference -697.1 [-703.5, -692.3]  medians 422.2 and 1121.4
+  http.client / httpx2 (information only) 0.399 [0.396, 0.404] rounds 0.391 to 0.449  LESS  difference -635.5 [-641.4, -628.8]  medians 422.2 and 1062.8
+p50_us (information only); httpx median of rounds 1139.6; A/A 0.999 [0.996, 1.002]
+  httpx2 / httpx 0.954 [0.951, 0.958] rounds 0.807 to 0.964  LESS  difference -52.0 [-55.8, -48.1]  medians 1089.0 and 1139.6
+  http.client / httpx 0.365 [0.363, 0.365] rounds 0.359 to 0.373  LESS  difference -724.2 [-728.5, -721.0]  medians 415.1 and 1139.6
+  http.client / httpx2 (information only) 0.382 [0.380, 0.384] rounds 0.377 to 0.453  LESS  difference -673.1 [-675.1, -670.1]  medians 415.1 and 1089.0
+cpu_us (information only); httpx median of rounds 717.1; A/A 1.000 [0.997, 1.006]
+  httpx2 / httpx 0.927 [0.917, 0.935] rounds 0.909 to 0.945  LESS  difference -52.5 [-59.5, -46.5]  medians 663.9 and 717.1
+  http.client / httpx 0.304 [0.303, 0.306] rounds 0.298 to 0.331  LESS  difference -498.6 [-501.1, -495.8]  medians 217.8 and 717.1
+  http.client / httpx2 (information only) 0.327 [0.326, 0.331] rounds 0.321 to 0.358  LESS  difference -445.9 [-450.0, -442.5]  medians 217.8 and 663.9
+rss_import_kib (information only); httpx median of rounds 43818.0; A/A 1.005 [0.999, 1.011]
+  httpx2 / httpx 0.966 [0.963, 0.971] rounds 0.947 to 0.976  AT THE EDGE  difference -1496.0 [-1628.0, -1280.0]  medians 42318.0 and 43818.0
+  http.client / httpx 1.001 [0.997, 1.006] rounds 0.984 to 1.020  WITHIN  difference +60.0 [-140.0, +276.0]  medians 43828.0 and 43818.0
+  http.client / httpx2 (information only) 1.035 [1.031, 1.043] rounds 1.028 to 1.059  MORE  difference +1488.0 [+1296.0, +1804.0]  medians 43828.0 and 42318.0
+rss_peak_kib (information only); httpx median of rounds 47060.0; A/A 1.004 [0.999, 1.010]
+  httpx2 / httpx 0.960 [0.957, 0.964] rounds 0.943 to 0.970  LESS  difference -1874.0 [-2020.0, -1680.0]  medians 45162.0 and 47060.0
+  http.client / httpx 1.000 [0.996, 1.005] rounds 0.984 to 1.018  WITHIN  difference -6.0 [-192.0, +228.0]  medians 47014.0 and 47060.0
+  http.client / httpx2 (information only) 1.040 [1.037, 1.047] rounds 1.034 to 1.063  MORE  difference +1814.0 [+1652.0, +2112.0]  medians 47014.0 and 45162.0
+
+== read5000: 24 clean of 24 rounds
+wall_us (decides); httpx median of rounds 15287.6; A/A 1.002 [0.991, 1.006]
+  httpx2 / httpx 1.020 [1.011, 1.031] rounds 0.980 to 1.077  AT THE EDGE  difference +308.2 [+175.5, +466.1]  medians 15648.9 and 15287.6
+  http.client / httpx 0.978 [0.972, 0.981] rounds 0.939 to 1.015  WITHIN  difference -340.1 [-430.8, -284.6]  medians 14962.2 and 15287.6
+  http.client / httpx2 (information only) 0.952 [0.949, 0.964] rounds 0.912 to 0.994  LESS  difference -744.8 [-796.9, -553.4]  medians 14962.2 and 15648.9
+p50_us (information only); httpx median of rounds 14820.8; A/A 0.999 [0.997, 1.001]
+  httpx2 / httpx 1.029 [1.022, 1.030] rounds 0.998 to 1.035  AT THE EDGE  difference +427.6 [+330.3, +455.5]  medians 15245.9 and 14820.8
+  http.client / httpx 0.979 [0.978, 0.981] rounds 0.955 to 0.986  WITHIN  difference -313.4 [-333.1, -283.3]  medians 14531.8 and 14820.8
+  http.client / httpx2 (information only) 0.953 [0.950, 0.956] rounds 0.927 to 0.975  LESS  difference -709.4 [-757.0, -670.9]  medians 14531.8 and 15245.9
+cpu_us (information only); httpx median of rounds 6465.9; A/A 1.000 [0.997, 1.004]
+  httpx2 / httpx 1.063 [1.050, 1.068] rounds 1.024 to 1.080  MORE  difference +409.5 [+326.4, +437.4]  medians 6873.7 and 6465.9
+  http.client / httpx 0.946 [0.943, 0.951] rounds 0.913 to 0.963  LESS  difference -355.4 [-370.7, -313.8]  medians 6134.5 and 6465.9
+  http.client / httpx2 (information only) 0.894 [0.887, 0.899] rounds 0.870 to 0.914  LESS  difference -731.3 [-782.8, -695.1]  medians 6134.5 and 6873.7
+rss_import_kib (information only); httpx median of rounds 43844.0; A/A 1.001 [0.994, 1.012]
+  httpx2 / httpx 0.965 [0.960, 0.970] rounds 0.946 to 0.975  AT THE EDGE  difference -1530.0 [-1744.0, -1308.0]  medians 42352.0 and 43844.0
+  http.client / httpx 1.005 [0.994, 1.011] rounds 0.974 to 1.025  WITHIN  difference +208.0 [-260.0, +488.0]  medians 43936.0 and 43844.0
+  http.client / httpx2 (information only) 1.037 [1.036, 1.043] rounds 1.027 to 1.058  MORE  difference +1572.0 [+1508.0, +1816.0]  medians 43936.0 and 42352.0
+rss_peak_kib (information only); httpx median of rounds 60668.0; A/A 1.003 [0.996, 1.008]
+  httpx2 / httpx 0.807 [0.804, 0.811] rounds 0.794 to 0.815  LESS  difference -11700.0 [-11920.0, -11424.0]  medians 48952.0 and 60668.0
+  http.client / httpx 0.840 [0.834, 0.845] rounds 0.826 to 0.858  LESS  difference -9682.0 [-10028.0, -9364.0]  medians 50998.0 and 60668.0
+  http.client / httpx2 (information only) 1.041 [1.039, 1.043] rounds 1.028 to 1.057  MORE  difference +2022.0 [+1884.0, +2120.0]  medians 50998.0 and 48952.0
+
+== batch: 24 clean of 24 rounds
+wall_us (decides); httpx median of rounds 77517.6; A/A 1.002 [0.985, 1.017]
+  httpx2 / httpx 1.000 [0.993, 1.020] rounds 0.704 to 1.046  WITHIN  difference -1.1 [-568.6, +1512.8]  medians 77892.8 and 77517.6
+p50_us (information only); httpx median of rounds 75864.9; A/A 1.003 [1.000, 1.008]
+  httpx2 / httpx 1.004 [0.999, 1.010] rounds 0.626 to 1.025  WITHIN  difference +287.5 [-51.1, +746.5]  medians 76332.8 and 75864.9
+cpu_us (information only); httpx median of rounds 24790.5; A/A 1.003 [0.992, 1.014]
+  httpx2 / httpx 1.020 [1.010, 1.029] rounds 0.988 to 1.046  WITHIN  difference +498.2 [+259.4, +713.5]  medians 25254.8 and 24790.5
+rss_import_kib (information only); httpx median of rounds 43832.0; A/A 1.002 [0.993, 1.011]
+  httpx2 / httpx 0.962 [0.953, 0.969] rounds 0.944 to 0.972  LESS  difference -1658.0 [-2080.0, -1372.0]  medians 42240.0 and 43832.0
+rss_peak_kib (information only); httpx median of rounds 62536.0; A/A 0.998 [0.995, 1.003]
+  httpx2 / httpx 0.821 [0.819, 0.826] rounds 0.807 to 0.837  LESS  difference -11170.0 [-11364.0, -10856.0]  medians 51624.0 and 62536.0
+
+httpx2 against httpx for a driver user: WORTH IT  (common calls with the whole interval at or below 0.9: query1, txcommand; costs: none read; cells without a wall time reading: none)

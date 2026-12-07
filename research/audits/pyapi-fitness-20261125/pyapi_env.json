@@ -1,0 +1,97 @@
+{
+ "sqlite3": {
+  "python": "3.12.13",
+  "sqlite_lib": "3.50.4",
+  "packages": [],
+  "uv": "uv 0.13.4 (x86_64-unknown-linux-gnu)",
+  "command": "uv run -q --no-project --isolated --python 3.12 python -I attempt.py"
+ },
+ "duckdb": {
+  "python": "3.12.13",
+  "sqlite_lib": "3.50.4",
+  "packages": [
+   [
+    "duckdb",
+    "2.0.1"
+   ]
+  ],
+  "uv": "uv 0.13.4 (x86_64-unknown-linux-gnu)",
+  "command": "uv run -q --no-project --isolated --python 3.12 --with duckdb==2.0.1 python -I attempt.py"
+ },
+ "ladybug": {
+  "python": "3.12.13",
+  "sqlite_lib": "3.50.4",
+  "packages": [
+   [
+    "ladybug",
+    "0.22.3"
+   ]
+  ],
+  "uv": "uv 0.13.4 (x86_64-unknown-linux-gnu)",
+  "command": "uv run -q --no-project --isolated --python 3.12 --with ladybug==0.22.3 python -I attempt.py"
+ },
+ "arcadedb-before": {
+  "python": "3.12.13",
+  "sqlite_lib": "3.50.4",
+  "packages": [
+   [
+    "arcadedb",
+    "26.12.1.dev0"
+   ]
+  ],
+  "uv": "uv 0.13.4 (x86_64-unknown-linux-gnu)",
+  "command": "uv run -q --no-project --isolated --python 3.12 --with $BUILD_SCRATCH/pyapi-fitness/wheels/before/arcadedb-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl python -I attempt.py"
+ },
+ "arcadedb-jvm-before": {
+  "python": "3.12.13",
+  "sqlite_lib": "3.50.4",
+  "packages": [
+   [
+    "arcadedb-jvm",
+    "26.12.1.dev0"
+   ],
+   [
+    "jpype1",
+    "1.7.1"
+   ],
+   [
+    "packaging",
+    "26.4"
+   ]
+  ],
+  "uv": "uv 0.13.4 (x86_64-unknown-linux-gnu)",
+  "command": "uv run -q --no-project --isolated --python 3.12 --with $BUILD_SCRATCH/pyapi-fitness/wheels/before/arcadedb_jvm-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl --with jpype1==1.7.1 python -I attempt.py"
+ },
+ "arcadedb-after": {
+  "python": "3.12.13",
+  "sqlite_lib": "3.50.4",
+  "packages": [
+   [
+    "arcadedb",
+    "26.12.1.dev0"
+   ]
+  ],
+  "uv": "uv 0.13.4 (x86_64-unknown-linux-gnu)",
+  "command": "uv run -q --no-project --isolated --python 3.12 --with $BUILD_SCRATCH/pyapi-fitness/wheels/after/arcadedb-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl python -I attempt.py"
+ },
+ "arcadedb-jvm-after": {
+  "python": "3.12.13",
+  "sqlite_lib": "3.50.4",
+  "packages": [
+   [
+    "arcadedb-jvm",
+    "26.12.1.dev0"
+   ],
+   [
+    "jpype1",
+    "1.7.1"
+   ],
+   [
+    "packaging",
+    "26.4"
+   ]
+  ],
+  "uv": "uv 0.13.4 (x86_64-unknown-linux-gnu)",
+  "command": "uv run -q --no-project --isolated --python 3.12 --with $BUILD_SCRATCH/pyapi-fitness/wheels/after/arcadedb_jvm-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl --with jpype1==1.7.1 python -I attempt.py"
+ }
+}

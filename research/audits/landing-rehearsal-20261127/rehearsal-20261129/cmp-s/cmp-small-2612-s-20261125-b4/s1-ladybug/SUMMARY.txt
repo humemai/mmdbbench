@@ -1,0 +1,20 @@
+# comparator rerun, claim s1-ladybug: group ladybug, rep 1 of 3, phase s, kit cmp-small-2612-s-20261125-b4
+# harness commit e7ddfe6548b8acc020d476ad0053e1787cba54c4 chain pin a3a5d124572608412aa187f9c4b290e071699473 started 2026-11-26T05:26:08+0000
+# lane solo class solo/ cpus 0-11 allowed 0-11 nproc 12 governor powersave mem 48.0 GB (config.env (no cgroup limit readable)) package 59.0 C local False
+# foreign CPU on the lane's cores before the start: 0.04 cores (limit 0.25)
+# comparator chain pin: commit a3a5d124572608412aa187f9c4b290e071699473 wheel arcadedb_jvm-26.11.1-py3-none-manylinux_2_28_x86_64.whl (sha256 ok) server image arcadedb-c25:a3a5d1245 (present)
+# rows file results/runs_page_a3a5d1245_2611_s1-ladybug.jsonl; runner lane_runner.py; split_cpuset list support in the tree: True (no shim needed)
+PASS pre/guards
+PASS pre/version_pin_check.py --runtime rc=0
+PASS l2/sf1/ladybug_graph/oltp rep=1 rc=0 t=205s gate=ok@57C+0s rows=1
+PASS l2/sf1/ladybug_graph/oltp strict rep=1 rc=0 t=205s gate=ok@68C+0s rows=1
+PASS e2/e2/composed_embedded_sqlite_lance_ladybug/hybrid rep=1 rc=0 t=24s gate=ok@68C+10s rows=1
+PASS e2/e2/composed_embedded_sqlite_lance_ladybug/hybrid strict rep=1 rc=0 t=25s gate=ok@70C+0s rows=1
+PASS e2/e2/composed_embedded_sqlite_lance_ladybug/atomicity rep=1 rc=0 t=19s gate=ok@70C+0s rows=1
+PASS e2/e2/ladybug_e2/hybrid rep=1 rc=0 t=29s gate=ok@67C+10s rows=1
+PASS e2/e2/ladybug_e2/hybrid strict rep=1 rc=0 t=29s gate=ok@70C+0s rows=1
+PASS e2/e2/ladybug_e2/atomicity rep=1 rc=0 t=23s gate=ok@70C+0s rows=1
+PASS l3d/small/ladybug_dense/search rep=1 rc=0 t=1142s gate=ok@66C+10s rows=1
+PASS l3d/small/ladybug_dense/search multipass rep=1 rc=0 t=629s gate=ok@68C+160s rows=1
+PASS l2/sf1full/ladybug_graph/olap rep=1 rc=0 t=775s gate=ok@67C+10s rows=1
+RESULT PASS pass=11 fail=0 timeout=0 skip=0

@@ -1,0 +1,23 @@
+{
+ "page_sha256": "9bd4a70cfb8540d296f04149367f75f9bcf665d4df01ac7384d85139dea782d9",
+ "chars": 3594,
+ "lines": 116,
+ "code_blocks": 7,
+ "output_blocks": 5,
+ "cells": {
+  "arcadedb-after": {
+   "exit": 0,
+   "blocks_matching": 7,
+   "mismatch": {},
+   "stderr_tail": ""
+  },
+  "arcadedb-jvm-after": {
+   "exit": 0,
+   "blocks_matching": 7,
+   "mismatch": {},
+   "stderr_tail": ""
+  }
+ },
+ "study_words_found": [],
+ "ok": true
+}

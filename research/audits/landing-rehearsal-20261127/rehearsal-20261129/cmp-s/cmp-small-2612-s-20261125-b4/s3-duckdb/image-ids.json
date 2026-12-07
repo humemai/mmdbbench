@@ -1,0 +1,4 @@
+{
+ "dbbench:dense": "sha256:4391c61d4415be67457970778a46e208cee7eb543dab11f0d1bf84a5677abb83",
+ "dbbench:duckdb": "sha256:2ce4d6ae624b9d9f38aec9578c06c8284cbf0dcfa142f75a4ebd07d53df256ba"
+}

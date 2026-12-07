@@ -1,0 +1,25 @@
+# comparator rerun, claim s1-pg: group pg, rep 1 of 3, phase s, kit cmp-small-2612-s-20261125-b4
+# harness commit e7ddfe6548b8acc020d476ad0053e1787cba54c4 chain pin a3a5d124572608412aa187f9c4b290e071699473 started 2026-11-26T17:37:41+0000
+# lane solo class solo/ cpus 0-11 allowed 0-11 nproc 12 governor powersave mem 48.0 GB (config.env (no cgroup limit readable)) package 62.0 C local False
+# foreign CPU on the lane's cores before the start: 0.03 cores (limit 0.25)
+# comparator chain pin: commit a3a5d124572608412aa187f9c4b290e071699473 wheel arcadedb_jvm-26.11.1-py3-none-manylinux_2_28_x86_64.whl (sha256 ok) server image arcadedb-c25:a3a5d1245 (present)
+# rows file results/runs_page_a3a5d1245_2611_s1-pg.jsonl; runner lane_runner.py; split_cpuset list support in the tree: True (no shim needed)
+PASS pre/guards
+PASS pre/version_pin_check.py --runtime rc=0
+PASS pre/image_check pg-age: its first 15 layers are those of pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45d
+PASS pre/image_check pg-age: postgresql-18-age is 1.8.0~rc0-2.pgdg12+2, pinned 1.8.0~rc0-2.pgdg12+2
+PASS l2/sf1/pgage_graph/oltp rep=1 rc=0 t=2193s gate=ok@61C+0s rows=1
+PASS l2/sf1/pgage_graph/oltp strict rep=1 rc=0 t=2202s gate=ok@70C+0s rows=1
+PASS e2/e2/pg_age_e2/hybrid rep=1 rc=0 t=31s gate=ok@67C+0s rows=1
+PASS e2/e2/pg_age_e2/hybrid strict rep=1 rc=0 t=32s gate=ok@68C+0s rows=1
+PASS e2/e2/pg_age_e2/atomicity rep=1 rc=0 t=28s gate=ok@66C+0s rows=1
+PASS l1tpc/tpch1/postgres/oltp rep=1 rc=0 t=97s gate=ok@67C+0s rows=1
+PASS l1tpc/tpch1/postgres/oltp strict rep=1 rc=0 t=132s gate=ok@65C+0s rows=1
+PASS l1tpc/tpch1/postgres/olap rep=1 rc=0 t=567s gate=ok@64C+0s rows=1
+PASS l1tpc/tpch1/postgres_tuned/oltp rep=1 rc=0 t=97s gate=ok@68C+90s rows=1
+PASS l1tpc/tpch1/postgres_tuned/oltp strict rep=1 rc=0 t=128s gate=ok@70C+70s rows=1
+PASS l1tpc/tpch1/postgres_tuned/olap rep=1 rc=0 t=325s gate=ok@67C+0s rows=1
+PASS l3d/small/pgvector_dense/search rep=1 rc=0 t=130s gate=ok@64C+10s rows=1
+PASS l3d/small/pgvector_dense/search multipass rep=1 rc=0 t=114s gate=ok@66C+10s rows=1
+PASS l2/sf1full/pgage_graph/olap rep=1 rc=0 t=2608s gate=ok@68C+10s rows=1
+RESULT PASS pass=14 fail=0 timeout=0 skip=0

@@ -1,0 +1,6 @@
+commit: 1844cfb130ee151c1ddad84c42a6e6faef989756
+jars: 85
+Manifest-Version: 1.0
+Created-By: Maven JAR Plugin 3.5.1
+Java-Version: 21
+Build-Jdk-Spec: 21

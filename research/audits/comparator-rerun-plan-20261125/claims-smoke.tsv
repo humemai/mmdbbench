@@ -1,0 +1,3 @@
+host	lane	cell_class	issue	study	out	note	resource locks	estimated hours	depends_on_26_12_1	phase	round	position	memory_gb	batch	hours_low
+mini	solo	-	humemai/mmdbbench#114	comparator-rerun-smoke-20261125-b4	m0-images	untimed image build for the comparator rerun: every harness image of the plan, run alone on the solo lane, never a result	-	0.25	no	M	0	0	12	M0	0.000
+mini	compare2	compute	humemai/mmdbbench#114	comparator-rerun-smoke-20261125-b4	m1-smoke	smoke of the comparator rerun wrapper on compare2: the DuckDB 2.0.1 cross-model cell, one repetition, never a result	-	0.05	no	M	1	1	12	M1	0.002

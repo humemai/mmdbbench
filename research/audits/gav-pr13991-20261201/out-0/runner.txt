@@ -1,0 +1,7 @@
+4
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:            15Gi       1.3Gi        12Gi        47Mi       2.6Gi        14Gi
+Swap:          3.0Gi          0B       3.0Gi
+7.0.0-1020-azure

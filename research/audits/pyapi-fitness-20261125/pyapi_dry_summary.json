@@ -1,0 +1,71 @@
+{
+ "episodes": 238,
+ "attempts": 275,
+ "verdicts": {
+  "correct": 238,
+  "timeout": 13,
+  "wrong_state": 1,
+  "exception": 13,
+  "no_code": 7,
+  "wrong_answer": 3
+ },
+ "cells": {
+  "sqlite3": {
+   "first": 24,
+   "final": 34,
+   "n": 34
+  },
+  "duckdb": {
+   "first": 28,
+   "final": 34,
+   "n": 34
+  },
+  "ladybug": {
+   "first": 32,
+   "final": 34,
+   "n": 34
+  },
+  "arcadedb-before": {
+   "first": 31,
+   "final": 34,
+   "n": 34
+  },
+  "arcadedb-jvm-before": {
+   "first": 29,
+   "final": 34,
+   "n": 34
+  },
+  "arcadedb-after": {
+   "first": 27,
+   "final": 34,
+   "n": 34
+  },
+  "arcadedb-jvm-after": {
+   "first": 33,
+   "final": 34,
+   "n": 34
+  }
+ },
+ "misclassified": 0,
+ "size_mismatch": 0,
+ "size_checked": 238,
+ "sdk": "2.13.0",
+ "ledger_usd": 0.224,
+ "strict_bare": {
+  "n": 1,
+  "raised": 1
+ },
+ "injected": {
+  "timeout_loop->timeout": 13,
+  "forgot_close->correct": 7,
+  "forgot_commit->wrong_state": 1,
+  "forgot_commit->correct": 11,
+  "wrong_table->correct": 18,
+  "syntax->exception": 10,
+  "strict_bare->correct": 11,
+  "prose_only->no_code": 7,
+  "wrong_answer->wrong_answer": 3,
+  "wrong_answer->correct": 8,
+  "strict_bare->exception": 3
+ }
+}

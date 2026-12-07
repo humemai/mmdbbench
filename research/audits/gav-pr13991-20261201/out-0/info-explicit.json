@@ -1,0 +1,51 @@
+{
+ "arm": "explicit",
+ "engine_version": "26.12.1-SNAPSHOT (build 1844cfb130ee151c1ddad84c42a6e6faef989756/1796056070531/UNKNOWN)",
+ "max_heap_bytes": 8589934592,
+ "views_after_build": [
+  {
+   "name": "l2gav",
+   "vertexTypes": [
+    "Person",
+    "Message",
+    "Country",
+    "City",
+    "Forum",
+    "Post",
+    "Comment",
+    "Tag",
+    "TagClass"
+   ],
+   "edgeTypes": [
+    "KNOWS",
+    "IS_LOCATED_IN",
+    "IS_PART_OF",
+    "HAS_MEMBER",
+    "CONTAINER_OF",
+    "REPLY_OF",
+    "HAS_TAG",
+    "HAS_TYPE",
+    "HAS_CREATOR",
+    "LIKES",
+    "HAS_INTEREST"
+   ],
+   "propertyFilter": [
+    "id",
+    "name",
+    "age",
+    "city"
+   ],
+   "edgePropertyFilter": [
+    "since"
+   ],
+   "updateMode": "OFF",
+   "compactionThreshold": 10000,
+   "status": "READY",
+   "nodeCount": 3173763,
+   "edgeCount": 13762267,
+   "memoryUsageBytes": 617831648,
+   "buildTimestamp": 1796057269561,
+   "buildDurationMs": 18339
+  }
+ ]
+}

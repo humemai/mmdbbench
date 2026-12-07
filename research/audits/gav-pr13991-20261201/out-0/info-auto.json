@@ -1,0 +1,30 @@
+{
+ "arm": "auto",
+ "engine_version": "26.12.1-SNAPSHOT (build 1844cfb130ee151c1ddad84c42a6e6faef989756/1796056070531/UNKNOWN)",
+ "max_heap_bytes": 8589934592,
+ "setting_gavAutoCreate": "True",
+ "default_max_edges": "1000000",
+ "default_max_heap_percent": "10",
+ "open_default_limits_s": 0.03,
+ "views_default_limits": [],
+ "raised_max_edges": "20000000",
+ "open_raised_limit_s": 0.023,
+ "open_to_ready_s": 11.462,
+ "views_raised_limit": [
+  {
+   "name": "_auto",
+   "vertexTypes": [],
+   "edgeTypes": [],
+   "propertyFilter": [],
+   "edgePropertyFilter": [],
+   "updateMode": "SYNCHRONOUS",
+   "compactionThreshold": 10000,
+   "status": "READY",
+   "nodeCount": 3173763,
+   "edgeCount": 13762267,
+   "memoryUsageBytes": 440170012,
+   "buildTimestamp": 1796057118816,
+   "buildDurationMs": 11320
+  }
+ ]
+}

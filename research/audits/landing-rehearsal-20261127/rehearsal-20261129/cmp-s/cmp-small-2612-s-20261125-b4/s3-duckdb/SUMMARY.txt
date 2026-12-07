@@ -1,0 +1,18 @@
+# comparator rerun, claim s3-duckdb: group duckdb, rep 3 of 3, phase s, kit cmp-small-2612-s-20261125-b4
+# harness commit e7ddfe6548b8acc020d476ad0053e1787cba54c4 chain pin a3a5d124572608412aa187f9c4b290e071699473 started 2026-11-27T08:37:27+0000
+# lane solo class solo/ cpus 0-11 allowed 0-11 nproc 12 governor powersave mem 48.0 GB (config.env (no cgroup limit readable)) package 58.0 C local False
+# foreign CPU on the lane's cores before the start: 0.02 cores (limit 0.25)
+# comparator chain pin: commit a3a5d124572608412aa187f9c4b290e071699473 wheel arcadedb_jvm-26.11.1-py3-none-manylinux_2_28_x86_64.whl (sha256 ok) server image arcadedb-c25:a3a5d1245 (present)
+# rows file results/runs_page_a3a5d1245_2611_s3-duckdb.jsonl; runner lane_runner.py; split_cpuset list support in the tree: True (no shim needed)
+PASS pre/guards
+PASS pre/version_pin_check.py --runtime rc=0
+PASS e2/e2/duckdb_e2/hybrid rep=3 rc=0 t=21s gate=ok@58C+0s rows=1
+PASS e2/e2/duckdb_e2/hybrid strict rep=3 rc=0 t=21s gate=ok@66C+0s rows=1
+PASS e2/e2/duckdb_e2/atomicity rep=3 rc=0 t=14s gate=ok@67C+10s rows=1
+PASS l1tpc/tpch1/duckdb/oltp rep=3 rc=0 t=170s gate=ok@70C+20s rows=1
+PASS l1tpc/tpch1/duckdb/oltp strict rep=3 rc=0 t=169s gate=ok@70C+10s rows=1
+PASS l1tpc/tpch1/duckdb/olap rep=3 rc=0 t=47s gate=ok@67C+20s rows=1
+PASS l3d/small/duckdb_vss_dense/search rep=3 rc=0 t=82s gate=ok@70C+30s rows=1
+PASS l3d/small/duckdb_vss_dense/search multipass rep=3 rc=0 t=62s gate=ok@70C+40s rows=1
+PASS l2/sf1full/duckpgq_graph/olap rep=3 rc=0 t=316s gate=ok@70C+40s rows=1
+RESULT PASS pass=9 fail=0 timeout=0 skip=0

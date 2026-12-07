@@ -1,0 +1,44 @@
+{
+ "page_sha256": "9bd4a70cfb8540d296f04149367f75f9bcf665d4df01ac7384d85139dea782d9",
+ "page_chars": 3594,
+ "block_chars": 3670,
+ "after_measured_usd": {
+  "claude-haiku-5-5": 0.3166,
+  "claude-sonnet-5-5": 3.8031
+ },
+ "per_model": {
+  "claude-haiku-5-5": 0.3359,
+  "claude-sonnet-5-5": 4.1465
+ },
+ "total": 4.4824,
+ "arm_cap": 6.0,
+ "global_cap": 186.52,
+ "other_ledgers": {
+  "pg-llm-arm-20261123/ledger.json": 41.2495,
+  "pg-llm-arm-20261123/ledger5.json": 12.5184,
+  "pg-llm-arm-20261123/ledger5c.json": 2.7056,
+  "pyapi-fitness-20261125/pyapi_ledger.json": 38.0703
+ },
+ "calibration": {
+  "claude-haiku-5-5": {
+   "chars_per_token": 2.7257942999272395,
+   "out_per_request": {
+    "1": 1983.0539215686274,
+    "2": 1791.5652173913043,
+    "3": 2391.6315789473683,
+    "4": 2593.0
+   },
+   "after_requests": 287
+  },
+  "claude-sonnet-5-5": {
+   "chars_per_token": 2.7257942999272395,
+   "out_per_request": {
+    "1": 529.6372549019608,
+    "2": 839.7352941176471,
+    "3": 1325.1,
+    "4": 1864.857142857143
+   },
+   "after_requests": 255
+  }
+ }
+}

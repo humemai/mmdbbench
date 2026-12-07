@@ -1,0 +1,151 @@
+{
+ "built": "2026-11-25T01:34:04",
+ "docs": {
+  "sqlite3": {
+   "title": "sqlite3 (Python standard library), Python 3.12 documentation",
+   "origin": "https://docs.python.org/3.12/library/sqlite3.html; source python/cpython branch 3.12 commit 40533a46d2dcef742cd56d6e4098da23c813a518, file Doc/library/sqlite3.rst",
+   "fetched": "2026-11-25",
+   "sources": [
+    {
+     "file": "sqlite3.rst",
+     "url": "https://raw.githubusercontent.com/python/cpython/40533a46d2dcef742cd56d6e4098da23c813a518/Doc/library/sqlite3.rst",
+     "sha256_of_source_file": "ae534aa61fb6ab8d7bff2e7d33ac3f79e3b06e18acf4ec8081250ef7ff542d76",
+     "chars": 92580
+    }
+   ],
+   "file": "docs/sqlite3.txt",
+   "chars": 19850,
+   "sha256": "c7d37f10c19575676baaeeeeb8c5678454185596f09d89b024f0e3a50347f62a"
+  },
+  "duckdb": {
+   "title": "DuckDB 2.0 documentation: Python client overview, Python DB API, Transactions",
+   "origin": "https://duckdb.org/docs/2.0/clients/python/overview, .../dbapi, https://duckdb.org/docs/2.0/sql/statements/transactions; source duckdb/duckdb-web commit c53d1db49ed9869e8a43df1f16d1d1053367745c",
+   "fetched": "2026-11-25",
+   "sources": [
+    {
+     "file": "duckdb-overview.md",
+     "url": "https://raw.githubusercontent.com/duckdb/duckdb-web/c53d1db49ed9869e8a43df1f16d1d1053367745c/docs/2.0/clients/python/overview.md",
+     "sha256_of_source_file": "ea8502bf33ce3b967e70607b3ee10f1279ba2fcaaa4a66b3ccfe6da16e18c1c0",
+     "chars": 11537
+    },
+    {
+     "file": "duckdb-dbapi.md",
+     "url": "https://raw.githubusercontent.com/duckdb/duckdb-web/c53d1db49ed9869e8a43df1f16d1d1053367745c/docs/2.0/clients/python/dbapi.md",
+     "sha256_of_source_file": "a2dd768e372e81c5c44709ce1ad1bee54eabb8dc7b1703bf979434f0b6e758ca",
+     "chars": 11034
+    },
+    {
+     "file": "duckdb-transactions.md",
+     "url": "https://raw.githubusercontent.com/duckdb/duckdb-web/c53d1db49ed9869e8a43df1f16d1d1053367745c/docs/2.0/sql/statements/transactions.md",
+     "sha256_of_source_file": "493033227aefdc0e245037160f14a863d8483053fa9ffe06053ef9e76b36adc7",
+     "chars": 2728
+    }
+   ],
+   "file": "docs/duckdb.txt",
+   "chars": 25456,
+   "sha256": "bd7859273bc757d85c5fd48a14d5a7b5c3ecd7f24b03482e8e6af080de882af1"
+  },
+  "ladybug": {
+   "title": "LadybugDB documentation: Python client API, Transactions",
+   "origin": "https://docs.ladybugdb.com/client-apis/python and https://docs.ladybugdb.com/cypher/transaction; source LadybugDB/ladybug-docs commit 2a9f439aaa5d34b4c486790917a5d478cd13e707",
+   "fetched": "2026-11-25",
+   "sources": [
+    {
+     "file": "lbug-python.mdx",
+     "url": "https://raw.githubusercontent.com/LadybugDB/ladybug-docs/2a9f439aaa5d34b4c486790917a5d478cd13e707/src/content/docs/client-apis/python.mdx",
+     "sha256_of_source_file": "5d98c570c5a3030a51ddfec7e96191b3acb7fb64ca685e3c93d9d89dfba36a9b",
+     "chars": 17880
+    },
+    {
+     "file": "lbug-transaction.md",
+     "url": "https://raw.githubusercontent.com/LadybugDB/ladybug-docs/2a9f439aaa5d34b4c486790917a5d478cd13e707/src/content/docs/cypher/transaction.md",
+     "sha256_of_source_file": "5279a8599fe391b12a8a4ab39f650f2b9f28491c11d0bb15cefbf653cb1d9b37",
+     "chars": 3851
+    }
+   ],
+   "file": "docs/ladybug.txt",
+   "chars": 21833,
+   "sha256": "21d7a811e049ab525ed97955fc701ecc05c80dded3ba52af49c85db3bc26a704"
+  },
+  "arcadedb-before": {
+   "title": "ArcadeDB Python bindings: Quickstart and Transactions pages",
+   "origin": "https://github.com/ArcadeData/arcadedb-python commit da89d875671c4d632c3723c1d5066743c7e943a5",
+   "fetched": "2026-11-25",
+   "sources": [
+    {
+     "path": "docs/modules/ROOT/pages/quickstart.adoc",
+     "commit": "da89d875671c4d632c3723c1d5066743c7e943a5",
+     "sha256_of_source_file": "b020b2f6272c4453a7674007e1c3e58e0f9ea106b3199f1d86fcf489227034bd",
+     "chars_raw": 8225,
+     "chars_substituted": 8208
+    },
+    {
+     "path": "docs/modules/ROOT/pages/how-to/transactions.adoc",
+     "commit": "da89d875671c4d632c3723c1d5066743c7e943a5",
+     "sha256_of_source_file": "741b53bd5bb4d118c5cad3dedbbe0439b4eedc1771379b49ea6b44605f76e4b6",
+     "chars_raw": 13281,
+     "chars_substituted": 13311
+    }
+   ],
+   "attributes_substituted": {
+    "native-pkg-name": "arcadedb",
+    "jvm-pkg-name": "arcadedb-jvm",
+    "import-name": "arcadedb",
+    "import-stmt": "import arcadedb",
+    "driver-pkg-name": "arcadedb-driver",
+    "grpc-driver-pkg-name": "arcadedb-driver-grpc",
+    "community-driver-pkg-name": "arcadedb-python",
+    "community-repo-url": "https://github.com/stevereiner/arcadedb-python",
+    "repo-url": "https://github.com/ArcadeData/arcadedb-python",
+    "native-pypi-url": "https://pypi.org/project/arcadedb/",
+    "jvm-pypi-url": "https://pypi.org/project/arcadedb-jvm/",
+    "which-package-url": "https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/which-package.adoc",
+    "arcadedb-docs-url": "https://docs.arcadedb.com/arcadedb"
+   },
+   "unsubstituted_left": [],
+   "file": "docs/arcadedb-before.txt",
+   "chars": 21702,
+   "sha256": "1b501a88d5a2a2ef530c9e6b4d279f80faa6dc2fa3d25fbecb1263858ba07f02"
+  },
+  "arcadedb-after": {
+   "title": "ArcadeDB Python bindings: Quickstart and Transactions pages",
+   "origin": "https://github.com/ArcadeData/arcadedb-python commit edf6786bbde1326e40231869710f6f22d8db3a21",
+   "fetched": "2026-11-25",
+   "sources": [
+    {
+     "path": "docs/modules/ROOT/pages/quickstart.adoc",
+     "commit": "edf6786bbde1326e40231869710f6f22d8db3a21",
+     "sha256_of_source_file": "61fd8fc43900afc0591943ff5dde8e523e32b810ad4f630a3eb7e10b3a990a9f",
+     "chars_raw": 10005,
+     "chars_substituted": 9988
+    },
+    {
+     "path": "docs/modules/ROOT/pages/how-to/transactions.adoc",
+     "commit": "edf6786bbde1326e40231869710f6f22d8db3a21",
+     "sha256_of_source_file": "6471b6fc1d5744a8bcbf9e6160fd6bdc07b734f5cafde63f6c228c1acf6c69bc",
+     "chars_raw": 17935,
+     "chars_substituted": 17965
+    }
+   ],
+   "attributes_substituted": {
+    "native-pkg-name": "arcadedb",
+    "jvm-pkg-name": "arcadedb-jvm",
+    "import-name": "arcadedb",
+    "import-stmt": "import arcadedb",
+    "driver-pkg-name": "arcadedb-driver",
+    "grpc-driver-pkg-name": "arcadedb-driver-grpc",
+    "community-driver-pkg-name": "arcadedb-python",
+    "community-repo-url": "https://github.com/stevereiner/arcadedb-python",
+    "repo-url": "https://github.com/ArcadeData/arcadedb-python",
+    "native-pypi-url": "https://pypi.org/project/arcadedb/",
+    "jvm-pypi-url": "https://pypi.org/project/arcadedb-jvm/",
+    "which-package-url": "https://github.com/ArcadeData/arcadedb-python/blob/main/docs/modules/ROOT/pages/which-package.adoc",
+    "arcadedb-docs-url": "https://docs.arcadedb.com/arcadedb"
+   },
+   "unsubstituted_left": [],
+   "file": "docs/arcadedb-after.txt",
+   "chars": 28136,
+   "sha256": "65f37c5db06ba354a5d7897b74fc9f024e2f6603bd4bfe8ee7e7a701c87ba206"
+  }
+ }
+}

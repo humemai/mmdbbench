@@ -1,0 +1,32 @@
+hx2 client-only study, phase main: 20 clean of 20 rounds
+
+wall_us (decides); httpx median of rounds 395.0; A/A 0.997 [0.994, 1.005]
+  alias        / httpx 0.856 [0.848, 0.864] rounds 0.835 to 0.886  arm median 338.1  LESS  earlier hand run 0.828: REPRODUCED
+  httpx2       / httpx 0.863 [0.856, 0.868] rounds 0.843 to 0.876  arm median 340.6  LESS
+  http.client  / httpx 0.232 [0.231, 0.234] rounds 0.227 to 0.238  arm median 91.7  LESS  earlier hand run 0.262: REPRODUCED
+  httpx2 / alias 1.006 [0.995, 1.018]  WITHIN
+
+p50_us (information only); httpx median of rounds 385.6; A/A 0.997 [0.994, 1.002]
+  alias        / httpx 0.871 [0.863, 0.877] rounds 0.852 to 0.890  arm median 336.0  LESS
+  httpx2       / httpx 0.874 [0.870, 0.883] rounds 0.857 to 0.892  arm median 337.6  LESS
+  http.client  / httpx 0.235 [0.234, 0.237] rounds 0.231 to 0.241  arm median 90.8  LESS
+
+cpu_us (information only); httpx median of rounds 389.3; A/A 0.996 [0.994, 1.002]
+  alias        / httpx 0.854 [0.845, 0.862] rounds 0.830 to 0.876  arm median 332.7  LESS
+  httpx2       / httpx 0.860 [0.854, 0.869] rounds 0.837 to 0.878  arm median 335.0  LESS
+  http.client  / httpx 0.231 [0.230, 0.233] rounds 0.227 to 0.237  arm median 90.4  LESS
+
+import_ms (information only); httpx median of rounds 586.7; A/A 0.998 [0.996, 1.001]
+  alias        / httpx 1.162 [1.160, 1.166] rounds 1.157 to 1.176  arm median 682.3  MORE
+  httpx2       / httpx 1.011 [1.008, 1.014] rounds 0.994 to 1.038  arm median 592.0  WITHIN
+  http.client  / httpx 1.000 [0.998, 1.004] rounds 0.988 to 1.012  arm median 586.7  WITHIN
+
+rss_import_kib (information only); httpx median of rounds 44052.0; A/A 0.999 [0.995, 1.000]
+  alias        / httpx 0.984 [0.982, 0.984] rounds 0.980 to 0.987  arm median 43314.0  WITHIN
+  httpx2       / httpx 0.943 [0.941, 0.944] rounds 0.938 to 0.947  arm median 41526.0  LESS
+  http.client  / httpx 0.988 [0.986, 0.988] rounds 0.982 to 0.991  arm median 43508.0  WITHIN
+
+rss_peak_kib (information only); httpx median of rounds 47264.0; A/A 0.999 [0.995, 1.000]
+  alias        / httpx 0.953 [0.951, 0.955] rounds 0.950 to 0.956  arm median 45050.0  LESS
+  httpx2       / httpx 0.939 [0.937, 0.941] rounds 0.935 to 0.945  arm median 44398.0  LESS
+  http.client  / httpx 0.988 [0.986, 0.989] rounds 0.983 to 0.991  arm median 46722.0  WITHIN

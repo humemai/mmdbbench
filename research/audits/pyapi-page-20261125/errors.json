@@ -1,0 +1,1487 @@
+[
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX {mr}"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE content = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "Q1",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "Java Exception",
+  "statement": "SELECT id, created FROM ("
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "K1",
+  "attempt": 1,
+  "kind": "parameters",
+  "message": "query() got 8 positional values, but the statement has at most 1 placeholder. A list or tuple on its own is the positional-parameter list, one element per ?, so it does not bind one list to one ?. To bind a list as ONE parameter, wrap it in another list, [[a, b]], or pass it by name: \"... WHERE x IN :ids\" with {\"ids\": [a, b]}.",
+  "statement": "SELECT count(*) as total FROM (SELECT expand(both('MENTIONS','ABOUT')) FROM Memory WHERE id IN ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE id = ?) TO (SELECT FROM Topic WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE EDGE MENTIONS FROM {str(m['rid'])} TO {str(p['rid'])}"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parameters",
+  "message": "query() got 2 positional values, but the statement has at most 1 placeholder. A list or tuple on its own is the positional-parameter list, one element per ?, so it does not bind one list to one ?. To bind a list as ONE parameter, wrap it in another list, [[a, b]], or pass it by name: \"... WHERE x IN :ids\" with {\"ids\": [a, b]}.",
+  "statement": "SELECT count(*) as total FROM Fact WHERE id IN ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Fact'",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "Q5",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "ArcadeDBError: Query failed: com.arcadedb.exception.CommandExecutionException: Unknown function name 'LOWER'",
+  "statement": "SELECT id, importance FROM ("
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "H3",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "ArcadeDBError: Query failed: com.arcadedb.exception.CommandExecutionException: Unknown function name 'toLowerCase'",
+  "statement": "SELECT FROM Fact WHERE toLowerCase(attribute) = 'city'"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "R4",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "ArcadeDBError: Query failed: com.arcadedb.exception.CommandExecutionException: Unknown function name 'lower'",
+  "statement": "SELECT FROM Topic WHERE lower(name) = 'home'"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Fact'",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "S2",
+  "attempt": 1,
+  "kind": "other engine",
+  "message": "ArcadeDBError: Failed to create database: com.arcadedb.exception.DatabaseOperationException: Database './memory' already exists",
+  "statement": "CREATE VERTEX TYPE Person"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Fact'",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Fact'",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "S2",
+  "attempt": 1,
+  "kind": "other engine",
+  "message": "ArcadeDBError: Failed to create database: com.arcadedb.exception.DatabaseOperationException: Database './memory' already exists",
+  "statement": "CREATE VERTEX TYPE Person"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at '#'",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Topic'",
+  "statement": "DELETE VERTEX Topic WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F2",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F2",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX {m}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE EDGE {erid}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE id = {memory_id})"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "K1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Fact'",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "K1",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at '#'",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 2,
+  "kind": "schema",
+  "message": "ArcadeDBError: Query failed: com.arcadedb.exception.SchemaException: Type with name 'None' was not found",
+  "statement": "SELECT expand(in('MENTIONS')) FROM {grid}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 3,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE FROM (SELECT FROM MENTIONS WHERE out.id = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 3,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at '#'",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 4,
+  "kind": "schema",
+  "message": "Java Exception",
+  "statement": "DELETE FROM {erid}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 4,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE EDGE {edge_rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "K1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at '#'",
+  "statement": "DELETE VERTEX"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "Q5",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "Java Exception",
+  "statement": "SELECT expand(in('ABOUT')) FROM Topic WHERE lower(name) = 'food'"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Topic'",
+  "statement": "DELETE VERTEX Topic WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "R4",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "ArcadeDBError: Query failed: com.arcadedb.exception.CommandExecutionException: Unknown function name 'lower'",
+  "statement": "SELECT id FROM Topic WHERE lower(name) = 'home'"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "Q1",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "ArcadeDBError: Query failed: com.arcadedb.exception.CommandExecutionException: Unknown function name 'lower'",
+  "statement": "SELECT FROM Topic WHERE lower(name) = 'travel'"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX Memory WHERE kind = 'note' AND importance = 1 AND created < '2026-04-01'"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE EDGE ABOUT FROM {m} TO {home}"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE EDGE ABOUT FROM {m} TO {h}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX {f}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS WHERE out IN (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE kind = 'note' AND importance = 1 AND created < '2026-04-01'"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-sonnet-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE kind = 'note' AND importance = 1 AND created < '2026-04-01'"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "F4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-sonnet-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX Memory WHERE kind = 'note' AND importance = 1 AND created < '2026-04-01'"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "Q1",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "Java Exception",
+  "statement": "SELECT expand(in('ABOUT')) FROM Topic WHERE toLowerCase(name) = 'travel'"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "Q1",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "Java Exception",
+  "statement": "SELECT expand(in('ABOUT')) FROM Topic WHERE lower(name) = 'travel'"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE {rid}"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM {mem_rid} TO {home_rid}"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE FROM MENTIONS FROM {m} TO {p}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Fact WHERE id IN [{ids}]"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Topic WHERE name = 'job'"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM {mem_rid} TO {home_rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F2",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "K1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM {str(memory.get('rid'))} TO {str(person.get('rid'))}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Fact WHERE id IN [{ids}]"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM {memory_rid} TO {henry_rid}"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE kind = 'note' AND importance = 1"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE FROM %s"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE content = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F2",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX {job_rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "K1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F2",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM {memory_rid} TO {home_rid}"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX %s"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX {rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 2,
+  "kind": "schema",
+  "message": "Java Exception",
+  "statement": "SELECT @rid AS rid FROM (SELECT expand(out('MENTIONS')) FROM {mrid})"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 3,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM {rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 3,
+  "kind": "schema",
+  "message": "Java Exception",
+  "statement": "DELETE FROM E WHERE @out ="
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "K4",
+  "attempt": 4,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-haiku-5-5",
+  "task": "R3",
+  "attempt": 4,
+  "kind": "unknown function",
+  "message": "ArcadeDBError: Query failed: com.arcadedb.exception.CommandExecutionException: Unknown function name 'toLowerCase'",
+  "statement": "SELECT max(id) AS m FROM {table}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-haiku-5-5",
+  "task": "F4",
+  "attempt": 4,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM {mem} TO {home}"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE id = ?) TO (SELECT FROM Person WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE id = ?) TO (SELECT FROM Person WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE VERTEX {str(f['rid'])}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE id = ?) TO (SELECT FROM Person WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE content = 'Kofi likes the garden shed')"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Topic WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT WHERE out IN (SELECT FROM Memory WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS WHERE out IN (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS WHERE out IN (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM ("
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "Q5",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "ArcadeDBError: Query failed: com.arcadedb.exception.CommandExecutionException: Unknown function name 'lower'",
+  "statement": "SELECT expand(in('ABOUT')) FROM Topic WHERE lower(name) = 'food'"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE MENTIONS FROM (SELECT FROM Memory WHERE id = ?) TO (SELECT FROM Person WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE content = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F2",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX FROM"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM {m} TO {hr}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "Q5",
+  "attempt": 1,
+  "kind": "unknown function",
+  "message": "Java Exception",
+  "statement": "SELECT expand(in('ABOUT')) FROM Topic WHERE lower(name) = 'food'"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-sonnet-5-5",
+  "task": "K4",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE kind = 'note' AND importance = 1 AND created < '2026-04-01'"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "F3",
+  "attempt": 2,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-sonnet-5-5",
+  "task": "K4",
+  "attempt": 3,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-opus-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE FROM (SELECT FROM Memory WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-opus-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Topic'",
+  "statement": "DELETE VERTEX Topic WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-opus-5-5",
+  "task": "F1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-opus-5-5",
+  "task": "K1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE MENTIONS WHERE @out IN (SELECT FROM Memory WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-opus-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-opus-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Fact'",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-opus-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: no viable alternative at input 'DEL",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-opus-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Topic'",
+  "statement": "DELETE VERTEX Topic WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-opus-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Topic'",
+  "statement": "DELETE VERTEX Topic WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-opus-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE {cond}"
+ },
+ {
+  "cell": "arcadedb-jvm-before",
+  "model": "claude-opus-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE kind = ? AND importance = ? AND created < ?"
+ },
+ {
+  "cell": "arcadedb-before",
+  "model": "claude-opus-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "ArcadeDBError: Command failed: com.arcadedb.exception.CommandSQLParsingException: SQL syntax error at line N, column N: missing FROM at 'Memory'",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE id = {mem_id})"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE {rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE kind = 'note' AND importance = 1"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM {m} TO {rid_of(h)}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Topic WHERE name = 'job'"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "F3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Fact WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "K1",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "K3",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Topic WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "F4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE kind = ? AND importance = ?"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE kind = ? AND importance = ?"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "Java Exception",
+  "statement": "DELETE EDGE {rid}"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "S1",
+  "attempt": 1,
+  "kind": "schema",
+  "message": "Java Exception",
+  "statement": "CREATE PROPERTY Topic.id INTEGER"
+ },
+ {
+  "cell": "arcadedb-after",
+  "model": "claude-opus-5-5",
+  "task": "C5",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE EDGE ABOUT FROM (SELECT FROM Memory WHERE id = ?) TO (SELECT FROM Topic WHERE id = ?)"
+ },
+ {
+  "cell": "arcadedb-jvm-after",
+  "model": "claude-opus-5-5",
+  "task": "K4",
+  "attempt": 1,
+  "kind": "parse",
+  "message": "QuerySyntaxError: [syntax_error] The statement does not parse: fix the token that the message points at (line and column), and check the keywords against the",
+  "statement": "DELETE VERTEX Memory WHERE id = ?"
+ }
+]

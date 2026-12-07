@@ -1,0 +1,150 @@
+VERDICT NOT QUALIFIED: host mini, plan 8feabb577dd3, 312 rows, 3 of 10 rounds have every row
+Compare lanes proven: 1 of 3. Next: the verdict is decided for this plan.
+
+Lane pairs (ratio of parallel over alone, median [95% interval of the median], per round)
+INCONCLUSIVE  pair-compare1-compare2: 0 pass, 0 fail, 8 undecided
+    compare1  cpu    n=3   1.008 [1.000, 1.032]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  membw  n=3   0.682 [0.649, 0.697]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  io     n=3   0.944 [0.904, 0.953]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  ab     n=3   0.992 [0.987, 1.009]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  cpu    n=3   0.971 [0.971, 0.973]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  membw  n=3   0.678 [0.661, 0.685]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  io     n=3   0.903 [0.895, 0.929]       UNDECIDED  (A/A not clean: the A/A interval [0.928, 1.011] is wider than 1 +- 0.06: the host is too noisy to read a ratio)
+    compare2  ab     n=3   0.989 [0.989, 0.996]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+INCONCLUSIVE  pair-compare1-compare3: 0 pass, 0 fail, 8 undecided
+    compare1  cpu    n=3   1.008 [0.974, 1.022]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  membw  n=3   0.655 [0.649, 0.685]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  io     n=3   0.944 [0.908, 0.953]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  ab     n=3   1.001 [1.000, 1.001]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  cpu    n=3   1.004 [0.959, 1.006]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  membw  n=3   0.679 [0.657, 0.704]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  io     n=3   0.933 [0.919, 0.941]       UNDECIDED  (A/A not clean: the A/A median 1.040 is outside 1 +- 0.03)
+    compare3  ab     n=3   0.999 [0.993, 1.003]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+INCONCLUSIVE  pair-compare2-compare3: 0 pass, 0 fail, 8 undecided
+    compare2  cpu    n=3   0.998 [0.990, 1.000]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  membw  n=3   0.698 [0.662, 0.718]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  io     n=3   0.905 [0.900, 0.933]       UNDECIDED  (A/A not clean: the A/A interval [0.928, 1.011] is wider than 1 +- 0.06: the host is too noisy to read a ratio)
+    compare2  ab     n=3   0.998 [0.997, 1.001]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  cpu    n=3   1.008 [0.975, 1.024]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  membw  n=3   0.703 [0.677, 0.721]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  io     n=3   0.934 [0.923, 0.944]       UNDECIDED  (A/A not clean: the A/A median 1.040 is outside 1 +- 0.03)
+    compare3  ab     n=3   0.996 [0.988, 1.003]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+NOT QUALIFIED all-compare: 0 pass, 3 fail, 9 undecided
+    compare1  cpu    n=3   1.008 [1.001, 1.027]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  membw  n=3   0.470 [0.437, 0.483]       FAIL  (the whole interval [0.437, 0.483] is beyond 1 +- 0.03)
+    compare1  io     n=3   0.826 [0.738, 0.905]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  ab     n=3   1.012 [1.006, 1.017]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  cpu    n=3   0.993 [0.992, 0.999]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  membw  n=3   0.464 [0.445, 0.478]       FAIL  (the whole interval [0.445, 0.478] is beyond 1 +- 0.03)
+    compare2  io     n=3   0.814 [0.741, 0.848]       UNDECIDED  (A/A not clean: the A/A interval [0.928, 1.011] is wider than 1 +- 0.06: the host is too noisy to read a ratio)
+    compare2  ab     n=3   1.000 [1.000, 1.001]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  cpu    n=3   1.000 [0.972, 1.021]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  membw  n=3   0.481 [0.442, 0.493]       FAIL  (the whole interval [0.442, 0.493] is beyond 1 +- 0.03)
+    compare3  io     n=3   0.805 [0.772, 0.886]       UNDECIDED  (A/A not clean: the A/A median 1.040 is outside 1 +- 0.03)
+    compare3  ab     n=3   0.999 [0.990, 1.005]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+NOT QUALIFIED all-compare+bulk-cpu: 0 pass, 3 fail, 9 undecided
+    compare1  cpu    n=3   1.008 [1.000, 1.021]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  membw  n=3   0.457 [0.454, 0.467]       FAIL  (the whole interval [0.454, 0.467] is beyond 1 +- 0.03)
+    compare1  io     n=3   0.871 [0.870, 0.908]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  ab     n=3   1.001 [0.999, 1.006]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  cpu    n=3   0.996 [0.971, 0.998]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  membw  n=3   0.461 [0.444, 0.463]       FAIL  (the whole interval [0.444, 0.463] is beyond 1 +- 0.03)
+    compare2  io     n=3   0.870 [0.817, 0.891]       UNDECIDED  (A/A not clean: the A/A interval [0.928, 1.011] is wider than 1 +- 0.06: the host is too noisy to read a ratio)
+    compare2  ab     n=3   0.997 [0.995, 1.002]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  cpu    n=3   0.995 [0.995, 1.026]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  membw  n=3   0.460 [0.456, 0.466]       FAIL  (the whole interval [0.456, 0.466] is beyond 1 +- 0.03)
+    compare3  io     n=3   0.885 [0.855, 0.902]       UNDECIDED  (A/A not clean: the A/A median 1.040 is outside 1 +- 0.03)
+    compare3  ab     n=3   1.001 [1.001, 1.004]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+NOT QUALIFIED all-compare+bulk-bw_heavy: 0 pass, 3 fail, 9 undecided (the Worker would refuse this today, so it is run by the kit's start path)
+    compare1  cpu    n=3   0.999 [0.990, 1.022]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  membw  n=3   0.386 [0.363, 0.389]       FAIL  (the whole interval [0.363, 0.389] is beyond 1 +- 0.03)
+    compare1  io     n=3   0.877 [0.800, 0.908]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  ab     n=3   1.224 [1.218, 1.245]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  cpu    n=3   0.988 [0.966, 0.989]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  membw  n=3   0.371 [0.355, 0.381]       FAIL  (the whole interval [0.355, 0.381] is beyond 1 +- 0.03)
+    compare2  io     n=3   0.875 [0.750, 0.891]       UNDECIDED  (A/A not clean: the A/A interval [0.928, 1.011] is wider than 1 +- 0.06: the host is too noisy to read a ratio)
+    compare2  ab     n=3   1.230 [1.202, 1.235]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  cpu    n=3   0.994 [0.991, 1.007]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  membw  n=3   0.384 [0.366, 0.406]       FAIL  (the whole interval [0.366, 0.406] is beyond 1 +- 0.03)
+    compare3  io     n=3   0.882 [0.783, 0.907]       UNDECIDED  (A/A not clean: the A/A median 1.040 is outside 1 +- 0.03)
+    compare3  ab     n=3   1.239 [1.232, 1.240]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+NOT QUALIFIED all-compare+bulk-io_heavy: 0 pass, 3 fail, 9 undecided (the Worker would refuse this today, so it is run by the kit's start path)
+    compare1  cpu    n=3   1.014 [1.000, 1.029]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  membw  n=3   0.446 [0.427, 0.446]       FAIL  (the whole interval [0.427, 0.446] is beyond 1 +- 0.03)
+    compare1  io     n=3   0.857 [0.685, 0.883]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare1  ab     n=3   1.118 [1.117, 1.124]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  cpu    n=3   0.985 [0.971, 0.993]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare2  membw  n=3   0.437 [0.433, 0.449]       FAIL  (the whole interval [0.433, 0.449] is beyond 1 +- 0.03)
+    compare2  io     n=3   0.854 [0.638, 0.874]       UNDECIDED  (A/A not clean: the A/A interval [0.928, 1.011] is wider than 1 +- 0.06: the host is too noisy to read a ratio)
+    compare2  ab     n=3   1.115 [1.114, 1.116]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  cpu    n=3   0.996 [0.992, 1.014]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+    compare3  membw  n=3   0.445 [0.426, 0.467]       FAIL  (the whole interval [0.426, 0.467] is beyond 1 +- 0.03)
+    compare3  io     n=3   0.867 [0.663, 0.887]       UNDECIDED  (A/A not clean: the A/A median 1.040 is outside 1 +- 0.03)
+    compare3  ab     n=3   1.115 [1.101, 1.124]       UNDECIDED  (3 valid round(s), 10 are needed to pass)
+
+A/A noise band (the same lane alone twice, second over first)
+    compare1  ab     n=3   1.004 [1.000, 1.010]       clean
+    compare1  cpu    n=3   1.001 [0.999, 1.020]       clean
+    compare1  io     n=3   1.013 [0.970, 1.035]       clean
+    compare1  membw  n=3   1.000 [0.963, 1.021]       clean
+    compare2  ab     n=3   1.000 [0.989, 1.002]       clean
+    compare2  cpu    n=3   0.992 [0.973, 1.001]       clean
+    compare2  io     n=3   0.981 [0.928, 1.011]       NOT CLEAN: the A/A interval [0.928, 1.011] is wider than 1 +- 0.06: the host is too noisy to read a ratio
+    compare2  membw  n=3   1.000 [0.998, 1.002]       clean
+    compare3  ab     n=3   0.999 [0.995, 1.001]       clean
+    compare3  cpu    n=3   0.995 [0.994, 0.999]       clean
+    compare3  io     n=3   1.040 [0.977, 1.046]       NOT CLEAN: the A/A median 1.040 is outside 1 +- 0.03
+    compare3  membw  n=3   1.005 [0.963, 1.036]       clean
+    solo      ab     n=2   -                          NOT CLEAN: only 2 valid A/A round(s), at least 3 are needed
+    solo      cpu    n=3   1.016 [1.006, 1.020]       clean
+    solo      io     n=3   0.999 [0.960, 1.001]       clean
+    solo      membw  n=3   1.002 [0.984, 1.005]       clean
+
+Calibration per cell class (may absolute rows be taken beside other jobs)
+    bw_heavy   NOT QUALIFIED beside_allowed=false
+    compute    INCONCLUSIVE  beside_allowed=false
+    io_heavy   INCONCLUSIVE  beside_allowed=false
+    paired_ab  INCONCLUSIVE  beside_allowed=false
+
+Ratios outside the big-ratio limits, listed whatever the verdict (38):
+    pair-compare1-compare2 compare1 membw role victim: median 0.682 (median), n=3: round 1 0.6969, round 2 0.6491, round 3 0.6819
+    pair-compare1-compare2 compare2 membw role victim: median 0.678 (median), n=3: round 1 0.6779, round 2 0.6614, round 3 0.6847
+    pair-compare1-compare2 compare2 io role victim: median 0.903 (round), n=3: round 3 0.895
+    pair-compare1-compare3 compare1 membw role victim: median 0.655 (median), n=3: round 1 0.6553, round 2 0.6487, round 3 0.6851
+    pair-compare1-compare3 compare3 membw role victim: median 0.679 (median), n=3: round 1 0.7039, round 2 0.6573, round 3 0.6794
+    pair-compare2-compare3 compare2 membw role victim: median 0.698 (median), n=3: round 1 0.6615, round 2 0.698, round 3 0.7181
+    pair-compare2-compare3 compare2 io role victim: median 0.905 (round), n=3: round 2 0.8999
+    pair-compare2-compare3 compare3 membw role victim: median 0.703 (median), n=3: round 1 0.7027, round 2 0.6771, round 3 0.7207
+    all-compare compare1 membw role victim: median 0.470 (median), n=3: round 1 0.4698, round 2 0.4369, round 3 0.4825
+    all-compare compare1 io role victim: median 0.826 (median), n=3: round 1 0.826, round 2 0.7383
+    all-compare compare2 membw role victim: median 0.464 (median), n=3: round 1 0.4637, round 2 0.4446, round 3 0.4781
+    all-compare compare2 io role victim: median 0.814 (median), n=3: round 1 0.8136, round 2 0.7407, round 3 0.8478
+    all-compare compare3 membw role victim: median 0.481 (median), n=3: round 1 0.4934, round 2 0.4424, round 3 0.4808
+    all-compare compare3 io role victim: median 0.805 (median), n=3: round 1 0.8052, round 2 0.7716, round 3 0.8864
+    all-compare+bulk-cpu compare1 membw role victim: median 0.457 (median), n=3: round 1 0.4536, round 2 0.4566, round 3 0.4669
+    all-compare+bulk-cpu compare1 io role victim: median 0.871 (median), n=3: round 2 0.8713, round 3 0.8701
+    all-compare+bulk-cpu compare2 membw role victim: median 0.461 (median), n=3: round 1 0.4443, round 2 0.461, round 3 0.4632
+    all-compare+bulk-cpu compare2 io role victim: median 0.870 (median), n=3: round 1 0.8906, round 2 0.8698, round 3 0.8173
+    all-compare+bulk-cpu compare3 membw role victim: median 0.460 (median), n=3: round 1 0.466, round 2 0.4565, round 3 0.4603
+    all-compare+bulk-cpu compare3 io role victim: median 0.885 (median), n=3: round 1 0.8852, round 3 0.8546
+    all-compare+bulk-bw_heavy compare1 membw role victim: median 0.386 (median), n=3: round 1 0.3891, round 2 0.3633, round 3 0.3857
+    all-compare+bulk-bw_heavy compare1 io role victim: median 0.877 (median), n=3: round 2 0.8768, round 3 0.8
+    all-compare+bulk-bw_heavy compare1 ab role victim: median 1.224 (median), n=3: round 1 1.2245, round 2 1.2177, round 3 1.2452
+    all-compare+bulk-bw_heavy compare2 membw role victim: median 0.371 (median), n=3: round 1 0.3707, round 2 0.3553, round 3 0.3811
+    all-compare+bulk-bw_heavy compare2 io role victim: median 0.875 (median), n=3: round 1 0.8914, round 2 0.8748, round 3 0.75
+    all-compare+bulk-bw_heavy compare2 ab role victim: median 1.230 (median), n=3: round 1 1.2347, round 2 1.2299, round 3 1.2018
+    all-compare+bulk-bw_heavy compare3 membw role victim: median 0.384 (median), n=3: round 1 0.406, round 2 0.3659, round 3 0.3835
+    all-compare+bulk-bw_heavy compare3 io role victim: median 0.882 (median), n=3: round 1 0.8824, round 3 0.783
+    all-compare+bulk-bw_heavy compare3 ab role victim: median 1.239 (median), n=3: round 1 1.2319, round 2 1.2397, round 3 1.2389
+    all-compare+bulk-io_heavy compare1 membw role victim: median 0.446 (median), n=3: round 1 0.446, round 2 0.4268, round 3 0.4459
+    all-compare+bulk-io_heavy compare1 io role victim: median 0.857 (median), n=3: round 1 0.8835, round 2 0.857, round 3 0.6845
+    all-compare+bulk-io_heavy compare1 ab role victim: median 1.118 (median), n=3: round 1 1.1185, round 2 1.1165, round 3 1.124
+    all-compare+bulk-io_heavy compare2 membw role victim: median 0.437 (median), n=3: round 1 0.4373, round 2 0.4328, round 3 0.4493
+    all-compare+bulk-io_heavy compare2 io role victim: median 0.854 (median), n=3: round 1 0.8739, round 2 0.854, round 3 0.6375
+    all-compare+bulk-io_heavy compare2 ab role victim: median 1.115 (median), n=3: round 1 1.1148, round 2 1.1143, round 3 1.1162
+    all-compare+bulk-io_heavy compare3 membw role victim: median 0.445 (median), n=3: round 1 0.4672, round 2 0.4263, round 3 0.4454
+    all-compare+bulk-io_heavy compare3 io role victim: median 0.867 (median), n=3: round 1 0.8666, round 2 0.8874, round 3 0.6628
+    all-compare+bulk-io_heavy compare3 ab role victim: median 1.115 (median), n=3: round 1 1.115, round 2 1.1236, round 3 1.1011
+
+Invalid rounds, listed and not counted (1):
+    round 2 aa-solo solo ab: ref:mode:beside-expected-solo

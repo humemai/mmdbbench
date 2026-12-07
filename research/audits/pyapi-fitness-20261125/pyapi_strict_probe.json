@@ -1,0 +1,12 @@
+{
+ "arcadedb-before": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun",
+  "transaction_not_begun": true
+ },
+ "arcadedb-jvm-before": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun",
+  "transaction_not_begun": true
+ }
+}

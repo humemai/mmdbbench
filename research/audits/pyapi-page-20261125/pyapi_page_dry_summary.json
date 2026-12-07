@@ -1,0 +1,12 @@
+{
+ "episodes": 136,
+ "attempts": 166,
+ "verdicts": {
+  "exception": 12,
+  "correct": 136,
+  "wrong_answer": 4,
+  "timeout": 8,
+  "no_code": 6
+ },
+ "page_in_system_text_of_page_cells_only": true
+}

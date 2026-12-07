@@ -1,0 +1,13 @@
+{
+ "arm": "off",
+ "engine_version": "26.12.1-SNAPSHOT (build 1844cfb130ee151c1ddad84c42a6e6faef989756/1796056070531/UNKNOWN)",
+ "max_heap_bytes": 8589934592,
+ "setting_gavAutoCreate": "False",
+ "default_max_edges": "1000000",
+ "default_max_heap_percent": "10",
+ "open_default_limits_s": 0.018,
+ "views_default_limits": [],
+ "raised_max_edges": "20000000",
+ "open_raised_limit_s": 0.006,
+ "views_raised_limit": []
+}

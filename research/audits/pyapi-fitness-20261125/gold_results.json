@@ -1,0 +1,1532 @@
+{
+ "sqlite3|R1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 63,
+  "diff": null
+ },
+ "sqlite3|R2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 65,
+  "diff": null
+ },
+ "sqlite3|R3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 66,
+  "diff": null
+ },
+ "sqlite3|R4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 104,
+  "diff": null
+ },
+ "sqlite3|R5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 80,
+  "diff": null
+ },
+ "sqlite3|R6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 94,
+  "diff": null
+ },
+ "sqlite3|Q1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 57,
+  "diff": null
+ },
+ "sqlite3|Q2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 49,
+  "diff": null
+ },
+ "sqlite3|Q3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 42,
+  "diff": null
+ },
+ "sqlite3|Q4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 39,
+  "diff": null
+ },
+ "sqlite3|Q5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 44,
+  "diff": null
+ },
+ "sqlite3|Q6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 42,
+  "diff": null
+ },
+ "sqlite3|C1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 75,
+  "diff": null
+ },
+ "sqlite3|C2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 73,
+  "diff": null
+ },
+ "sqlite3|C3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 58,
+  "diff": null
+ },
+ "sqlite3|C4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 76,
+  "diff": null
+ },
+ "sqlite3|C5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 82,
+  "diff": null
+ },
+ "sqlite3|F1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 77,
+  "diff": null
+ },
+ "sqlite3|F2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 62,
+  "diff": null
+ },
+ "sqlite3|F3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 72,
+  "diff": null
+ },
+ "sqlite3|F4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 69,
+  "diff": null
+ },
+ "sqlite3|F5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 62,
+  "diff": null
+ },
+ "sqlite3|K1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 76,
+  "diff": null
+ },
+ "sqlite3|K2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 71,
+  "diff": null
+ },
+ "sqlite3|K3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 79,
+  "diff": null
+ },
+ "sqlite3|K4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 76,
+  "diff": null
+ },
+ "sqlite3|H1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 49,
+  "diff": null
+ },
+ "sqlite3|H2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 55,
+  "diff": null
+ },
+ "sqlite3|H3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 40,
+  "diff": null
+ },
+ "sqlite3|H4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 79,
+  "diff": null
+ },
+ "sqlite3|S1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 126,
+  "diff": null
+ },
+ "sqlite3|S2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 116,
+  "diff": null
+ },
+ "sqlite3|S3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 65,
+  "diff": null
+ },
+ "sqlite3|S4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 67,
+  "diff": null
+ },
+ "duckdb|R1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 249,
+  "diff": null
+ },
+ "duckdb|R2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 259,
+  "diff": null
+ },
+ "duckdb|R3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 266,
+  "diff": null
+ },
+ "duckdb|R4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 267,
+  "diff": null
+ },
+ "duckdb|R5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 280,
+  "diff": null
+ },
+ "duckdb|R6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 244,
+  "diff": null
+ },
+ "duckdb|Q1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 207,
+  "diff": null
+ },
+ "duckdb|Q2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 211,
+  "diff": null
+ },
+ "duckdb|Q3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 209,
+  "diff": null
+ },
+ "duckdb|Q4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 207,
+  "diff": null
+ },
+ "duckdb|Q5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 206,
+  "diff": null
+ },
+ "duckdb|Q6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 230,
+  "diff": null
+ },
+ "duckdb|C1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 247,
+  "diff": null
+ },
+ "duckdb|C2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 218,
+  "diff": null
+ },
+ "duckdb|C3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 249,
+  "diff": null
+ },
+ "duckdb|C4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 238,
+  "diff": null
+ },
+ "duckdb|C5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 241,
+  "diff": null
+ },
+ "duckdb|F1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 229,
+  "diff": null
+ },
+ "duckdb|F2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 376,
+  "diff": null
+ },
+ "duckdb|F3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 274,
+  "diff": null
+ },
+ "duckdb|F4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 377,
+  "diff": null
+ },
+ "duckdb|F5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 220,
+  "diff": null
+ },
+ "duckdb|K1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 380,
+  "diff": null
+ },
+ "duckdb|K2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 237,
+  "diff": null
+ },
+ "duckdb|K3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 246,
+  "diff": null
+ },
+ "duckdb|K4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 264,
+  "diff": null
+ },
+ "duckdb|H1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 207,
+  "diff": null
+ },
+ "duckdb|H2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 213,
+  "diff": null
+ },
+ "duckdb|H3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 199,
+  "diff": null
+ },
+ "duckdb|H4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 226,
+  "diff": null
+ },
+ "duckdb|S1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 417,
+  "diff": null
+ },
+ "duckdb|S2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 223,
+  "diff": null
+ },
+ "duckdb|S3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 4172,
+  "diff": null
+ },
+ "duckdb|S4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 252,
+  "diff": null
+ },
+ "ladybug|R1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 326,
+  "diff": null
+ },
+ "ladybug|R2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 336,
+  "diff": null
+ },
+ "ladybug|R3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 346,
+  "diff": null
+ },
+ "ladybug|R4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 340,
+  "diff": null
+ },
+ "ladybug|R5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 314,
+  "diff": null
+ },
+ "ladybug|R6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 267,
+  "diff": null
+ },
+ "ladybug|Q1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 231,
+  "diff": null
+ },
+ "ladybug|Q2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 234,
+  "diff": null
+ },
+ "ladybug|Q3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 231,
+  "diff": null
+ },
+ "ladybug|Q4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 225,
+  "diff": null
+ },
+ "ladybug|Q5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 225,
+  "diff": null
+ },
+ "ladybug|Q6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 229,
+  "diff": null
+ },
+ "ladybug|C1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 246,
+  "diff": null
+ },
+ "ladybug|C2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 249,
+  "diff": null
+ },
+ "ladybug|C3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 307,
+  "diff": null
+ },
+ "ladybug|C4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 236,
+  "diff": null
+ },
+ "ladybug|C5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 264,
+  "diff": null
+ },
+ "ladybug|F1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 271,
+  "diff": null
+ },
+ "ladybug|F2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 306,
+  "diff": null
+ },
+ "ladybug|F3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 280,
+  "diff": null
+ },
+ "ladybug|F4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 313,
+  "diff": null
+ },
+ "ladybug|F5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 274,
+  "diff": null
+ },
+ "ladybug|K1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 314,
+  "diff": null
+ },
+ "ladybug|K2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 253,
+  "diff": null
+ },
+ "ladybug|K3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 231,
+  "diff": null
+ },
+ "ladybug|K4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 242,
+  "diff": null
+ },
+ "ladybug|H1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 200,
+  "diff": null
+ },
+ "ladybug|H2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 219,
+  "diff": null
+ },
+ "ladybug|H3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 204,
+  "diff": null
+ },
+ "ladybug|H4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 231,
+  "diff": null
+ },
+ "ladybug|S1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 438,
+  "diff": null
+ },
+ "ladybug|S2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 198,
+  "diff": null
+ },
+ "ladybug|S3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 3376,
+  "diff": null
+ },
+ "ladybug|S4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 405,
+  "diff": null
+ },
+ "arcadedb-before|R1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 226,
+  "diff": null
+ },
+ "arcadedb-before|R2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 211,
+  "diff": null
+ },
+ "arcadedb-before|R3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 221,
+  "diff": null
+ },
+ "arcadedb-before|R4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 241,
+  "diff": null
+ },
+ "arcadedb-before|R5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 230,
+  "diff": null
+ },
+ "arcadedb-before|R6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 175,
+  "diff": null
+ },
+ "arcadedb-before|Q1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 166,
+  "diff": null
+ },
+ "arcadedb-before|Q2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 161,
+  "diff": null
+ },
+ "arcadedb-before|Q3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 160,
+  "diff": null
+ },
+ "arcadedb-before|Q4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 159,
+  "diff": null
+ },
+ "arcadedb-before|Q5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 161,
+  "diff": null
+ },
+ "arcadedb-before|Q6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 155,
+  "diff": null
+ },
+ "arcadedb-before|C1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 166,
+  "diff": null
+ },
+ "arcadedb-before|C2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 159,
+  "diff": null
+ },
+ "arcadedb-before|C3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 231,
+  "diff": null
+ },
+ "arcadedb-before|C4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 182,
+  "diff": null
+ },
+ "arcadedb-before|C5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 193,
+  "diff": null
+ },
+ "arcadedb-before|F1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 227,
+  "diff": null
+ },
+ "arcadedb-before|F2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 244,
+  "diff": null
+ },
+ "arcadedb-before|F3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 230,
+  "diff": null
+ },
+ "arcadedb-before|F4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 231,
+  "diff": null
+ },
+ "arcadedb-before|F5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 182,
+  "diff": null
+ },
+ "arcadedb-before|K1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 220,
+  "diff": null
+ },
+ "arcadedb-before|K2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 188,
+  "diff": null
+ },
+ "arcadedb-before|K3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 221,
+  "diff": null
+ },
+ "arcadedb-before|K4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 225,
+  "diff": null
+ },
+ "arcadedb-before|H1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 172,
+  "diff": null
+ },
+ "arcadedb-before|H2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 162,
+  "diff": null
+ },
+ "arcadedb-before|H3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 183,
+  "diff": null
+ },
+ "arcadedb-before|H4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 208,
+  "diff": null
+ },
+ "arcadedb-before|S1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 428,
+  "diff": null
+ },
+ "arcadedb-before|S2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 475,
+  "diff": null
+ },
+ "arcadedb-before|S3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 357,
+  "diff": null
+ },
+ "arcadedb-before|S4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 209,
+  "diff": null
+ },
+ "arcadedb-jvm-before|R1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2304,
+  "diff": null
+ },
+ "arcadedb-jvm-before|R2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2468,
+  "diff": null
+ },
+ "arcadedb-jvm-before|R3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2884,
+  "diff": null
+ },
+ "arcadedb-jvm-before|R4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2751,
+  "diff": null
+ },
+ "arcadedb-jvm-before|R5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2865,
+  "diff": null
+ },
+ "arcadedb-jvm-before|R6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2437,
+  "diff": null
+ },
+ "arcadedb-jvm-before|Q1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2391,
+  "diff": null
+ },
+ "arcadedb-jvm-before|Q2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2502,
+  "diff": null
+ },
+ "arcadedb-jvm-before|Q3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2432,
+  "diff": null
+ },
+ "arcadedb-jvm-before|Q4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2285,
+  "diff": null
+ },
+ "arcadedb-jvm-before|Q5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2252,
+  "diff": null
+ },
+ "arcadedb-jvm-before|Q6": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2223,
+  "diff": null
+ },
+ "arcadedb-jvm-before|C1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2063,
+  "diff": null
+ },
+ "arcadedb-jvm-before|C2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2191,
+  "diff": null
+ },
+ "arcadedb-jvm-before|C3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2437,
+  "diff": null
+ },
+ "arcadedb-jvm-before|C4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2349,
+  "diff": null
+ },
+ "arcadedb-jvm-before|C5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2334,
+  "diff": null
+ },
+ "arcadedb-jvm-before|F1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2272,
+  "diff": null
+ },
+ "arcadedb-jvm-before|F2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2259,
+  "diff": null
+ },
+ "arcadedb-jvm-before|F3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2273,
+  "diff": null
+ },
+ "arcadedb-jvm-before|F4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2807,
+  "diff": null
+ },
+ "arcadedb-jvm-before|F5": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2321,
+  "diff": null
+ },
+ "arcadedb-jvm-before|K1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2550,
+  "diff": null
+ },
+ "arcadedb-jvm-before|K2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2232,
+  "diff": null
+ },
+ "arcadedb-jvm-before|K3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 3160,
+  "diff": null
+ },
+ "arcadedb-jvm-before|K4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2560,
+  "diff": null
+ },
+ "arcadedb-jvm-before|H1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2347,
+  "diff": null
+ },
+ "arcadedb-jvm-before|H2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2060,
+  "diff": null
+ },
+ "arcadedb-jvm-before|H3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2229,
+  "diff": null
+ },
+ "arcadedb-jvm-before|H4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 3022,
+  "diff": null
+ },
+ "arcadedb-jvm-before|S1": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 6125,
+  "diff": null
+ },
+ "arcadedb-jvm-before|S2": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 3121,
+  "diff": null
+ },
+ "arcadedb-jvm-before|S3": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 3960,
+  "diff": null
+ },
+ "arcadedb-jvm-before|S4": {
+  "result": "correct",
+  "error_type": null,
+  "error_sig": null,
+  "state_ok": true,
+  "answers_ok": true,
+  "ms": 2101,
+  "diff": null
+ }
+}

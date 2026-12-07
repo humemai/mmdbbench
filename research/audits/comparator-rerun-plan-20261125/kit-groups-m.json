@@ -1,0 +1,29 @@
+{
+ "phase": "m",
+ "seed": 20261125,
+ "kept": [
+  "memgraph_e2",
+  "memgraph_graph",
+  "sqlite",
+  "sqlite_vec_dense",
+  "surrealdb_e2",
+  "surrealdb_graph",
+  "surrealdb_tpc"
+ ],
+ "groups": {
+  "smoke": {
+   "title": "smoke: DuckDB 2.0.1 cross-model cell",
+   "arms": [
+    "duckdb_e2"
+   ],
+   "cells": [
+    {
+     "backend": "duckdb_e2",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    }
+   ]
+  }
+ }
+}

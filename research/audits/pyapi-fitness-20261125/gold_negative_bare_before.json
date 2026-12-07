@@ -1,0 +1,130 @@
+{
+ "arcadedb-before|bare|R1": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|R2": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|R3": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|R4": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|R5": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|R6": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|Q1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|Q2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|Q3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|Q4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|Q5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|Q6": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|C1": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|C2": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|C3": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|C4": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|C5": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|F1": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|F2": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|F3": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|F4": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|F5": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|K1": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|K2": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|K3": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|K4": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|H1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|H2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|H3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-before|bare|H4": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|S3": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ },
+ "arcadedb-before|bare|S4": {
+  "result": "exception",
+  "error_sig": "ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun"
+ }
+}

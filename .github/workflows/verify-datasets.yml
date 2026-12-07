@@ -7,6 +7,8 @@
 # Hugging Face dataset humemai/mmdbbench-openalex against datasets/hf-openalex.json (SHA256SUMS, the Hub's own hash of every file, the id lists).
 # Weekly and by hand (Monday 05:17 UTC; about 3 minutes in the measured run, the jobs run in parallel): the files from 100 MB up hashed in full (2.2 GB, and the two vector prefixes, 9.2 GB, by byte range), every file of the Hugging Face dataset downloaded and
 # hashed (7.7 GB) with the works counted, and the TSBS data file and 42 query files regenerated with the pinned commit and hashed.
+# Also weekly and by hand: the published OpenAlex files are measured (experiments/tools/check_openalex_published.py): works, JSON bytes and bytes per work against the pin, the values per
+# binding that reach 20 works, and the harness's own draw (draw_params) on the small and the large size, which stops when a drawn binding matches fewer than 20 works (humemai/mmdbbench#337).
 # Not covered: TPC-H. Its tool is behind a registration form with a single-use link and may not be re-hosted, so a runner cannot fetch it.
 # No key and no token: every source is public. Nothing is uploaded and no dataset is changed. Run by hand: see experiments/tools/CHECKS.md.
 name: Verify Datasets
@@ -157,11 +159,59 @@ jobs:
       - name: Regenerate and compare (the 10 GB data file is hashed as it streams, never stored)
         run: $VERIFY tsbs --bin "$RUNNER_TEMP/tsbs" --commit-dir "$RUNNER_TEMP/tsbs"
 
+  openalex-stats:
+    name: OpenAlex published files, bytes per work and value spaces
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download the dataset (every file of SHA256SUMS, 7.7 GB)
+        run: bash experiments/tools/fetch_openalex_published.sh "$RUNNER_TEMP/oa" all
+
+      - name: Measure small and large
+        run: uv run --no-project python -I experiments/tools/check_openalex_published.py stats --root "$RUNNER_TEMP/oa" --size both
+
+  openalex-draw:
+    name: OpenAlex bindings drawn by the harness on the ${{ matrix.size }} size
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [small, large]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download the size
+        run: bash experiments/tools/fetch_openalex_published.sh "$RUNNER_TEMP/oa" ${{ matrix.size }}
+
+      - name: Draw the bindings and count their matches
+        run: uv run --no-project python -I experiments/tools/check_openalex_published.py draw --root "$RUNNER_TEMP/oa" --size ${{ matrix.size }}
+
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.
   report-failure:
     name: open or comment on the failure issue
-    needs: [manifest, hash-large-files, hugging-face-all, tsbs]
+    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

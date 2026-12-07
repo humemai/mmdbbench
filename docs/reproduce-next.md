@@ -1,14 +1,14 @@
-# Reproduce the next run: the data of the small size
+# Reproduce the next run: the data of the small and large sizes
 
 !!! note "Status"
-    This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md)). No result of it exists yet. The page does one job: it tells you how to get every dataset of the small size, with the URL, the size, the SHA-256 and the licence of each file, so that you can check your copy against ours before any run starts. The commands to run the lanes come with the run's pre-registration. For the run that is published today, see [Run it yourself](reproduce.md).
+    This page is for the next run of MMDBBench, which is still a design ([The next design](next-design.md)). No result of it exists yet. The page does one job: it tells you how to get every dataset of the small size and the large sizes pinned so far, with the URL, the size, the SHA-256 and the licence of each file, so that you can check your copy against ours before any run starts. The commands to run the lanes come with the run's pre-registration. For the run that is published today, see [Run it yourself](reproduce.md).
 
 !!! note "Durability class"
     The class of the next run is `bounded` with a small `strict` check cell ([3.0](next-design.md#30-what-every-lane-shares), [6.6](next-design.md#66-durability-settings)).
 
-MMDBBench re-hosts no data. Every file comes from its source, and the [manifest](https://github.com/humemai/mmdbbench/blob/main/datasets/manifest.json) says where. A file that we generate (TPC-H, TPC-C, TSBS) is generated with the pinned tool or our own seeded program and the command below, and its hash is the one in the manifest. The tables on this page, `datasets/small.sha256` and `datasets/fetch-small.sh` are all written by one script from the manifest, and a test fails when one of them differs from it. Two versions of the same fact cannot exist.
+MMDBBench re-hosts no data. Every file comes from its source, and the [manifest](https://github.com/humemai/mmdbbench/blob/main/datasets/manifest.json) says where. A file that we generate (TPC-H, TPC-C, TSBS) is generated with the pinned tool or our own seeded program and the command below, and its hash is the one in the manifest. The tables on this page, `datasets/small.sha256`, `datasets/large.sha256`, `datasets/fetch-small.sh` and `datasets/fetch-large.sh` are all written by one script from the manifest, and a test fails when one of them differs from it. Two versions of the same fact cannot exist.
 
-A workflow (`verify-datasets.yml`) checks the manifest against the sources: on a change to it, every URL, the files up to 100 MB hashed in full and the Hugging Face listing; weekly, the larger files, every file of the Hugging Face dataset and the TSBS files regenerated with the pinned commit. TPC-H is the exception: its tool is behind a registration form, so a runner cannot regenerate it. To run a check yourself: `uv run --no-project python experiments/tools/verify_datasets.py urls`.
+A workflow (`verify-datasets.yml`) checks the manifest against the sources: on a change to it, every URL, the files up to 100 MB hashed in full and the Hugging Face listing; weekly, the larger files, every file of the Hugging Face dataset, the TSBS files regenerated with the pinned commit, and the OpenAlex files measured (works, bytes per work, the bindings). TPC-H is the exception: its tool is behind a registration form, so a runner cannot regenerate it. To run a check yourself: `uv run --no-project python experiments/tools/verify_datasets.py urls`.
 
 ## What you need
 
@@ -35,6 +35,26 @@ To check a copy you got another way, from any directory that holds `mmdb-data/`:
 cd mmdb-data && sha256sum -c --ignore-missing ../datasets/small.sha256
 ```
 
+The large sizes are listed in the same way (`datasets/large.sha256`, `bash datasets/fetch-large.sh -l`); a dataset of the large size is marked `Size: large` in the table. The large OpenAlex size is 1,898 files and 6.2 GB, so fetch it with `bash datasets/fetch-large.sh openalex-works-large` only when you need it.
+
+## OpenAlex works: fetch, verify, measure
+
+The OpenAlex files are the public Hugging Face dataset [humemai/mmdbbench-openalex](https://huggingface.co/datasets/humemai/mmdbbench-openalex) (licence CC0 1.0, not private, not gated). Fetch and check the small size, with the id lists of both sizes, in one command; `openalex-works-large` is the large size:
+
+```bash
+bash datasets/fetch-small.sh openalex-works
+bash datasets/fetch-large.sh openalex-works-large
+```
+
+The manifest lists every file with its size and SHA-256, and `datasets/hf-openalex.json` pins the whole dataset (the hash of its `SHA256SUMS`, the Hub's own hash of all 1,912 files, folder counts, works and JSON bytes). To measure the published files, which is what the document lanes' binding rule needs, download the dataset into a folder `DIR` that holds `small/`, `large/`, `ids/` and `SHA256SUMS` (`bash experiments/tools/fetch_openalex_published.sh DIR all` does it with 8 connections) and run:
+
+```bash
+uv run --no-project python -I experiments/tools/check_openalex_published.py stats --root DIR   # works, bytes per work, values with at least 20 works, D07a cuts
+uv run --no-project python -I experiments/tools/check_openalex_published.py draw --root DIR --size small   # the harness draw: every drawn binding must match 20 works or more
+```
+
+`stats` also compares every file with `SHA256SUMS` and the works and JSON bytes with the pin. `draw` runs the harness's own `draw_params` (profile `small`, seed 20261203) on the published files and stops when a drawn binding is outside its rule. Both run weekly in the workflow `Verify Datasets`.
+
 ## Prefix files
 
 The two base files of the vector lane are very large (107 GB and 45 GB), and the small size uses the first 1,000,000 rows of each. The script fetches them with an HTTP range request (`curl -r 0-3072000007 URL` for Wikipedia, `curl -r 0-6144000007 URL` for Caselaw; the ranges are in the table). The bytes are kept exactly as the host serves them. The 8-byte header still holds the row count of the whole file, so a program that trusts the header reads past the end; use the row count in the table. Their SHA-256 is ours.
@@ -57,6 +77,7 @@ Every file below is at `mmdb-data/<path>`.
 
 #### Cohere Wikipedia 22-12, 768 dimensions (vector lane)
 
+- Size: small.
 - Used for: vector lane, small size: the first 1,000,000 base rows, the 5,000 published queries and the published answers wikipedia-1M.
 - How: download; the base file is a byte-range prefix of a 107 GB file.
 - Licence: Embeddings: apache-2.0 reported second hand (HF card answered 401, not read first-hand); big-ann states no licence; source text Wikipedia CC BY-SA 4.0 and GFDL. Unconfirmed (tiervec#321).
@@ -70,6 +91,7 @@ Every file below is at `mmdb-data/<path>`.
 
 #### Caselaw single-vector set, 1,536 dimensions (vector lane)
 
+- Size: small.
 - Used for: vector lane, small size: the first 1,000,000 base rows, the 89,812 published queries and the published answers caselaw_gt_1M; lifecycle lane vectors.
 - How: download; the base file is a byte-range prefix of a 45 GB file.
 - Licence: Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md.
@@ -83,6 +105,7 @@ Every file below is at `mmdb-data/<path>`.
 
 #### TPC-H SF1 (table lanes)
 
+- Size: small.
 - Used for: table OLTP and table OLAP lanes.
 - How: generated with the official TPC-H tools 3.0.1, which you download from tpc.org yourself (registration form); the data is never downloaded.
 - Licence: TPC EULA v2.2: use allowed, results must be labelled not comparable to TPC Benchmark Results (clause 4c); do not re-host.
@@ -111,6 +134,7 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 
 #### LDBC SNB SF1 (graph lanes)
 
+- Size: small.
 - Used for: graph lanes, small size: Interactive v1 SF1 data and updates, the factor tables, BI parameters and the BI SF1 data.
 - How: download.
 - Licence: LDBC Data set license (2022/03/15): no use of the words LDBC benchmark for results; see licence/ldbc-data-set-license.txt; LDBC terms; ours.
@@ -130,6 +154,7 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 
 #### LSQB SF1 (graph OLAP lane, subgraph matching)
 
+- Size: small.
 - Used for: graph OLAP lane, small size: the nine LSQB queries at SF1.
 - How: download; the queries and the expected output are in the git repository ldbc/lsqb.
 - Licence: Apache-2.0 (code); data: LDBC Data set license (SURF record 0g90h-rvh36 lists it); Apache-2.0; ours.
@@ -142,6 +167,7 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 
 #### YCSB 0.17.0 (key-value lane)
 
+- Size: small.
 - Used for: key-value lane, small size: workloads A to F at 1,000,000 records.
 - How: download the release; YCSB generates its records at run time, so there are no data files and no seed.
 - Licence: Apache-2.0.
@@ -153,6 +179,7 @@ DSS_PATH=../.. ./dbgen -v -f -s 1
 
 #### TSBS devops, 100 hosts (time series lane)
 
+- Size: small.
 - Used for: time series lane, small size: three days at a 10 second interval, 23,328,000 points.
 - How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e (the repository has no tags); built with go 1.23.4.
 - Licence: MIT (TSBS code); the generated data is synthetic.
@@ -171,7 +198,48 @@ go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
 mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp
 ```
 
-The files listed above add up to 22.88 GB (22,882,786,840 bytes), the TPC-H kit zip excluded.
+#### OpenAlex works, seeded subset, small size (document lanes)
+
+- Size: small.
+- Used for: document lanes, small size: 1,000,000 works (100,000 per file) and the id lists of both sizes.
+- How: download from the public Hugging Face dataset humemai/mmdbbench-openalex (not private, not gated); small is the 1,000,000 works of the pool with the lowest rank, records byte for byte as OpenAlex published them, and a subset of large.
+- Licence: CC0 1.0 (OpenAlex data; the Hugging Face dataset card says cc0-1.0).
+- Queries and expected output: https://huggingface.co/datasets/humemai/mmdbbench-openalex (the sampling rule, seed mmdbbench-next-openalex-2026-10-14, is on its dataset card and in research/studies/openalex-small-20261204).
+- Pinned revision: `6df778dc7bc7f51ac6ee7fcc367635360aa2ea56`.
+- the whole Hugging Face dataset is pinned by datasets/hf-openalex.json (hash of SHA256SUMS, the Hub's own hash of all 1,912 files, folder counts, works and JSON bytes); `experiments/tools/check_openalex_published.py` measures the published files: bytes per work and the 20 matching works per binding.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `openalex-works/small/works_small_0000.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0000.jsonl.gz) | 96,358,332 | `8babc31f8bc73c9a911ef06cb91aaa1e337ddfa77ad17ec34923d4d943bf8d38` |
+| `openalex-works/small/works_small_0001.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0001.jsonl.gz) | 71,405,568 | `e24f5d235955281a9d1576c95d430485bf90fde6375dc89ca3db963983bf2990` |
+| `openalex-works/small/works_small_0002.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0002.jsonl.gz) | 79,138,863 | `ad192c18ea59df50c96d6cda592347b154b044358f1aeb8d49d7a62832ddbe91` |
+| `openalex-works/small/works_small_0003.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0003.jsonl.gz) | 134,427,554 | `f073914565af6c4a0150bf9e1ff39d1c4a496a69c3c74cdccb4a8d7f27f1dec2` |
+| `openalex-works/small/works_small_0004.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0004.jsonl.gz) | 151,504,466 | `7dc087a83cef3807b50b7fb620bdf9b103cdfadeec1878eaaa1d1e4cbb677932` |
+| `openalex-works/small/works_small_0005.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0005.jsonl.gz) | 195,471,452 | `48e401add850597cd598ad9a3a9ac109cf9aac48bb91e00271d8c2d23e7ad995` |
+| `openalex-works/small/works_small_0006.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0006.jsonl.gz) | 209,489,899 | `db8019cf91c8326cb7cdda71eb38d85f4fa29d7a3bb40634d95ac20d0ea37d45` |
+| `openalex-works/small/works_small_0007.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0007.jsonl.gz) | 156,255,905 | `ce8162003135238a852b503ffc0840d3230da18e943b3cedb34531286dfe8eff` |
+| `openalex-works/small/works_small_0008.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0008.jsonl.gz) | 192,058,033 | `84922cf8a8bd544b175e9d819b76da8eac13e1f2875f6ee375040db954357f4b` |
+| `openalex-works/small/works_small_0009.jsonl.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0009.jsonl.gz) | 221,791,266 | `99b3ac831fdc5024039987da3e499b9265db767e5f5a623d8ffba95e360f4f05` |
+| `openalex-works/ids/ids_large.txt.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/ids_large.txt.gz) | 15,245,873 | `33d693058edda3a228caec5b93cfabc24cadfead8732c5ab5cd0cb18bba4e678` |
+| `openalex-works/ids/ids_small.txt.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/ids_small.txt.gz) | 3,974,249 | `92a439ccf0d4fa0bc7f39a0250633657828d3c82b60053d48aa2b19c5cbc2ed3` |
+| `openalex-works/ids/pool_ids.tsv.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/pool_ids.tsv.gz) | 69,076,570 | `5e98d7a92ef0f14191d5b2ba67307ea7a81c0a9c64d1674d98eef4f43f917a38` |
+| `openalex-works/ids/small_ids.tsv.gz` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/small_ids.tsv.gz) | 15,930,661 | `a5c05e64f705796b2a552eaf6ff7d3e980831efb7bc30e8fa55e2e80ac37cda8` |
+| `openalex-works/SHA256SUMS` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/SHA256SUMS) | 194,923 | `5fe8490f5eaa668815f1916b3520a2331afff12bd87ac7b65072a1fe6a618379` |
+
+#### OpenAlex works, seeded subset, large size (document lanes)
+
+- Size: large.
+- Used for: document lanes, large size: 4,197,423 works in 1,898 files, one per OpenAlex snapshot part (named <updated_date>_part_<NNNN>.jsonl.gz).
+- How: download from the same Hugging Face dataset; the large size is the whole pool, and small is a subset of it.
+- Licence: CC0 1.0 (OpenAlex data; the Hugging Face dataset card says cc0-1.0).
+- Queries and expected output: https://huggingface.co/datasets/humemai/mmdbbench-openalex.
+- Pinned revision: `6df778dc7bc7f51ac6ee7fcc367635360aa2ea56`.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| 1898 `large` files, one hash each in `datasets/large.sha256` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/large)/ (one per file) | 6,207,486,322 | see the manifest |
+
+The files of the small size listed above add up to 24.50 GB (24,495,110,454 bytes), the TPC-H kit zip excluded.
 
 #### Vector files: counts, dimensions and the host checksum
 
@@ -209,7 +277,6 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 #### Not in the manifest yet
 
-- **OpenAlex works, seeded subset (document lanes)**: release 2026-10-14 is pinned, seed mmdbbench-next-openalex-2026-10-14, source s3://openalex/data/jsonl/works/ (CC0 1.0); the subset is drawn and published as the public Hugging Face dataset humemai/mmdbbench-openalex (small 1,000,000 works, large 4,197,423 works, SHA256SUMS included), so a run needs no access to the S3 snapshot.
 - **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
 - **TPC-C data (table lanes)**: generated by our own seeded generator, written from the TPC-C specification (ours, not TPC-certified, not BenchBase); the seed and the SHA-256 of every file are listed here per file once the data is generated, and the load constant C_LOAD is recorded with them; nothing is generated yet.
 - **BEIR NQ (text search lane)**: the published BEIR zip; not downloaded and not in the manifest yet.

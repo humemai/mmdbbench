@@ -58,7 +58,25 @@ get_ycsb_1m() {
   fetch "https://github.com/brianfrankcooper/YCSB/releases/download/0.17.0/ycsb-0.17.0.tar.gz" "ycsb-1m/ycsb-0.17.0.tar.gz"
 }
 
-ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m"
+get_openalex_works() {
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0000.jsonl.gz" "openalex-works/small/works_small_0000.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0001.jsonl.gz" "openalex-works/small/works_small_0001.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0002.jsonl.gz" "openalex-works/small/works_small_0002.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0003.jsonl.gz" "openalex-works/small/works_small_0003.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0004.jsonl.gz" "openalex-works/small/works_small_0004.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0005.jsonl.gz" "openalex-works/small/works_small_0005.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0006.jsonl.gz" "openalex-works/small/works_small_0006.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0007.jsonl.gz" "openalex-works/small/works_small_0007.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0008.jsonl.gz" "openalex-works/small/works_small_0008.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/small/works_small_0009.jsonl.gz" "openalex-works/small/works_small_0009.jsonl.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/ids_large.txt.gz" "openalex-works/ids/ids_large.txt.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/ids_small.txt.gz" "openalex-works/ids/ids_small.txt.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/pool_ids.tsv.gz" "openalex-works/ids/pool_ids.tsv.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/ids/small_ids.tsv.gz" "openalex-works/ids/small_ids.tsv.gz"
+  fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/SHA256SUMS" "openalex-works/SHA256SUMS"
+}
+
+ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m openalex-works"
 if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi
 if [ "$1" = "all" ]; then set -- $ids; fi
 for id in "$@"; do

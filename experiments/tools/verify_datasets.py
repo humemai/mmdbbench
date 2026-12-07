@@ -121,7 +121,8 @@ def load_manifest(path=MANIFEST):
 
 
 def manifest_files(manifest, kinds):
-    return [(d["id"], f) for d in manifest["datasets"] for f in d["files"] if f["kind"] in kinds]
+    """Files of the entries that the generic checks read; an entry with `"checked_by": "hf"` (the OpenAlex files) is checked by `hf` against its own listing."""
+    return [(d["id"], f) for d in manifest["datasets"] if d.get("checked_by") != "hf" for f in d["files"] if f["kind"] in kinds]
 
 
 # ---------------------------------------------------------------------------------------------------------------------- network
@@ -409,6 +410,26 @@ def hf_hash_one(rep, repo, path, want):
     return lines
 
 
+def check_manifest_against_sums(rep, sums):
+    """The entries of datasets/manifest.json that name this dataset hold exactly the files of SHA256SUMS, with its hashes (humemai/mmdbbench#337)."""
+    mine = {}
+    for d in load_manifest()["datasets"]:
+        if d.get("checked_by") == "hf":
+            for f in d["files"]:
+                mine[f["path"].split("/", 1)[1]] = f
+    bad = 0
+    for p, f in mine.items():
+        if p != "SHA256SUMS" and sums.get(p) != f["sha256"]:
+            bad += 1
+            rep.fail(f"manifest:{p}", f"the manifest says SHA-256 {f['sha256']}, SHA256SUMS says {sums.get(p)}")
+    for p in sums:
+        if p not in mine:
+            bad += 1
+            rep.fail(f"manifest:{p}", "listed in SHA256SUMS but not in datasets/manifest.json")
+    if not bad:
+        rep.ok("every file of SHA256SUMS is in the manifest with the same SHA-256")
+
+
 def cmd_hf(args):
     rep = Report()
     with open(HF_PIN, encoding="utf-8") as f:
@@ -432,6 +453,7 @@ def cmd_hf(args):
         return rep.finish("Hugging Face dataset")
     if len(sums) != pin["sha256sums_lines"]:
         rep.fail("hf:SHA256SUMS", f"{len(sums)} lines, the pin says {pin['sha256sums_lines']}")
+    check_manifest_against_sums(rep, sums)
     tree = {e["path"]: e for e in hf_tree(repo)}
     folders = {}
     for p, sha in sums.items():

@@ -6,14 +6,14 @@ lane therefore runs an engine that has such an option in two arms, `on` and `off
 things that decide whether the arms are fair (the registration of #272, point 2): how it is created, what it is by default, what keeping it current costs,
 what memory it takes and whether the property columns are part of it.
 
-A field that nobody has read from the vendor's documentation at the pinned version says `UNVERIFIED` and is filled by the engine's adapter pull request, which
-cites the page it read. A field that the harness measures says what is measured and where it is written on the row. Nothing here is a result.
+A field that nobody has read from the vendor's documentation at the pinned version says `not read yet`, and the engine's row is not part of the registration
+(PREREG section 3) until its adapter pull request has filled every field and cited the page it read. A field that the harness measures says what is measured and where it is written on the row. Nothing here is a result.
 """
 
 ARMS_WITH_OPTION = ("on", "off")
 ARM_DEFAULT = ("default",)
 FIELDS = ("creation", "default", "keep_current", "memory", "property_columns")
-UNVERIFIED = "UNVERIFIED"
+NOT_READ = "not read yet"
 NOT_MEASURED = "not measured yet"
 
 # engine key (the registry keys of `graph_engines`) -> {"option": name or None, "arms": tuple, FIELDS..., "source": where the words come from}
@@ -35,43 +35,43 @@ OPTIONS = {
         "keep_current": f"the 26.12 arm ran `UPDATE MODE OFF` (the view is not updated by writes); the cost under the other update modes: {NOT_MEASURED}",
         "memory": f"{NOT_MEASURED}; the build time is priced on the row as `gav_build_s`",
         "property_columns": "yes: the `PROPERTIES` and `EDGE PROPERTIES` clauses name the columns that are part of the view",
-        "source": "experiments/l2_graph.py (`_gav_ddl`, `GAV_PROPERTIES`) and PAGE-SPEC section on the ablation; the vendor page: " + UNVERIFIED},
+        "source": "experiments/l2_graph.py (`_gav_ddl`, `GAV_PROPERTIES`) and PAGE-SPEC section on the ablation (the harness that measured the 26.12 arms)"},
     "arcadedb_server": {
         "option": "Graph Analytical View", "arms": ARMS_WITH_OPTION,
         "creation": "as arcadedb_embedded, through the server's SQL endpoint", "default": "as arcadedb_embedded",
         "keep_current": "as arcadedb_embedded", "memory": "as arcadedb_embedded, in the server's heap", "property_columns": "as arcadedb_embedded",
         "source": "experiments/l2_graph.py (`ArcadeGraphServer`)"},
     "duckdb_duckpgq": {
-        "option": f"graph structure built by the extension: {UNVERIFIED}", "arms": ("default",),
-        "creation": UNVERIFIED, "default": UNVERIFIED, "keep_current": UNVERIFIED, "memory": UNVERIFIED, "property_columns": UNVERIFIED,
+        "option": f"graph structure built by the extension: {NOT_READ}", "arms": ("default",),
+        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
         "source": "the extension's documentation at the pinned version: to read"},
     "ladybugdb": {
-        "option": f"none found; the storage is columnar by design: {UNVERIFIED}", "arms": ARM_DEFAULT,
-        "creation": UNVERIFIED, "default": UNVERIFIED, "keep_current": UNVERIFIED, "memory": UNVERIFIED, "property_columns": UNVERIFIED,
+        "option": f"none found; the storage is columnar by design: {NOT_READ}", "arms": ARM_DEFAULT,
+        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
         "source": "the vendor's documentation at the pinned version: to read"},
     "memgraph": {
-        "option": f"storage mode (transactional or analytical): {UNVERIFIED}", "arms": ARM_DEFAULT,
-        "creation": UNVERIFIED, "default": UNVERIFIED, "keep_current": UNVERIFIED, "memory": UNVERIFIED, "property_columns": UNVERIFIED,
+        "option": f"storage mode (transactional or analytical): {NOT_READ}", "arms": ARM_DEFAULT,
+        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
         "source": "the vendor's documentation at the pinned version: to read; whether a storage mode is an analytics option in the sense of #272 is part of it"},
     "neo4j": {
-        "option": f"in-memory graph projection (a separate library or edition): {UNVERIFIED}", "arms": ARM_DEFAULT,
-        "creation": UNVERIFIED, "default": UNVERIFIED, "keep_current": UNVERIFIED, "memory": UNVERIFIED, "property_columns": UNVERIFIED,
+        "option": f"in-memory graph projection (a separate library or edition): {NOT_READ}", "arms": ARM_DEFAULT,
+        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
         "source": "the vendor's documentation and the pinned image's edition: to read"},
     "arangodb": {
-        "option": f"none found: {UNVERIFIED}", "arms": ARM_DEFAULT,
-        "creation": UNVERIFIED, "default": UNVERIFIED, "keep_current": UNVERIFIED, "memory": UNVERIFIED, "property_columns": UNVERIFIED,
+        "option": f"none found: {NOT_READ}", "arms": ARM_DEFAULT,
+        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
         "source": "the vendor's documentation at the pinned version: to read"},
     "postgresql_age": {
-        "option": f"none found: {UNVERIFIED}", "arms": ARM_DEFAULT,
-        "creation": UNVERIFIED, "default": UNVERIFIED, "keep_current": UNVERIFIED, "memory": UNVERIFIED, "property_columns": UNVERIFIED,
+        "option": f"none found: {NOT_READ}", "arms": ARM_DEFAULT,
+        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
         "source": "the extension's documentation at the pinned version: to read"},
     "surrealdb": {
-        "option": f"none found: {UNVERIFIED}", "arms": ARM_DEFAULT,
-        "creation": UNVERIFIED, "default": UNVERIFIED, "keep_current": UNVERIFIED, "memory": UNVERIFIED, "property_columns": UNVERIFIED,
+        "option": f"none found: {NOT_READ}", "arms": ARM_DEFAULT,
+        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
         "source": "the vendor's documentation at the pinned version: to read"},
     "mongodb": {
-        "option": f"none found: {UNVERIFIED}", "arms": ARM_DEFAULT,
-        "creation": UNVERIFIED, "default": UNVERIFIED, "keep_current": UNVERIFIED, "memory": UNVERIFIED, "property_columns": UNVERIFIED,
+        "option": f"none found: {NOT_READ}", "arms": ARM_DEFAULT,
+        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
         "source": "the vendor's documentation at the pinned version: to read"},
 }
 
@@ -99,9 +99,21 @@ def arm_row(engine, arm=None):
     return {"option": o["option"], "arm": arm}
 
 
+def registered(o):
+    """An engine's row is registered when no field and no source says `not read yet`."""
+    return not any(NOT_READ in str(o[f]) for f in ("option", "source") + FIELDS)
+
+
+def pending():
+    """The engines whose row is not registered yet: their adapter pull request fills it before the engine's first timed row."""
+    return [k for k, o in OPTIONS.items() if not registered(o)]
+
+
 def markdown():
-    """The registration table of PREREG-graph-lanes.md section 3 (generated, so the file and the code cannot differ)."""
+    """The registration table of PREREG-graph-lanes.md section 3 (generated, so the file and the code cannot differ): the registered rows only."""
     lines = ["| engine | option | arms | creation | default | keeping it current | memory | property columns |", "|---|---|---|---|---|---|---|---|"]
     for k, o in OPTIONS.items():
+        if not registered(o):
+            continue
         lines.append(f"| {k} | {o['option'] or 'none'} | {', '.join(o['arms'])} | " + " | ".join(o[f] for f in FIELDS) + " |")
     return "\n".join(lines)

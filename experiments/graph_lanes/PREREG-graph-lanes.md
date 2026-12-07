@@ -20,7 +20,7 @@ For each cell of the graph lanes on the small size: what is its figure when it r
 
 The roster of the design (section 6.1): ArangoDB, ArcadeDB (embedded and server), DuckDB with DuckPGQ, LadybugDB, Memgraph, MongoDB, Neo4j, PostgreSQL with AGE, SurrealDB (embedded and server). SQLite and DuckDB on plain tables are the reference engines of the oracle check. Each engine runs at its pinned version (`COMPARATORS.md`); the memory budget of the cell, in the vendor's proportion, is the same rule for every engine.
 
-**Analytics options (#272).** Some engines build an analytics structure that changes the result of graph analytics a lot. An engine that has one runs both arms, `on` and `off`, as separate cells; the row says which in `analytics_option` (`option` and `arm`). The registration below is generated from `graph_options.py` (`graph_cli.py options` prints it, and a test checks that this table and the code are the same text). A field that says `UNVERIFIED` is filled by the engine's adapter pull request from the vendor's documentation at the pinned version, with the page it read. Whether the arms are fair is decided by the five columns: creation, default, the cost of keeping the structure current, memory, and whether property columns are part of it. The cost of building it is on the row of the arm that builds it.
+**Analytics options (#272).** Some engines build an analytics structure that changes the result of graph analytics a lot. An engine that has one runs both arms, `on` and `off`, as separate cells; the row says which in `analytics_option` (`option` and `arm`). Whether the arms are fair is decided by five things: how the structure is created, what it is by default, what keeping it current costs, what memory it takes, and whether property columns are part of it. The cost of building it is on the row of the arm that builds it. The table below is generated from `graph_options.py` (`graph_cli.py options` prints it, and a test checks that this table and the code are the same text). It holds the engines whose five fields have been read from the harness or the vendor's documentation. The other engines of the roster are registered by their adapter pull request, which adds the row with the page it read before the engine's first timed row; until then the engine is a stub and has no timed row.
 
 | engine | option | arms | creation | default | keeping it current | memory | property columns |
 |---|---|---|---|---|---|---|---|
@@ -28,14 +28,6 @@ The roster of the design (section 6.1): ArangoDB, ArcadeDB (embedded and server)
 | duckdb | none | default | none: tables and the indexes of `graph_engines.index_plan` | the engine's own storage | not applicable | not applicable | not applicable |
 | arcadedb_embedded | Graph Analytical View | on, off | `CREATE GRAPH ANALYTICAL VIEW <name> VERTEX TYPES (...) EDGE TYPES (...) PROPERTIES (...) EDGE PROPERTIES (...) UPDATE MODE OFF`; the engine reports READY when built | no view exists until the statement runs; the planner uses a view only when it covers every vertex and edge type a query reads | the 26.12 arm ran `UPDATE MODE OFF` (the view is not updated by writes); the cost under the other update modes: not measured yet | not measured yet; the build time is priced on the row as `gav_build_s` | yes: the `PROPERTIES` and `EDGE PROPERTIES` clauses name the columns that are part of the view |
 | arcadedb_server | Graph Analytical View | on, off | as arcadedb_embedded, through the server's SQL endpoint | as arcadedb_embedded | as arcadedb_embedded | as arcadedb_embedded, in the server's heap | as arcadedb_embedded |
-| duckdb_duckpgq | graph structure built by the extension: UNVERIFIED | default | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
-| ladybugdb | none found; the storage is columnar by design: UNVERIFIED | default | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
-| memgraph | storage mode (transactional or analytical): UNVERIFIED | default | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
-| neo4j | in-memory graph projection (a separate library or edition): UNVERIFIED | default | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
-| arangodb | none found: UNVERIFIED | default | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
-| postgresql_age | none found: UNVERIFIED | default | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
-| surrealdb | none found: UNVERIFIED | default | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
-| mongodb | none found: UNVERIFIED | default | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED |
 
 The result wanted by #272 is a gap list per engine from the measured rows (which query shapes a columnar engine still wins, with each option on and off), shared with each engine's maintainers before publication (the rule of #118), and then one issue per gap with a small repro.
 
@@ -67,7 +59,7 @@ One cold execution of every binding (answers checked, median printed as `cold_ms
 
 ## 7. Solo pass
 
-Every cell of every engine, alone on the solo cpus, by the shared driver (`table_driver`), the same number of runs per side as the table lanes (graph OLTP is the OLTP lane of the schedule). Graph OLTP also reports throughput at registered client counts in the next step of the lane; the counts are PLACEHOLDER until the design fixes them (design 8.2, question 2).
+Every cell of every engine, alone on the solo cpus, by the shared driver (`table_driver`), the same number of runs per side as the table lanes (graph OLTP is the OLTP lane of the schedule). Graph OLTP also reports throughput at registered client counts in the next step of the lane; the counts are fixed with design question 2 (8.2) and are not part of this file until then.
 
 ## 8. Parallel pass
 

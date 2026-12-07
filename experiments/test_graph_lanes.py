@@ -207,6 +207,9 @@ def test_every_engine_of_the_registry_has_a_complete_option_entry():
 
 def test_the_registration_file_holds_the_table_of_the_code():
     assert options.markdown() in PREREG
+    assert set(options.pending()) == set(options.OPTIONS) - {"sqlite", "duckdb", "arcadedb_embedded", "arcadedb_server"}
+    for k in options.pending():       # a row that is not read yet is not in the registration
+        assert f"| {k} |" not in PREREG
 
 
 def test_the_five_things_an_option_needs_are_the_issues_two():

@@ -17012,7 +17012,36 @@
      "bytes": 432215473,
      "sha256": "4f258746e0df49074edc6e79f41e6e2dbb3eef602714e2004c86b523553321bd",
      "version": "SF10, merged-fk",
-     "md5": "b9efee3927d75e37e65aea6ef779f748"
+     "md5": "b9efee3927d75e37e65aea6ef779f748",
+     "counts": {
+      "node_tables": {
+       "City": 1343,
+       "Comment": 25652008,
+       "Company": 1575,
+       "Continent": 6,
+       "Country": 111,
+       "Forum": 725661,
+       "Person": 73000,
+       "Post": 9020368,
+       "Tag": 16080,
+       "TagClass": 71,
+       "University": 6380
+      },
+      "edge_tables": {
+       "Comment_hasTag_Tag": 31834218,
+       "Forum_hasMember_Person": 34787469,
+       "Forum_hasTag_Tag": 2362408,
+       "Person_hasInterest_Tag": 1709747,
+       "Person_knows_Person": 2380850,
+       "Person_likes_Comment": 21055509,
+       "Person_likes_Post": 9543648,
+       "Person_studyAt_University": 58526,
+       "Person_workAt_Company": 158977,
+       "Post_hasTag_Tag": 8312121
+      },
+      "total_nodes": 35496603,
+      "total_edges": 112203473
+     }
     },
     {
      "path": "lsqb-sf10/social-network-sf10-projected-fk.tar.zst",
@@ -17021,7 +17050,51 @@
      "bytes": 638144703,
      "sha256": "7c63f024be0b0aa5fd890881347ccb10134e947deb6d48e5405ad0bcd0ea8a77",
      "version": "SF10, projected-fk",
-     "md5": "ebf5928aa6766771db05dd3db5b5d73f"
+     "md5": "ebf5928aa6766771db05dd3db5b5d73f",
+     "counts": {
+      "node_tables": {
+       "City": 1343,
+       "Comment": 25652008,
+       "Company": 1575,
+       "Continent": 6,
+       "Country": 111,
+       "Forum": 725661,
+       "Person": 73000,
+       "Post": 9020368,
+       "Tag": 16080,
+       "TagClass": 71,
+       "University": 6380
+      },
+      "edge_tables": {
+       "City_isPartOf_Country": 1343,
+       "Comment_hasCreator_Person": 25652008,
+       "Comment_hasTag_Tag": 31834218,
+       "Comment_isLocatedIn_Country": 25652008,
+       "Comment_replyOf_Comment": 12983636,
+       "Comment_replyOf_Post": 12668372,
+       "Company_isLocatedIn_Country": 1575,
+       "Country_isPartOf_Continent": 111,
+       "Forum_containerOf_Post": 9020368,
+       "Forum_hasMember_Person": 34787469,
+       "Forum_hasModerator_Person": 725661,
+       "Forum_hasTag_Tag": 2362408,
+       "Person_hasInterest_Tag": 1709747,
+       "Person_isLocatedIn_City": 73000,
+       "Person_knows_Person": 2380850,
+       "Person_likes_Comment": 21055509,
+       "Person_likes_Post": 9543648,
+       "Person_studyAt_University": 58526,
+       "Person_workAt_Company": 158977,
+       "Post_hasCreator_Person": 9020368,
+       "Post_hasTag_Tag": 8312121,
+       "Post_isLocatedIn_Country": 9020368,
+       "TagClass_isSubclassOf_TagClass": 70,
+       "Tag_hasType_TagClass": 16080,
+       "University_isLocatedIn_City": 6380
+      },
+      "total_nodes": 35496603,
+      "total_edges": 217044821
+     }
     }
    ]
   },

@@ -34,7 +34,7 @@ import table_core as core  # noqa: E402
 
 HARNESS = "cross_model_lane/1"
 LANE_READ, LANE_WRITE = "cross_model_read", "cross_model_write"
-WRITE_CLASS = bc.BOUNDED       # design 3.0; design 3.10 says `strict` (PREREG section 11)
+WRITE_CLASS = bc.BOUNDED       # design 3.0 and 3.10 (decided 2026-12-08, PREREG section 11)
 CHECK_REPS = 3
 LOGICAL = {
     "CM01": "vector top-10 for a query vector, then fetch title, year, court and citation count of the hits",

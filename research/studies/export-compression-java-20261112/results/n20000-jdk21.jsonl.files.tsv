@@ -1,0 +1,8 @@
+none	$BUILD_SCRATCH/export-compression-java-20261112/cell-n20000-jdk21/c-none.jsonl	plain
+gzip-default	$BUILD_SCRATCH/export-compression-java-20261112/cell-n20000-jdk21/c-gzip-default.jsonl.tgz	gzip
+gzip-level6	$BUILD_SCRATCH/export-compression-java-20261112/cell-n20000-jdk21/c-gzip-level6.jsonl.tgz	gzip
+gzip-level1	$BUILD_SCRATCH/export-compression-java-20261112/cell-n20000-jdk21/c-gzip-level1.jsonl.tgz	gzip
+par4-level6	$BUILD_SCRATCH/export-compression-java-20261112/cell-n20000-jdk21/c-par4-level6.jsonl.tgz	gzip
+par4-level1	$BUILD_SCRATCH/export-compression-java-20261112/cell-n20000-jdk21/c-par4-level1.jsonl.tgz	gzip
+gzip-default-buf64k	$BUILD_SCRATCH/export-compression-java-20261112/cell-n20000-jdk21/c-gzip-default-buf64k.jsonl.tgz	gzip
+plain	$BUILD_SCRATCH/export-compression-java-20261112/cell-n20000-jdk21/plain.jsonl	742ca0fa087d5961208c9e99f7657163b1b5ec32dfcd1c4c967eb197d2156997

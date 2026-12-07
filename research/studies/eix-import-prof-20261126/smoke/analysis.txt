@@ -1,0 +1,152 @@
+## Cells (5,000 and 20,000 vertices, 5 edges each; one process per cell)
+
+| size | arm | round | import s | collector s | collections | user CPU s | system CPU s | written MB | database MB | peak MiB | core throttle ms | start C |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5,000 | JVM wheel, JFR on | 1 | 2.12 | 0.10 | 11 | 4.02 | 0.13 | 14 | 3 | 376 | 0 | 71 |
+| 5,000 | JVM wheel | 1 | 1.81 | 0.04 | 7 | 3.45 | 0.08 | 14 | 3 | 348 | 0 | 69 |
+| 5,000 | native, default | 1 | 0.48 | 0.04 | 7 | 0.43 | 0.03 | 14 | 3 | 195 | 0 | 67 |
+| 5,000 | native, -Xms1g | 1 | 0.56 | 0.00 | 0 | 0.41 | 0.12 | 14 | 3 | 504 | 0 | 68 |
+| 20,000 | JVM wheel, JFR on | 1 | 3.96 | 0.13 | 20 | 7.56 | 0.25 | 67 | 13 | 425 | 0 | 70 |
+| 20,000 | JVM wheel | 1 | 3.94 | 0.10 | 22 | 7.53 | 0.21 | 67 | 13 | 415 | 0 | 70 |
+| 20,000 | native, default | 1 | 1.90 | 0.15 | 33 | 1.81 | 0.09 | 67 | 13 | 222 | 0 | 68 |
+| 20,000 | native, -Xms1g | 1 | 1.91 | 0.05 | 4 | 1.76 | 0.16 | 67 | 13 | 557 | 0 | 69 |
+
+## Time per record, 20,000 against 5,000 vertices (microseconds per record, same round)
+
+| arm | round | wall small | wall big | ratio | outside the collectors: small, big, ratio | collectors: small, big | collectors' share of the increase | system CPU: small, big |
+|---|---|---|---|---|---|---|---|---|
+| native, default | 1 | 16.16 | 15.80 | 0.978 | 14.88, 14.54, 0.977 | 1.28, 1.26 | 5% | 1.07, 0.78 |
+| native, -Xms1g | 1 | 18.54 | 15.94 | 0.860 | 18.54, 15.54, 0.838 | 0.00, 0.40 | -16% | 3.91, 1.36 |
+| JVM wheel | 1 | 60.32 | 32.86 | 0.545 | 58.99, 32.04, 0.543 | 1.33, 0.82 | 2% | 2.77, 1.73 |
+| JVM wheel, JFR on | 1 | 70.78 | 32.96 | 0.466 | 67.42, 31.85, 0.472 | 3.37, 1.11 | 6% | 4.40, 2.09 |
+
+Gate for reading the JVM profile as a profile of the growth (every JVM ratio at least 1.15): NOT met (JVM ratios 0.545, 0.466).
+JFR on over JFR off, import time: 5,000 round 1: 1.173; 20,000 round 1: 1.003.
+
+## JFR recordings: coverage and phases
+
+| size | round | samples of main | their weighted time s | collectors s | import s | (samples + collectors) / import | vertex phase s | edge phase s | us per vertex, vertex phase | us per edge, edge phase | truncated stacks | other threads, weighted s |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5,000 | 1 | 149 | 1.6 | 0.10 | 2.1 | 0.78 | 1.1 | 1.0 | 222.8 | 41.3 | 0 | Python Reference Queue 0.1, ArcadeDB AsyncFlush 0.0 |
+| 20,000 | 1 | 308 | 3.2 | 0.13 | 4.0 | 0.84 | 1.8 | 2.2 | 89.8 | 22.1 | 0 | Python Reference Queue 0.1, ArcadeDB AsyncFlush 0.1 |
+
+## Where the increase per record goes (JVM wheel with JFR; microseconds per record over the whole import; thread main plus collectors)
+
+| bucket | small r1 | big r1 | increase r1 | share r1 |
+|---|---|---|---|---|
+| not covered by samples or collectors | 15.75 | 5.27 | -10.48 | 28% |
+| other engine code | 17.00 | 8.50 | -8.50 | 22% |
+| JSON parse (gson, JSONObject) | 10.00 | 4.33 | -5.67 | 15% |
+| record serializer and binary buffers | 7.33 | 4.42 | -2.92 | 8% |
+| bucket (record placement in pages) | 3.33 | 0.75 | -2.58 | 7% |
+| record conversion (json to properties) | 3.67 | 1.33 | -2.33 | 6% |
+| collectors (not sampled) | 3.37 | 1.11 | -2.26 | 6% |
+| index (LSM tree, unique key) | 1.67 | 0.33 | -1.33 | 4% |
+| transaction and commit | 4.00 | 3.00 | -1.00 | 3% |
+| graph (edge lists) | 1.33 | 0.42 | -0.92 | 2% |
+| other | 0.67 | 0.25 | -0.42 | 1% |
+| old id to new id map | 0.00 | 0.00 | +0.00 | -0% |
+| write-ahead log | 0.33 | 0.42 | +0.08 | -0% |
+| page cache, page files and flush | 0.33 | 0.50 | +0.17 | -0% |
+| inflate and text decode | 2.00 | 2.33 | +0.33 | -1% |
+| wall | 70.78 | 32.96 | -37.82 | 100% |
+
+Buckets that explain the growth (share at least 50% in every round): none.
+
+## Vertex phase: sampled time of thread main per vertex, microseconds (mean of 1 round(s))
+
+| bucket | 5,000 | 20,000 | increase |
+|---|---|---|---|
+| inflate and text decode | 8.00 | 9.50 | +1.50 |
+| write-ahead log | 0.00 | 0.00 | +0.00 |
+| transaction and commit | 2.00 | 2.00 | +0.00 |
+| old id to new id map | 0.00 | 0.00 | +0.00 |
+| graph (edge lists) | 0.00 | 0.00 | +0.00 |
+| page cache, page files and flush | 2.00 | 1.00 | -1.00 |
+| other | 4.00 | 1.50 | -2.50 |
+| bucket (record placement in pages) | 6.00 | 1.50 | -4.50 |
+| record serializer and binary buffers | 12.00 | 7.50 | -4.50 |
+| index (LSM tree, unique key) | 10.00 | 2.00 | -8.00 |
+| record conversion (json to properties) | 16.00 | 6.00 | -10.00 |
+| other engine code | 46.00 | 22.00 | -24.00 |
+| JSON parse (gson, JSONObject) | 40.00 | 13.00 | -27.00 |
+
+## Edge phase: sampled time of thread main per edge, microseconds (mean of 1 round(s))
+
+| bucket | 5,000 | 20,000 | increase |
+|---|---|---|---|
+| page cache, page files and flush | 0.00 | 0.40 | +0.40 |
+| write-ahead log | 0.40 | 0.50 | +0.10 |
+| inflate and text decode | 0.80 | 0.90 | +0.10 |
+| other | 0.00 | 0.00 | +0.00 |
+| old id to new id map | 0.00 | 0.00 | +0.00 |
+| index (LSM tree, unique key) | 0.00 | 0.00 | +0.00 |
+| record conversion (json to properties) | 1.20 | 0.40 | -0.80 |
+| graph (edge lists) | 1.60 | 0.50 | -1.10 |
+| transaction and commit | 4.40 | 3.20 | -1.20 |
+| JSON parse (gson, JSONObject) | 4.00 | 2.60 | -1.40 |
+| bucket (record placement in pages) | 2.80 | 0.60 | -2.20 |
+| record serializer and binary buffers | 6.40 | 3.80 | -2.60 |
+| other engine code | 11.20 | 5.80 | -5.40 |
+
+## Engine methods by increase per record (inclusive: the method is anywhere on the stack; mean over rounds; information)
+
+| method | us per record 5,000 | 20,000 | increase |
+|---|---|---|---|
+| `database.DatabaseInternal$$Lambda.0x0000000020398400.call` | 0.00 | 5.67 | +5.67 |
+| `database.LocalDatabase$$Lambda.0x0000000020107c00.call` | 0.00 | 4.33 | +4.33 |
+| `database.LocalDatabase$$Lambda.0x00000000203a9c00.call` | 0.00 | 1.50 | +1.50 |
+| `integration.importer.format.JsonlImporterFormat$$Lambda.0x00000000203a7800.accept` | 0.00 | 0.75 | +0.75 |
+| `database.LocalDatabase$$Lambda.0x00000000203a7000.call` | 0.00 | 0.75 | +0.75 |
+| `database.DocumentIndexer$$Lambda.0x000000002039f400.accept` | 0.00 | 0.58 | +0.58 |
+| `index.CompressedRID2RIDIndex.get` | 0.33 | 0.92 | +0.58 |
+| `database.LocalDatabase.createRecord` | 0.67 | 1.17 | +0.50 |
+| `schema.LocalDocumentType.getPropertyIfExists` | 0.00 | 0.42 | +0.42 |
+| `schema.DocumentType.getPolymorphicPropertyIfExists` | 0.00 | 0.42 | +0.42 |
+| `database.TransactionContext.publishCommittedPagesInternal` | 0.00 | 0.42 | +0.42 |
+| `database.TransactionContext.publishCommittedPages` | 0.00 | 0.42 | +0.42 |
+| `database.DocumentIndexer.addToIndex` | 0.33 | 0.75 | +0.42 |
+| `engine.WALFile.writeTransactionToFile` | 0.00 | 0.33 | +0.33 |
+| `engine.WALFile.appendAt` | 0.00 | 0.33 | +0.33 |
+| `engine.WALFile.append` | 0.00 | 0.33 | +0.33 |
+| `engine.WALFile.acquire` | 0.00 | 0.33 | +0.33 |
+| `engine.TransactionManager.writeTransactionToWAL` | 0.00 | 0.33 | +0.33 |
+| `engine.TransactionManager.tryWriteTransactionToWALFile` | 0.00 | 0.33 | +0.33 |
+| `engine.TransactionManager.lambda$tryWriteTransactionToWALFile$2` | 0.00 | 0.33 | +0.33 |
+| `engine.TransactionManager$$Lambda.0x000000002010fc00.call` | 0.00 | 0.33 | +0.33 |
+| `database.TransactionContext.commit2ndPhase` | 0.33 | 0.67 | +0.33 |
+| `database.DocumentIndexer.forEachIndexKey` | 0.33 | 0.67 | +0.33 |
+| `index.lsm.LSMTreeIndexMutable.compareKey` | 0.00 | 0.25 | +0.25 |
+| `index.lsm.LSMTreeIndexAbstract.lookupInPage` | 0.00 | 0.25 | +0.25 |
+| `index.lsm.LSMTreeIndex$$Lambda.0x00000000203a6000.call` | 0.00 | 0.25 | +0.25 |
+| `engine.LocalBucket.fetchPageInTransaction` | 0.00 | 0.25 | +0.25 |
+| `engine.BasePage.readNumberSize` | 0.00 | 0.25 | +0.25 |
+| `database.TransactionContext.getPage` | 0.00 | 0.25 | +0.25 |
+| `database.LocalDatabase.isTransactionActive` | 0.00 | 0.25 | +0.25 |
+
+## Leaf frames by increase per record (where the sample was; mean over rounds; information)
+
+| frame | us per record 5,000 | 20,000 | increase |
+|---|---|---|---|
+| `java.util.zip.Inflater.inflateBytesBytes` | 0.00 | 1.00 | +1.00 |
+| `java.io.BufferedReader.readLine` | 0.00 | 0.83 | +0.83 |
+| `java.util.HashMap.putVal` | 0.00 | 0.75 | +0.75 |
+| `com.arcadedb.serializer.BinarySerializer.deserializeValue` | 0.00 | 0.58 | +0.58 |
+| `java.lang.ThreadLocal$ThreadLocalMap.getEntry` | 0.00 | 0.42 | +0.42 |
+| `sun.nio.ch.UnixFileDispatcherImpl.pwrite0` | 0.00 | 0.33 | +0.33 |
+| `com.arcadedb.serializer.BinaryTypes.getTypeFromValue` | 0.00 | 0.33 | +0.33 |
+| `com.arcadedb.database.LocalDatabase.checkDatabaseIsOpen` | 0.00 | 0.33 | +0.33 |
+| `com.google.gson.stream.JsonReader.peekNumber` | 0.00 | 0.25 | +0.25 |
+| `com.google.gson.stream.JsonReader.nextNonWhitespace` | 0.00 | 0.25 | +0.25 |
+| `com.arcadedb.serializer.BinarySerializer.serializeValue` | 0.00 | 0.25 | +0.25 |
+| `com.arcadedb.serializer.BinarySerializer.serializeProperties` | 0.00 | 0.25 | +0.25 |
+| `com.arcadedb.database.LocalDatabase.createRecordNoLock` | 0.00 | 0.25 | +0.25 |
+| `com.arcadedb.database.Binary.getNumberSizeAt` | 0.00 | 0.25 | +0.25 |
+| `java.util.HashMap$HashIterator.nextNode` | 0.33 | 0.50 | +0.17 |
+| `java.util.LinkedHashMap$LinkedValueIterator.<init>` | 0.00 | 0.17 | +0.17 |
+| `java.util.Arrays.copyOf` | 0.00 | 0.17 | +0.17 |
+| `java.nio.HeapByteBuffer.put` | 0.00 | 0.17 | +0.17 |
+| `com.google.gson.stream.JsonReader.peek` | 0.00 | 0.17 | +0.17 |
+| `com.google.gson.internal.bind.JsonElementTypeAdapter.readTerminal` | 0.00 | 0.17 | +0.17 |
+
+PROBLEMS: 5000.nB.r1: no collector lines

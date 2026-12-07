@@ -1,0 +1,9 @@
+wheel	class	method	status
+native	Database	create_vector_index	NOT COVERED
+native	Database	schema	NOT COVERED
+native	Document	wrap	NOT COVERED
+native	Vertex	wrap	NOT COVERED
+native	Edge	wrap	NOT COVERED
+native	AsyncExecutor	append_samples	SKIPPED-BY-DESIGN: needs a TIMESERIES type
+native	AsyncExecutor	kill	SKIPPED-BY-DESIGN: terminates the executor without waiting; not safe to repeat
+native	AsyncExecutor	new_edge_by_keys	SKIPPED-BY-DESIGN: needs a keyed vertex pair on the executor's own database; add when a path needs it

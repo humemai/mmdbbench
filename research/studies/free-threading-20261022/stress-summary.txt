@@ -1,0 +1,53 @@
+## stress-jpype-ft-dev-t32.log
+FTSTRESS python=3.14.5 gil=False backend=jpype threads=32 repeat=20 rows=40
+FTSTRESS shared_database: 20/20 repeats ok (gil=False)
+FTSTRESS database_per_thread: 20/20 repeats ok (gil=False)
+FTSTRESS reopen_and_close_race: 20/20 repeats ok (gil=False)
+FTSTRESS DONE failed=0
+## stress-jpype-ft-first-start.log
+FTSTRESS python=3.14.5 gil=False backend=jpype threads=16 repeat=15 rows=40
+FTSTRESS FAIL first_start_race rep=4: AssertionError: tk/.local/share/uv/python/cpython-3.14.5+freethreaded-linux-x86_64-gnu/lib/python3.14t/threading.py", line 1082 in _bootstrap_inner
+FTSTRESS first_start_race: 14/15 repeats ok (gil=False)
+FTSTRESS DONE failed=1
+## stress-jpype-ft-t16.log
+FTSTRESS python=3.14.5 gil=False backend=jpype threads=16 repeat=40 rows=40
+FTSTRESS shared_database: 40/40 repeats ok (gil=False)
+FTSTRESS database_per_thread: 40/40 repeats ok (gil=False)
+FTSTRESS reopen_and_close_race: 40/40 repeats ok (gil=False)
+FTSTRESS DONE failed=0
+## stress-jpype-gil-first-start.log
+FTSTRESS python=3.14.5 gil=True backend=jpype threads=16 repeat=15 rows=40
+FTSTRESS first_start_race: 15/15 repeats ok (gil=True)
+FTSTRESS DONE failed=0
+## stress-jpype-gil-t16.log
+FTSTRESS python=3.14.5 gil=True backend=jpype threads=16 repeat=40 rows=40
+FTSTRESS shared_database: 40/40 repeats ok (gil=True)
+FTSTRESS database_per_thread: 40/40 repeats ok (gil=True)
+FTSTRESS reopen_and_close_race: 40/40 repeats ok (gil=True)
+FTSTRESS DONE failed=0
+## stress-native-ft-dev-t32.log
+FTSTRESS python=3.14.5 gil=False backend=native threads=32 repeat=20 rows=40
+FTSTRESS shared_database: 20/20 repeats ok (gil=False)
+FTSTRESS database_per_thread: 20/20 repeats ok (gil=False)
+FTSTRESS reopen_and_close_race: 20/20 repeats ok (gil=False)
+FTSTRESS DONE failed=0
+## stress-native-ft-first-start.log
+FTSTRESS python=3.14.5 gil=False backend=native threads=16 repeat=15 rows=40
+FTSTRESS first_start_race: 15/15 repeats ok (gil=False)
+FTSTRESS DONE failed=0
+## stress-native-ft-t16.log
+FTSTRESS python=3.14.5 gil=False backend=native threads=16 repeat=40 rows=40
+FTSTRESS shared_database: 40/40 repeats ok (gil=False)
+FTSTRESS database_per_thread: 40/40 repeats ok (gil=False)
+FTSTRESS reopen_and_close_race: 40/40 repeats ok (gil=False)
+FTSTRESS DONE failed=0
+## stress-native-gil-first-start.log
+FTSTRESS python=3.14.5 gil=True backend=native threads=16 repeat=15 rows=40
+FTSTRESS first_start_race: 15/15 repeats ok (gil=True)
+FTSTRESS DONE failed=0
+## stress-native-gil-t16.log
+FTSTRESS python=3.14.5 gil=True backend=native threads=16 repeat=40 rows=40
+FTSTRESS shared_database: 40/40 repeats ok (gil=True)
+FTSTRESS database_per_thread: 40/40 repeats ok (gil=True)
+FTSTRESS reopen_and_close_race: 40/40 repeats ok (gil=True)
+FTSTRESS DONE failed=0

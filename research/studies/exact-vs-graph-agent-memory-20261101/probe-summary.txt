@@ -1,0 +1,6 @@
+native n10000 RESULT x_us_per_row 0.86965 us RESULT q_p50_ms 8.70172 ms
+native n30000 RESULT x_us_per_row 0.826229 us RESULT q_p50_ms 24.7918 ms
+native n100000 RESULT x_us_per_row 0.841093 us RESULT q_p50_ms 84.1143 ms
+jvm n10000 RESULT x_us_per_row 0.722015 us RESULT q_p50_ms 7.22448 ms
+jvm n30000 RESULT x_us_per_row 0.583766 us RESULT q_p50_ms 17.5165 ms
+jvm n100000 RESULT x_us_per_row 0.581587 us RESULT q_p50_ms 58.1622 ms

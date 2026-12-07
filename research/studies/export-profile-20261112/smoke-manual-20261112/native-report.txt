@@ -1,0 +1,37 @@
+== $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/export-profile-20261112/out-smoke-native
+identity: wheel_version=26.11.1.post2; engine_version=26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main); jdk=native-image; python=3.12.13; backend_ok=True; cpus=4; numpy=2.5.0/2.5.4
+
+content check (digest of a database read back vs the eix generator's expected digest):
+  native vec/src: ok=True matches_expected=True counts={'Item': 10000, 'Link': 50000} differs_in=[] indexes=["associatedBucketId=1, automatic=True, compacting=False, fileId=4, indexType=LSM_TREE, keyTypes=['LONG'], name=Item_0_422232551483841, nullStrategy=SKIP, prope
+  native vec/imp-p1: ok=True matches_expected=True counts={'Item': 10000, 'Link': 50000} differs_in=[] indexes=["associatedBucketId=1, automatic=True, compacting=False, fileId=5, indexType=LSM_TREE, keyTypes=['LONG'], name=Item_0_422277731171159, nullStrategy=SKIP, prope
+  native vec/imp_idx: ok=True matches_expected=True counts={'Item': 10000, 'Link': 50000} differs_in=[] indexes=["associatedBucketId=1, automatic=True, compacting=False, fileId=5, indexType=LSM_TREE, keyTypes=['LONG'], name=Item_0_422307730047479, nullStrategy=SKIP, prope
+  native graph/src: ok=True matches_expected=True counts={'Item': 10000, 'Link': 50000} differs_in=[] indexes=["associatedBucketId=1, automatic=True, compacting=False, fileId=4, indexType=LSM_TREE, keyTypes=['LONG'], name=Item_0_422333548865177, nullStrategy=SKIP, prope
+  native graph/imp-p1: ok=True matches_expected=True counts={'Item': 10000, 'Link': 50000} differs_in=[] indexes=["automatic=True, compacting=False, indexType=LSM_TREE, keyTypes=['LONG'], name=Item[p_id], nullStrategy=SKIP, properties=[['p_id']], supportsOrderedIterations=
+
+phase table (wall = the timed engine call only; information, not a benchmark):
+  phase    shape  tag      ok        wall_s    hwm_MiB   file_bytes   db_bytes note
+  gen      vec    gen      True      6.9443      632.1            -   42732286
+  scan     vec    src      True           -      165.1            -          - count 0.002s sum_p_long 0.027s sum_p_vec_size 0.0063
+  export   vec    p1       True      8.7327      183.1     38357999          -
+  export   vec    p2       True      8.7233      182.9     38358000          -
+  import   vec    ip1      True      4.5046      411.0            -   42469177
+  import   vec    ip2      True      4.5771      411.0            -   42469177
+  mkidx    vec    mk1      True      9.0578      266.5            -   44617977
+  search   vec    mk1      True           -      173.1            -          - search1 0.059s search2 0.003s ids [0, 3857, 2273, 3325, 1230]
+  export   vec    xp       True       8.721      186.7     38358391          -
+  import   vec    ix       True      4.8299      479.5            -   42732064
+  search   vec    ix       True           -      262.4            -          - search1 8.865s search2 0.002s ids [0, 6289, 3857, 2273, 3325]
+  mkidx    vec    mk2      True      8.9721      266.6            -   44355741
+  search   vec    mk2      True           -      173.2            -          - search1 0.056s search2 0.003s ids [0, 9084, 3857, 2273, 3325]
+  gen      graph  gen      True      0.9004      197.1            -    6687407
+  scan     graph  src      True           -       97.9            -          - count 0.002s sum_p_long 0.008s sum_p_vec_size -
+  export   graph  p1       True      0.4887      145.8      1789945          -
+  export   graph  p2       True      0.4872      145.7      1789947          -
+  import   graph  ip1      True      1.1333      168.1            -    6489873
+  import   graph  ip2      True      1.1122      168.8            -    6489873
+
+gzip and text size arm (no engine):
+  vec/p1: plain 95940229 bytes, tgz 38357999 bytes; gunzip 0.402 s (to file), gzip -dc to null 0.36 s; gzip -6 CLI 8.458 s; zlib level 6 8.688 s (38357999 bytes); first vector 8558 text bytes = 11.1432 bytes per float; floats 7680000
+  graph/p1: plain 10249670 bytes, tgz 1789945 bytes; gunzip 0.025 s (to file), gzip -dc to null 0.022 s; gzip -6 CLI 0.209 s; zlib level 6 0.211 s (1789945 bytes); first vector None text bytes = None bytes per float; floats None
+  (plain bytes of vec minus plain bytes of graph) / floats = 11.1576 bytes per float (includes the key and brackets of each vector)
+  export wall of the vec cell: p1 8.7 s, p2 8.7 s

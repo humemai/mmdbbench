@@ -1,0 +1,92 @@
+# Native import and initial heap, arcadedb 26.11.1.post4, engine 26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)
+
+Arms: A package default, B with -Xms1g, Z A again. Graph shape, 2000 and 10000 vertices (12000 and 60000 records). Ratios are arm / A; below 1.00 the arm is faster or smaller. Round 0 is dropped by ab.py.
+
+## 2000 vertices
+
+| pair | figure | role | clean pairs | median ratio [95% CI] |
+|---|---|---|---|---|
+| Z / A | wall_s | A/A | 1 | - |
+| Z / A | gunzip_s | A/A | 1 | - |
+| Z / A | cpu_s | A/A | 1 | - |
+| Z / A | hwm_mib | A/A | 1 | - |
+| Z / A | anon_mib | A/A | 1 | - |
+| Z / A | write_bytes | A/A | 1 | - |
+| Z / A | db_bytes | A/A | 1 | - |
+| B / A | wall_s | gating | 1 | - |
+| B / A | gunzip_s | control | 1 | - |
+| B / A | cpu_s | info | 1 | - |
+| B / A | hwm_mib | info | 1 | - |
+| B / A | anon_mib | info | 1 | - |
+| B / A | write_bytes | info | 1 | - |
+| B / A | db_bytes | info | 1 | - |
+
+Levels, median (min to max), every finished round:
+
+| figure | A | B | Z |
+|---|---|---|---|
+| wall_s | 0.213639 (0.212239 to 0.215039) | 0.24498 (0.244372 to 0.245588) | 0.214349 (0.213926 to 0.214772) |
+| gunzip_s | 0.00504012 (0.00494634 to 0.0051339) | 0.00499473 (0.00493521 to 0.00505426) | 0.00486467 (0.00482413 to 0.00490521) |
+| cpu_s | 0.19 (0.19 to 0.19) | 0.22 (0.22 to 0.22) | 0.18 (0.18 to 0.18) |
+| hwm_mib | 165.584 (164.875 to 166.293) | 249.885 (249.852 to 249.918) | 164.934 (164.836 to 165.031) |
+| anon_mib | 82.627 (82.625 to 82.6289) | 168.412 (168.402 to 168.422) | 82.627 (82.625 to 82.6289) |
+| write_bytes | 6.07846e+06 (6.07846e+06 to 6.07846e+06) | 6.07846e+06 (6.07846e+06 to 6.07846e+06) | 6.07846e+06 (6.07846e+06 to 6.07846e+06) |
+| db_bytes | 1.6402e+06 (1.6402e+06 to 1.6402e+06) | 1.6402e+06 (1.6402e+06 to 1.6402e+06) | 1.6402e+06 (1.6402e+06 to 1.6402e+06) |
+
+## 10000 vertices
+
+| pair | figure | role | clean pairs | median ratio [95% CI] |
+|---|---|---|---|---|
+| Z / A | wall_s | A/A | 1 | - |
+| Z / A | gunzip_s | A/A | 1 | - |
+| Z / A | cpu_s | A/A | 1 | - |
+| Z / A | hwm_mib | A/A | 1 | - |
+| Z / A | anon_mib | A/A | 1 | - |
+| Z / A | write_bytes | A/A | 1 | - |
+| Z / A | db_bytes | A/A | 1 | - |
+| B / A | wall_s | gating | 1 | - |
+| B / A | gunzip_s | control | 1 | - |
+| B / A | cpu_s | info | 1 | - |
+| B / A | hwm_mib | info | 1 | - |
+| B / A | anon_mib | info | 1 | - |
+| B / A | write_bytes | info | 1 | - |
+| B / A | db_bytes | info | 1 | - |
+
+Levels, median (min to max), every finished round:
+
+| figure | A | B | Z |
+|---|---|---|---|
+| wall_s | 0.970331 (0.966874 to 0.973788) | 1.0156 (1.01279 to 1.01842) | 0.97263 (0.970625 to 0.974636) |
+| gunzip_s | 0.0214361 (0.0212716 to 0.0216005) | 0.0213468 (0.0212559 to 0.0214377) | 0.0209797 (0.0209722 to 0.0209872) |
+| cpu_s | 0.955 (0.95 to 0.96) | 0.99 (0.99 to 0.99) | 0.96 (0.95 to 0.97) |
+| hwm_mib | 190.639 (190.637 to 190.641) | 501.316 (501.316 to 501.316) | 190.668 (190.641 to 190.695) |
+| anon_mib | 98.3281 (98.3281 to 98.3281) | 411.689 (411.688 to 411.691) | 98.3242 (98.3242 to 98.3242) |
+| write_bytes | 3.1486e+07 (3.1486e+07 to 3.1486e+07) | 3.1486e+07 (3.1486e+07 to 3.1486e+07) | 3.1486e+07 (3.1486e+07 to 3.1486e+07) |
+| db_bytes | 6.48987e+06 (6.48987e+06 to 6.48987e+06) | 6.48987e+06 (6.48987e+06 to 6.48987e+06) | 6.48987e+06 (6.48987e+06 to 6.48987e+06) |
+
+## Growth of the import time per record, large size over small (information)
+
+| arm | clean pairs | median ratio [95% CI] |
+|---|---|---|
+| A | 1 | - |
+| B | 1 | - |
+| Z | 1 | - |
+
+## Collector profile (one untimed import per size and arm, -XX:+PrintGC)
+
+| vertices | arm | isolate arguments | collector lines | lines with Full | max heap bytes | peak MiB | ok |
+|---|---|---|---|---|---|---|---|
+| 2000 | A | `-XX:+PrintGC` | 2 | 0 | 16294346752 | 163.4375 | True |
+| 2000 | B | `-Xms1g -XX:+PrintGC` | 0 | 0 | 16294346752 | 248.1484375 | True |
+| 10000 | A | `-XX:+PrintGC` | 15 | 0 | 16294346752 | 186.59765625 | True |
+| 10000 | B | `-Xms1g -XX:+PrintGC` | 1 | 0 | 16294346752 | 499.2109375 | True |
+
+## Verdict
+
+Verdict: WEAK. Control (gunzip, B/A at the large size) NOT inside its band. Growth (information): not scored.
+
+No INVALID finding.
+- WEAK 2000: Z/A wall_s has too few clean pairs or a wide interval (1 | -)
+- WEAK 2000: B/A wall_s has too few clean pairs or a wide interval (1 | -)
+- WEAK 10000: Z/A wall_s has too few clean pairs or a wide interval (1 | -)
+- WEAK 10000: B/A wall_s has too few clean pairs or a wide interval (1 | -)

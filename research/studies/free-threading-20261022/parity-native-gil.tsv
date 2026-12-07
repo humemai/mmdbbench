@@ -1,0 +1,71 @@
+file	passed	failed	error	notyet	na_jvm	skipped	status	failing_tests
+test_async_executor.py	0	0	0	17	0	0
+test_bridge_fixes.py	1	3	0	0	0	0		test_to_json_list_writes_a_date_as_midnight_utc_in_any_jvm_zone[UTC];test_to_json_list_writes_a_date_as_midnight_utc_in_any_jvm_zone[Asia/Seoul];test_to_json_list_writes_a_date_as_midnight_utc_in_any_jvm_zone[America/Los_Angeles]
+test_bulk_insert.py	21	1	0	15	0	1		test_float_array_column_to_columns
+test_bulk_json_paths.py	36	0	0	17	0	0
+test_check_test_skips.py	11	0	0	0	0	0
+test_collection_equality_known_issues.py	1	0	0	4	0	1
+test_columnar_readers.py	0	0	0	0	0	1
+test_concurrency.py	5	0	0	0	0	0
+test_conversion_fixes.py	5	0	0	4	8	0
+test_core.py	38	0	0	0	0	1
+test_count_pushdown_known_issues.py	35	0	0	0	0	0
+test_cross_model_atomicity.py	1	0	0	0	0	0
+test_cypher.py	30	0	0	0	0	0
+test_database_utils.py	5	0	0	0	0	0
+test_dataframe_ingest.py	0	0	0	0	0	1
+test_declared_type_known_issues.py	10	0	0	1	0	0
+test_dml_plan_cache_known_issues.py	6	0	0	0	0	0
+test_docs_examples.py	6	1	0	0	0	0		test_docs_installation_examples
+test_equivalence.py	0	0	1	0	0	0		tests.test_equivalence
+test_equivalence_ladybug.py	0	0	1	0	0	0		tests.test_equivalence_ladybug
+test_example11_degree_matching.py	3	0	0	0	0	0
+test_exporter.py	1	0	0	16	0	0
+test_free_threading.py	4	0	0	0	0	0
+test_geo_predicate_sql.py	2	0	0	0	0	0
+test_graph.py	0	0	0	3	0	0
+test_graph_algorithms_sql.py	5	0	0	0	0	0
+test_graph_api.py	17	0	0	0	1	0
+test_graph_batch.py	2	0	0	40	1	0
+test_guide_graph_analytics.py	13	0	0	0	0	0
+test_guide_timeseries.py	13	0	0	1	0	0
+test_hash_index_schema.py	1	0	0	3	0	0
+test_import_database.py	9	0	0	1	0	0
+test_importer_api.py	0	0	0	17	0	0
+test_insert_columns.py	17	6	0	3	0	1		test_a_dtype_that_does_not_cross_natively;test_an_unsigned_value_beyond_the_signed_range;test_a_string_or_bytes_column_is_refused_not_split[abc0];test_a_string_or_bytes_column_is_refused_not_split[abc1];test_a_string_or_bytes_column_is_refused_not_split[value2];test_a_two_dimensional_column
+test_interrupt_hygiene.py	6	3	0	0	8	0		test_a_begin_that_refuses_leaves_the_callers_transaction_alone;test_a_failing_rollback_does_not_skip_the_levels_below_it;test_a_begin_that_refuses_leaves_the_callers_transaction_alone
+test_legacy_temporal_implementations.py	10	6	0	0	2	0		test_every_reader_agrees_with_the_columnar_readers[java.util.Date-America/New_York];test_every_reader_agrees_with_the_columnar_readers[java.util.Date-Asia/Tokyo];test_every_reader_agrees_with_the_columnar_readers[java.util.Date-UTC];test_every_reader_agrees_with_the_columnar_readers[java.util.Calendar-America/New_York];test_every_reader_agrees_with_the_columnar_readers[java.util.Calendar-Asia/Tokyo];test_every_reader_agrees_with_the_columnar_readers[java.util.Calendar-UTC]
+test_light_edge_and_view_known_issues.py	10	0	0	10	0	0
+test_logging_helper.py	2	0	0	0	0	0
+test_materialized_view_sql.py	3	0	0	0	0	0
+test_null_index_known_issues.py	35	0	0	0	0	0
+test_numpy_support.py	3	0	0	0	0	0
+test_open_read_only.py	2	0	0	0	0	0
+test_parameter_binding.py	20	0	0	3	5	0
+test_percall_calls.py	30	0	0	8	5	0
+test_restore_sql.py	5	0	0	0	0	0
+test_results_after_close.py	7	0	0	0	0	0
+test_resultset.py	17	0	0	0	9	1
+test_resultset_arrow.py	9	1	0	0	0	0		test_to_arrow_multi_batch_non_representable_int_forces_string_fallback
+test_resultset_read_errors.py	0	0	0	0	56	4
+test_run_in_transaction_retry.py	3	0	0	0	9	0
+test_schema.py	30	0	0	25	0	0
+test_schema_batching.py	2	0	0	0	0	0
+test_server.py	6	0	0	0	0	0
+test_server_http_endpoints.py	4	0	0	0	0	0
+test_server_patterns.py	6	0	0	0	0	0
+test_server_wire_protocols.py	3	1	0	0	3	3		test_the_host_reaches_exactly_the_listener_bind_settings
+test_sigint.py	0	3	0	0	0	0		test_ctrl_c_raises_keyboard_interrupt_and_runs_cleanup[python];test_ctrl_c_raises_keyboard_interrupt_and_runs_cleanup[java];test_interrupt_true_keeps_the_jvm_handling_sigint
+test_sparse_quantization_compact.py	1	0	0	0	3	0
+test_sql_constraints_and_maintenance.py	4	0	0	0	1	0
+test_timeseries_sql.py	2	0	0	1	0	0
+test_transaction_config.py	0	0	0	9	1	0
+test_transaction_context_interrupt.py	5	0	0	0	0	0
+test_type_conversion.py	15	0	0	0	4	0
+test_typed_rows.py	19	0	0	1	11	0
+test_vector.py	1	0	0	42	4	0
+test_vector_delta_visibility.py	0	0	0	2	0	0
+test_vector_params_verification.py	0	0	0	10	3	0
+test_vector_second_pass.py	1	0	0	0	0	0
+test_vector_sql.py	34	0	0	5	6	0
+TOTAL	593	25	2	258	140	14	timeouts=0

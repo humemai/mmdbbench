@@ -1,0 +1,7 @@
+wheel	path	op_us	crossings_per_op	cprof_total_s	cprof_python_glue	cprof_boundary	cprof_json_numpy	timers_inside_share	timers_glue_share	sampler_engine	sampler_glue	flags
+jvm	find_nearest	175.82	27.0	0.0336	0.8558	0.0000	0.0000			0.6829	0.0793	WATCH: cprof python-side 91.8%
+jvm	lookup_by_rid	5.78	2.0	0.0021	0.7656	0.0000	0.0000			0.6214	0.0874	WATCH: cprof python-side 76.6%
+jvm	save	229.33	9.0	0.0389	0.9544	0.0000	0.0024			0.6875	0.0781	WATCH: cprof python-side 95.7%
+native	find_nearest	325.71	2.0	0.0976	0.2960	0.0142	0.1595	0.5916	0.4100	0.0000	0.0000	STUDY candidate: cprof python-side 45.5%; timers python glue 41.0%
+native	lookup_by_rid	17.70	2.0	0.0066	0.3169	0.0542	0.1053	0.6016	0.3963	0.0000	0.0000	STUDY candidate: cprof python-side 42.2%; timers python glue 39.6%
+native	save	118.39	10.0	0.0463	0.1979	0.0470	0.0824	0.6463	0.3438	0.0000	0.0000	STUDY candidate: cprof python-side 28.0%; timers python glue 34.4%

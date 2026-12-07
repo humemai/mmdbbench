@@ -1,0 +1,9 @@
+1	1	qC01	qRC11	runs	l2/sf1/pgage_graph/oltp;l2/sf1/pgage_graph/oltp strict
+1	2	qC07	qRC12	runs	l2/sf1full/pgage_graph/olap
+1	3	qC03	qRC13	control	l1tpc/tpch1/sqlite/oltp;l1tpc/tpch1/postgres/olap
+2	1	qC09	qRC21	runs	l2/sf1/pgage_graph/oltp;l2/sf1/pgage_graph/oltp strict
+2	2	qC15	qRC22	runs	l2/sf1full/pgage_graph/olap
+2	3	qC11	qRC23	control	l1tpc/tpch1/sqlite/oltp;l1tpc/tpch1/postgres/olap
+3	1	qC17	qRC31	runs	l2/sf1/pgage_graph/oltp;l2/sf1/pgage_graph/oltp strict
+3	2	qC23	qRC32	runs	l2/sf1full/pgage_graph/olap
+3	3	qC19	qRC33	control	l1tpc/tpch1/sqlite/oltp;l1tpc/tpch1/postgres/olap

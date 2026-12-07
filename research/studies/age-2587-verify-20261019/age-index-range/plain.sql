@@ -1,0 +1,17 @@
+CREATE EXTENSION IF NOT EXISTS age;
+LOAD 'age';
+SET search_path = ag_catalog, "$user", public;
+SELECT 'version', split_part(version(), ' (', 1), (SELECT extversion FROM pg_extension WHERE extname = 'age');
+CREATE TABLE t (a agtype);
+INSERT INTO t SELECT i::text::agtype FROM generate_series(1, 10) i;
+CREATE INDEX ON t (a);
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT 'a >= 5', string_agg(a::text, ',') FROM t WHERE a >= '5'::agtype;
+SELECT 'a >= 5 AND a <= 5', count(*) FROM t WHERE a >= '5'::agtype AND a <= '5'::agtype;
+SELECT 'a = 5', count(*) FROM t WHERE a = '5'::agtype;
+SELECT 'a > 4', string_agg(a::text, ',') FROM t WHERE a > '4'::agtype;
+CREATE TABLE f (a float8);
+INSERT INTO f SELECT i FROM generate_series(1, 10) i;
+CREATE INDEX ON f (a);
+SELECT 'float8 control a >= 5', string_agg(a::text, ',') FROM f WHERE a >= 5;

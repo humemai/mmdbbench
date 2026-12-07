@@ -1,0 +1,1 @@
+Fixed by #168 (merged as `5bce8507c1`), which landed the change of #109: `query()` and `command()` send a plain dict body to an absolute URL resolved once per database, and a plain 200 row result is read straight from the decoded JSON. Closing.

@@ -1,0 +1,7 @@
+base-B	$BUILD_SCRATCH/export-compression-pr11540/smoke/cell-n2000-jdk21/base/out/B.jsonl.tgz	base	B	cell	ok	-	-	-	-
+head-H0	$BUILD_SCRATCH/export-compression-pr11540/smoke/cell-n2000-jdk21/head/out/H0.jsonl.tgz	head	H0	cell	ok	-	-	-	-
+head-HA	$BUILD_SCRATCH/export-compression-pr11540/smoke/cell-n2000-jdk21/head/out/HA.jsonl.tgz	head	HA	cell	ok	-	-	-	-
+head-H4	$BUILD_SCRATCH/export-compression-pr11540/smoke/cell-n2000-jdk21/head/out/H4.jsonl.tgz	head	H4	cell	ok	-	-	-	-
+head-H1	$BUILD_SCRATCH/export-compression-pr11540/smoke/cell-n2000-jdk21/head/out/H1.jsonl.tgz	head	H1	cell	ok	-	-	-	-
+head-H41	$BUILD_SCRATCH/export-compression-pr11540/smoke/cell-n2000-jdk21/head/out/H41.jsonl.tgz	head	H41	cell	ok	-	-	-	-
+head-HN	$BUILD_SCRATCH/export-compression-pr11540/smoke/cell-n2000-jdk21/head/out/HN.jsonl.tgz	head	HN	cell	ok	-	-	-	-

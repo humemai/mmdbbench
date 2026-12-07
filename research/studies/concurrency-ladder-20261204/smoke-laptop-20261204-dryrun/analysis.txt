@@ -1,0 +1,39 @@
+SCREENING STUDY, NOT A BENCHMARK RESULT. It says how many copies of one timed job can share a host before each copy slows down, on this host,
+on this day, with these four small programs. It is not a measurement of any database, and no figure here goes into a page, a paper or a comparison.
+Slowdown = 1 - (median per-copy throughput at k) / (median per-copy throughput at k=1 of the same sweep), median of the runs (min and max in brackets).
+
+rows: 36 finished runs, scale smoke  (SMOKE: tiny data and clock, proves the kit runs, the numbers mean nothing)
+cool-down gate not reached (temperature stayed above the threshold for the cap) in 6 of 36 runs; the 'gate' column is reached/runs.
+runs with a package throttle counter increase during the run: 12 of 36
+
+laptop  W1 SQLite in memory (CPU and L2 bound)  sweep pack   [ops/s per copy; baseline k=1: 149200.562, p50 1.2 us, p99 36.2 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3  149200.562     0.0 [-9.0,0.2]                           0.0      1.00      1.00       93.0      3478   2/3
+    2    3  140712.227     5.7 [-1.8,9.5]                           6.0      1.05      1.02       97.0      3498   1/3
+    3    3  134706.712     9.7 [2.1,15.1]                          10.6      1.07      1.11       95.0      3500   3/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=3, <= 20%: k=3
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=2, <= 20%: k=3
+
+laptop  W1 SQLite in memory (CPU and L2 bound)  sweep phys   [ops/s per copy; baseline k=1: 159919.901, p50 1.2 us, p99 32.0 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3  159919.901     0.0 [-3.4,6.7]                           0.0      1.00      1.00       84.0      3500   3/3
+    2    3  144163.021     9.9 [4.2,10.2]                          10.0      1.06      1.15       95.0      3535   3/3
+    3    3  136012.352    14.9 [8.1,18.8]                          15.2      1.09      1.22       94.0      3489   3/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=2, <= 20%: k=3
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=2, <= 20%: k=3
+
+laptop  W2 streaming sum (memory-bandwidth bound)  sweep pack   [GB/s per copy; baseline k=1: 15.095, p50 2209.0 us, p99 2436.2 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3      15.095     0.0 [-0.6,0.2]                           0.0      1.00      1.00       90.0      3478   3/3
+    2    3      14.774     2.1 [1.8,5.3]                            2.2      1.02      1.04       83.0      3500   3/3
+    3    3      13.287    12.0 [11.3,13.2]                         12.2      1.14      1.14       84.0      3500   2/3
+  largest k (median copy): <= 5%: k=2, <= 10%: k=2, <= 20%: k=3
+  largest k (slowest copy): <= 5%: k=2, <= 10%: k=2, <= 20%: k=3
+
+laptop  W2 streaming sum (memory-bandwidth bound)  sweep phys   [GB/s per copy; baseline k=1: 15.803, p50 2104.1 us, p99 2496.3 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3      15.803     0.0 [-0.8,7.3]                           0.0      1.00      1.00       74.0      3491   3/3
+    2    3      14.240     9.9 [6.1,12.2]                          10.0      1.12      1.01       96.0      3500   2/3
+    3    3      13.464    14.8 [14.4,15.3]                         15.3      1.18      1.06       95.0      3500   2/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=2, <= 20%: k=3
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=3

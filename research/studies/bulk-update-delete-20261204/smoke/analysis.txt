@@ -1,0 +1,115 @@
+rows 102, kept 68, failed 0 (rc != 0), units 4
+
+== jvm-del-2000 (arms ABCEFGHZ) ==
+  B/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  C/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  E/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  C/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  E/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  Z/A: 2 clean pairs, too few
+  A/A control NOT clean: no verdict from this unit
+  share   1% vs 50%: F/A: 2 clean pairs, too few
+  share  10% vs 50%: G/A: 2 clean pairs, too few
+  share 100% vs 50%: H/A: 2 clean pairs, too few
+  recommendation by the rule: the single statement
+  peak RSS, one transaction / transactions of 10,000: median 1.022 (min 1.011, max 1.033)
+
+== jvm-upd-2000 (arms ABCDEFGHZ) ==
+  B/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  C/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  D/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  E/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  C/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  D/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  E/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  Z/A: 2 clean pairs, too few
+  A/A control NOT clean: no verdict from this unit
+  share   1% vs 50%: F/A: 2 clean pairs, too few
+  share  10% vs 50%: G/A: 2 clean pairs, too few
+  share 100% vs 50%: H/A: 2 clean pairs, too few
+  recommendation by the rule: the single statement
+  peak RSS, one transaction / transactions of 10,000: median 1.014 (min 1.000, max 1.028)
+
+== native-del-2000 (arms ABCEFGHZ) ==
+  B/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  C/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  E/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  C/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  E/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  Z/A: 2 clean pairs, too few
+  A/A control NOT clean: no verdict from this unit
+  share   1% vs 50%: F/A: 2 clean pairs, too few
+  share  10% vs 50%: G/A: 2 clean pairs, too few
+  share 100% vs 50%: H/A: 2 clean pairs, too few
+  recommendation by the rule: the single statement
+  peak RSS, one transaction / transactions of 10,000: median 1.002 (min 1.002, max 1.003)
+
+== native-upd-2000 (arms ABCDEFGHZ) ==
+  B/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  C/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  D/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  E/A: 2 clean pairs, too few   [reference: one statement, 50% of the rows]
+  C/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  D/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  E/B: 2 clean pairs, too few   [reference: SQL key loop, transactions of 10,000]
+  Z/A: 2 clean pairs, too few
+  A/A control NOT clean: no verdict from this unit
+  share   1% vs 50%: F/A: 2 clean pairs, too few
+  share  10% vs 50%: G/A: 2 clean pairs, too few
+  share 100% vs 50%: H/A: 2 clean pairs, too few
+  recommendation by the rule: the single statement
+  peak RSS, one transaction / transactions of 10,000: median 1.001 (min 1.000, max 1.003)
+
+== microseconds per touched row against N (median over kept rounds) ==
+  jvm del arm A: N=2000: 341.00 us (2 runs)
+  jvm del arm B: N=2000: 468.44 us (2 runs)
+  jvm del arm C: N=2000: 319.82 us (2 runs)
+  jvm upd arm A: N=2000: 296.74 us (2 runs)
+  jvm upd arm B: N=2000: 497.36 us (2 runs)
+  jvm upd arm C: N=2000: 308.82 us (2 runs)
+  native del arm A: N=2000: 22.01 us (2 runs)
+  native del arm B: N=2000: 38.65 us (2 runs)
+  native del arm C: N=2000: 57.66 us (2 runs)
+  native upd arm A: N=2000: 16.86 us (2 runs)
+  native upd arm B: N=2000: 38.49 us (2 runs)
+  native upd arm C: N=2000: 131.46 us (2 runs)
+
+== peak RSS (MiB) and disk, medians, information only ==
+  jvm-del-2000 arm A: peak RSS 178 MiB, db 0.8 MiB
+  jvm-del-2000 arm B: peak RSS 187 MiB, db 0.8 MiB
+  jvm-del-2000 arm C: peak RSS 175 MiB, db 0.8 MiB
+  jvm-del-2000 arm E: peak RSS 191 MiB, db 0.8 MiB
+  jvm-del-2000 arm F: peak RSS 169 MiB, db 0.8 MiB
+  jvm-del-2000 arm G: peak RSS 172 MiB, db 0.8 MiB
+  jvm-del-2000 arm H: peak RSS 191 MiB, db 0.8 MiB
+  jvm-del-2000 arm Z: peak RSS 180 MiB, db 0.8 MiB
+  jvm-upd-2000 arm A: peak RSS 175 MiB, db 0.8 MiB
+  jvm-upd-2000 arm B: peak RSS 188 MiB, db 0.8 MiB
+  jvm-upd-2000 arm C: peak RSS 175 MiB, db 0.8 MiB
+  jvm-upd-2000 arm D: peak RSS 195 MiB, db 0.8 MiB
+  jvm-upd-2000 arm E: peak RSS 191 MiB, db 0.8 MiB
+  jvm-upd-2000 arm F: peak RSS 167 MiB, db 0.8 MiB
+  jvm-upd-2000 arm G: peak RSS 167 MiB, db 0.8 MiB
+  jvm-upd-2000 arm H: peak RSS 176 MiB, db 0.8 MiB
+  jvm-upd-2000 arm Z: peak RSS 172 MiB, db 0.8 MiB
+  native-del-2000 arm A: peak RSS 128 MiB, db 0.8 MiB
+  native-del-2000 arm B: peak RSS 136 MiB, db 0.8 MiB
+  native-del-2000 arm C: peak RSS 136 MiB, db 0.8 MiB
+  native-del-2000 arm E: peak RSS 137 MiB, db 0.8 MiB
+  native-del-2000 arm F: peak RSS 124 MiB, db 0.8 MiB
+  native-del-2000 arm G: peak RSS 125 MiB, db 0.8 MiB
+  native-del-2000 arm H: peak RSS 131 MiB, db 0.8 MiB
+  native-del-2000 arm Z: peak RSS 128 MiB, db 0.8 MiB
+  native-upd-2000 arm A: peak RSS 127 MiB, db 0.8 MiB
+  native-upd-2000 arm B: peak RSS 140 MiB, db 0.8 MiB
+  native-upd-2000 arm C: peak RSS 154 MiB, db 0.8 MiB
+  native-upd-2000 arm D: peak RSS 140 MiB, db 0.8 MiB
+  native-upd-2000 arm E: peak RSS 140 MiB, db 0.8 MiB
+  native-upd-2000 arm F: peak RSS 124 MiB, db 0.8 MiB
+  native-upd-2000 arm G: peak RSS 125 MiB, db 0.8 MiB
+  native-upd-2000 arm H: peak RSS 130 MiB, db 0.8 MiB
+  native-upd-2000 arm Z: peak RSS 127 MiB, db 0.8 MiB
+
+failed runs by unit and arm:
+
+WEAK: jvm-del-2000 A/A; jvm-upd-2000 A/A; native-del-2000 A/A; native-upd-2000 A/A

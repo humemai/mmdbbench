@@ -1,0 +1,16 @@
+21	merge	1	PASS	201
+21	parent	1	PASS	198
+21	merge	2	PASS	205
+21	parent	2	PASS	203
+21	merge	3	FAIL_rc1	203
+21	parent	3	PASS	203
+21	merge	4	PASS	195
+21	parent	4	PASS	199
+21	merge	5	PASS	205
+21	parent	5	PASS	192
+21	merge	6	PASS	197
+21	parent	6	FAIL_rc1	202
+21	merge	7	PASS	198
+21	parent	7	PASS	204
+21	merge	8	PASS	204
+21	parent	8	PASS	203

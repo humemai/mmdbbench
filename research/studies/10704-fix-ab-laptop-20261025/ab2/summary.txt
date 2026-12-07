@@ -1,0 +1,11 @@
+RESULT line (numbers masked)                                               A median     B median      B/A pairs
+RESULT default beam (no efSearch)     p<N> <N> ms  recall@<N> <N>                50           50    1.000 12  (number 1)
+RESULT default beam (no efSearch)     p<N> <N> ms  recall@<N> <N>            0.3165       0.7535    2.386 12  (number 2)
+RESULT default beam (no efSearch)     p<N> <N> ms  recall@<N> <N>                10           10    1.000 12  (number 3)
+RESULT default beam (no efSearch)     p<N> <N> ms  recall@<N> <N>            0.9347       0.9973    1.067 12  (number 4)
+RESULT beam of <N> (efSearch <N>)     p<N> <N> ms  recall@<N> <N>               100          100    1.000 12  (number 1)
+RESULT beam of <N> (efSearch <N>)     p<N> <N> ms  recall@<N> <N>               100          100    1.000 12  (number 2)
+RESULT beam of <N> (efSearch <N>)     p<N> <N> ms  recall@<N> <N>                50           50    1.000 12  (number 3)
+RESULT beam of <N> (efSearch <N>)     p<N> <N> ms  recall@<N> <N>            0.7135        0.693    0.961 12  (number 4)
+RESULT beam of <N> (efSearch <N>)     p<N> <N> ms  recall@<N> <N>                10           10    1.000 12  (number 5)
+RESULT beam of <N> (efSearch <N>)     p<N> <N> ms  recall@<N> <N>            0.9973       0.9973    1.000 12  (number 6)

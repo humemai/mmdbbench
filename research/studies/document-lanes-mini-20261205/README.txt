@@ -1,0 +1,16 @@
+REMOVE WHEN: the 26.12 small-size document-lane rows are on the page and archived (humemai/mmdbbench#329, #195, #254). Private notes tree: never pushed, never copied to a public repo. The work JSON stays on the mini.
+
+document-lanes-mini-20261205: the document lanes on the MINI, small size (1,000,000 real OpenAlex works, release 2026-10-14), all nine engines (sqlite, duckdb, postgresql, arcadedb_embedded, arangodb, surrealdb, mongodb, elasticsearch, cratedb), harness main 79585c2 (#374). Built from the laptop kit document-lanes-real-20261205, whose smoke passed on the laptop for all nine (rehearsal, never a result).
+Differences from the laptop kit: one harness commit for all nine (no x labels), the data is read in place on the mini (SMALL_ROOT, POOL_ROOT in config.env, verify_inputs.py checks sha256 against their manifests, no copy and no fetch wait), the harness is cloned by OUT=setup, load and qualify run in three groups, and the timed claims (solo, par) call the harness's own run_ab.sh (n=3 solo with the strict check cell, then the permuted two-slot pass of #195 with its verdict).
+
+Run (the Worker only, never by hand): `bash ./run_ab.sh` with OUT=<label>. First `sha256sum -c SHA256SUMS`. Lane check: HUMEM_HOST_LANE and Cpus_allowed_list = HUMEM_HOST_CPUS (a laptop rehearsal: DL_LOCAL=1 with WORK_ROOT on disk).
+Labels, one claim each, in this order (memory in the claim):
+  setup, inputs, check, loada, loadb, loadc, qualifya, qualifyb, qualifyc   BULK lane (cpus 12-17, cap 4 GB, beside solo), DL_MEM_GB=4, untimed
+  solo   SOLO lane, memory 48, DL_MEM_GB=24 per cell (two slots fit the lane's 48 GB): n=3 over every cell and the strict check cell D02@strict n=3, timed
+  par    REFUSES since 2026-12-06 (exit 2): the two-slot pass is superseded by one shared queue (mmdbbench#195 amendment). It needs PAR_WORKERS and PAR_CPUS_PER_WORKER in config.env (no default, set after the placement study humem-ops#771) and the harness commit that has the queue driver; the claim stays held.
+A rerun takes a label with a number (loadb2). Read why a phase failed before queueing it again; load, qualify rewrite their files in WORK_ROOT/work.
+Stores (WORK_ROOT/work/store/<engine>, docker volumes of the container engines) are loaded at 4 GB; a cell opens one at its own cap (24 GB for solo and par) and the harness reads the settings back (settings_ok), so a mismatch voids the cell, never silently.
+Disk: the laptop stores took about 45 GB; the mini volume had 270 GB free on 2026-12-05 (85 percent used), setup refuses under 120 GB.
+Untested on the mini: the check phase peak memory under the 4 GB cap (check writes time.txt, `Maximum resident set size`; if it is over, run it on a solo gap with a larger cap and say so). The harness checkout is the only network step of the setup (a public clone from github.com).
+Last line of results/$OUT/run.log: `FINAL PASS $OUT` or `FINAL FAIL $OUT rc=N`.
+peak_memory.tsv: per-cell peak memory in MiB (client maxrss plus server container peak, max over valid solo data runs) from the solo rows of 2026-12-06 (rows.jsonl SHA-256 begins 7e0436d3caace688), made by peak_memory.py: the admission figure of the queue (plus a margin set in the amendment). All 134 cells have a figure; 24 are above 9000 MiB.

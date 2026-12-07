@@ -59,6 +59,10 @@ LANES = {
         "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9"],
     },
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
+    "graph": {
+        "dir": "graph_lanes", "cli": "graph_cli.py", "registry": "graph_engines",
+        "deps": ["duckdb==2.0.1"],
+    },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
 # and what each one needs are listed here, and test_adapter_ci.py checks the list against `vector_lane.engines` and `vector_lane.__main__.ARM_DEPS`.
@@ -184,6 +188,9 @@ def lane_steps(lane, work, cpus, mem_gb):
     if lane == "time_series":
         prof = ["--profile", "smoke"]
         return [["generate", "--data-root", data, "--scale", "10", "--log-interval", "600s", "--standin"], ["check-data", *common, *prof, "--deep"], ["prepare", *common, *prof]], common + prof
+    if lane == "graph":
+        profile = ["--profile", "smoke"]
+        return [["make-synth", "--data-root", data, *profile], ["check-data", *common, *profile], ["prepare", *common, *profile]], common + profile
     raise SystemExit(f"no steps for lane {lane}")
 
 
@@ -193,7 +200,7 @@ def engine_steps(lane, backend):
         return [(st, []) for st in ("load", "qualify", "capabilities")]
     if lane == "table":
         return [(st, []) for st in ("load", "qualify", "readback")]
-    if lane == "time_series":
+    if lane in ("time_series", "graph"):
         return [(st, []) for st in ("load", "qualify")]
     if lane == "text_search":
         out = []

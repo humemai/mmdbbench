@@ -598,6 +598,29 @@ $TS plan --data-root $ROOT --work $W --run-name YY.MM && $TS parallel --data-roo
 
 `experiments/time_series_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TS smoke --work $HOME/build-scratch/time_series_lane-smoke`. `--parallel` also plans and runs the parallel pass.
 
+## Graph lanes: harness and smoke
+
+The harness of the graph lanes (graph OLTP and graph OLAP, section 3.5 of [The next design](next-design.md)) is `experiments/graph_lanes`, and its rules are fixed in `experiments/graph_lanes/PREREG-graph-lanes.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes over nine cells (`G01` to `G09`, shapes of the suite queries of Interactive v1, BI and LSQB, written in `graph_cells.py`), and checks every answer against an oracle that `prepare` computes in Python from the data files (never from an engine). SQLite and DuckDB on plain tables are the two engines it runs today; every other engine of the roster is a stub whose cells say `not run` until its adapter lands (humemai/mmdbbench#330). The registration also holds, per engine, the analytics option of the engine, its two arms and what each option needs (humemai/mmdbbench#272): `graph_cli.py options` prints it.
+
+The loader of the pinned LDBC files is the next step of the lane. Until it is there the kit runs on a stand-in: `make-synth` writes a social graph of the same five tables from a seed, its `inputs.json` says `kind: standin`, and no row on it is a result.
+
+```bash
+GL="uv run --no-project --with duckdb==2.0.1 python -I experiments/graph_lanes/graph_cli.py"
+ROOT=$HOME/bench-data/graph_lanes-inputs W=$HOME/bench-data/graph_lanes-study
+$GL make-synth --data-root $ROOT --profile small          # the stand-in: five CSV files and inputs.json
+$GL check-data --data-root $ROOT --work $W --profile small
+$GL prepare --data-root $ROOT --work $W --profile small   # seeded bindings, the oracle's answers
+$GL print-queries --out $W/queries_sql.md                 # the SQL text of the reference engines
+$GL options                                               # the analytics options of the roster
+for b in sqlite duckdb; do
+  $GL load --data-root $ROOT --work $W --profile small --backend $b
+  $GL qualify --data-root $ROOT --work $W --profile small --backend $b   # untimed: the form of each cell, its answer equal to the oracle's
+done
+$GL solo --data-root $ROOT --work $W --profile small --run-name YY.MM
+```
+
+`experiments/graph_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (never a result of the study): `$GL smoke --work $HOME/build-scratch/graph-smoke --backends sqlite,duckdb`. The adapter smoke of CI (`experiments/adapter_ci.py run --lane graph --backend sqlite,duckdb`) loads the stand-in through each engine and fails when any cell is not `answered`, `rewrite` or a declared `cannot express`.
+
 ## Key-value lane: harness and smoke
 
 The harness of the key-value lane (YCSB 0.17.0 workloads A to F, section 3.9 of [The next design](next-design.md)) is `experiments/key_value_lane`, and its rules are fixed in `experiments/key_value_lane/PREREG-key-value-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule and verdict code, with the lane name changed), so a cell ends with a solo figure, an anchor figure, a parallel figure and a verdict. A cell is a workload at a client count and, for the workloads that write, the class `bounded`; workload A at one client also runs once at `strict`, the check cell (solo, n=3, not in the parallel pass). It runs SQLite, DuckDB, HumemDB and PostgreSQL (a container) as one keyed table, MongoDB (a container) as one collection keyed by `_id`, SurrealDB (a container) as one table keyed by record id, Redis as an adapter that is skipped when no server answers, and ArcadeDB (`arcadedb`, `arcadedb_jvm`, `arcadedb_server`) as a document type with a unique index on the key, each with the class set explicitly and read back onto the row; `sync-check` counts the sync calls of a class against its commits. The other engines of the roster have stub classes: their cells are rows that say `not run` and why.

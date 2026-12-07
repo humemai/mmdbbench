@@ -859,8 +859,9 @@ class MongoLife(ServedLife):
         if create:
             self.coll.create_index("court_full_name", name="ix_court")
             self.coll.create_index("date_filed", name="ix_date")
-            self.led.replace_one({"_id": "a"}, {"_id": "a", "v": data.LEDGER_BASE}, upsert=True)
-            self.led.replace_one({"_id": "b"}, {"_id": "b", "v": data.LEDGER_TOTAL - data.LEDGER_BASE}, upsert=True)
+            setup = self.led.with_options(write_concern=WriteConcern(w=1, j=True))     # the two ledger rows are the setup: journaled at once, whatever the class of the timed writes
+            setup.replace_one({"_id": "a"}, {"_id": "a", "v": data.LEDGER_BASE}, upsert=True)
+            setup.replace_one({"_id": "b"}, {"_id": "b", "v": data.LEDGER_TOTAL - data.LEDGER_BASE}, upsert=True)
             self.cl.admin.command("fsync")      # the setup is the life's, not an operation of it: a `bounded` kill must not lose the indexes or the ledger
         else:
             self.coll.estimated_document_count()       # the first answer needs the journal replayed

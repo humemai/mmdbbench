@@ -468,7 +468,7 @@ def test_table_lanes_are_unchanged_without_setup():
 # ---------------------------------------------------------------- the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
-    assert te.TsSQLite().durability == "bounded" and te.TsDuckDB().durability == "bounded" and te.STUBS["questdb"]().durability == "bounded"
+    assert te.TsSQLite().durability == "bounded" and te.TsDuckDB().durability == "bounded" and te.TsQuestDB().durability == "bounded"
     assert te.TsSQLite(durability="strict").durability == "strict"
     for bad in ("loose", "none", ""):
         with pytest.raises(ValueError, match="bounded"):
@@ -634,3 +634,24 @@ def test_timescaledb_class_is_postgresql_on_hypertables():
 def test_timescaledb_image_is_the_pin_of_comparators():
     comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
     assert te.TIMESCALE_IMAGE.split("@")[-1][:19] in comp
+
+
+def test_questdb_class_uses_its_own_sql_and_commit_mode_as_the_class():
+    b, s = te.TsQuestDB(durability="bounded"), te.TsQuestDB(durability="strict")
+    assert b.klass == "served" and b.DESIGN_ROW == "questdb" and b.class_flag() is None and b.IMAGE.startswith("questdb/questdb@sha256:") and "questdb" not in te.STUBS and "questdb" in te.ENGINES
+    assert b.expected_settings() == {"cairo.commit.mode": "nosync"} and s.expected_settings() == {"cairo.commit.mode": "sync"}
+    ddl = b.ddl(types.SimpleNamespace(m={"cpu": (["hostname", "region"], [("usage_user", "f"), ("n", "i")])}))
+    assert ddl == ["CREATE TABLE cpu (hostname SYMBOL INDEX, region SYMBOL, time_s LONG, usage_user DOUBLE, n LONG, ts TIMESTAMP) TIMESTAMP(ts) PARTITION BY DAY WAL"]
+    bind = {"hosts": ["host_1"], "metrics": ["usage_user"], "start": 1767225600, "end": 1767229200}
+    assert "SAMPLE BY 60s ALIGN TO CALENDAR" in b.sql_text("single-groupby-1-1-1", bind, ["usage_user"])
+    assert "LATEST ON ts PARTITION BY hostname" in b.sql_text("lastpoint", {}, ["usage_user"])
+    assert b.sql_text("groupby-orderby-limit", {"metrics": ["usage_user"], "end": 1767229200}, []).endswith("ORDER BY ts DESC LIMIT 5")
+    sch = types.SimpleNamespace(m={"cpu": (["hostname"], [("usage_user", "f"), ("n", "i")])})
+    assert b._lines(sch, "cpu", [("h 1", 100, 2.0, 3)]) == "cpu,hostname=h\\ 1 time_s=100i,usage_user=2.0,n=3i 100000000000\n"
+    with pytest.raises(ValueError):
+        te.TsQuestDB(durability="relaxed")
+
+
+def test_questdb_image_is_the_pin_of_comparators():
+    comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
+    assert te.QUESTDB_IMAGE.split("@")[-1][:19] in comp

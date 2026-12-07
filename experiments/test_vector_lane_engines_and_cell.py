@@ -389,3 +389,13 @@ def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class
     assert engines.ArangoDB.metrics == {"ip", "l2", "cosine"} and "arangodb" in engines.UNSCHEDULED and "arangodb" not in engines.SCHEDULED
     assert [engines.ArangoDB(engines.Config(8, "l2", 1, durability=c)).expected_readback() for c in ("bounded", "strict")] == [{"waitForSync": False}, {"waitForSync": True}]
     assert engines.find_key({"a": {"rocksdb.sync-interval": 100}}, "sync-interval") == 100 and engines.find_key({"a": 1}, "x") is None
+
+
+def test_ladybugdb_declares_the_inner_product_as_not_expressible_with_a_reason_and_reads_its_settings_back():
+    assert engines.LadybugDB.metrics == frozenset({"l2", "cosine"}) and "ladybugdb" in engines.UNSCHEDULED and "ladybugdb" not in engines.SCHEDULED
+    with pytest.raises(engines.CannotExpress, match="dotproduct"):
+        engines.LadybugDB.check_metric("ip")
+    engines.LadybugDB.check_metric("l2")
+    with pytest.raises(engines.CannotExpress, match="offers no"):       # an engine without its own reason keeps the default sentence
+        engines.SqliteVec.check_metric("ip")
+    assert engines.LadybugDB.DESIGN_ROW == "ladybugdb" and bc.flag_of("ladybugdb") == "stricter" and not bc.has_check_cell("ladybugdb")

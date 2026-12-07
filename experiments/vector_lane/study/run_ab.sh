@@ -28,10 +28,11 @@ SA=()
 if [ -n "${VECLANE_STORES:-}" ]; then mkdir -p "$VECLANE_STORES"; SA=(--store-root "$VECLANE_STORES"); fi
 
 # The MongoDB arm runs in an image built from pinned digests (Dockerfile.mongosearch); build it once when the host has not got it (any phase that runs a cell).
-case "$OUT" in plan|verdict) ;; *)
+case "$OUT" in build|smoke|solo|topup[12]|anchors|queue)
   if ! docker image inspect dbbench:mongo-search >/dev/null 2>&1; then
     docker build -t dbbench:mongo-search -f "$HERE/../../Dockerfile.mongosearch" "$HERE/../.."
   fi ;;
+  *) ;;
 esac
 
 # numpy is imported at module top (datasets, scoring, engines), so every subcommand needs it, also plan and verdict, which read no data.

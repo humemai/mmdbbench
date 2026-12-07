@@ -67,7 +67,7 @@ LANES = {
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
 # and what each one needs are listed here, and test_adapter_ci.py checks the list against `vector_lane.engines` and `vector_lane.__main__.ARM_DEPS`.
 # job name -> arms; arm -> client packages (the pins of docs/reproduce-next.md) and the image the job pulls first (the adapter starts its own container from it)
-VECTOR_JOBS = {"reference": ["sqlite_vec", "duckdb_vss"], "pgvector": ["pgvector"], "qdrant": ["qdrant"], "redis": ["redis"], "mongodb": ["mongodb"]}
+VECTOR_JOBS = {"reference": ["sqlite_vec", "duckdb_vss"], "pgvector": ["pgvector"], "qdrant": ["qdrant"], "redis": ["redis"], "mongodb": ["mongodb"], "arangodb": ["arangodb"]}
 VECTOR_ARMS = {
     "sqlite_vec": {"deps": ["numpy", "sqlite-vec"], "image": ""},
     "duckdb_vss": {"deps": ["numpy", "pyarrow", "duckdb==2.0.1"], "image": ""},
@@ -75,6 +75,7 @@ VECTOR_ARMS = {
     "redis": {"deps": ["numpy", "redis==8.2.0"], "image": REDIS_IMAGE},
     # an image that is built from a Dockerfile of this repository (both digests it starts from are pinned in the file) and not pulled: tag and file
     "mongodb": {"deps": ["numpy", "pymongo==4.20.2"], "image": "", "build": ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")},
+    "arangodb": {"deps": ["numpy", "python-arango==8.3.8"], "image": "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"},
     "qdrant": {"deps": ["numpy", "qdrant-client==1.20.0"], "image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"},
 }
 VECTOR_DATASETS = {"bounded": ["wiki768", "caselaw1536"], "strict": ["caselaw1536"]}     # ip and l2; the strict check cell runs on the one every engine can express

@@ -10,6 +10,7 @@ READ BACK from the running engine in `durability_readback()`, compared with what
 default), and stamped on the row by `row_fields()` with the loss window of 6.6 and the flag (`stricter` for DuckDB, which has no setting that loosens the commit). The load is the
 engine's bulk path and takes no class of its own: it runs in the setting the engine was opened in.
 """
+import math
 import os
 import subprocess
 import sys
@@ -29,6 +30,7 @@ PG_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d769
 DUCKDB_VERSION = "2.0.1"
 REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0
 MONGO_SEARCH_IMAGE = "dbbench:mongo-search"    # built from Dockerfile.mongosearch, which pins mongod 9.0.8 and mongot 1.79.1 by digest
+ARANGO_IMAGE = "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"  # 3.12.14
 QDRANT_IMAGE = "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"  # v1.20.2
 CHUNK = 10_000
 
@@ -750,6 +752,108 @@ class MongoDB(ServedEngine):
             cl.close()
 
 
+def find_key(node, suffix):
+    """The value of the first key that ends in `suffix` in a nested JSON answer (the server's option listing nests by section on some builds)."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if str(k).endswith(suffix):
+                return v
+        for v in node.values():
+            got = find_key(v, suffix)
+            if got is not None:
+                return got
+    return None
+
+
+class ArangoDB(ServedEngine):
+    """ArangoDB 3.12.14 served (the image has the one self-managed build, started with `--vector-index true`, the opt-in of the feature in 3.12): one collection, a
+    `vector` index (FAISS IVF, trained on the documents that are there, so it is created after the load), queried with `APPROX_NEAR_L2` or `APPROX_NEAR_COSINE`.
+
+    The index has no HNSW graph: it needs `nLists` (the number of centroids), which has no default, so it is set by the rule `4 * sqrt(n)` of the dense lane
+    (`arango_common.ivf_params`, a resource-fitting rule that is the same for every collection size); the search breadth is `nProbe`, capped at `nLists`.
+    Durability (design 6.6): `bounded` is `waitForSync=false` on the collection, `strict` is `waitForSync=true`; the collection's property and the server's
+    `rocksdb.sync-interval` are read back.
+    """
+    arm = "arangodb"
+    breadth_kind = "nProbe"
+    container_image = ARANGO_IMAGE
+    DESIGN_ROW = "arangodb"
+    PASSWORD = "dbbenchpass"
+    DB = "bench"
+    COLLECTION = "articles"
+    # metric of the lane -> (`metric` of the index, AQL function, sort direction)
+    FORMS = {"l2": ("l2", "APPROX_NEAR_L2", "ASC"), "cosine": ("cosine", "APPROX_NEAR_COSINE", "DESC"), "ip": ("innerProduct", "APPROX_NEAR_INNER_PRODUCT", "DESC")}
+    metrics = frozenset(FORMS)
+    BATCH = 5000
+
+    def sync(self):
+        return self.durability == bc.STRICT
+
+    def expected_readback(self):
+        return {"waitForSync": self.sync()}
+
+    def durability_readback(self):
+        import base64
+        import json
+        import urllib.request
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/_admin/options", headers={"Authorization": "Basic " + base64.b64encode(f"root:{self.PASSWORD}".encode()).decode()})
+        opts = json.load(urllib.request.urlopen(req, timeout=30))
+        got = {"waitForSync": bool(self.db.collection(self.COLLECTION).properties().get("sync")), "via": "GET /_api/collection/c/properties; GET /_admin/options"}
+        got["rocksdb.sync-interval"] = find_key(opts, "sync-interval")
+        return got
+
+    def open(self):
+        from arango import ArangoClient
+        self.name, ports = start_container(self.cfg, ARANGO_IMAGE, [8529], args=["-e", f"ARANGO_ROOT_PASSWORD={self.PASSWORD}"], command=["arangod", "--vector-index", "true", "--server.options-api", "admin"])      # the second option only lets the root user read /_admin/options (the read-back)
+        self.port = ports[8529]
+        self.cl = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
+        sysdb = wait_until(lambda: self._sysdb(), "arangodb")
+        sysdb.create_database(self.DB)
+        self.db = self.cl.db(self.DB, username="root", password=self.PASSWORD)
+        self.version = f"arangodb {sysdb.version()}"
+        self.extra["image_id"] = self.image_id()
+
+    def _sysdb(self):
+        db = self.cl.db("_system", username="root", password=self.PASSWORD, verify=True)
+        db.version()
+        return db
+
+    def load(self, base):
+        col = self.db.create_collection(self.COLLECTION, sync=self.sync())
+        self.verify_durability()
+        t0 = time.perf_counter()
+        for s, block in chunks(base, self.BATCH):
+            res = col.import_bulk([{"_key": str(s + j), "embedding": block[j].tolist()} for j in range(len(block))])
+            if res.get("created") != len(block) or res.get("errors"):
+                raise RuntimeError(f"arangodb import_bulk: sent {len(block)}, created {res.get('created')}, errors {res.get('errors')}")
+        self.ingest_s = time.perf_counter() - t0
+        self.n = len(base)
+
+    def build_index(self):
+        metric, self.fn, self.order = self.FORMS[self.cfg.metric]
+        self.nlists = max(4, int(round(4 * math.sqrt(self.n))))
+        t0 = time.perf_counter()
+        self.db.collection(self.COLLECTION).add_index({"type": "vector", "fields": ["embedding"], "params": {"metric": metric, "dimension": self.cfg.dim, "nLists": self.nlists}})
+        self.index_s = time.perf_counter() - t0
+        idx = [i for i in self.db.collection(self.COLLECTION).indexes() if i.get("type") == "vector"]
+        if not idx or idx[0].get("trainingState", "ready") != "ready":
+            raise RuntimeError(f"the vector index is not ready: {idx}")
+        self.extra["arangodb_nlists"] = self.nlists
+
+    def set_breadth(self, value):
+        self.nprobe = min(int(value), self.nlists)
+
+    def search(self, q, k):
+        cur = self.db.aql.execute(f"FOR d IN {self.COLLECTION} LET s = {self.fn}(d.embedding, @q, {{nProbe: @np}}) SORT s {self.order} LIMIT @k RETURN d._key",
+                                  bind_vars={"q": q.tolist(), "np": self.nprobe, "k": int(k)})
+        return [int(x) for x in cur]
+
+    def close_client(self):
+        cl = getattr(self, "cl", None)
+        if cl is not None:
+            cl.close()
+
+
 class Tiervec(Engine):
     """Extension point. tiervec reads the same data manifest (tiervec#321, #338); no installable release is read here.
 
@@ -763,11 +867,11 @@ class Tiervec(Engine):
         raise NotInstalled("tiervec has no installable release in this harness yet (extension point)")
 
 
-ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Redis, MongoDB, Tiervec)}
+ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Redis, MongoDB, ArangoDB, Tiervec)}
 SCHEDULED = ("arcadedb_native", "arcadedb_jvm", "duckdb_vss", "sqlite_vec", "pgvector")
 # Adapters that exist and are checked by the adapter smoke, and are NOT in the preregistered schedule: the schedule is frozen by PREREG-vector-lane.md and a new arm
 # joins it only by a registration of its own. `cell --arm` runs them.
-UNSCHEDULED = ("qdrant", "redis", "mongodb")
+UNSCHEDULED = ("qdrant", "redis", "mongodb", "arangodb")
 
 
 def support_table():

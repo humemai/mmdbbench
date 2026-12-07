@@ -170,3 +170,61 @@ def test_a_generated_file_is_hashed_as_it_streams_and_a_change_fails(tmp_path):
     failing.chmod(0o755)
     rep = run(lambda r, f: V.check_generated(r, f, str(tmp_path)), {**f, "command": "bad"})
     assert "exited 3" in rep.failures[0][1]
+
+
+def test_a_host_that_does_not_answer_fails_a_run_and_only_warns_in_the_pull_request_mode(monkeypatch):
+    monkeypatch.setattr(V.time, "sleep", lambda s: None)
+    f = {"path": "ds/x.bin", "kind": "download", "url": "http://127.0.0.1:9/x.bin", "bytes": 5, "sha256": "0" * 64}
+    for check in (V.check_url, V.check_hash):
+        monkeypatch.setitem(V.NET, "warn", False)
+        rep = run(check, f)
+        assert [n for n, _ in rep.failures] == ["ds/x.bin"] and rep.warnings == []
+        monkeypatch.setitem(V.NET, "warn", True)
+        rep = run(check, f)
+        assert rep.failures == [] and [n for n, _ in rep.warnings] == ["ds/x.bin"]
+
+
+def test_a_name_that_does_not_resolve_always_fails(monkeypatch):
+    monkeypatch.setitem(V.NET, "warn", True)
+    rep = V.Report()
+    err = V.urllib.error.URLError(V.socket.gaierror(-2, "Name or service not known"))
+    rep.unreachable("ds/x.bin", "gone", err)
+    assert [n for n, _ in rep.failures] == ["ds/x.bin"] and rep.warnings == []
+
+
+def test_a_rate_limit_is_waited_out_from_the_hosts_own_header():
+    assert V.rate_limit_wait({"Retry-After": "7"}) == 8
+    assert V.rate_limit_wait({"RateLimit": '"resolvers";r=0;t=43'}) == 45
+    assert V.rate_limit_wait({}) == 30
+    assert V.rate_limit_wait({"Retry-After": "99999"}) == 300
+
+
+def test_an_http_429_is_retried_after_the_wait(base, monkeypatch):
+    waits, calls = [], {"n": 0}
+    monkeypatch.setattr(V.time, "sleep", waits.append)
+    real = V.urllib.request.urlopen
+
+    def flaky(req, timeout=None):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise V.urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "3"}, None)
+        return real(req, timeout=timeout)
+
+    monkeypatch.setattr(V.urllib.request, "urlopen", flaky)
+    with V.opener(base + "/blob.txt") as r:
+        assert r.status == 200
+    assert calls["n"] == 3 and waits == [4, 4]
+
+
+def test_a_5xx_after_the_retries_is_the_host_being_down_and_a_4xx_is_a_failure(monkeypatch):
+    err = lambda code: V.urllib.error.HTTPError("u", code, "x", {}, None)  # noqa: E731
+    monkeypatch.setitem(V.NET, "warn", True)
+    rep = V.Report()
+    rep.http_error("a", "504", err(504))
+    rep.http_error("b", "429", err(429))
+    rep.http_error("c", "404", err(404))
+    assert [n for n, _ in rep.warnings] == ["a", "b"] and [n for n, _ in rep.failures] == ["c"]
+    monkeypatch.setitem(V.NET, "warn", False)
+    rep = V.Report()
+    rep.http_error("a", "504", err(504))
+    assert [n for n, _ in rep.failures] == ["a"]

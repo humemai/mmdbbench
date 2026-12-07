@@ -5,7 +5,8 @@ repository read only the files of the repository. This tool reads the network, s
 rotted, or a generator that stopped being deterministic is seen before a run uses it. Every failure names the file. It needs the standard
 library only and no key: every source it reads is public (the Hugging Face dataset is not private and not gated).
 
-    uv run --no-project python experiments/tools/verify_datasets.py urls
+    uv run --no-project python experiments/tools/verify_datasets.py [--network-errors warn] urls
+        (--network-errors warn: a host that does not answer at all is a warning and the retry is shorter; an HTTP error below 500 and a name that does not resolve are always failures)
         every file with a URL: the server answers, the size it announces is the size in the manifest (a Range request of one byte, so a
         prefix of a 107 GB file is checked without reading it; the last byte of a prefix is asked for as well), the Content-MD5 of the
         host when it sends one equals the host MD5 of the manifest, and the 8-byte header of every vector file says the count and the
@@ -41,6 +42,7 @@ import json
 import os
 import re
 import shlex
+import socket
 import struct
 import subprocess
 import sys
@@ -61,12 +63,33 @@ HF_PLAIN = {"README.md", ".gitattributes", "SHA256SUMS"}  # files of the reposit
 WIDTH = {"query": 4, "base": 4, "gt": 8}  # bytes per value of a vector file: float32; an answer file holds uint32 ids and float32 scores
 
 
+NET = {"warn": False, "tries": 4}  # --network-errors warn: a host that does not answer (timeout, reset) is a warning, an HTTP error is still a failure
+
+
 class Report:
     """Collects the failures and what was checked; one line per failure, one annotation per failure."""
 
     def __init__(self):
         self.failures = []
+        self.warnings = []
         self.checked = {}
+
+    def unreachable(self, name, what, exc=None):
+        """A host that did not answer at all (a timeout, a reset). A failure, unless --network-errors warn: one flaky host must not turn a run red.
+        A name that no longer resolves is always a failure."""
+        if not NET["warn"] or isinstance(getattr(exc, "reason", exc), socket.gaierror):
+            return self.fail(name, what)
+        self.warnings.append((name, what))
+        print(f"WARN {name}: {what}", flush=True)
+        if os.environ.get("GITHUB_ACTIONS"):
+            print(f"::warning title=dataset check::{name}: {what}".replace("\n", " "), flush=True)
+
+    def http_error(self, name, what, exc):
+        """An HTTP error is a failure (404, 410, 403: the file is gone or closed). A 429 or a 5xx, after the retries, is the host being down, so it
+        is handled as a host that does not answer."""
+        if exc.code == 429 or exc.code >= 500:
+            return self.unreachable(name, what)
+        return self.fail(name, what)
 
     def fail(self, name, what):
         self.failures.append((name, what))
@@ -79,9 +102,11 @@ class Report:
 
     def finish(self, title):
         rows = "\n".join(f"| {k} | {v} |" for k, v in sorted(self.checked.items()))
-        text = f"### {title}\n\n| check | passed |\n|---|---:|\n{rows}\n\nFailures: {len(self.failures)}\n"
+        text = f"### {title}\n\n| check | passed |\n|---|---:|\n{rows}\n\nFailures: {len(self.failures)}, warnings (host did not answer): {len(self.warnings)}\n"
         for name, what in self.failures:
             text += f"- `{name}`: {what}\n"
+        for name, what in self.warnings:
+            text += f"- warning `{name}`: {what}\n"
         print(text)
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
@@ -101,11 +126,24 @@ def manifest_files(manifest, kinds):
 
 # ---------------------------------------------------------------------------------------------------------------------- network
 
-def opener(url, method="GET", headers=None, tries=4, timeout=30):
+def rate_limit_wait(headers):
+    """Seconds to wait after an HTTP 429: the `Retry-After` of the host, or the `t=` (seconds until the window resets) of its `RateLimit` header,
+    as Hugging Face sends (`"resolvers";r=0;t=43`); 30 s when it says nothing; at most 300 s."""
+    ra = headers.get("Retry-After", "")
+    if ra.isdigit():
+        return min(300, int(ra) + 1)
+    m = re.search(r"\bt=(\d+)", headers.get("RateLimit", ""))
+    return min(300, int(m.group(1)) + 2) if m else 30
+
+
+def opener(url, method="GET", headers=None, tries=None, timeout=30):
     """Open a URL with a retry on a timeout, a reset, a 429 or a 5xx; any other HTTP error is the answer and is raised at once.
     The timeout is per socket operation, so a slow download is fine and a host that stops answering costs at most 4 x 30 s plus the waits."""
     last = None
-    for attempt in range(tries):
+    tries = tries or NET["tries"]
+    limited = 0  # waits for a rate limit do not use up the tries: a limit that resets in 5 minutes is not a dead host
+    attempt = 0
+    while attempt < tries:
         req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, **(headers or {})})
         try:
             return urllib.request.urlopen(req, timeout=timeout)
@@ -113,9 +151,14 @@ def opener(url, method="GET", headers=None, tries=4, timeout=30):
             if e.code != 429 and e.code < 500:
                 raise
             last = e
+            if e.code == 429 and limited < 6:
+                limited += 1
+                time.sleep(rate_limit_wait(e.headers))
+                continue
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             last = e
         time.sleep(min(60, 3 * 2**attempt))
+        attempt += 1
     raise last
 
 
@@ -165,9 +208,9 @@ def check_url(rep, f):
     try:
         total, status, md5, head = probe(url)
     except urllib.error.HTTPError as e:
-        return rep.fail(name, f"{url} answers HTTP {e.code}")
+        return rep.http_error(name, f"{url} answers HTTP {e.code}", e)
     except Exception as e:  # noqa: BLE001 - any network failure is a finding for this file, not a crash of the run
-        return rep.fail(name, f"{url} could not be read ({type(e).__name__}: {e})")
+        return rep.unreachable(name, f"{url} could not be read ({type(e).__name__}: {e})", e)
     rep.ok("url answers")
     print(f"answered in {time.time() - t:.1f} s: {name}", flush=True)
     whole = f.get("whole_file_bytes") or f["bytes"]
@@ -244,10 +287,10 @@ def check_hash(rep, f):
             n, sha, md5 = stream_hash(f["url"], f.get("range"))
             break
         except urllib.error.HTTPError as e:
-            return rep.fail(name, f"{f['url']} answers HTTP {e.code}")
+            return rep.http_error(name, f"{f['url']} answers HTTP {e.code}", e)
         except Exception as e:  # noqa: BLE001
             if attempt == 2:
-                return rep.fail(name, f"the download failed ({type(e).__name__}: {e})")
+                return rep.unreachable(name, f"the download failed ({type(e).__name__}: {e})", e)
             time.sleep(5)
     if n != f["bytes"]:
         rep.fail(name, f"downloaded {n} bytes, the manifest says {f['bytes']}")
@@ -354,10 +397,10 @@ def hf_hash_one(rep, repo, path, want):
             n, sha, lines = count_lines_gz(hf_resolve(repo, path))
             break
         except urllib.error.HTTPError as e:
-            return rep.fail(f"hf:{path}", f"download answers HTTP {e.code}")
+            return rep.http_error(f"hf:{path}", f"download answers HTTP {e.code}", e)
         except Exception as e:  # noqa: BLE001
             if attempt == 2:
-                return rep.fail(f"hf:{path}", f"the download failed ({type(e).__name__}: {e})")
+                return rep.unreachable(f"hf:{path}", f"the download failed ({type(e).__name__}: {e})", e)
             time.sleep(5)
     if sha != want:
         rep.fail(f"hf:{path}", f"downloaded SHA-256 is {sha}, SHA256SUMS says {want}")
@@ -512,6 +555,8 @@ def cmd_tsbs(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--network-errors", choices=["fail", "warn"], default="fail",
+                    help="a host that does not answer at all (not an HTTP error): fail, or warn with a shorter retry (for pull requests)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("urls").set_defaults(fn=cmd_urls)
     sub.add_parser("layout").set_defaults(fn=cmd_layout)
@@ -529,6 +574,8 @@ def main(argv=None):
     t.add_argument("--commit-dir", required=True, help="the git checkout the tools were built from")
     t.set_defaults(fn=cmd_tsbs)
     args = ap.parse_args(argv)
+    NET["warn"] = args.network_errors == "warn"
+    NET["tries"] = 2 if NET["warn"] else 4
     return args.fn(args)
 
 

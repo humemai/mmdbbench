@@ -37,6 +37,10 @@ concurrency:
 
 env:
   VERIFY: uv run --no-project python experiments/tools/verify_datasets.py
+  # A host that does not answer at all is a warning, not a failure: repository.surf.nl (three LDBC files) timed out on GitHub's runners in 2 of 5 runs and
+  # answers from other networks, and a red run for that would be noise. An HTTP error below 500 (404, 410, 403) and a name that no longer resolves still fail (a 5xx or a 429 after the retries counts as the host being down: the same host answered HTTP 504 for 2 minutes in one run),
+  # and the warning is an annotation and a line of the step summary. By hand the tool fails on a host that does not answer.
+  NETERR: warn
 
 jobs:
   manifest:
@@ -61,15 +65,16 @@ jobs:
       - name: Every URL answers with the pinned size, host MD5 and header
         if: ${{ !cancelled() }}
         timeout-minutes: 5
-        run: $VERIFY urls
+        run: $VERIFY --network-errors $NETERR urls
 
       - name: Files up to 100 MB, downloaded and hashed in full
         if: ${{ !cancelled() }}
-        run: $VERIFY hash --max-bytes 100000000
+        timeout-minutes: 6
+        run: $VERIFY --network-errors $NETERR hash --max-bytes 100000000
 
       - name: Hugging Face dataset against its pin, id lists hashed
         if: ${{ !cancelled() }}
-        run: $VERIFY hf --hash ids
+        run: $VERIFY --network-errors $NETERR hf --hash ids
 
   hash-large-files:
     name: files from 100 MB up, hashed in full

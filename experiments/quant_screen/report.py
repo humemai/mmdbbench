@@ -70,6 +70,11 @@ def mean_ci(d, rng, z):
     return float(d.mean()), float(d.mean()) - z * se, float(d.mean()) + z * se
 
 
+def over_limit(worst):
+    """|mean difference| above the limit; rounded, because 5 of 1,000 queries one hit apart is 0.005 in exact arithmetic and 0.0050000000000000044 in floats"""
+    return round(worst, 9) > AA_MEAN_LIMIT
+
+
 def family_z(m):
     """two-sided normal quantile for a family of m intervals at 5 percent (Bonferroni)"""
     return NormalDist().inv_cdf(1 - 0.05 / (2 * max(m, 1)))
@@ -209,7 +214,7 @@ def main():
                 for p in probs:
                     reasons.append(f"{k[2]}: {p}")
                 if res:
-                    if worst > AA_MEAN_LIMIT:
+                    if over_limit(worst):
                         reasons.append(f"{k[2]}: max |mean difference| {worst:.4f} > {AA_MEAN_LIMIT}")
                     if excl:
                         reasons.append(f"{k[2]}: {excl} of {len(res)} settings have an interval that excludes 0")

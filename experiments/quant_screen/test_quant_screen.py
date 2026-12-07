@@ -10,6 +10,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan  # noqa: E402
+import report  # noqa: E402
 import prep_data  # noqa: E402
 
 NQ = 200
@@ -61,6 +62,13 @@ def test_shifted_replica_is_an_invalid_aa(tmp_path):
     rc, out = run_report(tmp_path, rows("python", "jvm", "NONE", "a", ha) + rows("python", "jvm", "NONE", "b", hb))
     assert rc == 3
     assert "**A/A INVALID**" in out
+
+
+def test_a_difference_of_exactly_the_limit_is_valid():
+    # real case of the first CI run: the mean of 1,000 per-query differences is -0.005 in exact arithmetic, -0.0050000000000000044 in floats
+    assert not report.over_limit(0.0050000000000000044)
+    assert not report.over_limit(0.005)
+    assert report.over_limit(0.0051)
 
 
 def test_missing_reference_arm_is_invalid(tmp_path):

@@ -331,6 +331,51 @@ jobs:
           path: ${{ runner.temp }}/snb-counts
           retention-days: 30
 
+  join:
+    name: Caselaw joined to the CourtListener citation map (cross-model lane graph)
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',join,'))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # The inputs are public and small: the metadata (1.3 GB) and the citation map (534 MB) are downloaded, and only two columns of each of the 32 COLD parts
+      # (about 90 MB each of 32 GB) are read by range request. The URLs come from the manifest.
+      - name: Download the metadata and the citation map
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/join-in"
+          uv run --no-project python -I -c "
+          import json
+          m = {d['id']: d for d in json.load(open('datasets/manifest.json'))['datasets']}
+          for i, name in (('caselaw-aux', 'caselaw_base_metadata.jsonl'), ('courtlistener', 'citation-map-2026-09-30.csv.bz2')):
+              f = [x for x in m[i]['files'] if x['path'].endswith('/' + name)][0]
+              print(f['url'], name)
+          " > "$RUNNER_TEMP/join.list"
+          while read -r url name; do
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/join-in/$name" "$url"
+          done < "$RUNNER_TEMP/join.list"
+          ls -la "$RUNNER_TEMP/join-in"
+
+      - name: Build the join and compare it with the manifest
+        run: uv run --no-project --with pyarrow --with numpy python -I experiments/tools/build_caselaw_join.py --metadata "$RUNNER_TEMP/join-in/caselaw_base_metadata.jsonl" --citations "$RUNNER_TEMP/join-in/citation-map-2026-09-30.csv.bz2" --out "$RUNNER_TEMP/join-out" --check
+
+      - name: Keep the counts and hashes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: caselaw-join
+          path: ${{ runner.temp }}/join-out/join.json
+          retention-days: 30
+
   tpch-standin:
     name: TPC-H SF10 DuckDB stand-in regenerated
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tpch-standin,'))) }}
@@ -378,7 +423,7 @@ jobs:
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.
   report-failure:
     name: open or comment on the failure issue
-    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw, lsqb, snb, beir, tpch-standin, tpcc]
+    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw, lsqb, snb, join, beir, tpch-standin, tpcc]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

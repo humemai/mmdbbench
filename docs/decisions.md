@@ -93,6 +93,7 @@ The parts of these files that describe the two-slot pairing are not changed by t
 ## Cross-model writes run in `bounded` with one `strict` check cell (2026-12-08)
 
 Design 3.10 said CM06 to CM09 run in `strict`, while 3.0 and the decision of 2026-12-04 ("One middle-ground durability class, `bounded`") say every write cell runs in `bounded`, with one small `strict` check cell per write lane. The cross-model lane follows 3.0: CM06 to CM09 run in `bounded`, and CM06 (the lane's smallest write operation) runs once more at `strict`, solo, n=3, named `engine/cross_model_write/caselaw_small/CM06@strict`. The sentence of 3.10 is corrected and the open item 1 of the PREREG (section 11) is closed. The reason is the one of 2026-12-04: a second class for four cells would make this lane the only one measured differently, and the check cell already shows what waiting for the disk costs. An engine with no relaxed setting is flagged `stricter` and has only the one cell. This is a dated change to a frozen registration: no timed row of the lane exists yet.
+
 ## Vector lane: five arms join the schedule, LadybugDB degree and inner product settled (2026-12-08)
 
 The registration of the vector lane (`experiments/vector_lane/PREREG-vector-lane.md`, section 11) moves Qdrant, Redis, MongoDB, ArangoDB and LadybugDB from the adapter-only list into the schedule, so the small solo pass covers all ten arms. They were smoked on every pull request first, and no row of any of them exists, so the amendment comes before the data it affects.

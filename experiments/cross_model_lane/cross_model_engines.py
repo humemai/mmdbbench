@@ -714,14 +714,15 @@ class CmArango(DocArango):
         return {"records": t["records"], "edges": t["edges"], "vectors": t["vectors"]}
 
     def trial_atomicity(self, n, id0, dim):
-        """CM10. The vector is an attribute of the record, so the failure is injected between the write of the record and the write of its vector (an update of the same document)
-        inside one stream transaction, which is then aborted; the state is read after. A control commits one whole write."""
+        """CM10. The vector is an attribute of the record and the vector index refuses a document without it (`vector field not present`, measured on 3.12.14), so the two
+        are one write: the failure is injected after that one write, inside the stream transaction, which is then aborted; the state is read after. A control commits one whole write."""
         torn = 0
         for t_ in range(n):
             i = str(id0 + t_)
             t = self.db.begin_transaction(write=["records"], allow_implicit=False)
             try:
-                t.collection("records").insert({"_key": i, "id": id0 + t_, "title": "trial", "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1})
+                t.collection("records").insert({"_key": i, "id": id0 + t_, "title": "trial", "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1,
+                                                  "embedding": [0.0] * dim})
                 raise InjectedFailure(f"failure between the record write and the vector write, trial {t_}")
             except InjectedFailure:
                 t.abort_transaction()

@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import sys
+import types
 
 import pytest
 
@@ -698,8 +699,9 @@ def test_prereg_has_no_results_and_neutral_wording():
     assert "—" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "Redis", "PostgreSQL", "MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "ArcadeDB"):
         assert name in PREREG, name
-    for name in ("mongodb", "surrealdb", "arangodb", "cratedb", "postgresql"):
+    for name in ("mongodb", "surrealdb", "arangodb", "cratedb"):
         assert name in ke.STUBS
+    assert "postgresql" in ke.ENGINES and "postgresql" not in ke.STUBS
 
 
 def test_run_script_parses():
@@ -718,14 +720,14 @@ def _design_bounded_tables():
 
 def test_the_registered_classes_and_the_default():
     assert kd.CLASSES == ("bounded", "strict") and kd.DEFAULT_CLASS == "bounded" and kd.CHECK_CLASS == "strict" and kd.CHECK_WORKLOAD == "A" and kd.CHECK_REPS == 3
-    for cls in (ke.KVSQLite, ke.KVDuckDB, ke.KVRedis, ke.KVHumemDB, ke.KVArcadeEmbedded, ke.KVArcadeJVM, ke.KVArcadeServer):
+    for cls in (ke.KVSQLite, ke.KVDuckDB, ke.KVRedis, ke.KVHumemDB, ke.KVArcadeEmbedded, ke.KVArcadeJVM, ke.KVArcadeServer, ke.KVPostgres):
         assert cls().durability == "bounded", cls
         with pytest.raises(ValueError, match="bounded, strict"):
             cls(durability="relaxed")
 
 
 def test_every_engine_of_the_kit_is_registered_with_its_settings():
-    assert {"sqlite", "duckdb", "duckdb_threads", "redis", "humemdb", "arcadedb", "arcadedb_jvm", "arcadedb_server"} == set(ke.ENGINES)
+    assert {"sqlite", "duckdb", "duckdb_threads", "redis", "humemdb", "arcadedb", "arcadedb_jvm", "arcadedb_server", "postgresql"} == set(ke.ENGINES)
     assert not {"arcadedb_embedded"} & (set(ke.ENGINES) | set(ke.STUBS))
     for name in ke.ENGINES:
         for klass in kd.CLASSES:
@@ -1030,3 +1032,39 @@ def test_duckdb_has_the_bounded_cells_only_and_the_flag():
 def test_prereg_no_longer_says_the_kit_runs_strict():
     assert "until the kit follows" not in PREREG and "is not built in this harness yet" not in PREREG and "PLACEHOLDER: the fsync count" not in PREREG
     assert "`durability_applied_by`" in PREREG and "is the lifecycle lane" in PREREG
+
+
+# ---------------------------------------------------------------- PostgreSQL (#334)
+
+def test_postgresql_class_settings_follow_the_class(monkeypatch):
+    b, s = ke.KVPostgres(durability="bounded"), ke.KVPostgres(durability="strict")
+    assert b.klass == "served" and b.class_flag() is None and kd.classes_of("postgresql") == ("bounded", "strict")
+    assert b.expected_settings()["synchronous_commit"] == "off" and b.expected_settings()["fsync"] == "on" and b.expected_settings()["wal_writer_delay"] == "200ms"
+    assert s.expected_settings()["synchronous_commit"] == "on" and "wal_writer_delay" not in s.expected_settings()
+    assert kd.window_of("postgresql") == ("600 ms (3 x wal_writer_delay of 200 ms, read back)", "yes")
+    assert ke.KVPostgres.IMAGE.startswith("postgres@sha256:")        # the smoke job pulls it: the adapter reports the engine unavailable while the image is absent
+    assert 'COLLATE "C"' in ke.KVPostgres.TABLE_DDL and "COPY" in ke.KVPostgres.INGEST_PATH
+    with pytest.raises(ValueError, match="bounded, strict"):
+        ke.KVPostgres(durability="relaxed")
+
+
+def test_postgresql_client_checks_its_class_and_uses_percent_placeholders():
+    class Cx:
+        def __init__(self, got):
+            self.got = got
+
+        def execute(self, sql, params=()):
+            assert sql == "SHOW synchronous_commit"
+            return types.SimpleNamespace(fetchone=lambda: (self.got,))
+    psycopg = types.ModuleType("psycopg")
+    psycopg.connect = lambda **kw: Cx("off")
+    sys.modules["psycopg"] = psycopg
+    try:
+        assert isinstance(ke.pg_session("h", 1, "d", "bounded"), ke.PGSession)
+        with pytest.raises(RuntimeError, match="read back off"):
+            ke.pg_session("h", 1, "d", "strict")
+    finally:
+        del sys.modules["psycopg"]
+    sess = ke.PGSession(None)
+    assert "%s" in sess.sql_read and "?" not in sess.sql_read + sess.sql_scan + sess.sql_ins and sess.sql_ins.count("%s") == 11
+    assert ke.SQLSession(None).sql_read.endswith("= ?")

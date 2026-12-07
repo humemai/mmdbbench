@@ -89,11 +89,14 @@ class SQLSession:
     exceptions that mean a conflict with another client and are retried (DuckDB's write-write conflict)."""
     COLS = ", ".join(data.FIELDS)
 
+    PH = "?"        # the placeholder of the driver (`%s` for psycopg)
+
     def __init__(self, cx, retry=()):
         self.cx, self.retry, self._upd = cx, retry, {}
-        self.sql_read = f"SELECT {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} = ?"
-        self.sql_scan = f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} >= ? ORDER BY {data.KEY_COLUMN} LIMIT ?"
-        self.sql_ins = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
+        ph = self.PH
+        self.sql_read = f"SELECT {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} = {ph}"
+        self.sql_scan = f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} >= {ph} ORDER BY {data.KEY_COLUMN} LIMIT {ph}"
+        self.sql_ins = f"INSERT INTO {data.TABLE} VALUES ({', '.join([ph] * (1 + data.FIELD_COUNT))})"
 
     def _run(self, sql, params=()):
         for attempt in range(100):
@@ -111,7 +114,7 @@ class SQLSession:
         names = tuple(fields)
         sql = self._upd.get(names)
         if sql is None:
-            sql = self._upd[names] = f"UPDATE {data.TABLE} SET {', '.join(f'{f} = ?' for f in names)} WHERE {data.KEY_COLUMN} = ?"
+            sql = self._upd[names] = f"UPDATE {data.TABLE} SET {', '.join(f'{f} = {self.PH}' for f in names)} WHERE {data.KEY_COLUMN} = {self.PH}"
         self._run(sql, (*[fields[f] for f in names], key))
 
     def insert(self, key, fields):
@@ -1077,6 +1080,119 @@ class KVArcadeServer(KVMixin, tl.Engine):
         return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
 
 
+# ---------------------------------------------------------------- PostgreSQL (a container; the table `usertable` with a primary key, the layout of YCSB's JDBC binding)
+
+PG_DB = "kvbench"
+
+
+def pg_session(host, port, dbname, durability=kd.DEFAULT_CLASS):
+    """One client of PostgreSQL (psycopg, autocommit: one statement is one transaction). `synchronous_commit` is a setting that the session sees, so the client that commits reads it
+    back, and a client that did not get the class of its cell raises, as the SQLite client does."""
+    import psycopg
+    cx = psycopg.connect(host=host, port=int(port), user="postgres", password="bench", dbname=dbname, autocommit=True)
+    want = kd.expectation("postgresql", durability)["synchronous_commit"]
+    got = cx.execute("SHOW synchronous_commit").fetchone()[0]
+    if got != want:
+        raise RuntimeError(f"a PostgreSQL client asked for synchronous_commit={want} for class {durability} and read back {got}")
+    return PGSession(cx)
+
+
+class PGSession(SQLSession):
+    PH = "%s"
+    PAGE = 5000
+
+    def all_rows(self):
+        last = ""
+        while True:
+            rows = self._run(f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > %s ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}", (last,)).fetchall()
+            for r in rows:
+                yield r[0], dict(zip(data.FIELDS, r[1:]))
+            if len(rows) < self.PAGE:
+                return
+            last = rows[-1][0]
+
+
+class KVPostgres(KVMixin, tl.PostgresEngine):
+    """PostgreSQL in a container (`tl.PG_IMAGE`, pinned by digest), the keyed table `usertable(ycsb_key text PRIMARY KEY, field0 ... field9)` of YCSB's JDBC binding, SQL through psycopg,
+    one connection per client process. The key column has the `C` collation, so that the ordered range read is byte order, the order of the oracle's keys (the image's default
+    collation is a locale's). `synchronous_commit` of the class is a server flag at the start of the container (one container per run on a clone of the loaded volume), read
+    back with `SHOW` through the engine's connection and by every client through its own; `fsync` stays on at both classes (design 6.6)."""
+    name = "postgresql"
+    klass = "served"
+    DBNAME = PG_DB
+    IMAGE = tl.PG_IMAGE          # `unavailable_reason` wants it on the host: the smoke job pulls the digest first (`adapter_ci.py` reads this attribute)
+    MULTI_PROCESS_WRITERS = True
+    TABLE_DDL = (f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT COLLATE \"C\" PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})")
+    INGEST_PATH = "`COPY FROM STDIN` (PostgreSQL's documented bulk-load path), the primary key built by the table's own index during the load"
+    CLASS_SETTINGS = {kd.CLASSES[0]: {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"}, kd.CLASSES[1]: {"synchronous_commit": "on", "fsync": "on"}}
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.cname = self.run_vol = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        if importlib.util.find_spec("psycopg") is None:
+            return "the psycopg package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return [f"{data.TABLE}({data.KEY_COLUMN}) primary key (COLLATE \"C\")"]
+
+    def load(self, data_dir, store):
+        import psycopg
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        vol = f"kv_pg_golden_{tl.uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0, n = time.time(), 0
+        cx = self._start(vol, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"))
+        cx.execute(f"CREATE DATABASE {self.DBNAME}")
+        cx.close()
+        cx = psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        cx.execute(self.TABLE_DDL)
+        with cx.cursor() as cur, cur.copy(f"COPY {data.TABLE} FROM STDIN") as cp:
+            for _, k, v in data.iter_records(spec["recordcount"]):
+                cp.write_row((k, *v))
+                n += 1
+        cx.execute("ANALYZE")
+        cx.execute("CHECKPOINT")
+        s = PGSession(cx)
+        stored = int(cx.execute(f"SELECT count(*) FROM {data.TABLE}").fetchone()[0])
+        if stored != n:
+            raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
+        dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
+        read_back = cx.execute("SHOW synchronous_commit").fetchone()[0]
+        cx.close()
+        tl._sh("docker", "stop", "-t", "120", self.cname)
+        tl._sh("docker", "rm", "-f", self.cname)
+        self.cname = None
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": tl.PG_IMAGE}, fh)
+        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
+                "load_durability": {"requested": self.durability, "synchronous_commit": read_back}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    def expected_settings(self):
+        sb, ec = self.memory_mb()
+        return {**kd.expectation(self.name, self.durability), "shared_buffers": self._pg_size(sb), "effective_cache_size": self._pg_size(ec)}
+
+    def client_spec(self):
+        return pg_session, {"host": "127.0.0.1", "port": self.port, "dbname": self.DBNAME, "durability": self.durability}
+
+    def session(self):
+        fn, kw = self.client_spec()
+        return fn(**kw)
+
+    def durability_fields(self):
+        return KVMixin.durability_fields(self)
+
+    def run_stats(self):
+        return {**self.durability_fields(), **tl.PostgresEngine.run_stats(self), "ingest_path": self.INGEST_PATH}
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1099,5 +1215,5 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer)}
-STUBS = {n: _stub(n, k) for n, k in (("postgresql", "served"), ("mongodb", "served"), ("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"))}
+ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres)}
+STUBS = {n: _stub(n, k) for n, k in (("mongodb", "served"), ("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"))}

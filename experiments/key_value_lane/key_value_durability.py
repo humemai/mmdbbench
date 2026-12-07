@@ -19,6 +19,7 @@ UNREACHABLE = "class unreachable"
 DESIGN_ROWS = {
     'sqlite': ('SQLite (also under sqlite-vec)', 'WAL, synchronous=NORMAL', 'until the next WAL checkpoint: 1,000 pages by default (wal_autocheckpoint), about 4 MB of WAL; no time bound at a low write rate', 'no', 'none'),
     'duckdb': ('DuckDB', 'none: no relaxed setting', 'none: syncs at every commit', 'not applicable', 'stricter than the class'),
+    'postgresql': ('PostgreSQL (all variants)', 'synchronous_commit=off, fsync=on', '600 ms (3 x wal_writer_delay of 200 ms, read back)', 'yes', 'none'),
     'redis': ('Redis', 'appendonly yes, appendfsync everysec', "1 s (documented: 'you may lose 1 second of data')", 'yes', 'none'),
     'arcadedb': ('ArcadeDB (embedded and served)', 'arcadedb.txWalFlush=0, set explicitly at process start (ARCADEDB_JVM_ARGS for arcadedb-jvm, ARCADEDB_NATIVE_ISOLATE_ARGS for arcadedb, JAVA_OPTS for the server); the engine sets 1 in production server mode when it is not set', 'OS writeback, no time bound (the settings page lists no flush interval)', 'no', 'none'),
 }
@@ -34,6 +35,8 @@ SPECS = {
                "strict": ("none: no relaxed setting; syncs at every commit", {"fsync": "at commit"})},
     "redis": {"design": "redis", "bounded": ("appendonly yes, appendfsync everysec", {"appendonly": "yes", "appendfsync": "everysec"}),
               "strict": ("appendonly yes, appendfsync always", {"appendonly": "yes", "appendfsync": "always"})},
+    "postgresql": {"design": "postgresql", "bounded": ("synchronous_commit=off, fsync=on; wal_writer_delay at its 200 ms default, read back", {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"}),
+                   "strict": ("synchronous_commit=on, fsync=on", {"synchronous_commit": "on", "fsync": "on"})},
     "humemdb": {"design": None, "bounded": ('humemdb.connect(path, durability="relaxed"); read back PRAGMA journal_mode and synchronous', {"journal_mode": "WAL", "synchronous": "NORMAL"}),
                 "strict": ('humemdb.connect(path, durability="strict") (the library default); read back PRAGMA journal_mode and synchronous', {"journal_mode": "WAL", "synchronous": "FULL"}),
                 "window": "as SQLite in WAL mode with synchronous=NORMAL (HumemDB 0.2.0 sets it for `relaxed`); not read by the durability audit, so not verified", "fits_1s": "not verified"},

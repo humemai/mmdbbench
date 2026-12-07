@@ -131,6 +131,8 @@ def plan_kills(sched, n_kills, seed=data.SEED):
 # ---------------------------------------------------------------- one life with kills
 
 def state_of(rep):
+    if "pairs" not in rep:      # the worker answered ok: false with the engine's error text; name it, do not KeyError
+        raise RuntimeError(f"engine state read failed after the kill: {rep.get('error', rep)}")
     return {i: v for i, v in rep["pairs"]}
 
 

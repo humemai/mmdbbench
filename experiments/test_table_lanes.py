@@ -750,7 +750,7 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
 # ---------------------------------------------------------------- durability: the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
-DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB"}
+DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB"}
 
 
 def _design_rows(header_word):
@@ -800,7 +800,7 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         assert cls.has_check_cell() == (bc.flag_of(cls.DESIGN_ROW) is None), name
     for token in ("synchronous=NORMAL", "synchronous_commit=off", "txWalFlush=0"):
         assert any(token in row[1] for row in settings.values()), token
-    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True}
+    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True}
 
 
 def test_a_write_row_says_the_class_the_setting_as_read_back_the_window_and_the_flag(sqlite_engine):
@@ -1033,3 +1033,75 @@ def test_cratedb_class_is_registered_served_and_reads_the_class_back_from_the_en
     assert e.expected_settings() == {"translog.durability": "REQUEST", "tables": 8, "shards": [4], "replicas": ["0"]}
     assert e.forms()[-1].endswith("fold-literal-arith") and "@sha256:" in __import__("table_engine_cratedb").CRATE_IMAGE
     assert e.is_syntax_error(Exception("ParsingException[line 1:16: missing 'AS' at '(']")) and not e.is_syntax_error(Exception("timeout"))
+
+
+# ---------------------------------------------------------------- the classes whose engine does not take the lane's SQL (table_native.py, #328)
+
+def test_mongodb_class_is_registered_served_reads_the_class_back_and_has_one_native_form():
+    import table_engine_mongodb as tm
+    import table_native as nat
+    c = engines.ENGINES["mongodb"]
+    assert c.klass == "served" and not c.has_txn and c.has_check_cell() and c.FORM == "mql"
+    assert c.CLASS_SETTINGS[engines.CLASS_STRICT]["write_concern_j"] is True and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["write_concern_j"] is False
+    e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
+    assert e.forms() == ["mql"] and e.expected_settings()["write_concern_j"] is True and e.expected_settings()["wiredTigerCacheSizeGB"] == 1.0
+    assert e.is_syntax_error(nat.CannotExpress("x")) and not e.is_syntax_error(RuntimeError("an error of the server is an error, not a limit"))
+    # the image is the pin of the document lanes, by digest
+    doc = open(os.path.join(HERE, "document_lanes", "document_engine_mongodb.py"), encoding="utf-8").read()
+    assert re.search(r'"(mongo@sha256:[0-9a-f]{64})"', doc).group(1) == tm.MONGO_IMAGE
+
+
+def test_every_tpch_query_has_a_mongodb_pipeline_of_known_stages_over_the_eight_tables():
+    import table_mongo_queries as mq
+    assert sorted(mq.QUERIES) == list(range(1, 23))
+    for n, (coll, pipe, cols, scalar, tokens) in mq.QUERIES.items():
+        assert coll in tpch.TABLES and cols and tokens, n
+        json.dumps(pipe)
+        def walk(stages):
+            for st in stages:
+                assert len(st) == 1 and next(iter(st)) in mq.STAGES, (n, st)
+                if "$lookup" in st:
+                    assert st["$lookup"]["from"] in tpch.TABLES, n
+                    walk(st["$lookup"].get("pipeline", []))
+        walk(pipe)
+        last = pipe[-1].get("$project") or {}
+        assert scalar == (n in (6, 14, 17, 19)), n
+        if "$project" in pipe[-1]:
+            assert set(cols) <= set(last), (n, set(cols) - set(last))
+
+
+def test_a_translation_refuses_a_query_text_with_other_parameters_and_folds_dates_like_the_rule():
+    import table_native as nat
+    nat.check_params(1, ["SELECT x FROM t WHERE d <= date '1998-12-01' - interval '90' day (3)"], ["'1998-12-01'", "interval '90' day"])
+    with pytest.raises(ValueError, match="parameters"):
+        nat.check_params(1, ["select 1 where d <= date '1998-12-01' - interval '60' day"], ["interval '90' day"])
+    assert nat.date_plus("1993-07-01", months=3) == "1993-10-01" and nat.date_plus("1998-12-01", days=-90) == "1998-09-02" and nat.date_plus("1995-09-01", months=1) == "1995-10-01"
+    assert nat.to_rows([], ["a", "b"], True) == [(None, None)] and nat.to_rows([], ["a"], False) == []
+
+
+def test_every_statement_of_the_oltp_cells_has_a_native_operation():
+    import table_native as nat
+    calls = []
+
+    class Fake(nat.NativeMixin, engines.Engine):
+        name = "fake"
+        def begin(self): pass
+        def commit(self): pass
+        def op_insert(self, table, docs): calls.append(("insert", table, len(docs)))
+        def op_get(self, table, keycol, key, col): calls.append(("get", table, keycol, col)); return [(7,)]
+        def op_inc(self, table, col, delta, keycol, key): calls.append(("inc", table, col, delta))
+        def op_delete(self, table, keycol, key): calls.append(("delete", table, keycol))
+        def op_count_in(self, table, col, keys): calls.append(("count_in", table)); return 0
+        def op_aggregates(self, table, cols): calls.append(("agg", table, tuple(cols))); return [0] * len(cols)
+    order = ("1", "7", "O", "1.0", "1995-01-01", "p", "c", "0", "x")
+    line = ("1", "1", "1", "1", "1", "1.0", "0.0", "0.0", "N", "O", "1995-01-01", "1995-01-01", "1995-01-01", "i", "m", "c")
+    ws = {w: ([], [1, 2]) for w in ("point_read", "update", "delete", "read_modify_write")}
+    ws["insert"] = ([], [order])
+    ws["tpch_rf1"] = [(order, [line])]
+    ws["tpch_rf2"] = [1, 2]
+    for w in ("point_read", "insert", "update", "delete", "read_modify_write", "tpch_rf1", "tpch_rf2"):
+        cells.run_oltp(Fake(), {"workload": w}, ws, {})
+    kinds = {c[0] for c in calls}
+    assert kinds == {"insert", "get", "inc", "delete", "count_in", "agg"}, kinds
+    with pytest.raises(nat.CannotExpress):
+        nat.parse_statement("TRUNCATE orders")

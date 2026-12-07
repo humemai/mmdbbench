@@ -1,0 +1,228 @@
+"""MongoDB in the table lanes (TPC-H, humemai/mmdbbench#328). A served document engine: a container of the pinned image, one container per run on a copy of the loaded volume, the vendor's
+Python driver `pymongo`. Registered in `table_engines.py` (`ENGINES`; import `table_engines`, not this file).
+
+The engine does not take SQL: the 22 queries are aggregation pipelines (`table_mongo_queries.py`, one form `mql`, outcome `rewrite` in the lane's vocabulary: a different form that returns
+the same answer) and the OLTP statements are the driver's own calls (`find_one`, `insert_one` and `insert_many`, `update_one` with `$inc`, `delete_many`, `count_documents`, `$group`). The
+design says document engines run the TPC tables as collections with `$lookup` (docs/next-design.md, section 2). Every query has a form, so no query of this class is `cannot express`.
+
+  image       the pinned `mongo@sha256:e5964383...` (9.0.8, the pin of the document lanes and of the durability audit), `mongod` standalone (no replica set: the lane's statements need no
+              multi-document transaction, see below), `--wiredTigerCacheSizeGB` the vendor's own default proportion of the cap (50 percent of the memory minus 1 GB, at least 0.25 GB), `--memory`
+              = the cap, the cell's cpuset. The container's port is published on 127.0.0.1 only; no access control (as in every other lane).
+  collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as fields, no `_id` of our own (the server adds an ObjectId). `date` columns are ISO
+              text, as in SQLite, ArcadeDB and CrateDB (the registered rules fold the date arithmetic the same way, `date_plus`); decimals are doubles.
+  indexes     the lane's one list (`table_tpch.INDEXES`): the unique ones are unique indexes (compound for `partsupp` and `lineitem`), the others plain indexes, all built after the load.
+              MongoDB has every kind of index of the list, so none is skipped.
+  load        `insert_many(ordered=False)` of 20,000 documents per call at write concern `{w: 1, j: false}` (the driver's bulk form, the same rows as the other classes, read from the `.tbl` files
+              with `table_tpch.read_table`), row counts checked against the files, then the indexes, then a clean stop of the server so that every run starts from a copy of a checkpointed store.
+  durability  class `bounded`: write concern `{w: 1, j: false}` on every collection handle and `--journalCommitInterval 100`; the check cell at `strict`: `{w: 1, j: true}` (design 6.6). The write
+              concern is read back from the collection handle the writes use, the journal interval from the running server (`getParameter`).
+  transactions the statements of `read_modify_write` and of the refresh functions run one by one, each atomic on its own document. A multi-document transaction needs a replica set (the vendor's
+              documentation, "Transactions"); this class runs standalone, as CrateDB does, so `has_txn` is False and `begin` and `commit` do nothing.
+"""
+import json
+import os
+import subprocess
+import time
+import uuid
+
+import table_engines as tl
+import table_mongo_queries as mq
+import table_native as nat
+import table_tpch as tpch
+
+MONGO_IMAGE = os.environ.get("TABLELANES_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d")
+DBNAME = "tpch"
+JOURNAL_INTERVAL_MS = 100
+BATCH = 20000
+IMAGE = ""         # the adapter smoke pulls nothing by name: `docker run` pulls the digest
+
+
+def cache_gb(mem_gb):
+    """The WiredTiger cache of a cell: the vendor's default proportion of the budget (50 percent of the memory minus 1 GB, at least 0.25 GB)."""
+    return max(0.25, round(0.5 * (mem_gb - 1), 3))
+
+
+class MongoEngine(nat.NativeMixin, tl.Engine):
+    name = "mongodb"
+    klass = "served"
+    has_txn = False
+    FORM = "mql"
+    DESIGN_ROW = "mongodb"
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": JOURNAL_INTERVAL_MS},
+                      tl.CLASS_STRICT: {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": JOURNAL_INTERVAL_MS}}
+    run_stats = tl.PostgresEngine.run_stats      # the container's cgroup counters (reads `self.cname`)
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.cl = self.db = None
+        self.handles = {}
+
+    def index_plan(self):
+        return [f"{t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in tpch.INDEXES]
+
+    # ------------------------------------------------------------ the container
+    def _start(self, volume):
+        cname = f"tl-mongo-{uuid.uuid4().hex[:10]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", MONGO_IMAGE, "mongod", "--bind_ip_all", "--nounixsocket",
+                "--wiredTigerCacheSizeGB", str(cache_gb(self.mem_gb)), "--journalCommitInterval", str(JOURNAL_INTERVAL_MS)]
+        self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
+        with tl.term_deferred():
+            r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
+        import pymongo
+        deadline = time.time() + 180
+        while True:
+            try:
+                cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000)
+                cl.admin.command("ping")
+                break
+            except pymongo.errors.PyMongoError:
+                if time.time() > deadline:
+                    raise RuntimeError("mongod did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                time.sleep(0.5)
+        self.cl = cl
+        self.db = cl[DBNAME]
+
+    def _stop(self):
+        if getattr(self, "cname", None):
+            tl._sh("docker", "stop", "-t", "300", self.cname, check=False)
+            tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+
+    # ------------------------------------------------------------ load and open
+    def load(self, data_dir, store):
+        import pymongo
+        os.makedirs(store, exist_ok=True)
+        vol = f"tl_mongo_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0 = time.time()
+        ok = False
+        counts = {}
+        try:
+            self._start(vol)
+            version = self.cl.server_info()["version"]
+            for t in tpch.LOAD_ORDER:
+                coll = self.db.get_collection(t, write_concern=pymongo.WriteConcern(w=1, j=False))
+                names = [c for c, _ in tpch.TABLES[t]]
+                batch, n = [], 0
+                for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                    batch.append(dict(zip(names, row)))
+                    n += 1
+                    if len(batch) >= BATCH:
+                        coll.insert_many(batch, ordered=False)
+                        batch = []
+                if batch:
+                    coll.insert_many(batch, ordered=False)
+                counts[t] = n
+                stored = coll.count_documents({})
+                want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
+                if stored != want:
+                    raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
+            t_ix = time.time()
+            for t, cols, uniq in tpch.INDEXES:
+                self.db[t].create_index([(c, 1) for c in cols], name=tpch.index_name(t, cols, uniq), unique=uniq)
+            index_s = time.time() - t_ix
+            self.cl.close()
+            self.cl = self.db = None
+            self._stop()
+            ok = True
+        finally:       # a failed load must not leave its container or its volume behind
+            if not ok:
+                if self.cl is not None:
+                    try:
+                        self.cl.close()
+                    except Exception:
+                        pass
+                self.cl = self.db = None
+                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", "none"), check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": MONGO_IMAGE}, fh)
+        return {"build_s": time.time() - t0, "index_s": index_s, "rows": counts, "volume": vol, "indexes": self.index_plan(), "server_version": version,
+                "ingest_path": f"pymongo `insert_many(ordered=False)`, {BATCH} documents per call, write concern {{w: 1, j: false}}, one collection per table; indexes after the load; "
+                               f"`--wiredTigerCacheSizeGB {cache_gb(self.mem_gb)}`, `--journalCommitInterval {JOURNAL_INTERVAL_MS}`"}
+
+    def open(self, store, run_dir, writable):
+        from pymongo import WriteConcern
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        self.run_vol = f"tl_mongo_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            MONGO_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        wc = WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
+        self.handles = {t: self.db.get_collection(t, write_concern=wc) for t in tpch.LOAD_ORDER}
+
+    def close(self):
+        try:
+            if self.cl:
+                self.cl.close()
+        finally:
+            self.cl = self.db = None
+            self.handles = {}
+            if getattr(self, "cname", None):
+                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            if getattr(self, "run_vol", None):
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+
+    def version(self):
+        return "mongodb " + self.cl.server_info()["version"] + " image " + MONGO_IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        """Asked from the running server and the collection handle, never assumed."""
+        wc = self.handles["orders"].write_concern.document
+        adm = self.cl.admin
+        ss = adm.command("serverStatus")
+        return {"write_concern_w": wc.get("w"), "write_concern_j": wc.get("j"),
+                "journalCommitInterval": adm.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+                "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2 ** 30, 3), "storage_engine": ss["storageEngine"]["name"],
+                "collections": len(self.handles)}
+
+    def expected_settings(self):
+        return {**self.CLASS_SETTINGS[self.durability], "wiredTigerCacheSizeGB": cache_gb(self.mem_gb), "collections": len(tpch.LOAD_ORDER)}
+
+    # ------------------------------------------------------------ the 22 queries
+    def run_query(self, n, stmts):
+        coll, pipeline, cols, scalar, tokens = mq.QUERIES[n]
+        nat.check_params(n, stmts, tokens)
+        return nat.to_rows(self.db[coll].aggregate(pipeline, allowDiskUse=True), cols, scalar)
+
+    # ------------------------------------------------------------ the OLTP statements
+    def op_insert(self, table, docs):
+        if len(docs) == 1:
+            self.handles[table].insert_one(dict(docs[0]))
+        else:
+            self.handles[table].insert_many([dict(d) for d in docs], ordered=False)
+
+    def op_get(self, table, keycol, key, col):
+        names = [c for c, _ in tpch.TABLES[table]]
+        d = self.handles[table].find_one({keycol: key}, {"_id": 0})
+        if d is None:
+            return []
+        return [(d[col],)] if col else [tuple(d[c] for c in names)]
+
+    def op_inc(self, table, col, delta, keycol, key):
+        self.handles[table].update_one({keycol: key}, {"$inc": {col: delta}})
+
+    def op_delete(self, table, keycol, key):
+        self.handles[table].delete_many({keycol: key})
+
+    def op_count_in(self, table, col, keys):
+        return self.handles[table].count_documents({col: {"$in": keys}})
+
+    def op_aggregates(self, table, cols):
+        grp = {"_id": None}
+        for i, c in enumerate(cols):
+            grp[f"a{i}"] = {"$sum": 1} if c == "*" else {"$sum": f"${c}"}
+        d = next(iter(self.handles[table].aggregate([{"$group": grp}])), None) or {}
+        return [d.get(f"a{i}", 0) for i in range(len(cols))]
+
+    def begin(self):
+        pass        # no multi-document transaction (see the module text)
+
+    def commit(self):
+        pass

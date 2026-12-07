@@ -379,3 +379,13 @@ def test_mongodb_sets_the_journal_interval_and_the_write_concern_of_the_class_an
         text = f.read()
     assert "FROM mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d" in text and "mongodb-community-search@sha256:" in text
     assert "mongodb" in engines.UNSCHEDULED and "mongodb" not in engines.SCHEDULED
+
+
+def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class():
+    with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
+        assert engines.ARANGO_IMAGE.split("sha256:")[1][:8] in f.read()
+    assert {m: engines.ArangoDB.FORMS[m][:2] for m in ("ip", "l2", "cosine")} == {"ip": ("innerProduct", "APPROX_NEAR_INNER_PRODUCT"), "l2": ("l2", "APPROX_NEAR_L2"),
+                                                                                  "cosine": ("cosine", "APPROX_NEAR_COSINE")}
+    assert engines.ArangoDB.metrics == {"ip", "l2", "cosine"} and "arangodb" in engines.UNSCHEDULED and "arangodb" not in engines.SCHEDULED
+    assert [engines.ArangoDB(engines.Config(8, "l2", 1, durability=c)).expected_readback() for c in ("bounded", "strict")] == [{"waitForSync": False}, {"waitForSync": True}]
+    assert engines.find_key({"a": {"rocksdb.sync-interval": 100}}, "sync-interval") == 100 and engines.find_key({"a": 1}, "x") is None

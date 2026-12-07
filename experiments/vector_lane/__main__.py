@@ -22,6 +22,7 @@ ARM_DEPS = {
     "qdrant": ["numpy", "qdrant-client==1.20.0"],
     "redis": ["numpy", "redis==8.2.0"],
     "mongodb": ["numpy", "pymongo==4.20.2"],
+    "arangodb": ["numpy", "python-arango==8.3.8"],
 }
 
 

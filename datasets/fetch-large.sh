@@ -1926,7 +1926,20 @@ get_beir_hotpotqa() {
   fetch "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/hotpotqa.zip" "beir-hotpotqa/hotpotqa.zip"
 }
 
-ids="openalex-works-large beir-hotpotqa"
+get_ldbc_snb_sf10() {
+  fetch "https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf10-CsvCompositeMergeForeign-LongDateFormatter.tar.zst" "ldbc-snb-sf10/social_network-sf10-CsvCompositeMergeForeign-LongDateFormatter.tar.zst"
+  fetch "https://repository.surf.nl/api/records/dv8ar-apd97/files/interactive-updates-sf10.tar.zst/content" "ldbc-snb-sf10/interactive-updates-sf10.tar.zst"
+  fetch "https://repository.surf.nl/api/records/bxcrd-mv733/files/snb-sf10-factors.tar.zst/content" "ldbc-snb-sf10/snb-sf10-factors.tar.zst"
+  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf10-composite-merged-fk.tar.zst" "ldbc-snb-sf10/bi-sf10-composite-merged-fk.tar.zst"
+  fetch "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf10-composite-projected-fk.tar.zst" "ldbc-snb-sf10/bi-sf10-composite-projected-fk.tar.zst"
+}
+
+get_lsqb_sf10() {
+  fetch "https://datasets.ldbcouncil.org/lsqb/social-network-sf10-merged-fk.tar.zst" "lsqb-sf10/social-network-sf10-merged-fk.tar.zst"
+  fetch "https://datasets.ldbcouncil.org/lsqb/social-network-sf10-projected-fk.tar.zst" "lsqb-sf10/social-network-sf10-projected-fk.tar.zst"
+}
+
+ids="openalex-works-large beir-hotpotqa ldbc-snb-sf10 lsqb-sf10"
 if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi
 if [ "$1" = "all" ]; then set -- $ids; fi
 for id in "$@"; do

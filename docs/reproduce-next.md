@@ -67,6 +67,16 @@ uv run --no-project python -I experiments/tools/check_beir.py --nq mmdb-data/bei
 
 `check_beir.py` compares the zip MD5 with the README, the SHA-256 with the manifest, every member (size, lines, SHA-256), the number of test queries in `qrels/test.tsv` (3,452 and 7,405, the numbers of the BEIR README), and that every judged query and passage exists in `queries.jsonl` and `corpus.jsonl`. The weekly workflow `Verify Datasets` runs it.
 
+## LDBC SNB and LSQB at SF10
+
+The large size of the graph lanes is `ldbc-snb-sf10` (Interactive v1 data and updates, the factor tables and the BI SF10 data) and `lsqb-sf10` (merged and projected foreign keys), each file pinned by name and checksum, not by the scale-factor name. The SURF files carry the MD5 of the record, and it equals the MD5 we computed. The substitution parameters, the BI MD5 lists and the Interactive validation parameters of `ldbc-snb-sf1` cover SF10 too. Fetch with `bash datasets/fetch-large.sh ldbc-snb-sf10` (8.0 GB) or `lsqb-sf10` (1.07 GB).
+
+LSQB ships the expected answers of its nine queries for every scale factor. `experiments/tools/check_lsqb.py` loads an archive into DuckDB with the schema and the load script of `ldbc/lsqb` at the pinned commit, prints the rows of every table (the node and edge counts of the data set), runs q1 to q9 and compares each count with `expected-output.csv`. The weekly workflow runs it at SF1 (to show the checker agrees with the published SF1 answers) and at SF10:
+
+```bash
+uv run --no-project --with duckdb==2.0.1 python -I experiments/tools/check_lsqb.py --archive mmdb-data/lsqb-sf10/social-network-sf10-merged-fk.tar.zst --lsqb LSQB_CHECKOUT --sf 10
+```
+
 ## Prefix files
 
 The two base files of the vector lane are very large (107 GB and 45 GB), and the small size uses the first 1,000,000 rows of each. The script fetches them with an HTTP range request (`curl -r 0-3072000007 URL` for Wikipedia, `curl -r 0-6144000007 URL` for Caselaw; the ranges are in the table). The bytes are kept exactly as the host serves them. The 8-byte header still holds the row count of the whole file, so a program that trusts the header reads past the end; use the row count in the table. Their SHA-256 is ours.
@@ -276,6 +286,36 @@ mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --se
 | file | where | bytes | sha256 |
 |---|---|---|---|
 | `beir-hotpotqa/hotpotqa.zip` | [URL](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/hotpotqa.zip) | 654,025,350 | `c62459dbc91d31329584507b1fa564b3b1abcee58800967113054ee0f5a15c62` |
+
+#### LDBC SNB SF10 (graph lanes)
+
+- Size: large.
+- Used for: graph lanes, large size: Interactive v1 SF10 data and updates, the factor tables and the BI SF10 data. The substitution parameters (bi-parameters-sf1-to-sf30000.zip), the BI MD5 lists and validation_params-interactive-v1.0.0-sf0.1-to-sf10 are the files of `ldbc-snb-sf1` and cover SF10 as well.
+- How: download.
+- Licence: LDBC Data set license (2022/03/15): no use of the words LDBC benchmark for results; see licence/ldbc-data-set-license.txt; LDBC terms; ours.
+- pinned by file name and checksum, not by the scale-factor name; the MD5 of each file is the SURF record's where the host gives one (checked equal to our MD5) and ours otherwise.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `ldbc-snb-sf10/social_network-sf10-CsvCompositeMergeForeign-LongDateFormatter.tar.zst` | [URL](https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf10-CsvCompositeMergeForeign-LongDateFormatter.tar.zst) | 2,332,154,858 | `628620958a769f24d33e8c31d2f83e6ecda7ba4ebe40ec6a023beed0470b862f` |
+| `ldbc-snb-sf10/interactive-updates-sf10.tar.zst` | [URL](https://repository.surf.nl/api/records/dv8ar-apd97/files/interactive-updates-sf10.tar.zst/content) | 274,917,462 | `0e6e4db64f8f574405b3a63ce84859116959802dac36a580c0b3e30c169a616e` |
+| `ldbc-snb-sf10/snb-sf10-factors.tar.zst` | [URL](https://repository.surf.nl/api/records/bxcrd-mv733/files/snb-sf10-factors.tar.zst/content) | 42,414,026 | `49456d2c4003b930d65ed723db422e60460cb0e71b44ce11f3503b019f161157` |
+| `ldbc-snb-sf10/bi-sf10-composite-merged-fk.tar.zst` | [URL](https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf10-composite-merged-fk.tar.zst) | 2,217,411,313 | `47764a835e8485bbafca9531f5d52d49ea64878367ec241830e2385b1b6b4429` |
+| `ldbc-snb-sf10/bi-sf10-composite-projected-fk.tar.zst` | [URL](https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf10-composite-projected-fk.tar.zst) | 3,179,281,460 | `64c59d11e751001a0c750dad9e0b023155615403a295598f0fec46cd2a2fc776` |
+
+#### LSQB SF10 (graph OLAP lane, subgraph matching)
+
+- Size: large.
+- Used for: graph OLAP lane, large size: the nine LSQB queries at SF10; the expected answers are in expected-output/expected-output.csv of ldbc/lsqb.
+- How: download; the queries and the expected output are in the git repository ldbc/lsqb.
+- Licence: Apache-2.0 (code); data: LDBC Data set license (SURF record 0g90h-rvh36 lists it); Apache-2.0; ours.
+- Queries and expected output: https://github.com/ldbc/lsqb at commit 3e455f6255cb.
+- `experiments/tools/check_lsqb.py` loads the merged-fk form into DuckDB, counts the rows of every table and compares the nine answers with expected-output.csv.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `lsqb-sf10/social-network-sf10-merged-fk.tar.zst` | [URL](https://datasets.ldbcouncil.org/lsqb/social-network-sf10-merged-fk.tar.zst) | 432,215,473 | `4f258746e0df49074edc6e79f41e6e2dbb3eef602714e2004c86b523553321bd` |
+| `lsqb-sf10/social-network-sf10-projected-fk.tar.zst` | [URL](https://datasets.ldbcouncil.org/lsqb/social-network-sf10-projected-fk.tar.zst) | 638,144,703 | `7c63f024be0b0aa5fd890881347ccb10134e947deb6d48e5405ad0bcd0ea8a77` |
 
 The files of the small size listed above add up to 24.99 GB (24,993,418,380 bytes), the TPC-H kit zip excluded.
 

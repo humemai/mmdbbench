@@ -1897,3 +1897,10 @@ f4c51dc74d5a2b7eb5d3506e1719dd45d11e1230022aad42cbca095113d981c9  openalex-works
 382acb84ccd7d432ff1eb24cca342aff903eb6558480cbc09ba2bf90fd5cbe3a  openalex-works-large/large/2026-10-14_part_0158.jsonl.gz
 26d1891154533c71217444d0409bff4cd19012de7c4f519d0aec4ad76b8bc5ae  openalex-works-large/large/2026-10-14_part_0159.jsonl.gz
 c62459dbc91d31329584507b1fa564b3b1abcee58800967113054ee0f5a15c62  beir-hotpotqa/hotpotqa.zip
+628620958a769f24d33e8c31d2f83e6ecda7ba4ebe40ec6a023beed0470b862f  ldbc-snb-sf10/social_network-sf10-CsvCompositeMergeForeign-LongDateFormatter.tar.zst
+0e6e4db64f8f574405b3a63ce84859116959802dac36a580c0b3e30c169a616e  ldbc-snb-sf10/interactive-updates-sf10.tar.zst
+49456d2c4003b930d65ed723db422e60460cb0e71b44ce11f3503b019f161157  ldbc-snb-sf10/snb-sf10-factors.tar.zst
+47764a835e8485bbafca9531f5d52d49ea64878367ec241830e2385b1b6b4429  ldbc-snb-sf10/bi-sf10-composite-merged-fk.tar.zst
+64c59d11e751001a0c750dad9e0b023155615403a295598f0fec46cd2a2fc776  ldbc-snb-sf10/bi-sf10-composite-projected-fk.tar.zst
+4f258746e0df49074edc6e79f41e6e2dbb3eef602714e2004c86b523553321bd  lsqb-sf10/social-network-sf10-merged-fk.tar.zst
+7c63f024be0b0aa5fd890881347ccb10134e947deb6d48e5405ad0bcd0ea8a77  lsqb-sf10/social-network-sf10-projected-fk.tar.zst

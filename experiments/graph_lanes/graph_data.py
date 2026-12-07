@@ -11,8 +11,8 @@ Layout of a data root (`inputs.json` lists every file with its bytes and SHA-256
 
 THE STAND-IN. `make-synth` writes a small social graph of this shape from a seed (persons with a skewed number of friends, messages, tags). It is the
 smoke data of the lane, never a result: its record says `kind: standin`. The data of the registered study are the pinned LDBC SNB Interactive v1 and BI files
-and the LSQB files of `datasets/manifest.json` (humemai/mmdbbench#340): the loader that reads them into these five tables is the next step of the lane
-(#330), and until it is there no row of this kit is a published figure. The names of the cells (`graph_cells`) say which suite shape each one stands for.
+and the LSQB files of `datasets/manifest.json` (humemai/mmdbbench#340): the loader that reads them into these five tables is `graph_ldbc.py`
+(`graph_cli.py make-ldbc`, #330); a row of this kit is a published figure only when its data root says `kind: ldbc` and not a selection. The names of the cells (`graph_cells`) say which suite shape each one stands for.
 
 THE ORACLE. Every expected answer is computed here, in Python, from the files (`Graph`): breadth-first search and counting on dictionaries, never SQL and
 never an engine. An engine's answer is right when it equals this one (`equal`). All values are integers, so the comparison is exact.

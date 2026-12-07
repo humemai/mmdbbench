@@ -617,3 +617,20 @@ def test_postgresql_class_follows_the_class_and_is_served():
     assert "COPY" in b.BULK_PATH
     with pytest.raises(ValueError):
         te.TsPostgres(durability="relaxed")
+
+
+def test_timescaledb_class_is_postgresql_on_hypertables():
+    b, s = te.TsTimescale(durability="bounded"), te.TsTimescale(durability="strict")
+    assert b.klass == "served" and b.DESIGN_ROW == "timescaledb" and b.class_flag() is None and b.IMAGE.startswith("timescale/timescaledb@sha256:")
+    assert b._flags() == ("-c", "synchronous_commit=off") and s._flags() == ("-c", "synchronous_commit=on") and "timescaledb" not in te.STUBS and "timescaledb" in te.ENGINES
+    ddl = b.ddl(types.SimpleNamespace(m={"cpu": (["hostname"], [("usage_user", "f")]), "mem": (["hostname"], [("used", "i")])}))
+    assert ddl[0] == "CREATE EXTENSION IF NOT EXISTS timescaledb" and len(ddl) == 5
+    assert ddl[2] == "SELECT create_hypertable('cpu', by_range('time', 43200), create_default_indexes => false)" and ddl[1].startswith("CREATE TABLE cpu") and ddl[3].startswith("CREATE TABLE mem")
+    assert b.index_plan()[0].startswith("every measurement is a hypertable")
+    with pytest.raises(ValueError):
+        te.TsTimescale(durability="relaxed")
+
+
+def test_timescaledb_image_is_the_pin_of_comparators():
+    comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
+    assert te.TIMESCALE_IMAGE.split("@")[-1][:19] in comp

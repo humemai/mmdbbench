@@ -558,7 +558,7 @@ def check_generated(rep, f, bindir):
 
 def cmd_tsbs(args):
     rep = Report()
-    ds = [d for d in load_manifest()["datasets"] if d["id"] == "tsbs-devops-s100"][0]
+    ds = [d for d in load_manifest()["datasets"] if d["id"] == args.id][0]
     pinned = re.search(r"git checkout ([0-9a-f]{40})", " ".join(ds["generate"])).group(1)
     head = subprocess.run(["git", "-C", args.commit_dir, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     if head != pinned:
@@ -596,6 +596,7 @@ def main(argv=None):
     t = sub.add_parser("tsbs")
     t.add_argument("--bin", required=True, help="directory with the built tsbs_generate_data and tsbs_generate_queries")
     t.add_argument("--commit-dir", required=True, help="the git checkout the tools were built from")
+    t.add_argument("--id", choices=["tsbs-devops-s100", "tsbs-devops-s1000"], default="tsbs-devops-s100", help="the manifest entry: the small size (100 hosts) or the large one (1,000 hosts)")
     t.set_defaults(fn=cmd_tsbs)
     args = ap.parse_args(argv)
     NET["warn"] = args.network_errors == "warn"

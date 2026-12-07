@@ -62,7 +62,7 @@
   "per_commit": 1.0,
   "reading": "at least one per commit"
  },
- "version_pinned": "8.12.0",
+ "version_pinned": "8.10.2",
  "windows": {
   "commits": {
    "counts": {

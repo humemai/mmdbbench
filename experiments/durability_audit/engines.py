@@ -175,7 +175,7 @@ SERVERS = {
         ],
     },
     "redis": {
-        "image": "redis@sha256:13ad9044b4b2fd2abe4c5aad8c384b0504a71006fa33f023fc68998453a2eeca", "version": "8.12.0",
+        "image": "redis@sha256:13ad9044b4b2fd2abe4c5aad8c384b0504a71006fa33f023fc68998453a2eeca", "version": "8.10.2",
         "uid": 999, "gid": 999, "port": 16379, "cwd": "/data", "mounts": [("data", "/data")], "pkgs": [],
         "cmd": lambda s, v: ["/usr/local/bin/redis-server", "--port", str(s["port"]), "--bind", "127.0.0.1", "--protected-mode", "no", "--dir", "/data", *v["flags"]],
         "variants": [

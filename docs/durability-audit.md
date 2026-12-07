@@ -90,9 +90,9 @@ The audit is reproduced with `uv run python audit.py run <engine>` in `experimen
 | qdrant | 1.20.2 | default | strict | server | 1.081 | fsync 65, msync 1016 | `/data/storage/collections/c/N` 16 | at least one per commit (background 0.000, after last commit 0) |
 | questdb | 10.0.1 | nosync | default | server | 0.000 | none | none | none: no durability call at commit (background 0.000, after last commit 0) |
 | questdb | 10.0.1 | sync | strict | server | 21.164 | msync 21164 | `?` 21164 | at least one per commit (background 0.000, after last commit 46) |
-| redis | 8.12.0 | aof_always | strict | server | 1.000 | fdatasync 1000 | `/data/appendonlydir/appendonly.aof.N.incr.aof` 1000 | at least one per commit (background 0.000, after last commit 0) |
-| redis | 8.12.0 | aof_everysec | bounded | server | 0.001 | fdatasync 1 | `/data/appendonlydir/appendonly.aof.N.incr.aof` 1 | none: no durability call at commit (background 0.000, after last commit 1) |
-| redis | 8.12.0 | default | default | server | 0.000 | none | none | none: no durability call at commit (background 0.000, after last commit 0) |
+| redis | 8.10.2 | aof_always | strict | server | 1.000 | fdatasync 1000 | `/data/appendonlydir/appendonly.aof.N.incr.aof` 1000 | at least one per commit (background 0.000, after last commit 0) |
+| redis | 8.10.2 | aof_everysec | bounded | server | 0.001 | fdatasync 1 | `/data/appendonlydir/appendonly.aof.N.incr.aof` 1 | none: no durability call at commit (background 0.000, after last commit 1) |
+| redis | 8.10.2 | default | default | server | 0.000 | none | none | none: no durability call at commit (background 0.000, after last commit 0) |
 | sqlite | the sqlite3 library of the uv Python 3.12 (see the readback) | bounded | bounded | embedded | 0.003 | fsync 3 | `<scratch>/sqlite/data/t.db` 1 | none: no durability call at commit (background 0.000, after last commit 0) |
 | sqlite | the sqlite3 library of the uv Python 3.12 (see the readback) | library_default | default | embedded | 4.000 | fsync 4000 | `<scratch>/sqlite/data` 1000 | at least one per commit (background 0.000, after last commit 0) |
 | sqlite | the sqlite3 library of the uv Python 3.12 (see the readback) | strict | strict | embedded | 1.003 | fsync 1003 | `<scratch>/sqlite/data/t.db` 1 | at least one per commit (background 0.000, after last commit 0) |

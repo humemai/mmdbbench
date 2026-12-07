@@ -1,0 +1,5 @@
+order	host	lane	memory_gb	issue	study	out	estimated hours (not a queue argument)	note
+0	mini	solo	32	humemai/mmdbbench#138	cmp-ladybug0231-2612-s-20261130-b1	s0-images	0.5	LadybugDB 0.23.1 images claim: rebuild dbbench:client and dbbench:dense at harness c74f9926ce, untimed, never a result; queue only after every claim of humemai/mmdbbench#114 has ended, solo lane
+1	mini	solo	32	humemai/mmdbbench#138	cmp-ladybug0231-2612-s-20261130-b1	s1-ladybug	0.92	LadybugDB 0.23.1, small-table comparator cells, rep 1 of 3, at the 10 us CPU idle hold of the published rows, on the images of s0-images, solo lane (mmdbbench#138)
+2	mini	solo	32	humemai/mmdbbench#138	cmp-ladybug0231-2612-s-20261130-b1	s2-ladybug	0.86	LadybugDB 0.23.1, small-table comparator cells, rep 2 of 3, at the 10 us CPU idle hold of the published rows, on the images of s0-images, solo lane (mmdbbench#138)
+3	mini	solo	32	humemai/mmdbbench#138	cmp-ladybug0231-2612-s-20261130-b1	s3-ladybug	0.87	LadybugDB 0.23.1, small-table comparator cells, rep 3 of 3, at the 10 us CPU idle hold of the published rows, on the images of s0-images, solo lane (mmdbbench#138)

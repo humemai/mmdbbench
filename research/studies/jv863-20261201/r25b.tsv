@@ -1,0 +1,10 @@
+jdk	jvector	seed	cleanupArg	label	checkpoints	lostWorst	worstAt	recallLowest	lowestAt	l0UnreachMost	upperUnreachMost	allUnreachMost	lostSum	summaryCheck	file
+25.0.5.1	1cf211b6	1	false	CHECKPOINT	16	6318	7	0.3770	7	6318	201	6519	13971	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed1-cleanupfalse.txt
+25.0.5.1	1cf211b6	1	true	CHECKPOINT	16	6315	7	0.3770	7	6315	201	6516	9606	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed1-cleanuptrue.txt
+25.0.5.1	1cf211b6	1	true	CLEANUP	16	376	9	0.9480	9	0	0	0	1690	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed1-cleanuptrue.txt
+25.0.5.1	1cf211b6	2	false	CHECKPOINT	16	1011	14	0.8990	14	1053	34	1053	5046	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed2-cleanupfalse.txt
+25.0.5.1	1cf211b6	2	true	CHECKPOINT	16	1324	14	0.8490	14	4096	34	4096	4004	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed2-cleanuptrue.txt
+25.0.5.1	1cf211b6	2	true	CLEANUP	16	702	14	0.9100	14	0	0	0	1771	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed2-cleanuptrue.txt
+25.0.5.1	1cf211b6	3	false	CHECKPOINT	16	937	12	0.8690	12	1979	23	1979	4344	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed3-cleanupfalse.txt
+25.0.5.1	1cf211b6	3	true	CHECKPOINT	16	886	12	0.8750	12	3126	23	3126	3578	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed3-cleanuptrue.txt
+25.0.5.1	1cf211b6	3	true	CLEANUP	16	249	10	0.9560	9	0	0	0	1528	ok	src-1cf211b6e27ae83b070b4db972612428b1be8cf3-seed3-cleanuptrue.txt

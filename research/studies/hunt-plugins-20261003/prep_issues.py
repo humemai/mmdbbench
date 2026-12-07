@@ -1,0 +1,40 @@
+import glob, re
+NEWEST = ("The same lines print on current main, `b22b5e9954` (2026-10-03, engine build stamp "
+          "`b22b5e99547576dc8ce804d22fe9cdca4573cf29`), on Temurin 25.0.4 and 21.0.12 (checked line by line apart from ports and log timestamps).")
+def clean(s):
+    s = re.sub(r"\n\*\*Ours:\*\*[^\n]*", "", s)
+    s = re.sub(r"\nOurs:[^\n]*", "", s)
+    s = re.sub(r" \((?:saved as )`[^`]*`\)", "", s)
+    s = re.sub(r"\((?:[^()`]*?)saved as `[^`]*`\)", "", s)
+    s = re.sub(r"[,;]? ?saved as `[^`]*`", "", s)
+    s = re.sub(r"\(saved as `[^`]*`[^)]*\)", "", s)
+    s = re.sub(r" ?\(`out/[^`]*`(?:, `[^`]*`)*\)", "", s)
+    s = re.sub(r"[,;]? ?(?:log|full output) `out/[^`]*`", "", s)
+    s = re.sub(r"\(both in `out/[^`]*`\)", "", s)
+    s = re.sub(r"\(jars `lib-[a-z0-9]+`, stamp `([0-9a-f]+)`\)", r"(engine build stamp `\1`)", s)
+    s = s.replace("(engine build stamp `b22b5e9954`)", "(engine build stamp `b22b5e99547576dc8ce804d22fe9cdca4573cf29`)")
+    s = re.sub(r"\A\s*Level: engine\s*", "", s)
+    s = re.sub(r"\n\nLevel: engine\s*", "\n\n", s)
+    s = re.sub(r"(?<=\n)Level: engine ", "", s)
+    s = re.sub(r" in `redis/out-[^`]*`", "", s)
+    s = re.sub(r"\(a container; (7\.4\.11 per its `HELLO` reply)\)", r"(\1)", s)
+    s = re.sub(r" \(from `out/[^`]*`, the saved stdout plus stderr of the same run\)", "", s)
+    s = re.sub(r"\(the cause line is in the saved `out/[^`]*`\)", "", s)
+    s = re.sub(r"[,;]? ?`out/[^`]*`", "", s)
+    s = re.sub(r"\A\(((?:the [^)]+))\)( and its page)?\. ", lambda m: "In " + m.group(1) + (m.group(2) or "") + ": ", s)
+    s = s.replace("{GH}", "https://github.com/ArcadeData/arcadedb/blob/b22b5e99547576dc8ce804d22fe9cdca4573cf29/")
+    s = s.replace(" Saved outputs:.", "")
+    s = re.sub(r"\) :\n", "):\n", s)
+    s = s.replace("in the saved stderr", "in the server's stderr").replace("in the saved `stderr`", "in the stderr")
+    return s
+for f in sorted(glob.glob("draft-*.md"), key=lambda x:int(re.search(r"draft-(\d+)",x).group(1))):
+    n = int(re.search(r"draft-(\d+)", f).group(1))
+    t = open(f).read()
+    title, body = t.split("\n",1)
+    assert title.startswith("Title: "), f
+    body = clean(body.lstrip("\n"))
+    open(f"issue-bodies/pl-{n}.title","w").write(title[7:]+"\n")
+    open(f"issue-bodies/pl-{n}.md","w").write(re.sub(r"\n{3,}","\n\n",body).rstrip("\n")+"\n")
+    left=[(i+1,l[:230]) for i,l in enumerate(body.split("\n")) if re.search(r"`?\b(out|redis|mongo|graphql|sql|scratch)/[A-Za-z0-9_.<>{}-]+|hunt-plugins|\bD/|build_drafts|\bOurs\b", re.sub(r"https://\S+","",l)) and not l.startswith(("```","    "))]
+    print(n, "leftover", len(left))
+    for i,l in left: print("   ",i,l)

@@ -1,0 +1,16 @@
+jvm-aot-cache 2026-10-22 (scripts use the session scratchpad paths; rerun by editing S=)
+Base: merged-main wheel 26.11.1.dev0 (Corretto 25.0.4.1 jlink JRE). Laptop was loaded (load 6-8): absolute ms inflated, A/B interleaved.
+variant                         wheel MB  unpacked MB  cold ms (median of 11, import+start+create+1 query)
+A baseline wheel                80.8      107          1480
+j0  same modules, rebuilt       80.8      ~107         (reproduces A)
+j0s + strip --strip-unneeded    79.1      ~102
+j1s - java.desktop              68.4      ~89
+j2s - jdk.jfr, java.compiler    67.6      ~87          1515 (no cache)
+j2s + AppCDS/AOT cache in wheel 75.4      ~119         (cache rejected after install, see below)
+j2s + AOT cache (valid path)    -         -            955  (-36%); first-run creation costs +~3 s once
+Floor: jars are 39.6 MB of the wheel (already deflated); JRE is 28 MB compressed in j2s.
+Extra: snappy-java + lz4-java non-linux-x64 natives = 2.7 MB compressed, trimmable.
+Tests (j2s JRE, with and without AOT cache): test_jvm, test_jar_closure, test_server, test_server_http_endpoints, test_server_wire_protocols (postgres, bolt), test_core, test_sparse_quantization_compact, test_graph_api: 103 passed, 0 skipped.
+--add-opens: does NOT disable the cache. --add-modules=jdk.incubator.vector does disable only the archived full module graph (cache still loads ~3300 classes).
+Cache validity: records absolute jar paths and jar mtime+size. A wheel-shipped cache is rejected after uv install (new path and install-time mtimes); a stale cache prints 3-4 [warning]/[error][aot] lines but the JVM still starts. Must create at first run in a user cache dir and pass -XX:AOTCache only when it exists and the jar stamp matches.
+Steady (300k insert, 3000 lookups, 20 scans; 3 runs each): insert 4.26/4.22/4.28 s (noaot/train-cache/cold-cache), scans 2.00/2.04/2.18, lookups 0.42/0.50/0.43 (train-cache +15% on lookups 3 of 3, rest within noise).

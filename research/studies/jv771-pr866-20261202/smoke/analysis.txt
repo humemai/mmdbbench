@@ -1,0 +1,11 @@
+jv771 smoke: a set-up check, no figure is a result
+runs passed their checks: {'b128': 4, 'jmh': 4, 'b768': 4}
+largest max RSS 394 MB
+arm A PROV program=jvbench dim=128 provider=PanamaVectorizationProvider vector=ArrayVectorFloat isa=none property=panama jar=jvector-main.jar libs=none java=25.0.5+8-LTS cpus=2
+arm B PROV program=jvbench dim=128 provider=NativeVectorizationProvider vector=MemorySegmentVectorFloat isa=avx2 property=native jar=jvector-pr866.jar libs=$REPOS/humemai/mmdbbench/.notes/bench/repros/jv771-pr866-20261202/smoke/tmp/libjvector-x86_6417575091113412323587.so@17cb9a98b2725163154231d7d22135d0b94c02aa22650f48132e910a662a29db java=25.0.5+8-LTS cpus=2
+arm C PROV program=jvbench dim=128 provider=NativeVectorizationProvider vector=MemorySegmentVectorFloat isa=avx2 property=native jar=jvector-main.jar libs=$REPOS/humemai/mmdbbench/.notes/bench/repros/jv771-pr866-20261202/smoke/tmp/libjvector-x86_644133777799123084993.so@5178ed80c30997b2693587cb91cbe0eaf4e7654bd3a0d92783c325ef05dfad0e java=25.0.5+8-LTS cpus=2
+arm Z PROV program=jvbench dim=128 provider=PanamaVectorizationProvider vector=ArrayVectorFloat isa=none property=panama jar=jvector-main.jar libs=none java=25.0.5+8-LTS cpus=2
+unit b128 88s
+unit b768 87s
+unit jmh 140s
+SMOKE PASSED

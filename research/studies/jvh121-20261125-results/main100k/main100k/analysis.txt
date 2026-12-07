@@ -1,0 +1,189 @@
+== tiervec#121 main100k (main100k)
+timed runs 96, rounds [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] (round 0 is not read), unclean runs 0
+
+-- A/A: jv-fp32-native-aa / jv-fp32-native, matched p50
+target 0.95: pairs 11, median 1.034 [0.961, 1.063], band 0.95 to 1.05
+target 0.99: pairs 11, median 1.025 [1.003, 1.058], band 0.95 to 1.05
+
+-- gating: tier / JVector, matched p50 (below 1 the tier is faster)
+| target | tier | JVector | pairs | median | 95% interval | word |
+|---|---|---|---|---|---|---|
+| 0.95 | tv-fp32 | jv-fp32-native | 11 | 0.748 | [0.728, 0.765] | FASTER |
+| 0.95 | tv-fp32 | jv-fp32-panama | 11 | 0.859 | [0.766, 0.862] | FASTER |
+| 0.95 | tv-fp32 | jv-int8-native | 11 | 0.950 | [0.928, 0.965] | GRAY |
+| 0.95 | tv-fp32 | jv-int8-panama | 11 | 0.880 | [0.871, 0.898] | FASTER |
+| 0.95 | tv-fp32 | jv-int8rr-native | 11 | 0.931 | [0.913, 0.944] | FASTER |
+| 0.95 | tv-fp32 | jv-int8rr-panama | 11 | 0.890 | [0.872, 0.901] | FASTER |
+| 0.95 | tv-sq8 | jv-fp32-native | 11 | 0.739 | [0.714, 0.764] | FASTER |
+| 0.95 | tv-sq8 | jv-fp32-panama | 11 | 0.836 | [0.740, 0.854] | FASTER |
+| 0.95 | tv-sq8 | jv-int8-native | 11 | 0.925 | [0.910, 0.936] | FASTER |
+| 0.95 | tv-sq8 | jv-int8-panama | 11 | 0.858 | [0.849, 0.896] | FASTER |
+| 0.95 | tv-sq8 | jv-int8rr-native | 11 | 0.911 | [0.896, 0.921] | FASTER |
+| 0.95 | tv-sq8 | jv-int8rr-panama | 11 | 0.859 | [0.855, 0.899] | FASTER |
+| 0.99 | tv-fp32 | jv-fp32-native | 11 | 0.851 | [0.833, 0.871] | FASTER |
+| 0.99 | tv-fp32 | jv-fp32-panama | 11 | 0.979 | [0.848, 0.987] | GRAY |
+| 0.99 | tv-fp32 | jv-int8-native | 0 | n/a | n/a | not eligible (JVector below target in most rounds) |
+| 0.99 | tv-fp32 | jv-int8-panama | 0 | n/a | n/a | not eligible (JVector below target in most rounds) |
+| 0.99 | tv-fp32 | jv-int8rr-native | 11 | 1.026 | [1.016, 1.038] | SAME |
+| 0.99 | tv-fp32 | jv-int8rr-panama | 11 | 0.993 | [0.978, 1.017] | SAME |
+| 0.99 | tv-sq8 | jv-fp32-native | 11 | 0.850 | [0.832, 0.867] | FASTER |
+| 0.99 | tv-sq8 | jv-fp32-panama | 11 | 0.956 | [0.863, 0.977] | GRAY |
+| 0.99 | tv-sq8 | jv-int8-native | 0 | n/a | n/a | not eligible (JVector below target in most rounds) |
+| 0.99 | tv-sq8 | jv-int8-panama | 0 | n/a | n/a | not eligible (JVector below target in most rounds) |
+| 0.99 | tv-sq8 | jv-int8rr-native | 11 | 1.021 | [1.010, 1.038] | SAME |
+| 0.99 | tv-sq8 | jv-int8rr-panama | 11 | 0.983 | [0.968, 1.003] | SAME |
+
+VALIDITY: valid
+DECISION target 0.95: TIERVEC-FASTER (tv-sq8 against every eligible JVector configuration)
+DECISION target 0.99: GRAY; a pair is GRAY, so the one declared rerun of this cell applies if this run is not already it
+
+-- info: matched recall per configuration, median over clean rounds (min to max)
+0.95 tv-fp32: reached 11/11 (floor 0); p50us 363.105 (347.077 to 446.577, n=11); p99us 493.476 (475.679 to 592.319, n=11); qps 1 thread 2766 (2252 to 2883.7, n=11); efHi 46 (46 to 46, n=11)
+0.95 tv-sq8: reached 11/11 (floor 0); p50us 354.504 (341.874 to 362.036, n=11); p99us 471.731 (462.098 to 487.444, n=11); qps 1 thread 2827.9 (2778.9 to 2935, n=11); efHi 46 (46 to 46, n=11)
+0.95 tv-fp32-add: reached 11/11 (floor 0); p50us 1389.63 (1127.72 to 1609.41, n=11); p99us 1652.49 (1413.51 to 1945.86, n=11); qps 1 thread 721.6 (622.9 to 886.5, n=11); efHi 20 (20 to 23, n=11)
+0.95 jv-fp32-native: reached 11/11 (floor 0); p50us 479.759 (454.816 to 504.745, n=11); p99us 650.211 (619.363 to 670.79, n=11); qps 1 thread 2119.8 (2025.8 to 2227.4, n=11); efHi 35 (35 to 35, n=11)
+0.95 jv-int8-native: reached 11/11 (floor 0); p50us 383.251 (372.336 to 391.577, n=11); p99us 504.054 (485.564 to 520.423, n=11); qps 1 thread 2644.4 (2586.7 to 2719.2, n=11); efHi 40 (40 to 40, n=11)
+0.95 jv-int8rr-native: reached 11/11 (floor 0); p50us 388.932 (382.134 to 392.863, n=11); p99us 505.096 (495.402 to 530.206, n=11); qps 1 thread 2592.4 (2562.2 to 2639.2, n=11); efHi 35 (35 to 35, n=11)
+0.95 jv-fp32-panama: reached 11/11 (floor 0); p50us 424.094 (404.92 to 488.648, n=11); p99us 569.193 (552.568 to 676.42, n=11); qps 1 thread 2392.3 (2070.4 to 2511.3, n=11); efHi 35 (35 to 35, n=11)
+0.95 jv-int8-panama: reached 11/11 (floor 0); p50us 407.904 (392.678 to 418.836, n=11); p99us 542.974 (520.528 to 566.325, n=11); qps 1 thread 2484.3 (2415.2 to 2573.9, n=11); efHi 40 (40 to 40, n=11)
+0.95 jv-int8rr-panama: reached 11/11 (floor 0); p50us 405.47 (397.786 to 416.544, n=11); p99us 531.062 (519.834 to 553.035, n=11); qps 1 thread 2490.1 (2420.2 to 2537.9, n=11); efHi 35 (35 to 35, n=11)
+0.95 jv-fp32-native-aa: reached 11/11 (floor 0); p50us 482.079 (468.084 to 549.412, n=11); p99us 659.295 (635.132 to 739.241, n=11); qps 1 thread 2110.6 (1855.7 to 2175.8, n=11); efHi 35 (35 to 35, n=11)
+0.99 tv-fp32: reached 11/11 (floor 0); p50us 909.936 (887.075 to 1116.58, n=11); p99us 1123.76 (1090 to 1486.46, n=11); qps 1 thread 1126.7 (911.8 to 1153.7, n=11); efHi 140 (140 to 140, n=11)
+0.99 tv-sq8: reached 11/11 (floor 0); p50us 903.796 (890.641 to 917.406, n=11); p99us 1099.28 (1081.69 to 1109.38, n=11); qps 1 thread 1133.1 (1116.8 to 1147.1, n=11); efHi 140 (140 to 140, n=11)
+0.99 tv-fp32-add: reached 11/11 (floor 0); p50us 3130.22 (2535.35 to 3547.74, n=11); p99us 3680.5 (2989.36 to 4200.25, n=11); qps 1 thread 322 (284 to 398.6, n=11); efHi 60 (60 to 70, n=11)
+0.99 jv-fp32-native: reached 11/11 (floor 0); p50us 1068.28 (1018.56 to 1105.31, n=11); p99us 1283.67 (1242.08 to 1341.3, n=11); qps 1 thread 971.5 (936.1 to 1013.3, n=11); efHi 92 (92 to 106, n=11)
+0.99 jv-int8-native: reached 0/11 (floor 0); p50us n/a; p99us n/a; qps 1 thread n/a; efHi n/a
+0.99 jv-int8rr-native: reached 11/11 (floor 0); p50us 883.528 (862.878 to 908.383, n=11); p99us 1048.65 (1016.04 to 1063.43, n=11); qps 1 thread 1161.1 (1133.7 to 1191, n=11); efHi 92 (92 to 92, n=11)
+0.99 jv-fp32-panama: reached 11/11 (floor 0); p50us 937.664 (907.924 to 1076.7, n=11); p99us 1131.61 (1097.57 to 1307.07, n=11); qps 1 thread 1104.7 (959 to 1137.9, n=11); efHi 92 (92 to 106, n=11)
+0.99 jv-int8-panama: reached 0/11 (floor 0); p50us n/a; p99us n/a; qps 1 thread n/a; efHi n/a
+0.99 jv-int8rr-panama: reached 11/11 (floor 0); p50us 917.585 (888.281 to 950.897, n=11); p99us 1087.75 (1059.63 to 1131.18, n=11); qps 1 thread 1119.1 (1080.8 to 1153.5, n=11); efHi 92 (92 to 92, n=11)
+0.99 jv-fp32-native-aa: reached 11/11 (floor 0); p50us 1086.69 (1047.31 to 1232.55, n=11); p99us 1326 (1266.95 to 1501.03, n=11); qps 1 thread 951 (841.7 to 986.8, n=11); efHi 92 (92 to 106, n=11)
+
+-- info: tv-fp32-add / tv-fp32 and p99 ratios (tier / JVector), matched
+0.95 p50us tv-fp32-add / tv-fp32: pairs 11, median 3.832 [3.218, 3.991]
+0.95 p99us tv-fp32 / jv-fp32-native: pairs 11, median 0.768 [0.746, 0.805]
+0.95 p99us tv-fp32 / jv-fp32-panama: pairs 11, median 0.855 [0.767, 0.896]
+0.95 p99us tv-fp32 / jv-int8-native: pairs 11, median 1.000 [0.961, 1.025]
+0.95 p99us tv-fp32 / jv-int8-panama: pairs 11, median 0.919 [0.894, 0.947]
+0.95 p99us tv-fp32 / jv-int8rr-native: pairs 11, median 0.979 [0.922, 1.027]
+0.95 p99us tv-fp32 / jv-int8rr-panama: pairs 11, median 0.935 [0.901, 0.967]
+0.95 p99us tv-sq8 / jv-fp32-native: pairs 11, median 0.734 [0.709, 0.752]
+0.95 p99us tv-sq8 / jv-fp32-panama: pairs 11, median 0.832 [0.726, 0.860]
+0.95 p99us tv-sq8 / jv-int8-native: pairs 11, median 0.955 [0.915, 0.978]
+0.95 p99us tv-sq8 / jv-int8-panama: pairs 11, median 0.870 [0.849, 0.892]
+0.95 p99us tv-sq8 / jv-int8rr-native: pairs 11, median 0.936 [0.891, 0.959]
+0.95 p99us tv-sq8 / jv-int8rr-panama: pairs 11, median 0.888 [0.867, 0.907]
+0.99 p50us tv-fp32-add / tv-fp32: pairs 11, median 3.454 [3.091, 3.870]
+0.99 p99us tv-fp32 / jv-fp32-native: pairs 11, median 0.878 [0.839, 0.887]
+0.99 p99us tv-fp32 / jv-fp32-panama: pairs 11, median 0.995 [0.866, 1.015]
+0.99 p99us tv-fp32 / jv-int8rr-native: pairs 11, median 1.076 [1.056, 1.083]
+0.99 p99us tv-fp32 / jv-int8rr-panama: pairs 11, median 1.033 [1.027, 1.055]
+0.99 p99us tv-sq8 / jv-fp32-native: pairs 11, median 0.855 [0.827, 0.864]
+0.99 p99us tv-sq8 / jv-fp32-panama: pairs 11, median 0.965 [0.867, 0.980]
+0.99 p99us tv-sq8 / jv-int8rr-native: pairs 11, median 1.042 [1.032, 1.070]
+0.99 p99us tv-sq8 / jv-int8rr-panama: pairs 11, median 1.016 [0.988, 1.018]
+
+-- info: recall@10 and p50us at fixed beam widths, median over clean rounds
+jv-fp32-native ef=20: recall 0.9049 (0.9015 to 0.908, n=11); p50us 326 (315 to 382, n=11)
+jv-fp32-native ef=50: recall 0.972 (0.9702 to 0.9733, n=11); p50us 651 (637 to 770, n=11)
+jv-fp32-native ef=100: recall 0.9916 (0.9912 to 0.9921, n=11); p50us 1158 (1127 to 1196, n=11)
+jv-fp32-native ef=200: recall 0.9977 (0.9975 to 0.9981, n=11); p50us 2073 (2036 to 2440, n=11)
+jv-fp32-native ef=400: recall 0.9993 (0.9991 to 0.9995, n=11); p50us 3697 (3606 to 4328, n=11)
+jv-fp32-native-aa ef=20: recall 0.9069 (0.902 to 0.9086, n=11); p50us 332 (320 to 392, n=11)
+jv-fp32-native-aa ef=50: recall 0.972 (0.9696 to 0.9732, n=11); p50us 669 (641 to 781, n=11)
+jv-fp32-native-aa ef=100: recall 0.9913 (0.9909 to 0.9915, n=11); p50us 1186 (1139 to 1343, n=11)
+jv-fp32-native-aa ef=200: recall 0.9977 (0.9973 to 0.9978, n=11); p50us 2126 (2042 to 2472, n=11)
+jv-fp32-native-aa ef=400: recall 0.9993 (0.9991 to 0.9994, n=11); p50us 3776 (3625 to 4388, n=11)
+jv-fp32-panama ef=20: recall 0.9066 (0.9024 to 0.9092, n=11); p50us 289 (285 to 329, n=11)
+jv-fp32-panama ef=50: recall 0.9715 (0.9705 to 0.9734, n=11); p50us 581 (566 to 656, n=11)
+jv-fp32-panama ef=100: recall 0.9914 (0.9911 to 0.9919, n=11); p50us 1019 (1006 to 1158, n=11)
+jv-fp32-panama ef=200: recall 0.9977 (0.9974 to 0.9979, n=11); p50us 1841 (1826 to 2096, n=11)
+jv-fp32-panama ef=400: recall 0.9993 (0.9991 to 0.9996, n=11); p50us 3292 (3233 to 3728, n=11)
+jv-int8-native ef=20: recall 0.9039 (0.9015 to 0.9082, n=11); p50us 239 (238 to 241, n=11)
+jv-int8-native ef=50: recall 0.9653 (0.9631 to 0.9673, n=11); p50us 488 (486 to 495, n=11)
+jv-int8-native ef=100: recall 0.9805 (0.9802 to 0.9812, n=11); p50us 874 (866 to 882, n=11)
+jv-int8-native ef=200: recall 0.9861 (0.9859 to 0.9863, n=11); p50us 1584 (1569 to 1602, n=11)
+jv-int8-native ef=400: recall 0.9874 (0.9873 to 0.9875, n=11); p50us 2837 (2814 to 2874, n=11)
+jv-int8rr-native ef=20: recall 0.9085 (0.9063 to 0.9129, n=11); p50us 265 (261 to 268, n=11)
+jv-int8rr-native ef=50: recall 0.9744 (0.9718 to 0.9765, n=11); p50us 546 (542 to 548, n=11)
+jv-int8rr-native ef=100: recall 0.9915 (0.991 to 0.9921, n=11); p50us 980 (972 to 987, n=11)
+jv-int8rr-native ef=200: recall 0.998 (0.9976 to 0.9983, n=11); p50us 1784 (1769 to 1792, n=11)
+jv-int8rr-native ef=400: recall 0.9993 (0.9992 to 0.9994, n=11); p50us 3252 (3211 to 3272, n=11)
+jv-int8-panama ef=20: recall 0.9021 (0.8987 to 0.9034, n=11); p50us 253 (251 to 255, n=11)
+jv-int8-panama ef=50: recall 0.9649 (0.9624 to 0.9663, n=11); p50us 515 (508 to 526, n=11)
+jv-int8-panama ef=100: recall 0.9806 (0.9801 to 0.9813, n=11); p50us 913 (903 to 924, n=11)
+jv-int8-panama ef=200: recall 0.9861 (0.9859 to 0.9864, n=11); p50us 1660 (1646 to 1687, n=11)
+jv-int8-panama ef=400: recall 0.9874 (0.9872 to 0.9875, n=11); p50us 2970 (2942 to 2988, n=11)
+jv-int8rr-panama ef=20: recall 0.9067 (0.9037 to 0.9083, n=11); p50us 277 (274 to 285, n=11)
+jv-int8rr-panama ef=50: recall 0.9742 (0.9717 to 0.9755, n=11); p50us 567 (563 to 574, n=11)
+jv-int8rr-panama ef=100: recall 0.9916 (0.9909 to 0.9924, n=11); p50us 1018 (1012 to 1033, n=11)
+jv-int8rr-panama ef=200: recall 0.9979 (0.9975 to 0.9983, n=11); p50us 1845 (1821 to 1859, n=11)
+jv-int8rr-panama ef=400: recall 0.9993 (0.9991 to 0.9994, n=11); p50us 3341 (3302 to 3354, n=11)
+tv-fp32 ef=20: recall 0.8829 (0.8783 to 0.887, n=11); p50us 198 (195 to 285, n=11)
+tv-fp32 ef=50: recall 0.9564 (0.9551 to 0.958, n=11); p50us 398 (395 to 489, n=11)
+tv-fp32 ef=100: recall 0.9852 (0.9846 to 0.9861, n=11); p50us 702 (698 to 899, n=11)
+tv-fp32 ef=200: recall 0.9941 (0.9937 to 0.9944, n=11); p50us 1264 (1254 to 1534, n=11)
+tv-fp32 ef=400: recall 0.9978 (0.9977 to 0.9982, n=11); p50us 2288 (2271 to 2859, n=11)
+tv-fp32-add ef=20: recall 0.9517 (0.9477 to 0.9531, n=11); p50us 1413 (1399 to 1773, n=11)
+tv-fp32-add ef=50: recall 0.9877 (0.9869 to 0.9882, n=11); p50us 2738 (2182 to 3183, n=11)
+tv-fp32-add ef=100: recall 0.9961 (0.9959 to 0.9968, n=11); p50us 4740 (4662 to 5494, n=11)
+tv-fp32-add ef=200: recall 0.9989 (0.9986 to 0.9992, n=11); p50us 7925 (6220 to 8092, n=11)
+tv-fp32-add ef=400: recall 0.9996 (0.9995 to 0.9996, n=11); p50us 12748 (10841 to 14173, n=11)
+tv-sq8 ef=20: recall 0.8816 (0.8781 to 0.8872, n=11); p50us 197 (191 to 209, n=11)
+tv-sq8 ef=50: recall 0.9572 (0.9551 to 0.9592, n=11); p50us 396 (388 to 412, n=11)
+tv-sq8 ef=100: recall 0.9853 (0.9845 to 0.9861, n=11); p50us 705 (692 to 725, n=11)
+tv-sq8 ef=200: recall 0.994 (0.9937 to 0.9942, n=11); p50us 1259 (1254 to 1290, n=11)
+tv-sq8 ef=400: recall 0.9978 (0.9977 to 0.9982, n=11); p50us 2309 (2301 to 2327, n=11)
+
+-- info: build seconds, memory (MB), index bytes, bytes on disk, median over clean rounds
+J32n: build_s 126.6 (125.4 to 128.9, n=11); heap after build minus before 49 (48 to 49, n=11); rss after minus before 515 (400 to 578, n=11); peak rss 1067 (1050 to 1088, n=11); index graphBytes=39764804 fp32VectorBytes=307200000 int8VectorBytes=0 searchBytes=346964804 searchWithRerankBytes=346964804; disk bytes 3.21253e+08 (3.21253e+08 to 3.21253e+08, n=11)
+J32n-aa: build_s 127.1 (124.9 to 132.7, n=11); heap after build minus before 49 (49 to 49, n=11); rss after minus before 421 (404 to 570, n=11); peak rss 1062 (1050 to 1083, n=11); index graphBytes=39764804 fp32VectorBytes=307200000 int8VectorBytes=0 searchBytes=346964804 searchWithRerankBytes=346964804; disk bytes 3.21253e+08 (3.21253e+08 to 3.21253e+08, n=11)
+J8n: build_s 85.8 (85.1 to 86.9, n=11); heap after build minus before 130 (130 to 130, n=11); rss after minus before 552 (429 to 613, n=11); peak rss 1090 (1081 to 1101, n=11); index graphBytes=39764804 fp32VectorBytes=307200000 int8VectorBytes=76800000 searchBytes=116564804 searchWithRerankBytes=423764804; disk bytes 9.08532e+07 (9.08532e+07 to 9.08534e+07, n=11)
+J32p: build_s 118.4 (117.5 to 121.7, n=11); heap after build minus before 41 (41 to 41, n=11); rss after minus before 521 (403 to 545, n=11); peak rss 1052 (1039 to 1061, n=11); index graphBytes=39764804 fp32VectorBytes=307200000 int8VectorBytes=0 searchBytes=346964804 searchWithRerankBytes=346964804; disk bytes 3.21253e+08 (3.21253e+08 to 3.21253e+08, n=11)
+J8p: build_s 95.4 (94.9 to 96.9, n=11); heap after build minus before 122 (121 to 122, n=11); rss after minus before 541 (420 to 1953, n=11); peak rss 1077 (1065 to 2606, n=11); index graphBytes=39764804 fp32VectorBytes=307200000 int8VectorBytes=76800000 searchBytes=116564804 searchWithRerankBytes=423764804; disk bytes 9.08532e+07 (9.08531e+07 to 9.08532e+07, n=11)
+T32: build_s 80.2 (79 to 106.4, n=11); heap after build minus before 328 (328 to 330, n=11); rss after minus before 924 (652 to 2160, n=11); peak rss 1380 (1338 to 2840, n=11); index searchBytes=322394144; disk bytes 3.20797e+08 (3.20797e+08 to 3.20797e+08, n=11)
+T8: build_s 80.4 (79.8 to 104.4, n=11); heap after build minus before 409 (409 to 411, n=11); rss after minus before 947 (703 to 2143, n=11); peak rss 1483 (1396 to 2838, n=11); index searchBytes=400394156; disk bytes 3.988e+08 (3.988e+08 to 3.988e+08, n=11)
+T32add: build_s 69.8 (66.8 to 71.2, n=11); heap after build minus before 334 (334 to 341, n=11); rss after minus before 885 (776 to 1189, n=11); peak rss 1565 (1476 to 1715, n=11); index searchBytes=322442908; disk bytes 3.20953e+08 (3.20951e+08 to 3.20954e+08, n=11)
+
+-- info: build seconds, tier / JVector
+T32 / J32n: pairs 11, median 0.634 [0.627, 0.644]
+T32 / J8n: pairs 11, median 0.936 [0.925, 0.942]
+T32 / J32p: pairs 11, median 0.676 [0.664, 0.682]
+T32 / J8p: pairs 11, median 0.840 [0.831, 0.845]
+T32 / T32add: pairs 11, median 1.146 [1.140, 1.171]
+T8 / J32n: pairs 11, median 0.637 [0.632, 0.642]
+T8 / J8n: pairs 11, median 0.937 [0.932, 0.952]
+T8 / J32p: pairs 11, median 0.681 [0.672, 0.687]
+T8 / J8p: pairs 11, median 0.841 [0.836, 0.856]
+
+-- info: filtered searches and write checks (one run each, after the timed rounds; latency is descriptive)
+T32 mode=fp32 share=0.5 scanBelow=0.0: recall 0.9927 p50us 1246 p99us 1593
+T32 mode=fp32 share=0.5 scanBelow=1.0: recall 1.0000 p50us 13174 p99us 13771
+T32 mode=fp32 share=0.1 scanBelow=0.0: recall 0.9869 p50us 2033 p99us 2197
+T32 mode=fp32 share=0.1 scanBelow=1.0: recall 1.0000 p50us 3607 p99us 3758
+T32 mode=fp32 share=0.01 scanBelow=0.0: recall 1.0000 p50us 2838 p99us 3049
+T32 mode=fp32 share=0.01 scanBelow=1.0: recall 1.0000 p50us 702 p99us 735
+T32 mode=fp32 share=0.001 scanBelow=0.0: recall 1.0000 p50us 2592 p99us 3064
+T32 mode=fp32 share=0.001 scanBelow=1.0: recall 1.0000 p50us 497 p99us 531
+T32 PROPS newIds=3000 newMissedByNextSearch=0 newNotFirstAtOnce=0 reusedIds=3000 deletedIdReturned=0 reusedMissedByNextSearch=0 reusedNotFirstAtOnce=0 staleScoresAtOnce=0 settledIdle=true settledNewFirst=3000 settledReusedFirst=3000 settledStaleScores=0 sealsDuring=3 mergesDuring=0 size=103000 expectedSize=103000
+T8 mode=sq8 share=0.5 scanBelow=0.0: recall 0.9927 p50us 1222 p99us 1570
+T8 mode=sq8 share=0.5 scanBelow=1.0: recall 1.0000 p50us 15468 p99us 15765
+T8 mode=sq8 share=0.1 scanBelow=0.0: recall 0.9867 p50us 1953 p99us 2139
+T8 mode=sq8 share=0.1 scanBelow=1.0: recall 1.0000 p50us 4136 p99us 4285
+T8 mode=sq8 share=0.01 scanBelow=0.0: recall 1.0000 p50us 2713 p99us 2923
+T8 mode=sq8 share=0.01 scanBelow=1.0: recall 1.0000 p50us 713 p99us 752
+T8 mode=sq8 share=0.001 scanBelow=0.0: recall 1.0000 p50us 2433 p99us 2648
+T8 mode=sq8 share=0.001 scanBelow=1.0: recall 1.0000 p50us 498 p99us 527
+T8 PROPS newIds=3000 newMissedByNextSearch=0 newNotFirstAtOnce=0 reusedIds=3000 deletedIdReturned=0 reusedMissedByNextSearch=0 reusedNotFirstAtOnce=0 staleScoresAtOnce=0 settledIdle=true settledNewFirst=3000 settledReusedFirst=3000 settledStaleScores=0 sealsDuring=3 mergesDuring=0 size=103000 expectedSize=103000
+J32n mode=fp32 share=0.5 scanBelow=0.0: recall 0.9960 p50us 2063 p99us 2661
+J32n mode=fp32 share=0.1 scanBelow=0.0: recall 0.9996 p50us 7406 p99us 10342
+J32n mode=fp32 share=0.01 scanBelow=0.0: recall 1.0000 p50us 38814 p99us 50171
+J32n mode=fp32 share=0.001 scanBelow=0.0: recall 1.0000 p50us 150704 p99us 158050
+J8n mode=int8 share=0.5 scanBelow=0.0: recall 0.9833 p50us 1597 p99us 2066
+J8n mode=int8 share=0.1 scanBelow=0.0: recall 0.9864 p50us 5852 p99us 8169
+J8n mode=int8 share=0.01 scanBelow=0.0: recall 0.9883 p50us 32872 p99us 41522
+J8n mode=int8 share=0.001 scanBelow=0.0: recall 0.9906 p50us 124372 p99us 129235
+J8n mode=int8-rerank share=0.5 scanBelow=0.0: recall 0.9958 p50us 1761 p99us 2205
+J8n mode=int8-rerank share=0.1 scanBelow=0.0: recall 0.9997 p50us 6092 p99us 8398
+J8n mode=int8-rerank share=0.01 scanBelow=0.0: recall 1.0000 p50us 32973 p99us 41772
+J8n mode=int8-rerank share=0.001 scanBelow=0.0: recall 1.0000 p50us 124994 p99us 132291

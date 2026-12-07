@@ -1,0 +1,300 @@
+function:143 CTX: SELECT avg(salary) FROM Account / ----
+   Q: 'SELECT avg(1, 2, 3)'
+   => 'rows=1\n{"avg(1, 2, 3)":2.0}\n'
+function:263 CTX: Syntax: `circle(&lt;center-x&gt;, &lt;center-y&gt;, &lt;radius&gt;)` / *Examples*
+   Q: 'SELECT circle(10, 10, 10) AS circle'
+   => 'rows=1\n{"circle":"Circle(Pt(x=10.0,y=10.0), d=10.0° 1111.95km)"}\n'
+function:343 CTX: ---- / Use a bare numeric literal, or update/delete by Cypher id:
+   Q: 'UPDATE cypherRID(:id) SET verified = true'
+   => 'rows=1\n{"count":0}\n'
+function:389 CTX: *Examples* / Decode a value into binary format from base64.
+   Q: "SELECT decode('QXJjYWRlREI=', 'base64')"
+   => 'rows=1\n{"decode(\'QXJjYWRlREI=\', \'base64\')":"QXJjYWRlREI="}\n'
+function:394 CTX: SELECT decode('QXJjYWRlREI=', 'base64') / ----
+   Q: "SELECT decode('QXJjYWRlREI', 'base64url').asString()"
+   => 'rows=1\n{"decode(\'QXJjYWRlREI\', \'base64url\').asString()":"ArcadeDB"}\n'
+function:783 CTX: Syntax: `lineString([<point>*])` / *Examples*
+   Q: 'SELECT lineString([point(10, 10), point(20, 10), point(20, 20), point(10, 20), point(30, 30)]) AS linesString'
+   => 'Invalid point element: POINT (10 10) || IllegalArgumentException: Invalid point element: POINT (10 10)'
+function:994 CTX: Syntax: `point(<x>, <y>)` / *Examples*
+   Q: 'SELECT point(10, 20) AS point'
+   => 'rows=1\n{"point":"POINT (10 20)"}\n'
+function:1011 CTX: Syntax: `polygon([<point>*])` / *Examples*
+   Q: 'SELECT polygon([point(10, 10), point(20, 10), point(20, 20), point(10, 20), point(10, 10)]) AS polygon'
+   => 'Invalid point element: POINT (10 10) || IllegalArgumentException: Invalid point element: POINT (10 10)'
+function:1028 CTX: Syntax: `pow(&lt;base&gt;, &lt;exponent&gt;)` / *Examples*
+   Q: 'SELECT pow(2, 10) AS oneKibi'
+   => 'rows=1\n{"oneKibi":1024}\n'
+function:1044 CTX: Syntax: `randomInt(&lt;max&gt;)` / *Examples*
+   Q: 'SELECT randomInt(10) AS rand'
+   => 'rows=1\n{"rand":5}\n'
+function:1051 CTX: ---- / You can use it in SQL Scripts to wait a random amount of milliseconds.
+   Q: 'SLEEP randomInt(500)'
+   => 'rows=1\n{"operation":"sleep","result":"OK","millis":329}\n'
+function:1067 CTX: Syntax: `rectangle(<left-x>, <top-y>, <right-x>, <bottom-y>)` / *Examples*
+   Q: 'SELECT rectangle(10, 10, 20, 20) AS rectangle'
+   => 'rows=1\n{"rectangle":"Rect(minX=10.0,maxX=20.0,minY=10.0,maxY=20.0)"}\n'
+function:1116 CTX: *Examples* / on finding the shortest path between vertices `#8:32` and `#8:10`
+   Q: 'SELECT shortestPath(#8:32, #8:10)'
+   => 'Record #8:32 not found || RecordNotFoundException: Record #8:32 not found'
+function:1125 CTX: *Examples* / on finding the shortest path between vertices `#8:32` and `#8:10` only crossing outgoing edges
+   Q: "SELECT shortestPath(#8:32, #8:10, 'OUT')"
+   => 'Record #8:32 not found || RecordNotFoundException: Record #8:32 not found'
+function:1134 CTX: *Examples* / on finding the shortest path between vertices `#8:32`` and `#8:10`` only crossing incoming edges of type "Friend"
+   Q: "SELECT shortestPath(#8:32, #8:10, 'IN', 'Friend')"
+   => 'Record #8:32 not found || RecordNotFoundException: Record #8:32 not found'
+function:1143 CTX: *Examples* / on finding the shortest path between vertices `#8:32`` and `#8:10`` only crossing incoming edges of type "Friend" or "Colleague"
+   Q: "SELECT shortestPath(#8:32, #8:10, 'IN', ['Friend', 'Colleague'])"
+   => 'Record #8:32 not found || RecordNotFoundException: Record #8:32 not found'
+function:1152 CTX: *Examples* / on finding the shortest path between vertices `#8:32` and `#8:10`, long at most five hops
+   Q: 'SELECT shortestPath(#8:32, #8:10, null, null, {"maxDepth": 5})'
+   => 'Record #8:32 not found || RecordNotFoundException: Record #8:32 not found'
+function:1178 CTX: SELECT sqrt(score) FROM Account / ----
+   Q: 'SELECT sqrt(2.0)'
+   => 'rows=1\n{"sqrt(2.0)":1.4142135623730951}\n'
+function:1183 CTX: SELECT sqrt(2.0) / ----
+   Q: 'SELECT sqrt(63)'
+   => 'rows=1\n{"sqrt(63)":7}\n'
+function:1417 CTX: *Examples* / Insert a new record with an automatic generated id:
+   Q: 'INSERT INTO Account SET id = UUID()'
+   => 'rows=1\n{"id":"36bb2923-24fc-43ea-9f11-e68f98b02aee","@cat":"v","@type":"Account","@rid":"#7:0"}\n'
+function:1479 CTX: Syntax: `vectorAdd(&lt;vector|field&gt;, &lt;vector|field|scalar&gt;)` / *Examples*
+   Q: 'SELECT vectorAdd([1.0, 2.0, 3.0], [2.0, 3.0, 4.0])'
+   => 'rows=1\n{"vectorAdd([1.0, 2.0, 3.0], [2.0, 3.0, 4.0])":[3.0,5.0,7.0]}\n'
+function:1479 CTX: Syntax: `vectorAdd(&lt;vector|field&gt;, &lt;vector|field|scalar&gt;)` / *Examples*
+   Q: 'SELECT vectorAdd([1.0, 2.0, 3.0], 4.0)\n-- Returns: [5.0, 6.0, 7.0]'
+   => 'rows=1\n{"vectorAdd([1.0, 2.0, 3.0], 4.0)":[5.0,6.0,7.0]}\n'
+function:1504 CTX: Syntax: `vectorApproxDistance(&lt;quantized&gt;, &lt;quantized&gt; [, &lt;string&gt;])` / *Examples*
+   Q: 'SELECT vectorApproxDistance(vectorQuantizeInt8([1.0, 2.0, 3.0]), vectorQuantizeInt8([1.0, 3.0, 3.0]))'
+   => 'rows=1\n{"vectorApproxDistance(vectorQuantizeInt8([1.0, 2.0, 3.0]), vectorQuantizeInt8([1.0, 3.0, 3.0]))":127.0}\n'
+function:1538 CTX: Syntax: `vectorClip(&lt;vector|field&gt;, &lt;scalar&gt;,  &lt;scalar&gt;)` / *Examples*
+   Q: 'SELECT vectorClip([1.0, 5.0, 10.0], 2.0, 8.0)'
+   => 'rows=1\n{"vectorClip([1.0, 5.0, 10.0], 2.0, 8.0)":[2.0,5.0,8.0]}\n'
+function:1538 CTX: Syntax: `vectorClip(&lt;vector|field&gt;, &lt;scalar&gt;,  &lt;scalar&gt;)` / *Examples*
+   Q: 'SELECT vectorClamp([1.0, 5.0, 10.0], 2.0, 8.0)\n-- Returns: [2.0, 5.0, 8.0]  (clamp is an alias of clip)'
+   => 'rows=1\n{"vectorClamp([1.0, 5.0, 10.0], 2.0, 8.0)":[2.0,5.0,8.0]}\n'
+function:1558 CTX: Syntax: `vector(&lt;vector|field&gt;, &lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorCosineSimilarity([1.0, 2.0, 3.0], [2.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorCosineSimilarity([1.0, 2.0, 3.0], [2.0, 2.0, 3.0])":0.9723056}\n'
+function:1574 CTX: Syntax: `vectorDenseToSparse(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorDenseToSparse([0.5, 0.0, 0.1], 0.2)'
+   => 'rows=1\n{"vectorDenseToSparse([0.5, 0.0, 0.1], 0.2)":"SparseVector(dim=3, nnz=1, values={0=0.5})"}\n'
+function:1592 CTX: Syntax: `vectorDequantizeInt8(&lt;result&gt;)` or `vectorDequantizeInt8(&lt;bytes&gt;, &lt;min&gt;, &lt;max&gt;)` / *Examples*
+   Q: 'SELECT vectorDequantizeInt8(vectorQuantizeInt8([1.0, 2.0, 3.0]))'
+   => 'rows=1\n{"vectorDequantizeInt8(vectorQuantizeInt8([1.0, 2.0, 3.0]))":[1.0,2.0039215,3.0]}\n'
+function:1609 CTX: Syntax: `vectorDimension(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorDimension([1.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorDimension([1.0, 2.0, 3.0])":3}\n'
+function:1609 CTX: Syntax: `vectorDimension(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorDimension(null)\n-- Returns: 0'
+   => 'rows=1\n{"vectorDimension(NULL)":0}\n'
+function:1628 CTX: Syntax: `vectorDotProduct(&lt;vector|field&gt;, &lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorDotProduct([1.0, 0.0, 1.0], [0.0, 1.0, 1.0])'
+   => 'rows=1\n{"vectorDotProduct([1.0, 0.0, 1.0], [0.0, 1.0, 1.0])":1.0}\n'
+function:1643 CTX: A `NULL` element is treated as NaN (not infinite) and does not trigger a true result. / Syntax: `vectorHasInf(&lt;vector|field&gt;)`
+   Q: 'SELECT vectorHasInf([1.0, 10e400, 2.0])'
+   => 'rows=1\n{"vectorHasInf([1.0, Infinity, 2.0])":true}\n'
+function:1658 CTX: A `NULL` element (e.g. from an invalid math op such as `sqrt(-1.0)` coerced to `NULL` inside a collection) is treated as NaN. / Syntax: `vectorHasNaN(&lt;vector|field&gt;)`
+   Q: 'SELECT vectorHasNaN([1.0, sqrt(-1.0), 3.0])\n-- Returns: true'
+   => 'rows=1\n{"vectorHasNaN([1.0, sqrt(-1.0), 3.0])":true}\n'
+function:1673 CTX: Returns true if one or more elements in argument vector are `NULL`. Unlike `vectorHasNaN()`, this distinguishes a genuine `NULL` (missing element) from a NaN float value. Primitive array inputs can never hold a `NULL` and therefor
+   Q: 'SELECT vectorHasNull([1.0, sqrt(-1.0), 3.0])\n-- Returns: true'
+   => 'rows=1\n{"vectorHasNull([1.0, sqrt(-1.0), 3.0])":true}\n'
+function:1690 CTX: Syntax: `vectorHybridScore(&lt;scalar&gt;, &lt;scalar&gt;, &lt;scalar&gt;)` / *Examples*
+   Q: 'SELECT vectorHybridScore(1.0, 2.0, 0.5)'
+   => 'rows=1\n{"vectorHybridScore(1.0, 2.0, 0.5)":1.5}\n'
+function:1706 CTX: Syntax: `vectorIsNormalized(&lt;vector|field&gt; [, &lt;tolerance&gt;])` / *Examples*
+   Q: 'SELECT vectorIsNormalized([1.0, 0.0, 1.0], 1.0)'
+   => 'rows=1\n{"vectorIsNormalized([1.0, 0.0, 1.0], 1.0)":true}\n'
+function:1722 CTX: Syntax: `vectorL1Norm(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorL1Norm([1.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorL1Norm([1.0, 2.0, 3.0])":6.0}\n'
+function:1738 CTX: Syntax: `vectorL2Distance(&lt;vector|field&gt;, &lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorL2Distance([1.0, 2.0, 3.0], [2.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorL2Distance([1.0, 2.0, 3.0], [2.0, 2.0, 3.0])":1.0}\n'
+function:1754 CTX: Syntax: `vectorLInfNorm(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorLInfNorm([1.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorLInfNorm([1.0, 2.0, 3.0])":3.0}\n'
+function:1771 CTX: Syntax: `vectorMagnitude(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorMagnitude([1.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorMagnitude([1.0, 2.0, 3.0])":3.7416575}\n'
+function:1771 CTX: Syntax: `vectorMagnitude(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorL2Norm([3.0, 4.0])\n-- Returns: 5.0  (l2Norm is an alias of magnitude)'
+   => 'rows=1\n{"vectorL2Norm([3.0, 4.0])":5.0}\n'
+function:1830 CTX: Syntax: `vectorMultiScore(&lt;vector&gt;, &lt;string&gt; [, &lt;vector&gt;])` / *Examples*
+   Q: "SELECT vectorMultiScore([0.9, 0.7, 0.8], 'MAX')"
+   => 'rows=1\n{"vectorMultiScore([0.9, 0.7, 0.8], \'MAX\')":0.9}\n'
+function:1853 CTX: *Examples* / Basic usage:
+   Q: "SELECT vectorNeighbours('Document[embedding]', [0.1, 0.2, 0.3], 5)"
+   => "Unknown function name 'vectorNeighbours' || CommandExecutionException: Unknown function name 'vectorNeighbours'"
+function:1862 CTX: *Type-Specific Search with Inheritance* / When a vector index is created on a parent type, sub-indexes are automatically created for child types. You can search within a specific child type by specifying the child type name:
+   Q: '-- Schema: EMBEDDING (parent) with children EMBEDDING_IMAGE, EMBEDDING_DOCUMENT\n-- Index created on: EMBEDDING.vector\n\n-- Search ONLY in EMBEDDING_IMA'
+   => "SQL syntax error at line 4, column 41: no viable alternative at input '<EOF>'\n-- Search ONLY in EMBEDDING_IMAGE records\n                                        "
+function:1887 CTX: Syntax: `vectorNormalize(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorNormalize([1.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorNormalize([1.0, 2.0, 3.0])":[0.26726124,0.5345225,0.8017837]}\n'
+function:1903 CTX: Syntax: `vectorNormalizeScores(&lt;vector&gt;)` / *Examples*
+   Q: 'SELECT vectorNormalizeScores([1.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorNormalizeScores([1.0, 2.0, 3.0])":[0.0,0.5,1.0]}\n'
+function:1919 CTX: Syntax: `vectorQuantizeInt8(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorQuantizeInt8([0.1, 0.5, 0.9])'
+   => 'rows=1\n{"vectorQuantizeInt8([0.1, 0.5, 0.9])":"QuantizationResult[quantized=[B@755167b, min=0.1, max=0.9]"}\n'
+function:1937 CTX: Syntax: `vectorQuantizeBinary(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorQuantizeBinary([0.1, 0.5, 0.9])'
+   => 'rows=1\n{"vectorQuantizeBinary([0.1, 0.5, 0.9])":"BinaryQuantizationResult[packed=[B@34a30761, median=0.5, originalLength=3]"}\n'
+function:1955 CTX: Syntax: `vectorDequantizeBinary(&lt;quantized&gt; [, &lt;lowValue&gt;, &lt;highValue&gt;])` / *Examples*
+   Q: 'SELECT vectorDequantizeBinary(vectorQuantizeBinary([0.1, 0.5, 0.9]))\n-- Returns: [-1.0, 1.0, 1.0]'
+   => 'rows=1\n{"vectorDequantizeBinary(vectorQuantizeBinary([0.1, 0.5, 0.9]))":[-1.0,1.0,1.0]}\n'
+function:1975 CTX: Syntax: `vectorRRFScore(&lt;rank&gt;, &lt;rank&gt;, ... [, { k }])` or `vectorRRFScore([&lt;ranks&gt;], [{ k }])` / *Examples*
+   Q: 'SELECT vectorRRFScore(1, 2, 4)'
+   => 'rows=1\n{"vectorRRFScore(1, 2, 4)":0.048147473}\n'
+function:1975 CTX: Syntax: `vectorRRFScore(&lt;rank&gt;, &lt;rank&gt;, ... [, { k }])` or `vectorRRFScore([&lt;ranks&gt;], [{ k }])` / *Examples*
+   Q: 'SELECT vectorRRFScore([1, 2, 4], { k: 100 })'
+   => 'rows=1\n{"vectorRRFScore([1, 2, 4], {\\"k\\": 100})":0.029320296}\n'
+function:1993 CTX: Syntax: `vectorScale(&lt;vector|field&gt;, &lt;scalar|field&gt;)` / *Examples*
+   Q: 'SELECT vectorScale([1.0, 2.0, 3.0], 4.0)'
+   => 'rows=1\n{"vectorScale([1.0, 2.0, 3.0], 4.0)":[4.0,8.0,12.0]}\n'
+function:2016 CTX: Syntax: `vectorScoreTransform(&lt;scalar&gt;, &lt;string&gt;)` / *Examples*
+   Q: "SELECT vectorScoreTransform(0.5, 'SIGMOID')"
+   => 'rows=1\n{"vectorScoreTransform(0.5, \'SIGMOID\')":0.62245935}\n'
+function:2016 CTX: Syntax: `vectorScoreTransform(&lt;scalar&gt;, &lt;string&gt;)` / *Examples*
+   Q: "SELECT vectorScoreTransform(0.5, 'TANH')"
+   => 'rows=1\n{"vectorScoreTransform(0.5, \'TANH\')":0.46211717}\n'
+function:2016 CTX: Syntax: `vectorScoreTransform(&lt;scalar&gt;, &lt;string&gt;)` / *Examples*
+   Q: "SELECT vectorScoreTransform(2.5, 'LN')"
+   => 'rows=1\n{"vectorScoreTransform(2.5, \'LN\')":0.91629076}\n'
+function:2038 CTX: Syntax: `vectorSparseCreate(&lt;vector|field&gt;, &lt;vector|field&gt; [, &lt;integer&gt;])` / *Examples*
+   Q: 'SELECT vectorSparseCreate([0, 2, 5], [0.5, 0.3, 0.8], 7)'
+   => 'rows=1\n{"vectorSparseCreate([0, 2, 5], [0.5, 0.3, 0.8], 7)":"SparseVector(dim=7, nnz=3, values={0=0.5, 5=0.8, 2=0.3})"}\n'
+function:2054 CTX: Syntax: `vectorSparseDot(&lt;sparsevector&gt;, &lt;sparsevector&gt;)` / *Examples*
+   Q: 'SELECT vectorSparseDot(vectorDenseToSparse([1.0, 2.0, 3.0]), vectorDenseToSparse([1.0, 1.0, 1.0]))'
+   => 'rows=1\n{"vectorSparseDot(vectorDenseToSparse([1.0, 2.0, 3.0]), vectorDenseToSparse([1.0, 1.0, 1.0]))":6.0}\n'
+function:2070 CTX: Syntax: `vectorSparseToDense(&lt;sparsevector&gt;)` / *Examples*
+   Q: 'SELECT vectorSparseToDense(vectorSparseCreate([0, 2], [0.5, 0.3]))'
+   => 'rows=1\n{"vectorSparseToDense(vectorSparseCreate([0, 2], [0.5, 0.3]))":[0.5,0.0,0.3]}\n'
+function:2089 CTX: Syntax: `vectorSparsity(&lt;vector&gt; [, &lt;scalar&gt; [, &lt;string&gt;]])` / *Examples*
+   Q: 'SELECT vectorSparsity([0.01, 0.1, 0.05, 0.02], 0.06)\n-- Returns: 0.75'
+   => 'rows=1\n{"vectorSparsity([0.01, 0.1, 0.05, 0.02], 0.06)":0.75}\n'
+function:2089 CTX: Syntax: `vectorSparsity(&lt;vector&gt; [, &lt;scalar&gt; [, &lt;string&gt;]])` / *Examples*
+   Q: 'SELECT vectorSparsity([0.0, 1.0, 2.0, 3.0])\n-- Returns: 0.25  (uses the default threshold)'
+   => 'rows=1\n{"vectorSparsity([0.0, 1.0, 2.0, 3.0])":0.25}\n'
+function:2089 CTX: Syntax: `vectorSparsity(&lt;vector&gt; [, &lt;scalar&gt; [, &lt;string&gt;]])` / *Examples*
+   Q: "SELECT vectorSparsity([0.0, 1.0, 2.0, 3.0], 0.5, 'L0')\n-- Returns: 3"
+   => 'rows=1\n{"vectorSparsity([0.0, 1.0, 2.0, 3.0], 0.5, \'L0\')":3}\n'
+function:2089 CTX: Syntax: `vectorSparsity(&lt;vector&gt; [, &lt;scalar&gt; [, &lt;string&gt;]])` / *Examples*
+   Q: "SELECT vectorSparsity([1.0, 2.0, 4.0], 0.0, 'GMEAN')\n-- Returns: 2.0"
+   => 'rows=1\n{"vectorSparsity([1.0, 2.0, 4.0], 0.0, \'GMEAN\')":2.0}\n'
+function:2115 CTX: Syntax: `vectorStdDev(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorStdDev([1.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorStdDev([1.0, 2.0, 3.0])":0.8164966}\n'
+function:2134 CTX: Syntax: `vectorSubtract(&lt;vector|field|scalar&gt;, &lt;vector|field|scalar&gt;)` / *Examples*
+   Q: 'SELECT vectorSubtract([1.0, 2.0, 3.0], [2.0, 3.0, 4.0])'
+   => 'rows=1\n{"vectorSubtract([1.0, 2.0, 3.0], [2.0, 3.0, 4.0])":[-1.0,-1.0,-1.0]}\n'
+function:2134 CTX: Syntax: `vectorSubtract(&lt;vector|field|scalar&gt;, &lt;vector|field|scalar&gt;)` / *Examples*
+   Q: 'SELECT vectorSubtract([1.0, 2.0, 3.0], 1.0)\n-- Returns: [0.0, 1.0, 2.0]'
+   => 'rows=1\n{"vectorSubtract([1.0, 2.0, 3.0], 1.0)":[0.0,1.0,2.0]}\n'
+function:2134 CTX: Syntax: `vectorSubtract(&lt;vector|field|scalar&gt;, &lt;vector|field|scalar&gt;)` / *Examples*
+   Q: 'SELECT vectorSubtract(10.0, [1.0, 2.0, 3.0])\n-- Returns: [9.0, 8.0, 7.0]'
+   => 'rows=1\n{"vectorSubtract(10.0, [1.0, 2.0, 3.0])":[9.0,8.0,7.0]}\n'
+function:2181 CTX: Syntax: `vectorToString(&lt;vector|field&gt; [, &lt;string&gt;])` / *Examples*
+   Q: 'SELECT vectorToString([0.5, 0.25, 0.75])'
+   => 'rows=1\n{"vectorToString([0.5, 0.25, 0.75])":"[0.5, 0.25, 0.75]"}\n'
+function:2181 CTX: Syntax: `vectorToString(&lt;vector|field&gt; [, &lt;string&gt;])` / *Examples*
+   Q: "SELECT vectorToString([0.5, 0.25, 0.75], 'NUMPY')\n-- Returns: 0.5, 0.25, 0.75"
+   => 'rows=1\n{"vectorToString([0.5, 0.25, 0.75], \'NUMPY\')":"0.5, 0.25, 0.75"}\n'
+function:2200 CTX: Syntax: `vectorVariance(&lt;vector|field&gt;)` / *Examples*
+   Q: 'SELECT vectorVariance([1.0, 2.0, 3.0])'
+   => 'rows=1\n{"vectorVariance([1.0, 2.0, 3.0])":0.6666667}\n'
+function:2216 CTX: Syntax: `version()` / *Examples*
+   Q: 'SELECT version()'
+   => 'rows=1\n{"version()":"26.10.1-SNAPSHOT (build b22b5e99547576dc8ce804d22fe9cdca4573cf29/1791026446584/UNKNOWN)"}\n'
+function:2294 CTX: See <<full-text-index-mlt>> for full documentation including configuration options. / Syntax:
+   Q: 'fulltext.searchIndexMore(indexName, sourceRIDs)\nfulltext.searchIndexMore(indexName, sourceRIDs, { <option>: <value>, ... })'
+   => "SQL syntax error at line 1, column 0: no viable alternative at input 'fulltext'\nfulltext.searchIndexMore(indexName, sourceRIDs)\n^ || CommandSQLParsingException:"
+function:2325 CTX: See <<full-text-index-mlt>> for full documentation. / Syntax:
+   Q: 'fulltext.searchFieldsMore(fieldNames, sourceRIDs)\nfulltext.searchFieldsMore(fieldNames, sourceRIDs, { <option>: <value>, ... })'
+   => "SQL syntax error at line 1, column 0: no viable alternative at input 'fulltext'\nfulltext.searchFieldsMore(fieldNames, sourceRIDs)\n^ || CommandSQLParsingExceptio"
+methods.:262 CTX: - any / *Examples*
+   Q: 'SELECT ray.asDouble() > 3.14'
+   => "SQL syntax error at line 1, column 22: no viable alternative at input '.asDouble() >'\nSELECT ray.asDouble() > 3.14\n                      ^ || CommandSQLParsingE"
+methods.:284 CTX: - any / *Examples*
+   Q: 'SELECT ray.asFloat() > 3.14'
+   => "SQL syntax error at line 1, column 21: no viable alternative at input '.asFloat() >'\nSELECT ray.asFloat() > 3.14\n                     ^ || CommandSQLParsingExce"
+methods.:345 CTX: - record / *Examples*
+   Q: 'CREATE VERTEX TYPE Test'
+   => 'rows=1\n{"operation":"create vertex type","typeName":"Test","created":true}\n'
+methods.:345 CTX: - record / *Examples*
+   Q: 'INSERT INTO Test CONTENT {"attr1": "value 1", "attr2": "value 2"}'
+   => 'rows=1\n{"attr2":"value 2","attr1":"value 1","@cat":"v","@type":"Test","@rid":"#16:0"}\n'
+methods.:435 CTX: *Examples* / Transform link to a record:
+   Q: 'SELECT "#1:0".asRecord()'
+   => 'Record #1:0 not found || RecordNotFoundException: Record #1:0 not found'
+methods.:457 CTX: *Examples* / Transform string holding an RID to a link:
+   Q: 'SELECT "#1:0".asRID()'
+   => 'rows=1\n{"\\"#1:0\\".asRID()":"#1:0"}\n'
+methods.:534 CTX: *Examples* / Get all the salaries with decimals:
+   Q: "SELECT salary.asString().indexof('.') > -1"
+   => "SQL syntax error at line 1, column 38: no viable alternative at input '.indexof('.') >'\nSELECT salary.asString().indexof('.') > -1\n                             "
+methods.:573 CTX: - number / *Examples*
+   Q: "SELECT '[1.0, 2.0, 3.0]'.asVector()\n-- Returns: [1.0, 2.0, 3.0]"
+   => 'rows=1\n{"\'[1.0, 2.0, 3.0]\'.asVector()":[1.0,2.0,3.0]}\n'
+methods.:573 CTX: - number / *Examples*
+   Q: "SELECT '[1.0 2.0 3.0]'.asVector()\n-- Returns: [1.0, 2.0, 3.0]   (MATLAB form)"
+   => 'rows=1\n{"\'[1.0 2.0 3.0]\'.asVector()":[1.0,2.0,3.0]}\n'
+methods.:573 CTX: - number / *Examples*
+   Q: "SELECT '1.0, 2.0, 3.0'.asVector()\n-- Returns: [1.0, 2.0, 3.0]   (NUMPY form)\n\n-- Round-trips with asString():"
+   => 'rows=1\n{"\'1.0, 2.0, 3.0\'.asVector()":[1.0,2.0,3.0]}\n'
+methods.:605 CTX: - array / list of numbers / *Examples*
+   Q: 'SELECT [0.5, 0.0, 0.3].asSparse()\n-- sparse vector with indices [0, 2] and values [0.5, 0.3]'
+   => 'rows=1\n{"[0.5, 0.0, 0.3].asSparse()":"SparseVector(dim=3, nnz=2, values={0=0.5, 2=0.3})"}\n'
+methods.:633 CTX: *Examples* / Return a capitalized string:
+   Q: "SELECT 'hi there'.capitalize()"
+   => 'rows=1\n{"\'hi there\'.capitalize()":"Hi There"}\n'
+methods.:754 CTX: - collection / *Examples*
+   Q: "SELECT 'a,b,c'.split(',').first()"
+   => 'rows=1\n{"\'a,b,c\'.split(\',\').first()":"a"}\n'
+methods.:824 CTX: - list / *Examples*
+   Q: 'SELECT "".ifempty("Empty")'
+   => 'rows=1\n{"\\"\\".ifempty(\\"Empty\\")":"Empty"}\n'
+methods.:911 CTX: Syntax: `&lt;point|circle|rectangle|linestring|polygon&gt;.intersectsWith(&lt;point|circle|rectangle|linestring|polygon&gt;)` / *Examples*
+   Q: 'SELECT linestring( [ [10,10], [20,10], [20,20], [10,20], [10,10] ] ).intersectsWith( rectangle(10,10,20,20) ) AS collision'
+   => 'rows=1\n{"collision":true}\n'
+methods.:927 CTX: Syntax: `&lt;point|circle|rectangle|linestring|polygon&gt;.isWithin(&lt;point|circle|rectangle|linestring|polygon&gt;)` / *Examples*
+   Q: 'SELECT point(11,11).isWithin( circle(10,10,10) ) AS inside'
+   => 'rows=1\n{"inside":true}\n'
+methods.:973 CTX: - arrays (for example a list parameter) / *Examples*
+   Q: "SELECT [1,2,3].join('|')"
+   => 'rows=1\n{"[1, 2, 3].join(\'|\')":"1|2|3"}\n'
+methods.:973 CTX: - arrays (for example a list parameter) / *Examples*
+   Q: "SELECT 'a,b,c'.split(',').join('-')"
+   => 'rows=1\n{"\'a,b,c\'.split(\',\').join(\'-\')":"a-b-c"}\n'
+methods.:1017 CTX: - collection / *Examples*
+   Q: "SELECT 'a,b,c'.split(',').last()"
+   => 'rows=1\n{"\'a,b,c\'.split(\',\').last()":"c"}\n'
+methods.:1037 CTX: Applies to the following types: / - string
+   Q: "SELECT 'Hello Albert'.lastIndexOf('l')"
+   => 'rows=1\n{"\'Hello Albert\'.lastIndexOf(\'l\')":7}\n'
+methods.:1125 CTX: - date / *Examples*
+   Q: "SELECT sysdate().precision('millisecond')"
+   => 'rows=1\n{"sysdate().precision(\'millisecond\')":"2026-10-03 14:30:21"}\n'
+methods.:1166 CTX: - collection / *Examples*
+   Q: 'SELECT [1,2,3,1].remove(1)'
+   => 'rows=1\n{"[1, 2, 3, 1].remove(1)":[2,3,1]}\n'
+methods.:1194 CTX: - collection / *Examples*
+   Q: 'SELECT [1,2,3,1].removeAll(1)'
+   => 'rows=1\n{"[1, 2, 3, 1].removeAll(1)":[2,3]}\n'
+methods.:1295 CTX: *Examples* / Sort inline lists:
+   Q: 'SELECT [4,1,9,23].sort()'
+   => 'rows=1\n{"[4, 1, 9, 23].sort()":[1,4,9,23]}\n'
+methods.:1295 CTX: *Examples* / Sort inline lists:
+   Q: 'SELECT ["a","Y","b","9"].sort(false)'
+   => 'rows=1\n{"[\\"a\\", \\"Y\\", \\"b\\", \\"9\\"].sort(false)":["b","a","Y","9"]}\n'
+methods.:1295 CTX: *Examples* / Sort inline lists:
+   Q: "SELECT 'c,a,b'.split(',').sort()"
+   => 'rows=1\n{"\'c,a,b\'.split(\',\').sort()":["a","b","c"]}\n'
+methods.:1321 CTX: *Examples* / Returns string of comma separated values as list
+   Q: "SELECT 'a,b,c,d,e'.split(',')"
+   => 'rows=1\n{"\'a,b,c,d,e\'.split(\',\')":["a","b","c","d","e"]}\n'
+methods.:1350 CTX: ---- / Substring of `ArcadeDB`
+   Q: 'SELECT "ArcadeDB".substring(0,6)'
+   => 'rows=1\n{"\\"ArcadeDB\\".substring(0, 6)":"Arcade"}\n'

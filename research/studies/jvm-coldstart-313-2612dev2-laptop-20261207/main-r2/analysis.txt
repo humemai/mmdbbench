@@ -1,0 +1,118 @@
+# Cold start of the JVM wheel: main
+
+Ratio = compared arm / reference arm, median of the per-round ratios [95% interval]; below 1 the compared arm is faster or smaller. Each round's value is the median of 5 fresh processes. Round 0 is dropped by ab.py. WIN = upper end below 0.90; NO CHANGE = the interval inside [0.97, 1.03]; WORSE = lower end above 1.10; GRAY = anything in between. A figure is read only if its A/A control is clean (interval inside the band) or, for WIN and WORSE, the interval lies wholly outside the A/A interval.
+
+| pair | figure | gate | clean pairs | ratio [95% CI] | verdict | A/A control [95% CI] | why not read |
+|---|---|---|---|---|---|---|---|
+| B/A | first_query_s | yes | 28 | 1.033 [1.011, 1.052] | NOT READ (A/A noisy) | 1.009 [0.986, 1.033] | the A/A control is not clean and the interval does not lie wholly outside it |
+| B/A | import_s | yes | 28 | 1.005 [0.998, 1.013] | NO CHANGE | 1.000 [0.993, 1.010] |  |
+| B/A | open_s | yes | 28 | 0.850 [0.847, 0.852] | WIN | 0.998 [0.990, 1.006] |  |
+| B/A | q10_s | yes | 28 | 0.963 [0.929, 1.023] | NOT READ (A/A noisy) | 1.031 [1.002, 1.095] | the A/A control is not clean and the interval does not lie wholly outside it |
+| B/A | q20_s | yes | 28 | 0.992 [0.920, 1.038] | NOT READ (A/A noisy) | 1.028 [0.966, 1.079] | interval wider than 0.10 x median (more rounds are added up to the cap); the A/A control is not clean and the interval does not lie wholly outside it |
+| B/A | rss_open_mib | yes | 28 | 0.997 [0.996, 0.999] | NO CHANGE | 1.000 [0.997, 1.003] |  |
+| B/A | rssanon_open_mib | yes | 28 | 0.988 [0.986, 0.993] | NO CHANGE | 1.000 [0.994, 1.006] |  |
+| B/A | close_s |  | 28 | 0.927 [0.862, 0.990] | GRAY | 1.002 [0.975, 1.029] |  |
+| B/A | peak_rss_mib |  | 28 | 0.930 [0.919, 0.942] | GRAY | 1.004 [0.981, 1.013] |  |
+| B/A | pss_idle_mib |  | 28 | 0.970 [0.960, 0.985] | NOT READ (A/A noisy) | 1.004 [0.956, 1.021] |  |
+| B/A | q02_s |  | 28 | 0.993 [0.954, 1.015] | NOT READ (A/A noisy) | 1.019 [0.966, 1.073] |  |
+| B/A | q05_s |  | 28 | 0.982 [0.952, 1.015] | NOT READ (A/A noisy) | 1.008 [0.969, 1.056] |  |
+| B/A | q_med_s |  | 28 | 0.966 [0.938, 0.974] | NOT READ (A/A noisy) | 0.984 [0.962, 0.996] |  |
+| B/A | ready_s |  | 28 | 0.916 [0.911, 0.924] | GRAY | 1.004 [0.993, 1.011] |  |
+| B/A | rss_idle_mib |  | 28 | 0.972 [0.962, 0.987] | NOT READ (A/A noisy) | 1.003 [0.963, 1.024] |  |
+| B/A | rss_q20_mib |  | 28 | 0.972 [0.965, 0.983] | GRAY | 1.005 [0.992, 1.016] |  |
+| B/A | rssanon_idle_mib |  | 28 | 0.953 [0.938, 0.971] | NOT READ (A/A noisy) | 1.005 [0.947, 1.034] |  |
+| B/C | first_query_s | yes | 26 | 1.039 [1.021, 1.052] | GRAY | 0.990 [0.979, 0.999] |  |
+| B/C | import_s | yes | 26 | 0.999 [0.996, 1.006] | NO CHANGE | 0.999 [0.991, 1.006] |  |
+| B/C | open_s | yes | 26 | 0.848 [0.844, 0.854] | WIN | 0.997 [0.991, 1.012] |  |
+| B/C | q10_s | yes | 26 | 0.977 [0.939, 1.023] | NOT READ (A/A noisy) | 1.009 [0.963, 1.044] | the A/A control is not clean and the interval does not lie wholly outside it |
+| B/C | q20_s | yes | 26 | 0.987 [0.941, 1.057] | NOT READ (A/A noisy) | 1.013 [0.976, 1.067] | interval wider than 0.10 x median (more rounds are added up to the cap); the A/A control is not clean and the interval does not lie wholly outside it |
+| B/C | rss_open_mib | yes | 26 | 1.006 [1.004, 1.007] | NO CHANGE | 1.001 [0.997, 1.005] |  |
+| B/C | rssanon_open_mib | yes | 26 | 1.000 [0.996, 1.002] | NO CHANGE | 1.001 [0.996, 1.007] |  |
+| B/C | close_s |  | 26 | 0.939 [0.902, 0.987] | NOT READ (A/A noisy) | 1.004 [0.960, 1.035] |  |
+| B/C | peak_rss_mib |  | 26 | 0.935 [0.932, 0.943] | GRAY | 0.996 [0.993, 1.007] |  |
+| B/C | pss_idle_mib |  | 26 | 0.984 [0.968, 1.034] | GRAY | 0.998 [0.991, 1.007] |  |
+| B/C | q02_s |  | 26 | 0.995 [0.975, 1.018] | NOT READ (A/A noisy) | 1.005 [0.986, 1.059] |  |
+| B/C | q05_s |  | 26 | 1.018 [0.982, 1.047] | NOT READ (A/A noisy) | 0.981 [0.957, 1.018] |  |
+| B/C | q_med_s |  | 26 | 0.965 [0.948, 0.991] | GRAY | 0.995 [0.978, 1.023] |  |
+| B/C | ready_s |  | 26 | 0.922 [0.916, 0.926] | GRAY | 0.999 [0.987, 1.008] |  |
+| B/C | rss_idle_mib |  | 26 | 0.987 [0.971, 1.030] | NO CHANGE | 0.999 [0.993, 1.006] |  |
+| B/C | rss_q20_mib |  | 26 | 0.978 [0.970, 0.996] | NO CHANGE | 1.000 [0.995, 1.003] |  |
+| B/C | rssanon_idle_mib |  | 26 | 0.970 [0.948, 1.032] | GRAY | 0.998 [0.989, 1.009] |  |
+
+## What a user pays: median over the rounds after 0 (absolute; seconds and MiB; descriptive)
+
+| figure | A | B | C | Y | Z |
+|---|---|---|---|---|---|
+| import_s | 0.0955 | 0.0959 | 0.0959 | 0.0957 | 0.0955 |
+| open_s | 1.08 | 0.921 | 1.08 | 0.916 | 1.08 |
+| first_query_s | 0.569 | 0.582 | 0.563 | 0.582 | 0.57 |
+| q02_s | 0.00145 | 0.00143 | 0.00144 | 0.00143 | 0.00146 |
+| q05_s | 0.000822 | 0.000818 | 0.000803 | 0.000794 | 0.000808 |
+| q10_s | 0.000839 | 0.000814 | 0.000829 | 0.00081 | 0.000845 |
+| q20_s | 0.000637 | 0.000638 | 0.000641 | 0.00063 | 0.00065 |
+| q_med_s | 0.000577 | 0.000557 | 0.00057 | 0.000556 | 0.000568 |
+| ready_s | 1.75 | 1.6 | 1.75 | 1.6 | 1.75 |
+| close_s | 0.0671 | 0.0611 | 0.0659 | 0.0615 | 0.0672 |
+| total_s | 2.98 | 2.82 | 2.98 | 2.81 | 2.97 |
+| rss_import_mib | 26.5 | 26.6 | 26.6 | 26.6 | 26.5 |
+| rss_open_mib | 108 | 107 | 107 | 108 | 108 |
+| rssanon_open_mib | 67.5 | 66.7 | 66.8 | 66.8 | 67.4 |
+| rssfile_open_mib | 40.3 | 40.7 | 40.1 | 40.7 | 40.4 |
+| pss_open_mib | 95.7 | 95.2 | 94.9 | 95.4 | 95.5 |
+| rss_q20_mib | 144 | 139 | 143 | 140 | 144 |
+| rssanon_q20_mib | 103 | 97.7 | 103 | 97.8 | 103 |
+| rss_idle_mib | 144 | 141 | 144 | 141 | 146 |
+| rssanon_idle_mib | 104 | 98.9 | 103 | 99 | 105 |
+| pss_idle_mib | 132 | 129 | 132 | 129 | 133 |
+| peak_rss_mib | 154 | 143 | 154 | 143 | 154 |
+| cds_rss_mib | 0 | 13.2 | 0 | 13.2 | 0 |
+| cds_pss_mib | 0 | 13.2 | 0 | 13.2 | 0 |
+
+Arms: A = W1 as shipped, no archive in the wheel (the reference of the issue); B = W2 as shipped, archive in the wheel, JVM default -Xshare:auto; C = W2 with -Xshare:off: the same wheel without the archive; Y = W2 again: A/A control of B against C; Z = W1 again: A/A control of the pairs against A
+
+## Class-data-sharing archive evidence: runs with a .jsa file mapped / good runs, per arm
+
+| arm | runs mapped / runs | archive resident MiB (median) |
+|---|---|---|
+| A | 0 / 245 | 0 |
+| B | 245 / 245 | 13.2 |
+| C | 0 / 245 | 0 |
+| Y | 245 / 245 | 13.2 |
+| Z | 0 / 245 | 0 |
+
+## Differences in absolute terms (compared minus reference, median over the rounds after 0; descriptive)
+
+| pair | figure | reference | compared | difference |
+|---|---|---|---|---|
+| B/A | first_query_s | 0.569 | 0.582 | 0.0129 |
+| B/A | q10_s | 0.000839 | 0.000814 | -2.56e-05 |
+| B/A | q20_s | 0.000637 | 0.000638 | 3.95e-07 |
+| B/A | open_s | 1.08 | 0.921 | -0.161 |
+| B/A | rss_open_mib | 108 | 107 | -0.492 |
+| B/A | rssanon_open_mib | 67.5 | 66.7 | -0.859 |
+| B/A | rss_idle_mib | 144 | 141 | -3.66 |
+| B/A | pss_idle_mib | 132 | 129 | -3.74 |
+| B/A | peak_rss_mib | 154 | 143 | -11.6 |
+| B/C | first_query_s | 0.563 | 0.582 | 0.0189 |
+| B/C | q10_s | 0.000829 | 0.000814 | -1.49e-05 |
+| B/C | q20_s | 0.000641 | 0.000638 | -3.74e-06 |
+| B/C | open_s | 1.08 | 0.921 | -0.161 |
+| B/C | rss_open_mib | 107 | 107 | 0.348 |
+| B/C | rssanon_open_mib | 66.8 | 66.7 | -0.154 |
+| B/C | rss_idle_mib | 144 | 141 | -2.95 |
+| B/C | pss_idle_mib | 132 | 129 | -3.08 |
+| B/C | peak_rss_mib | 154 | 143 | -10.9 |
+
+## Checks
+
+No unit check failed.
+
+Identity, first finished run of each arm:
+
+- A: {"arm": "A", "backend": "jvm", "dist_version": "26.11.1", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1", "xshare_args": []}, cpus [6, 7]
+- B: {"arm": "B", "backend": "jvm", "dist_version": "26.11.1.post4", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1.post4", "xshare_args": []}, cpus [6, 7]
+- C: {"arm": "C", "backend": "jvm", "dist_version": "26.11.1.post4", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1.post4", "xshare_args": ["-Xshare:off"]}, cpus [6, 7]
+- Y: {"arm": "Y", "backend": "jvm", "dist_version": "26.11.1.post4", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1.post4", "xshare_args": []}, cpus [6, 7]
+- Z: {"arm": "Z", "backend": "jvm", "dist_version": "26.11.1", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1", "xshare_args": []}, cpus [6, 7]
+
+Decision: NOT-READ-FULLY

@@ -1,0 +1,91 @@
+jv771-pr866: jvector PR 866 native vs main native vs main Panama (rules in README.md; ratios are time-like, above 1 = first arm slower)
+rounds finished (round 0 dropped by ab.py): {'b128': 11, 'jmh': 11, 'b768': 11}; runs 132, with any throttle time 0; largest max RSS 511 MB
+
+| figure | A main Panama | B PR 866 native | C main native | Z Panama again | recall A / B / C |
+|---|---|---|---|---|---|
+| build 128-d (s) | 18.26 | 18.53 | 18.59 | 18.03 | - |
+| search p50 128-d (us) | 252.5 | 278.6 | 285.8 | 251.6 | 0.9983 / 0.9983 / 0.9982 |
+| search QPS 128-d, 2 threads | 8128 | 7358 | 7224 | 8140 | 0.9983 / 0.9983 / 0.9982 |
+| build 768-d (s) | 11.8 | 10.25 | 10.13 | 11.73 | - |
+| search p50 768-d (us) | 205.7 | 222.3 | 246.7 | 206.6 | 0.9991 / 0.9991 / 0.9991 |
+| search QPS 768-d, 2 threads | 9586 | 8845 | 8070 | 9439 | 0.9991 / 0.9991 / 0.9991 |
+| JMH dotProduct-128 (ns/call) | 16.61 | 16.09 | 16.26 | 16.23 | - |
+| JMH dotProduct-768 (ns/call) | 106.8 | 99.44 | 99.12 | 106.8 | - |
+| JMH dotProduct-1536 (ns/call) | 341.2 | 343.3 | 342.3 | 341.2 | - |
+| JMH squareL2-128 (ns/call) | 18.72 | 16.64 | 16.59 | 18.78 | - |
+| JMH squareL2-768 (ns/call) | 121.8 | 101 | 101.8 | 121.8 | - |
+| JMH squareL2-1536 (ns/call) | 352.9 | 347 | 348.2 | 351.8 | - |
+
+### claim: PR 866 native / main Panama
+
+| figure | clean pairs | median ratio [95% CI] | label | why not read |
+|---|---|---|---|---|
+| build 128-d (s) | 10 | 1.013 [0.987, 1.069] | INCONCLUSIVE |  |
+| search p50 128-d (us) | 10 | 1.118 [1.094, 1.125] | SLOWER |  |
+| search QPS 128-d, 2 threads | 10 | 1.108 [1.093, 1.124] | SLOWER |  |
+| build 768-d (s) | 10 | 0.875 [0.852, 0.901] | FASTER |  |
+| search p50 768-d (us) | 10 | 1.086 [1.068, 1.103] | SLOWER |  |
+| search QPS 768-d, 2 threads | 10 | 1.082 [1.066, 1.111] | SLOWER |  |
+| JMH dotProduct-128 (ns/call) | 10 | 0.964 [0.941, 1.095] | NOT READ | A/A interval [0.954, 0.998] holds neither 1 nor lies within [0.97, 1.03] |
+| JMH dotProduct-768 (ns/call) | 10 | 0.939 [0.917, 0.960] | INCONCLUSIVE |  |
+| JMH dotProduct-1536 (ns/call) | 10 | 1.008 [0.999, 1.017] | ON PAR |  |
+| JMH squareL2-128 (ns/call) | 10 | 0.882 [0.873, 0.902] | FASTER |  |
+| JMH squareL2-768 (ns/call) | 10 | 0.830 [0.821, 0.840] | FASTER |  |
+| JMH squareL2-1536 (ns/call) | 10 | 0.983 [0.980, 0.992] | ON PAR |  |
+
+### change: PR 866 native / main native
+
+| figure | clean pairs | median ratio [95% CI] | label | why not read |
+|---|---|---|---|---|
+| build 128-d (s) | 10 | 0.993 [0.956, 1.050] | ON PAR |  |
+| search p50 128-d (us) | 10 | 0.977 [0.967, 0.996] | ON PAR |  |
+| search QPS 128-d, 2 threads | 10 | 0.983 [0.979, 0.987] | ON PAR |  |
+| build 768-d (s) | 10 | 1.022 [0.983, 1.055] | INCONCLUSIVE |  |
+| search p50 768-d (us) | 10 | 0.903 [0.894, 0.913] | FASTER |  |
+| search QPS 768-d, 2 threads | 10 | 0.916 [0.906, 0.927] | FASTER |  |
+| JMH dotProduct-128 (ns/call) | 10 | 1.004 [0.889, 1.039] | NOT READ | A/A interval [0.954, 0.998] holds neither 1 nor lies within [0.97, 1.03] |
+| JMH dotProduct-768 (ns/call) | 10 | 1.007 [0.989, 1.030] | ON PAR |  |
+| JMH dotProduct-1536 (ns/call) | 10 | 1.003 [0.996, 1.011] | ON PAR |  |
+| JMH squareL2-128 (ns/call) | 10 | 0.984 [0.971, 1.026] | ON PAR |  |
+| JMH squareL2-768 (ns/call) | 10 | 0.993 [0.970, 1.009] | ON PAR |  |
+| JMH squareL2-1536 (ns/call) | 10 | 0.997 [0.991, 1.001] | ON PAR |  |
+
+### reference: main native / main Panama
+
+| figure | clean pairs | median ratio [95% CI] | label | why not read |
+|---|---|---|---|---|
+| build 128-d (s) | 10 | 1.026 [0.982, 1.070] | INCONCLUSIVE |  |
+| search p50 128-d (us) | 10 | 1.130 [1.115, 1.157] | SLOWER |  |
+| search QPS 128-d, 2 threads | 10 | 1.129 [1.107, 1.146] | SLOWER |  |
+| build 768-d (s) | 10 | 0.861 [0.850, 0.877] | FASTER |  |
+| search p50 768-d (us) | 10 | 1.196 [1.183, 1.234] | SLOWER |  |
+| search QPS 768-d, 2 threads | 10 | 1.181 [1.168, 1.208] | SLOWER |  |
+| JMH dotProduct-128 (ns/call) | 10 | 0.974 [0.927, 1.167] | NOT READ | A/A interval [0.954, 0.998] holds neither 1 nor lies within [0.97, 1.03] |
+| JMH dotProduct-768 (ns/call) | 10 | 0.928 [0.923, 0.949] | FASTER |  |
+| JMH dotProduct-1536 (ns/call) | 10 | 1.003 [0.997, 1.007] | ON PAR |  |
+| JMH squareL2-128 (ns/call) | 10 | 0.889 [0.877, 0.902] | FASTER |  |
+| JMH squareL2-768 (ns/call) | 10 | 0.836 [0.830, 0.842] | FASTER |  |
+| JMH squareL2-1536 (ns/call) | 10 | 0.988 [0.983, 0.995] | ON PAR |  |
+
+### control: main Panama again / main Panama
+
+| figure | clean pairs | median ratio [95% CI] | label | why not read |
+|---|---|---|---|---|
+| build 128-d (s) | 10 | 0.987 [0.968, 1.009] | CONTROL OK |  |
+| search p50 128-d (us) | 10 | 1.009 [0.986, 1.022] | CONTROL OK |  |
+| search QPS 128-d, 2 threads | 10 | 0.998 [0.984, 1.015] | CONTROL OK |  |
+| build 768-d (s) | 10 | 0.998 [0.988, 1.006] | CONTROL OK |  |
+| search p50 768-d (us) | 10 | 1.004 [0.988, 1.032] | CONTROL OK |  |
+| search QPS 768-d, 2 threads | 10 | 1.014 [0.993, 1.038] | CONTROL OK |  |
+| JMH dotProduct-128 (ns/call) | 10 | 0.966 [0.954, 0.998] | NOT READ | A/A interval [0.954, 0.998] holds neither 1 nor lies within [0.97, 1.03] |
+| JMH dotProduct-768 (ns/call) | 10 | 1.004 [0.987, 1.032] | CONTROL OK |  |
+| JMH dotProduct-1536 (ns/call) | 10 | 1.000 [0.993, 1.006] | CONTROL OK |  |
+| JMH squareL2-128 (ns/call) | 10 | 1.003 [0.982, 1.027] | CONTROL OK |  |
+| JMH squareL2-768 (ns/call) | 10 | 1.000 [0.995, 1.008] | CONTROL OK |  |
+| JMH squareL2-1536 (ns/call) | 10 | 0.997 [0.995, 1.000] | CONTROL OK |  |
+
+noise samples in the window 1782: noisy by the study's rule 0, by the sampler's own rule (owner cores included) 2
+
+per call (claim comparison): ON PAR 2, FASTER 2, SLOWER 0, INCONCLUSIVE 1, NOT READ 1
+reference gap (main native over main Panama in search, lower end above 1.05): search p50 128-d (us): reproduced; search QPS 128-d, 2 threads: reproduced
+outcome: NOT ON PAR: PR 866 native slower than main Panama in search p50 128-d (us), search QPS 128-d, 2 threads, search p50 768-d (us), search QPS 768-d, 2 threads

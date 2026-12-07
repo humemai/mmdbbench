@@ -1,0 +1,48 @@
+image arcadedata/arcadedb:26.10.1-SNAPSHOT buildNumber = 0ce6fa7ce5294a53716f2b2531af7edc554e7670 jdk 21 cpus 0-3
+LOADED 9892 persons, 180623 KNOWS; ages {"lo":36,"hi":46}
+engine 26.10.1-SNAPSHOT 0ce6fa7ce5294a53716f2b2531af7edc554e7670
+The following cause was found: Version check failed.
+The Java runtime version must be greater or equal to JDK '25' and smaller than JDK '26'.
+In order to use the optimizing runtime:
+It is not recommended to disable version checks.
+
+answers cypher, no labels on the middle nodes vs the lane's: identical
+answers cypher, variable length [:KNOWS*3..3] vs the lane's: identical
+answers sql MATCH, the same pattern vs the lane's: identical
+answers API: getEdges x3 + getInVertex, filter per path vs the lane's: identical
+answers API: getVertices x3, filter per path vs the lane's: identical
+answers API: getVertices x3, filter per distinct x vs the lane's: identical
+answers API: frontier with a DISTINCT per hop vs the lane's: identical
+
+ANSWER the lane's filtered count: p50 814 max 3862, zero for 75 of 500 starts; ages {"lo":36,"hi":46}
+visited (distinct x, no filter) p50 1650 max 7761
+RESULT cypher, the lane's query (bound $id)         p50  14.717 ms   (round p50s, first is warm-up: 14.16 15.09 14.10 14.10 15.05 14.72)
+RESULT cypher, no labels on the middle nodes        p50  13.433 ms   (round p50s, first is warm-up: 14.05 13.92 13.11 13.43 13.47 13.30)
+RESULT cypher, no filter (visited set)              p50  11.794 ms   (round p50s, first is warm-up: 11.76 11.73 11.51 11.79 12.02 11.84)
+RESULT cypher, variable length [:KNOWS*3..3]        p50  13.167 ms   (round p50s, first is warm-up: 13.42 13.56 13.03 13.06 13.17 13.37)
+RESULT sql MATCH, the same pattern                  p50   9.895 ms   (round p50s, first is warm-up: 9.53 9.49 9.90 9.11 9.94 9.90)
+RESULT API: getEdges x3 + getInVertex, filter per path p50   8.767 ms   (round p50s, first is warm-up: 8.53 8.80 8.77 9.09 8.56 8.29)
+RESULT API: getVertices x3, filter per path         p50   5.217 ms   (round p50s, first is warm-up: 5.25 5.14 5.17 5.22 5.49 5.28)
+RESULT API: getVertices x3, filter per distinct x   p50   3.713 ms   (round p50s, first is warm-up: 3.73 3.99 3.71 3.69 3.71 3.72)
+RESULT API: frontier with a DISTINCT per hop        p50   3.816 ms   (round p50s, first is warm-up: 3.65 3.83 3.80 4.01 3.70 3.82)
+PLAN
+OpenCypher Query Profile
+========================
+
+Execution Time: 232.350 ms
+Rows Returned: 1
+
+Execution Plan (Cost-Based Optimizer):
++ Filter [predicate=(p.id = $id AND x.age > 41), cost=24485.90, rows=4500]
+  + ExpandAll(  __anon1)-[:KNOWS]->(x:Person) [cost=19985.90, rows=9000]
+    + ExpandAll(  __anon0)-[:KNOWS]->(  __anon1:Person) [cost=1985.90, rows=900]
+      + ExpandAll(p)-[:KNOWS]->(  __anon0:Person) [cost=185.90, rows=90]
+        + NodeIndexSeek(p:Person) [index=Person[id], id=com.arcadedb.query.opencypher.ast.ParameterExpression@266200f6, cost=5.90, rows=9]
+
+Estimated Cost: 24485.90
+Estimated Rows: 4500
+
+Steps After the Optimized Match:
++ FILTER WHERE (p.id = $id AND x.age > 41) (27,291μs, 31,697 rows)
++ AGGREGATION count(DISTINCT x) (22,244μs, 31,697 rows)
++ FINAL PROJECTION [n] (21μs, 1 rows)

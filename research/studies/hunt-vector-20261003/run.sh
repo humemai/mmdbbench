@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# run.sh JAVA_FILE LIB(main|oct|2691) JDK(25|21) [args...]
+# Compiles one Java file and runs its class against the chosen jar set, db at /w/disk/db, cores 4-15.
+# Prints the program's stdout lines (RESULT/BAD/...) and a filtered view of stderr; the full log is kept at $LOG if set.
+F=$(readlink -f "$1"); L=$2; JDK=$3; shift 3; C=$(basename "$F" .java)
+case $L in
+  main) LD=~/build-scratch/jars-bda510bca0 ;;
+  oct) LD=~/build-scratch/hunt-graph/lib-oct ;;
+  2691) LD=~/build-scratch/hunt-graph/lib-2691 ;;
+  *) LD=$L ;;
+esac
+T=$(mktemp -d ~/build-scratch/run-hv-XXXXXX); mkdir -p "$T/cls" "$T/disk"; cp "$F" "$T/"
+RUN="docker run --rm --user $(id -u):$(id -g) --cpuset-cpus ${CPUS:-4-15} -m 10g -e HOME=/w -v $T:/w -v $LD:/alib:ro -w /w eclipse-temurin:$JDK-jdk"
+$RUN javac -nowarn -cp '/alib/*' -d /w/cls "$C.java" 2>&1 | grep -v '^Note' || true
+EXTRA=""; [ "$JDK" = 25 ] && EXTRA="-XX:+UseCompactObjectHeaders"
+$RUN java -Xmx8g $EXTRA ${JOPTS} --add-modules=jdk.incubator.vector --enable-native-access=ALL-UNNAMED -cp '/alib/*:/w/cls' "$C" /w/disk/db "$@" > "$T/out.log" 2> "$T/err.log"
+cat "$T/out.log"
+grep -E "Exception|Error|SEVERE|WARNING: Graph|WARN" "$T/err.log" | grep -v -E "^WARNING: (A restricted|Use --enable|Restricted methods|java.lang.System::load|sun.misc|Please consider|Using incubator)" | head -${ERRLINES:-15} | sed 's/^/  [stderr] /'
+[ -n "$LOG" ] && cat "$T/out.log" "$T/err.log" > "$LOG"
+rm -rf "$T"

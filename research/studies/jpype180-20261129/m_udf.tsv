@@ -1,0 +1,91 @@
+sig_adb.py	3.11	1.7.1	udf	1	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	2	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	3	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	4	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	5	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	6	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	7	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	8	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	9	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.7.1	udf	10	0	DONE mode=udf python=3.11.15 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.11	1.8.0	udf	1	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	2	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	3	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	4	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	5	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	6	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	7	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	8	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	9	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.11	1.8.0	udf	10	139	Fatal Python error: Segmentation fault
+sig_adb.py	3.12	1.7.1	udf	1	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	2	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	3	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	4	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	5	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	6	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	7	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	8	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	9	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.7.1	udf	10	0	DONE mode=udf python=3.12.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	1	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	2	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	3	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	4	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	5	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	6	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	7	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	8	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	9	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.12	1.8.0	udf	10	0	DONE mode=udf python=3.12.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	1	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	2	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	3	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	4	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	5	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	6	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	7	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	8	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	9	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.7.1	udf	10	0	DONE mode=udf python=3.13.13 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	1	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	2	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	3	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	4	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	5	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	6	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	7	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	8	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	9	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.13	1.8.0	udf	10	0	DONE mode=udf python=3.13.13 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	1	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	2	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	3	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	4	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	5	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	6	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	7	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	8	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	9	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.7.1	udf	10	0	DONE mode=udf python=3.14.5 jpype=1.7.1 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	1	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	2	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	3	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	4	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	5	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	6	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	7	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	8	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	9	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.14	1.8.0	udf	10	0	DONE mode=udf python=3.14.5 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.7.1	-	-	NOWHEEL
+sig_adb.py	3.15	1.8.0	udf	1	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	2	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	3	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	4	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	5	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	6	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	7	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	8	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	9	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0
+sig_adb.py	3.15	1.8.0	udf	10	0	DONE mode=udf python=3.15.0 jpype=1.8.0 interrupted=8 errors=0

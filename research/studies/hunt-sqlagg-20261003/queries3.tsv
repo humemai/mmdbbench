@@ -1,0 +1,42 @@
+e_cnt_plus	sql	set	ALL	c	SELECT count(*) + 1 AS c FROM {T}	SELECT count(*) + 1 AS c FROM {T}
+e_sum_div_cnt	sql	set	ALL	a	SELECT sum(i) / count(i) AS a FROM {T}	SELECT sum(i) / count(i) AS a FROM {T}
+e_range	sql	set	ALL	k,r	SELECT k AS k, max(i) - min(i) AS r FROM {T} GROUP BY k	SELECT k AS k, max(i) - min(i) AS r FROM {T} GROUP BY k
+e_agg_first	sql	set	ALL	c,k	SELECT count(*) AS c, k AS k FROM {T} GROUP BY k	SELECT count(*) AS c, k AS k FROM {T} GROUP BY k
+e_avg_times	sql	set	ALL	a	SELECT avg(i) * 2 AS a FROM {T}	SELECT avg(i) * 2 AS a FROM {T}
+e_abs_sum	sql	set	ALL	a	SELECT abs(sum(i)) AS a FROM {T}	SELECT abs(sum(i)) AS a FROM {T}
+e_key_expr	sql	set	ALL	kk,c	SELECT k * 10 AS kk, count(*) AS c FROM {T} GROUP BY k	SELECT k * 10 AS kk, count(*) AS c FROM {T} GROUP BY k
+e_key_expr2	sql	set	ALL	kk,s	SELECT k * 10 AS kk, sum(i) AS s FROM {T} WHERE k IS NOT NULL GROUP BY k	SELECT k * 10 AS kk, coalesce(sum(i),0) AS s FROM {T} WHERE k IS NOT NULL GROUP BY k
+e_two_aggs_same	sql	set	ALL	k,a,b	SELECT k AS k, count(*) AS a, count(*) AS b FROM {T} GROUP BY k	SELECT k AS k, count(*) AS a, count(*) AS b FROM {T} GROUP BY k
+e_agg_ratio	sql	set	ALL	k,r	SELECT k AS k, count(i) * 1.0 / count(*) AS r FROM {T} GROUP BY k	SELECT k AS k, count(i) * 1.0 / count(*) AS r FROM {T} GROUP BY k
+e_min_max_eq	sql	set	ALL	k,same	SELECT k AS k, min(k2) = max(k2) AS same FROM {T} GROUP BY k	SELECT k AS k, min(k2) = max(k2) AS same FROM {T} GROUP BY k
+e_cnt_dist_expr	sql	set	ALL	c	SELECT count(DISTINCT k % 3) AS c FROM {T}	SELECT count(DISTINCT k % 3) AS c FROM {T}
+e_sum_expr	sql	set	ALL	s	SELECT sum(i * 2 + 1) AS s FROM {T}	SELECT sum(i * 2 + 1) AS s FROM {T}
+e_sum_ifnull	sql	set	ALL	s	SELECT sum(ifnull(i, 0)) AS s FROM {T}	SELECT sum(coalesce(i, 0)) AS s FROM {T}
+e_avg_ifnull	sql	set	ALL	a	SELECT avg(ifnull(i, 0)) AS a FROM {T}	SELECT avg(coalesce(i, 0)) AS a FROM {T}
+e_max_len	sql	set	ALL	m	SELECT max(s.length()) AS m FROM {T}	SELECT max(length(s)) AS m FROM {T}
+e_grp_len	sql	set	ALL	n,c	SELECT g.length() AS n, count(*) AS c FROM {T} WHERE g IS NOT NULL GROUP BY g.length()	SELECT length(g) AS n, count(*) AS c FROM {T} WHERE g IS NOT NULL GROUP BY length(g)
+e_sub_cnt_grp	sql	set	ALL	n,t	SELECT count(*) AS n, sum(c) AS t FROM (SELECT k AS k, k2 AS k2, count(*) AS c FROM {T} GROUP BY k, k2)	SELECT count(*) AS n, sum(c) AS t FROM (SELECT k AS k, k2 AS k2, count(*) AS c FROM {T} GROUP BY k, k2)
+e_sub_sub	sql	set	ALL	mx	SELECT max(t) AS mx FROM (SELECT k AS k, sum(c) AS t FROM (SELECT k AS k, k2 AS k2, count(*) AS c FROM {T} GROUP BY k, k2) GROUP BY k)	SELECT max(t) AS mx FROM (SELECT k AS k, sum(c) AS t FROM (SELECT k AS k, k2 AS k2, count(*) AS c FROM {T} GROUP BY k, k2) GROUP BY k)
+e_sub_where_order	sql	ord	ALL	k,c	SELECT k AS k, c AS c FROM (SELECT k AS k, count(*) AS c FROM {T} WHERE i > 0 GROUP BY k) ORDER BY c DESC, k LIMIT 3	SELECT k AS k, count(*) AS c FROM {T} WHERE i > 0 GROUP BY k ORDER BY c DESC, k NULLS FIRST LIMIT 3
+e_unwind_cnt	sql	set	ALL	c	SELECT count(*) AS c FROM (SELECT [k, k2] AS pair FROM {T} WHERE k = 3 UNWIND pair)	SELECT 2 * count(*) AS c FROM {T} WHERE k = 3
+e_let_global	sql	set	SMALL	c	SELECT $t[0].c AS c FROM {T} LET $t = (SELECT count(*) AS c FROM {T} WHERE k = 1) LIMIT 1	SELECT (SELECT count(*) FROM {T} WHERE k = 1) AS c
+e_list_agg	sql	set	ALL	k,n	SELECT k AS k, list(k2).size() AS n FROM {T} GROUP BY k	SELECT k AS k, count(k2) AS n FROM {T} GROUP BY k
+e_set_agg	sql	set	ALL	k,n	SELECT k AS k, set(k2).size() AS n FROM {T} GROUP BY k	SELECT k AS k, count(DISTINCT k2) AS n FROM {T} GROUP BY k
+e_median	sql	set	ALL	m	SELECT median(i) AS m FROM {T}	SELECT quantile_disc(i, 0.5) AS m FROM {T}
+e_stddev	sql	set	ALL	s	SELECT stddev(i) AS s FROM {T}	SELECT stddev_pop(i) AS s FROM {T}
+e_stddev_samp	sql	set	ALL	s	SELECT stddev(i) AS s FROM {T}	SELECT stddev_samp(i) AS s FROM {T}
+e_variance	sql	set	ALL	v	SELECT variance(i) AS v FROM {T}	SELECT var_pop(i) AS v FROM {T}
+e_variance_samp	sql	set	ALL	v	SELECT variance(i) AS v FROM {T}	SELECT var_samp(i) AS v FROM {T}
+e_grp_stddev	sql	set	ALL	k,s,v	SELECT k AS k, stddev(d) AS s, variance(d) AS v FROM {T} GROUP BY k	SELECT k AS k, stddev_samp(d) AS s, var_samp(d) AS v FROM {T} GROUP BY k
+e_grp_stddev_pop	sql	set	ALL	k,s,v	SELECT k AS k, stddevp(d) AS s, variancep(d) AS v FROM {T} GROUP BY k	SELECT k AS k, stddev_pop(d) AS s, var_pop(d) AS v FROM {T} GROUP BY k
+e_mode	sql	set	ALL	m	SELECT mode(k2) AS m FROM {T} WHERE k = 3	SELECT mode(k2) AS m FROM {T} WHERE k = 3
+e_percentile	sql	set	ALL	p	SELECT percentile(i, 0.9) AS p FROM {T}	SELECT quantile_disc(i, 0.9) AS p FROM {T}
+e_grp_median	sql	set	ALL	k,m	SELECT k AS k, median(i) AS m FROM {T} GROUP BY k	SELECT k AS k, quantile_disc(i, 0.5) AS m FROM {T} GROUP BY k
+cy_e_stdev	opencypher	set	ALL	s,p	MATCH (n:{T}) RETURN stDev(n.i) AS s, stDevP(n.i) AS p	SELECT stddev_samp(i) AS s, stddev_pop(i) AS p FROM {T}
+cy_e_percentile	opencypher	set	ALL	d,c	MATCH (n:{T}) RETURN percentileDisc(n.i, 0.5) AS d, percentileCont(n.i, 0.5) AS c	SELECT quantile_disc(i, 0.5) AS d, quantile_cont(i, 0.5) AS c FROM {T}
+cy_e_grp_stdev	opencypher	set	ALL	k,s	MATCH (n:{T}) RETURN n.k AS k, stDev(n.d) AS s	SELECT k AS k, stddev_samp(d) AS s FROM {T} GROUP BY k
+cy_e_collect_dist	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.k = 3 RETURN size(collect(DISTINCT n.k2)) AS c	SELECT count(DISTINCT k2) AS c FROM {T} WHERE k = 3
+cy_e_sum_expr	opencypher	set	ALL	s	MATCH (n:{T}) RETURN sum(n.i * 2 + 1) AS s	SELECT sum(i * 2 + 1) AS s FROM {T}
+cy_e_avg_ratio	opencypher	set	ALL	k,r	MATCH (n:{T}) RETURN n.k AS k, count(n.i) * 1.0 / count(*) AS r	SELECT k AS k, count(i) * 1.0 / count(*) AS r FROM {T} GROUP BY k
+cy_e_with_order_lim	opencypher	ord	ALL	k,s	MATCH (n:{T}) WITH n.k AS k, sum(n.i) AS s ORDER BY s DESC LIMIT 3 RETURN k, s	SELECT k, coalesce(sum(i),0) AS s FROM {T} GROUP BY k ORDER BY s DESC LIMIT 3
+cy_e_count_dist_two	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(DISTINCT [n.k, n.k2]) AS c	SELECT count(*) AS c FROM (SELECT DISTINCT k, k2 FROM {T})

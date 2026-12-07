@@ -1,0 +1,7 @@
+source	lane	scale	workload	backend	commit	rc	oom	class	count	tail_of_error
+overlay	l1tpc	tpch10	olap	arcadedb_embedded	d36b4ca3a	1	False	relaxed	1	e filter, an index on the ORDER BY) or set arcadedb.queryMaxHeapRAM to increase the budget
+overlay	l1tpc	tpch10	olap	arcadedb_server	d36b4ca3a	1	False	relaxed	1	ver Error for url: http://srv-l1tpc_arcadedb_server_olap_tpch10_r1:2480/api/v1/query/bench
+overlay	l2	sf10	oltp	arcadedb_graph_server	d36b4ca3a	1	False	relaxed	1	i/v1/batch/bench?wal=true&expectedEdgeCount=1938516&idMapping=true: [Errno 32] Broken pipe
+overlay	l2	sf10	oltp	arcadedb_graph_server	d36b4ca3a	1	False	strict	1	i/v1/batch/bench?wal=true&expectedEdgeCount=1938516&idMapping=true: [Errno 32] Broken pipe
+overlay	l4	ts1000	ingest	arcadedb_ts_doc	d36b4ca3a	137	True	relaxed	1	TreeIndex] Completed building index 'Point_0_2480600559683469': processed 0 records in 2ms
+runs.jsonl	l2	sf1full	olap	arcadedb_graph_embedded	417314c18	-1	False	relaxed	1	timeout_after_7200s

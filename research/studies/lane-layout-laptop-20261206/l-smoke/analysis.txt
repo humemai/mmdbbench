@@ -1,0 +1,66 @@
+SCREENING STUDY, NOT A BENCHMARK RESULT. It says how much a lane's throughput falls when the other lanes of a placement run the same cell at once, and how much work
+a placement gets done, on this host, on this day, with these small programs. It measures no database and no figure here goes into a page, a paper or a comparison.
+
+rows: 26 finished runs, scale smoke  (SMOKE: tiny data and clock, proves the kit runs, the numbers mean nothing)
+
+=== laptop ===
+  runs 26; package throttle counter rose in 0; cool-down gate not reached in 0; a cpu the run did not use was more than 25% busy in 2; hottest package 92.0 C
+  H1 C4: 2 all-slots runs, package throttle counter rose in 0 (0%), hottest package 55.0 C; bar at most 10% and below 99.0 C: MET
+  H1 CTL: 2 all-slots runs, package throttle counter rose in 0 (0%), hottest package 82.0 C; bar at most 10% and below 99.0 C: MET
+
+laptop cell w1   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement C4: A/A (the first slot compare2 alone twice, same cell, same cpus) = 0.980 [0.980,0.980] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    compare2 6,7                1.54e+05    1.177e+05          0.764 [0.764,0.764]   fail       1.36
+    compare1 4,5               1.537e+05    1.168e+05          0.760 [0.760,0.760]   fail       1.36
+    compare3 8,9               1.536e+05    1.166e+05          0.759 [0.759,0.759]   fail       1.37
+    compare4 10,11             1.545e+05    1.161e+05          0.752 [0.752,0.752]   fail       1.38
+    bulk   12,13             1.059e+05    9.877e+04          0.932 [0.932,0.932] (info)       0.94
+  placement CTL: A/A (the first slot now1 alone twice, same cell, same cpus) = 0.999 [0.999,0.999] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    now1   6,7               1.529e+05    1.187e+05          0.776 [0.776,0.776]   fail       1.32
+    now2   10,11             1.532e+05    1.178e+05          0.769 [0.769,0.769]   fail       1.34
+    solo   4,5,8,9           1.483e+05    1.178e+05          0.794 [0.794,0.794]   fail       1.29
+    bulk   12,13             1.054e+05    1.001e+05          0.949 [0.949,0.949] (info)       0.92
+  compare-lane work of C4 / that of CTL (sum of all copies of the compare slots, solo and bulk not counted, same round): 1.98 [1.98,1.98]
+  compare-lane work per compare cpu of C4 (8 cpus) / that of CTL (4 cpus): 0.99 [0.99,0.99]
+
+laptop cell w4i   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement C4: A/A (the first slot compare2 alone twice, same cell, same cpus) = 1.001 [1.001,1.001] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    compare2 6,7                   99.15        95.74          0.966 [0.966,0.966]  tight       1.04
+    compare1 4,5                   100.1        95.74          0.957 [0.957,0.957]  tight       1.07
+    compare3 8,9                   98.99        95.74          0.967 [0.967,0.967]  tight       1.05
+    compare4 10,11                 90.66        95.74          1.056 [1.056,1.056]  tight       0.26
+    bulk   12,13                 98.67        95.73          0.970 [0.970,0.970] (info)       1.08
+  placement CTL: A/A (the first slot now1 alone twice, same cell, same cpus) = 0.999 [0.999,0.999] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    now1   6,7                   99.74        96.37          0.966 [0.966,0.966]  tight       1.04
+    now2   10,11                 100.1        96.64          0.966 [0.966,0.966]  tight       1.04
+    solo   4,5,8,9               97.03        96.51          0.995 [0.995,0.995]  tight       1.00
+    bulk   12,13                 99.23        96.48          0.972 [0.972,0.972] (info)       1.02
+  compare-lane work of C4 / that of CTL (sum of all copies of the compare slots, solo and bulk not counted, same round): 1.98 [1.98,1.98]
+  compare-lane work per compare cpu of C4 (8 cpus) / that of CTL (4 cpus): 0.99 [0.99,0.99]
+
+TYPE compute (w1) on laptop: slot grades {'C4': {'compare2': 'fail', 'compare1': 'fail', 'compare3': 'fail', 'compare4': 'fail'}, 'CTL': {'now1': 'fail', 'now2': 'fail', 'solo': 'fail'}}
+  candidates: none; excluded: {'C4': 'slot(s) compare2,compare1,compare3,compare4 fail the loose bar', 'CTL': 'slot(s) now1,now2,solo fail the loose bar'}
+  R3 VERDICT laptop compute: undecided or CTL fails its own bar; read the tables
+  R6 lock reading laptop compute: the lanes of no placement may run this job type at once at the loose bar; a lock of max 1 per host stays for this type
+TYPE mixed (w3) on laptop: no rows
+TYPE bandwidth (w2) on laptop: no rows
+TYPE io (w4i) on laptop: slot grades {'C4': {'compare2': 'tight', 'compare1': 'tight', 'compare3': 'tight', 'compare4': 'tight'}, 'CTL': {'now1': 'tight', 'now2': 'tight', 'solo': 'tight'}}
+  candidates: C4, CTL; excluded: {}
+  R3 VERDICT laptop io: placement C4 wins (compare-lane work above CTL with its interval above 1, work per compare cpu at least 0.90 of CTL's); all that qualify: [(1.98, 'C4')]
+  R6 lock reading laptop io: the lanes of C4, CTL may run this job type at once at the loose bar; the lock for this type may rise to the number of lanes of those placements
+NOWORSE laptop compute (w1) C4 slot compare2 vs CTL slot now1: ratio quotient 0.984 [0.984,0.984] tight over 1 rounds
+NOWORSE laptop compute (w1) C4 slot compare4 vs CTL slot now2: ratio quotient 0.977 [0.977,0.977] tight over 1 rounds
+NOWORSE laptop compute (w1) C4 slot compare1 vs CTL slot now1: ratio quotient 0.979 [0.979,0.979] tight over 1 rounds
+NOWORSE laptop compute (w1) C4 slot compare3 vs CTL slot now2: ratio quotient 0.987 [0.987,0.987] tight over 1 rounds
+NOWORSE VERDICT laptop compute C4: not worse than CTL at the loose bar on any compare lane
+NOWORSE laptop io (w4i) C4 slot compare2 vs CTL slot now1: ratio quotient 0.999 [0.999,0.999] tight over 1 rounds
+NOWORSE laptop io (w4i) C4 slot compare4 vs CTL slot now2: ratio quotient 1.094 [1.094,1.094] tight over 1 rounds
+NOWORSE laptop io (w4i) C4 slot compare1 vs CTL slot now1: ratio quotient 0.990 [0.990,0.990] tight over 1 rounds
+NOWORSE laptop io (w4i) C4 slot compare3 vs CTL slot now2: ratio quotient 1.002 [1.002,1.002] tight over 1 rounds
+NOWORSE VERDICT laptop io C4: not worse than CTL at the loose bar on any compare lane
+NOWORSE SUMMARY laptop C4: not worse than CTL in job types ['compute', 'io']; worse or undecided in []
+C4 SUMMARY laptop C4: a candidate (valid A/A, every slot at least loose, heat bar H1 met) and not worse than CTL in job types ['io'] of ['compute', 'mixed', 'bandwidth', 'io']; NOT usable in every job type: read the lines above

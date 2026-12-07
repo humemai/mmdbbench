@@ -1,0 +1,9 @@
+# jvm-coldstart-313-2612dev2-laptop-20261207 (ArcadeData/arcadedb-python#313): queue claims, nothing is queued by this file. Turbo is off on the laptop (E cores 1.7 GHz).
+# One lane: compare2 was the idle compare lane when the kit was made; any of compare1 to compare4 is accepted by run_ab.sh (exactly two cores, per-core-pair timed lock).
+# memory_gb 2: a 2 GB maximum heap, 100,000 small documents, the process peaks near 0.3 GB. No cell_class (a plain study, as the reopen kits). est_hours: about 6 arms x 5 processes x 15 rounds x 5 s.
+# main-n2 and main-n3 are queued only after the run before ended with exit 7.
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+jvm-coldstart-313-2612dev2-laptop-20261207	smoke	ArcadeData/arcadedb-python#313	laptop	compare2		2		0.3	rehearsal of the JVM cold-start study, never a result
+jvm-coldstart-313-2612dev2-laptop-20261207	main-n1	ArcadeData/arcadedb-python#313	laptop	compare2		2	jvm-coldstart-313-2612dev2-laptop-20261207@smoke	1.5	cold first query, 10th and 20th query, idle memory, import and open time: 26.11.1 against 26.11.1.post4 (archive), the archive alone (-Xshare:off)
+jvm-coldstart-313-2612dev2-laptop-20261207	main-n2	ArcadeData/arcadedb-python#313	laptop	compare2		2		0 to 4	only after main-n1 ended with exit 7
+jvm-coldstart-313-2612dev2-laptop-20261207	main-n3	ArcadeData/arcadedb-python#313	laptop	compare2		2		0 to 4	only after main-n2 ended with exit 7

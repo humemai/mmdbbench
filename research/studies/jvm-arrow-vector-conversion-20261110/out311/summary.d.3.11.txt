@@ -1,0 +1,5 @@
+3.11 V1_insert_tm_stop: 9 ok, 3 failed, rc list       9 0       3 139
+3.11 V6_insert_tm_nostop: 12 ok, 0 failed, rc list      12 0
+3.11 J1_jpype_tm_stop: 6 ok, 6 failed, rc list       6 0       6 139
+3.11 J2_jpype_tm_nostop: 12 ok, 0 failed, rc list      12 0
+3.11 J3_jpype_plain: 12 ok, 0 failed, rc list      12 0

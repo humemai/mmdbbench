@@ -1,0 +1,10 @@
+MINCLEAN 0
+== jvonly-20000-u401-vs-u402
+clean pairs 0, dropped 0
+VERDICT: too few clean pairs (need >= 7)
+== jvonly-20000-u401-vs-u402off
+clean pairs 0, dropped 0
+VERDICT: too few clean pairs (need >= 7)
+== jvonly-20000-u402off-vs-u402
+clean pairs 0, dropped 0
+VERDICT: too few clean pairs (need >= 7)

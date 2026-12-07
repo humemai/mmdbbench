@@ -1,0 +1,5 @@
+started 2026-11-24T15:40:47Z
+host laptop
+lane compare2 class compare cell_class compute cpus 10-11
+Cpus_allowed_list:	10-11
+finished 2026-11-24T15:41:07Z

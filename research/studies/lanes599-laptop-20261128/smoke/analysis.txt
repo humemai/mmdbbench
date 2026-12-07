@@ -1,0 +1,2 @@
+SMOKE PASSED
+lanes599-laptop-20261128: 64 distinct runs, perf counters on. This is a setup check: it holds no result.

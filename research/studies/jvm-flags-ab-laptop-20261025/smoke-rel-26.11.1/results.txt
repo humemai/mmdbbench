@@ -1,0 +1,8 @@
+PASS arm A conc (g1+coh) | SMOKE conc ok cfg=g1+coh secs=21 inserts=204000 deletes=4072 want_rows=199928 rows=199928 distinct_ids=199928 index_count=199928 reopen_rows=199928 reads=63113 retries=0 stuck_threads=0 errors=0
+PASS arm A crash cycle 1 (kill -9 after 2 s, acked 91000) | SMOKE crash ok cfg=g1+coh acked=91000 rows=92000 contiguous_ids=True index_count=92000 lookup_misses=0 after_insert=93000 reopen=93000
+PASS arm A crash cycle 2 (kill -9 after 3 s, acked 176000) | SMOKE crash ok cfg=g1+coh acked=176000 rows=176000 contiguous_ids=True index_count=176000 lookup_misses=0 after_insert=177000 reopen=177000
+PASS arm A crash cycle 3 (kill -9 after 4 s, acked 236000) | SMOKE crash ok cfg=g1+coh acked=236000 rows=236000 contiguous_ids=True index_count=236000 lookup_misses=0 after_insert=237000 reopen=237000
+PASS arm B conc (g1) | SMOKE conc ok cfg=g1 secs=21 inserts=189700 deletes=3786 want_rows=185914 rows=185914 distinct_ids=185914 index_count=185914 reopen_rows=185914 reads=56243 retries=1 stuck_threads=0 errors=0
+PASS arm B crash cycle 1 (kill -9 after 2 s, acked 90000) | SMOKE crash ok cfg=g1 acked=90000 rows=90000 contiguous_ids=True index_count=90000 lookup_misses=0 after_insert=91000 reopen=91000
+PASS arm B crash cycle 2 (kill -9 after 3 s, acked 186000) | SMOKE crash ok cfg=g1 acked=186000 rows=186000 contiguous_ids=True index_count=186000 lookup_misses=0 after_insert=187000 reopen=187000
+PASS arm B crash cycle 3 (kill -9 after 4 s, acked 211000) | SMOKE crash ok cfg=g1 acked=211000 rows=211000 contiguous_ids=True index_count=211000 lookup_misses=0 after_insert=212000 reopen=212000

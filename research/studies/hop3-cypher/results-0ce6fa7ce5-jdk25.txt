@@ -1,0 +1,43 @@
+image arcadedata/arcadedb:26.10.1-SNAPSHOT buildNumber = 0ce6fa7ce5294a53716f2b2531af7edc554e7670 jdk 25 cpus 0-3
+LOADED 9892 persons, 180623 KNOWS; ages {"lo":36,"hi":46}
+engine 26.10.1-SNAPSHOT 0ce6fa7ce5294a53716f2b2531af7edc554e7670
+answers cypher, no labels on the middle nodes vs the lane's: identical
+answers cypher, variable length [:KNOWS*3..3] vs the lane's: identical
+answers sql MATCH, the same pattern vs the lane's: identical
+answers API: getEdges x3 + getInVertex, filter per path vs the lane's: identical
+answers API: getVertices x3, filter per path vs the lane's: identical
+answers API: getVertices x3, filter per distinct x vs the lane's: identical
+answers API: frontier with a DISTINCT per hop vs the lane's: identical
+
+ANSWER the lane's filtered count: p50 814 max 3862, zero for 75 of 500 starts; ages {"lo":36,"hi":46}
+visited (distinct x, no filter) p50 1650 max 7761
+RESULT cypher, the lane's query (bound $id)         p50  15.563 ms   (round p50s, first is warm-up: 15.49 15.92 15.56 16.02 15.27 13.64)
+RESULT cypher, no labels on the middle nodes        p50  15.217 ms   (round p50s, first is warm-up: 15.23 15.22 15.25 15.69 13.52 12.67)
+RESULT cypher, no filter (visited set)              p50  12.540 ms   (round p50s, first is warm-up: 12.64 12.89 12.54 12.58 10.92 10.73)
+RESULT cypher, variable length [:KNOWS*3..3]        p50  14.933 ms   (round p50s, first is warm-up: 15.86 15.28 14.93 15.10 12.42 12.89)
+RESULT sql MATCH, the same pattern                  p50  10.957 ms   (round p50s, first is warm-up: 11.86 11.20 11.46 10.96 9.93 9.02)
+RESULT API: getEdges x3 + getInVertex, filter per path p50   9.834 ms   (round p50s, first is warm-up: 9.74 10.08 10.05 9.83 8.10 7.85)
+RESULT API: getVertices x3, filter per path         p50   6.101 ms   (round p50s, first is warm-up: 5.75 6.22 6.25 6.10 5.18 4.87)
+RESULT API: getVertices x3, filter per distinct x   p50   4.525 ms   (round p50s, first is warm-up: 4.53 4.52 4.65 4.68 3.91 3.74)
+RESULT API: frontier with a DISTINCT per hop        p50   4.276 ms   (round p50s, first is warm-up: 4.50 4.36 4.59 4.28 3.78 3.65)
+PLAN
+OpenCypher Query Profile
+========================
+
+Execution Time: 209.640 ms
+Rows Returned: 1
+
+Execution Plan (Cost-Based Optimizer):
++ Filter [predicate=(p.id = $id AND x.age > 41), cost=24485.90, rows=4500]
+  + ExpandAll(  __anon1)-[:KNOWS]->(x:Person) [cost=19985.90, rows=9000]
+    + ExpandAll(  __anon0)-[:KNOWS]->(  __anon1:Person) [cost=1985.90, rows=900]
+      + ExpandAll(p)-[:KNOWS]->(  __anon0:Person) [cost=185.90, rows=90]
+        + NodeIndexSeek(p:Person) [index=Person[id], id=com.arcadedb.query.opencypher.ast.ParameterExpression@9b8d3db, cost=5.90, rows=9]
+
+Estimated Cost: 24485.90
+Estimated Rows: 4500
+
+Steps After the Optimized Match:
++ FILTER WHERE (p.id = $id AND x.age > 41) (22,910μs, 31,697 rows)
++ AGGREGATION count(DISTINCT x) (21,052μs, 31,697 rows)
++ FINAL PROJECTION [n] (20μs, 1 rows)

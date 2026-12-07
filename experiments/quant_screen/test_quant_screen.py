@@ -105,9 +105,9 @@ def test_report_never_prints_a_time(tmp_path):
     assert "123.456" not in out and "987.654" not in out
 
 
-def test_full_plan_is_forty_cells_and_pq_divides_the_dimension():
+def test_full_plan_is_thirty_six_cells_and_pq_divides_the_dimension():
     p = plan.plan("full")
-    assert len(p["cells"]) == 40 and len({c["name"] for c in p["cells"]}) == 40
+    assert len(p["cells"]) == 36 and len({c["name"] for c in p["cells"]}) == 36
     for c in p["cells"]:
         d = plan.DIMS[c["dataset"]]
         for tok in c["arm"].replace("jv-", "").split():
@@ -116,6 +116,7 @@ def test_full_plan_is_forty_cells_and_pq_divides_the_dimension():
                 assert d % s == 0, c
         if c["layer"] != "java":
             assert not c["arm"].startswith("jv-")
+    assert {c["arm"] for c in p["cells"] if c["layer"] == "py-native"} == {"NONE", "INT8", "BINARY"}
     arms_java = {c["arm"] for c in p["cells"] if c["layer"] == "java" and c["dataset"] == "dbpedia768"}
     assert arms_java == {"NONE", "INT8", "BINARY", "PQ96", "PQ192", "jv-FP32", "jv-PQ96", "jv-PQ192", "jv-BQ", "jv-NVQ192"}
 

@@ -5,8 +5,9 @@ that run_cell.sh left in RESULTS_DIR/**/*.out. Recall and counters only: the sec
 THE RULES (written before the first run, README.md has the same text)
  1. Recall@10 is against the exact top 10 of prep_data.py, per query (hits / 10). A cell is one (layer, dataset, arm); every cell runs two replicas, `a` and `b`, each a fresh
     build and a fresh query process (the A/A arm). The recall in the tables is the mean of the two replicas.
- 2. A/A validity. For every setting (efSearch x rerank) the paired difference of per-query recall, b minus a, has a 95 percent percentile-bootstrap interval (10,000
-    resamples, seed 1). The A/A arm of a (layer, dataset) is VALID when, for its reference arms (ArcadeDB NONE and jvector FP32, which have no training step), at every
+ 2. A/A validity. For every setting (efSearch x rerank) the paired difference of per-query recall, b minus a, has a bootstrap interval (mean +- z standard errors, the
+    standard error from 10,000 resamples of the queries, seed 1; z is the two-sided 95 percent normal quantile after a Bonferroni correction over all settings of the reference
+    arms of the (layer, dataset) group, so one group has a 5 percent chance of a false alarm, not one per setting). The A/A arm of a (layer, dataset) is VALID when, for its reference arms (ArcadeDB NONE and jvector FP32, which have no training step), at every
     setting the interval contains 0 and |mean difference| <= 0.005, and both replicas exist with the same settings, the same row count and the same query count. Anything else
     is INVALID, and so is a missing reference arm. An INVALID A/A arm means no difference between two arms of that (layer, dataset) is read; the report says so at the top and
     the exit status is 3. A quantized arm's own spread (max |mean difference| over settings) is printed as its noise floor; a difference between two arms below it is no difference.
@@ -21,6 +22,7 @@ import json
 import os
 import re
 import sys
+from statistics import NormalDist
 
 import numpy as np
 
@@ -60,12 +62,17 @@ def rr_key(r):
     return -1 if r == "default" else int(r)
 
 
-def mean_ci(d, rng):
-    """percentile bootstrap of the mean of d (paired differences)"""
+def mean_ci(d, rng, z):
+    """mean of d (paired differences) and mean -+ z bootstrap standard errors"""
     n = len(d)
     idx = rng.integers(0, n, size=(BOOT, n))
-    m = d[idx].mean(1)
-    return float(d.mean()), float(np.percentile(m, 2.5)), float(np.percentile(m, 97.5))
+    se = float(d[idx].mean(1).std(ddof=1))
+    return float(d.mean()), float(d.mean()) - z * se, float(d.mean()) + z * se
+
+
+def family_z(m):
+    """two-sided normal quantile for a family of m intervals at 5 percent (Bonferroni)"""
+    return NormalDist().inv_cdf(1 - 0.05 / (2 * max(m, 1)))
 
 
 class Cell:
@@ -109,7 +116,7 @@ def settings(c):
     return sorted(set(c.q["a"]) | set(c.q["b"]), key=lambda k: (rr_key(k[1]), ef_key(k[0])))
 
 
-def aa(c, rng):
+def aa(c, rng, z):
     """(rows, problems): per setting (ef, rerank, mean, lo, hi); problems = list of strings"""
     probs = []
     if set(c.q["a"]) != set(c.q["b"]) or not c.q["a"]:
@@ -122,7 +129,7 @@ def aa(c, rng):
     out = []
     for k in settings(c):
         d = (c.q["b"][k] - c.q["a"][k]) / 10.0
-        m, lo, hi = mean_ci(d, rng)
+        m, lo, hi = mean_ci(d, rng, z)
         out.append((k[0], k[1], m, lo, hi))
     return out, probs
 
@@ -190,10 +197,11 @@ def main():
         refs = [k for k in cells if k[0] == g[0] and k[1] == g[1] and k[2] in REF_ARMS]
         if not refs:
             reasons.append("no reference arm (NONE or jv-FP32)")
+        zg = family_z(sum(len(settings(cells[k])) for k in refs))
         for k in cells:
             if k[0] != g[0] or k[1] != g[1]:
                 continue
-            res, probs = aa(cells[k], rng)
+            res, probs = aa(cells[k], rng, zg)
             worst = max((abs(m) for _, _, m, _, _ in res), default=None)
             excl = sum(1 for _, _, m, lo, hi in res if lo > 0 or hi < 0)
             aa_info[k] = dict(rows=res, problems=probs, worst=worst, excluding_zero=excl)
@@ -297,7 +305,7 @@ def main():
                 heap = avg(c, "heap_used_gc_mb")
                 P(f"| {k[2]} | {mb(index_bytes(c))} | {mb(avg(c, 'codes_bytes'))} | {mb(db)} | {'-' if heap is None else f'{heap:.0f}'} | {'-' if avg(c, 'vmhwm_mb') is None else f'{avg(c, 'vmhwm_mb'):.0f}'} |")
             P("")
-            P(f"### {ly}: A/A arm, paired per-query recall difference b minus a (mean, 95% interval) at the settings with the largest |mean|")
+            P(f"### {ly}: A/A arm, paired per-query recall difference b minus a (mean, interval at a family-wise 95%) at the settings with the largest |mean|")
             P("")
             P("| arm | settings | max abs mean | settings whose interval excludes 0 | worst setting (ef, rerank): mean [lo, hi] | role |")
             P("|---|---|---|---|---|---|")

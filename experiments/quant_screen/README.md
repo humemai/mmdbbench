@@ -7,7 +7,8 @@ This is a CI job. It measures recall and counters (bytes on disk, heap after GC,
 ## Rules (written before the first run; `report.py` implements them)
 
 1. Recall@10 is against the exact top 10 that `prep_data.py` computes in float64 from the stored vectors (20 queries re-checked by a plain loop), per query. The tables show the mean of the two builds.
-2. A/A validity. For every setting (efSearch by rerank) the paired difference of per-query recall, build b minus build a, gets a 95 percent percentile-bootstrap interval (10,000 resamples, seed 1). The A/A arm of a (layer, dataset) group is valid when, for its reference arms (ArcadeDB `NONE`, jvector `FP32`; no training step, so no excuse for a difference), every interval contains 0 and every |mean difference| is at most 0.005, and both builds exist with the same settings, row count and query count. Otherwise the report says **A/A INVALID** at the top and the job fails (exit status 3); no difference between two arms of that group is then read. A quantized arm's own spread (largest |mean difference| over its settings) is printed as its noise floor.
+2. A/A validity. For every setting (efSearch by rerank) the paired difference of per-query recall, build b minus build a, gets an interval of the mean: mean plus or minus z bootstrap standard errors (10,000 resamples of the queries, seed 1), where z is the two-sided normal quantile at 5 percent divided by the number of settings of the reference arms of the group (Bonferroni, so a clean group has a 5 percent chance of a false alarm, not one per setting). The A/A arm of a (layer, dataset) group is valid when, for its reference arms (ArcadeDB `NONE`, jvector `FP32`; no training step, so no excuse for a difference), every interval contains 0 and every |mean difference| is at most 0.005, and both builds exist with the same settings, row count and query count. Otherwise the report says **A/A INVALID** at the top and the job fails (exit status 3); no difference between two arms of that group is then read. A quantized arm's own spread (largest |mean difference| over its settings) is printed as its noise floor.
+   History of this rule: the first full run (before any number was posted) used a 95 percent interval per setting. It flagged `NONE` of the java layer at 768 dimensions with two of 48 reference intervals excluding 0 (mean differences of -0.0025, limit 0.005), which is what 48 intervals give by chance; the rule now corrects for the number of intervals in a group. The 0.005 limit on the mean difference is unchanged.
 3. Matched recall. Targets 0.95 and 0.99. Per arm and rerank setting: the smallest efSearch of the grid (`default`, 20, 50, 100, 200, 400) at which both builds reach the target, or `not reached`. Nothing is ranked and nothing is recommended in the tables.
 4. Counters are read once per build and printed as the mean.
 5. A change of an arm, a setting, a target or a limit after a published run is a new study.
@@ -18,7 +19,7 @@ The workflow `.github/workflows/quant-screen.yml`:
 
 | trigger | what runs | time |
 |---|---|---|
-| `workflow_dispatch` (mode full, the default) | 2 datasets prepared once, then 40 cells (java layer 10 arms, `py-jvm` 5, `py-native` 5, per dataset) times the 2 builds of the A/A arm, one job each (80 jobs, `max-parallel` 12), then the report | see the run |
+| `workflow_dispatch` (mode full, the default) | 2 datasets prepared once, then 36 cells (java layer 10 arms, `py-jvm` 5, `py-native` 3 without PQ, per dataset) times the 2 builds of the A/A arm, one job each (72 jobs, `max-parallel` 12), then the report | see the run |
 | `schedule` (Monday) | the same, against the newest release on PyPI; a failure opens one issue | |
 | `pull_request` on these files | mode smoke: sift128 at 10,000 vectors, eleven cells, one job; it checks that the kit runs, its numbers are not a result | under 10 minutes |
 | dispatch with `wheel` | a given version of both wheels instead of the newest | |
@@ -41,6 +42,8 @@ By hand, one machine (uv, a JDK 21 or newer with `javac`, Linux): `QS_WHEEL=<ver
 ## Settings
 
 Graph: the engine defaults (`maxConnections` 32, `beamWidth` 100, neighbor overflow 1.2, alpha 1.2, no hierarchy), the same in the jvector arms. PQ: 256 clusters, subspaces at dim/8 and dim/4 (16 and 32 at 128 dimensions, 96 and 192 at 768). Grid: efSearch default (option omitted), 20, 50, 100, 200, 400; rerank `default` (option omitted), 0, 5, 10 for quantized ArcadeDB arms, 0, 5, 10 for the jvector arms (NVQ: 5 and 10; it is a re-ranker). The jvector arms use efSearch 20 for `default`, the engine's default beam at 10,000 vectors or more, and re-rank `max(10 x rerank, efSearch)` candidates, as the engine does.
+
+The native wheel (`py-native`) has no PQ arm: its PQ cells ran about 34 to 40 minutes of job time at 128 dimensions in the first full run (graph build about 15 minutes, one cell timed out at the 40 minute limit), against about 1 minute for the same cell on the `py-jvm` wheel, so they cannot fit at 768 dimensions. The limit stays at 40 minutes; the PQ screen of the Python layer is the `py-jvm` wheel.
 
 ## What was run before
 

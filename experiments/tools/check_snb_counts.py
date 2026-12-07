@@ -6,6 +6,7 @@ The scale-factor name does not identify one data set, so the manifest pins files
   files plus every non-empty foreign key column that the merged form keeps inside a node file: person place, forum moderator, post creator, forum and place,
   comment creator, place and reply-of, tag type, tag class parent, place parent, organisation place), and the operations of the update stream by type.
 - `interactive-updates-sfN` (parquet): rows per entity of the inserts and of the deletes, read from the parquet footers.
+- `social-network-sfN-{merged,projected}-fk` of LSQB: rows per node and edge table.
 - BI `bi-sfN-composite-{merged,projected}-fk`: rows per phase (initial snapshot, inserts, deletes), kind and entity, summed over the batches; one header per part file.
 The counts of SF1 reproduce the numbers of the design (3,181,724 vertices and 17,256,038 edges of the Interactive set).
 
@@ -128,8 +129,21 @@ def count_bi(path):
             "total_rows": sum(out.values())}
 
 
+def count_lsqb(path):
+    """The LSQB archives: one csv per table with one header line; a node table has no `_` in its name. The DuckDB load of LSQB counts other numbers (`check_lsqb.py`): it
+    loads 10 of the 14 merged-fk edge tables (the four with one row to a few rows are columns of a node table there) and inserts every `knows` edge a second time, in reverse."""
+    nodes, edges = {}, {}
+    for name, _, f in stream(path):
+        base = name.rsplit("/", 1)[-1]
+        if base.endswith(".csv"):
+            (edges if "_" in base else nodes)[base[:-4]] = lines_of(f) - 1
+    return {"node_tables": dict(sorted(nodes.items())), "edge_tables": dict(sorted(edges.items())), "total_nodes": sum(nodes.values()), "total_edges": sum(edges.values())}
+
+
 def counter_of(path):
     base = os.path.basename(path)
+    if base.startswith("social-network-sf") and base.endswith(("-merged-fk.tar.zst", "-projected-fk.tar.zst")):
+        return count_lsqb
     if base.startswith("social_network-"):
         return count_interactive
     if base.startswith("interactive-updates-"):
@@ -161,9 +175,9 @@ def main(argv=None):
     ap.add_argument("--save", help="also write the counts of every archive to this JSON file (to pin them, or to keep them as a record of the run)")
     a = ap.parse_args(argv)
     with open(MANIFEST, encoding="utf-8") as f:
-        ds = [d for d in json.load(f)["datasets"] if d["id"] == f"ldbc-snb-sf{a.sf}"][0]
+        sets = [d for d in json.load(f)["datasets"] if d["id"] in (f"ldbc-snb-sf{a.sf}", f"lsqb-sf{a.sf}")]
     bad, printed = [], {}
-    for e in ds["files"]:
+    for e in [e for d in sets for e in d["files"]]:
         base = os.path.basename(e["path"])
         fn = counter_of(base)
         if fn is None or a.only not in base:

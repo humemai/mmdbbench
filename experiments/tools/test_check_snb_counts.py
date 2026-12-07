@@ -86,3 +86,11 @@ def test_the_archives_are_told_apart_by_name():
     assert S.counter_of("x/interactive-updates-sf10.tar.zst") is S.count_updates
     assert S.counter_of("x/bi-sf10-composite-merged-fk.tar.zst") is S.count_bi
     assert S.counter_of("x/bi-composite-merged-fk-md5sums.tar.zst") is None and S.counter_of("x/snb-sf10-factors.tar.zst") is None
+
+
+def test_lsqb_tables_are_split_into_nodes_and_edges(tmp_path):
+    d = "social-network-sf1-merged-fk/"
+    pack(tmp_path / "l.tar.zst", {d + "Person.csv": b"id\n1\n2\n", d + "Person_knows_Person.csv": b"a|b\n1|2\n", d + ".gitignore": b"x"})
+    got = S.count_lsqb(str(tmp_path / "l.tar.zst"))
+    assert got["node_tables"] == {"Person": 2} and got["edge_tables"] == {"Person_knows_Person": 1} and got["total_nodes"] == 2 and got["total_edges"] == 1
+    assert S.counter_of("lsqb-sf1/social-network-sf1-projected-fk.tar.zst") is S.count_lsqb

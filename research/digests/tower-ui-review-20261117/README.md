@@ -1,0 +1,6 @@
+Visual check of the Tower after the deploy of 9e902921bf (lanes block, alias module, CPU columns), 2026-11-17 10:16 KST, headless Chrome at 390 and 1440 px against the live pages.
+
+- Overview, desktop and phone: the new "Host lanes" block shows its plain sentence ("This Worker reports no lanes.") on both host cards, the legend "What the lanes mean" is closed, cards keep one height, no sideways scroll. The Lanes row of the queue snapshot still uses the old names (collectors write `lane_id` now; the row shows `name` until phase 2).
+- Health, desktop: the Memory table has six columns (Process, Resident memory, CPU of one core, Allowed, Since, Read) and fits. Right after a restart the "avg" of a process that is a minute old reads high (laptop Worker 93.3%, mini Worker 91.3%, Tower 7.72%): the first seconds hold the start-up work, and the figure settles within minutes.
+- Health, phone: the Memory table scrolls sideways inside its container; Allowed, Since and Read are off-screen and the CPU cell is cut at the edge. The scroll container is the design's answer for a wide table, but six columns is a lot for 390 px (tables and phones, issue #348).
+- Header wording: "CPU of one core" reads oddly; "CPU (percent of one core)" would say it.

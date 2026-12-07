@@ -1,0 +1,3 @@
+# release-recipe (saved 2026-10-06 from the 26.10.1 release scratch)
+
+RELEASE-CHECKLIST.md is the command list the 26.10.1 bindings release followed (rehearsed, then executed 2026-10-06); the scripts beside it are the helpers it names (sha-pin and URL checks, wheel-engine verification, after-tag verification, example and pre-commit runners, release-body assembly). Paths inside them point at ~/build-scratch/release-rehearsal-26101 and release-26101, which were deleted after the release: re-create the scratch directory for the next release and adjust the paths. The authority for the steps is bindings/python/docs/development/release.md; this is the worked example.

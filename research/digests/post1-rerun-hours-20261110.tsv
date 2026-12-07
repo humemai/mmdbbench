@@ -1,0 +1,46 @@
+# ESTIMATES for make_post1_rerun_stages.py --hours: hours per ONE repetition. h_full from the scope note section 4, h_build from the pass-1 build_s medians (basis column)
+chain	lane	workload	scale	backend	class	arm	kind	h_full	h_build	basis
+jvm	e2	atomicity	e2	arcadedb_e2	relaxed	-	lane	0.0100	0.0100	h_full upper bound (no build_s row)
+native	e2	atomicity	e2	arcadedb_e2	relaxed	-	lane	0.0200	0.0200	h_full upper bound (no build_s row)
+jvm	e2	atomicity	e2_500k	arcadedb_e2	relaxed	-	lane	0.0300	0.0300	h_full upper bound (no build_s row)
+native	e2	atomicity	e2_500k	arcadedb_e2	relaxed	-	lane	0.2400	0.2400	h_full upper bound (no build_s row)
+jvm	e2	hybrid	e2	arcadedb_e2	relaxed	-	lane	0.0100	0.0100	h_full upper bound (no build_s row)
+native	e2	hybrid	e2	arcadedb_e2	relaxed	-	lane	0.0300	0.0300	h_full upper bound (no build_s row)
+jvm	e2	hybrid	e2	arcadedb_e2	strict	-	lane	0.0100	0.0100	h_full upper bound (no build_s row)
+native	e2	hybrid	e2	arcadedb_e2	strict	-	lane	0.0300	0.0300	h_full upper bound (no build_s row)
+jvm	e2	hybrid	e2_500k	arcadedb_e2	relaxed	-	lane	0.0300	0.0300	h_full upper bound (no build_s row)
+native	e2	hybrid	e2_500k	arcadedb_e2	relaxed	-	lane	0.3000	0.3000	h_full upper bound (no build_s row)
+jvm	e2	hybrid	e2_500k	arcadedb_e2	strict	-	lane	0.0400	0.0400	h_full upper bound (no build_s row)
+native	e2	hybrid	e2_500k	arcadedb_e2	strict	-	lane	0.2900	0.2900	h_full upper bound (no build_s row)
+jvm	l1tpc	olap	tpch1	arcadedb_embedded	relaxed	-	lane	0.1400	0.0136	build_s median
+native	l1tpc	olap	tpch1	arcadedb_embedded	relaxed	-	lane	0.4400	0.0359	build_s median
+jvm	l1tpc	olap	tpch10	arcadedb_embedded	relaxed	-	lane	1.3400	0.1353	build_s median
+native	l1tpc	olap	tpch10	arcadedb_embedded	relaxed	-	lane	1.6800	0.4459	build_s median
+jvm	l1tpc	oltp	tpch1	arcadedb_embedded	relaxed	-	lane	0.0200	0.0141	build_s median
+native	l1tpc	oltp	tpch1	arcadedb_embedded	relaxed	-	lane	0.0400	0.0369	build_s median
+jvm	l1tpc	oltp	tpch1	arcadedb_embedded	strict	-	lane	0.0500	0.0141	build_s median (relaxed twin)
+native	l1tpc	oltp	tpch1	arcadedb_embedded	strict	-	lane	0.0700	0.0369	build_s median (relaxed twin)
+jvm	l1tpc	oltp	tpch10	arcadedb_embedded	relaxed	-	lane	0.1400	0.1404	build_s median
+native	l1tpc	oltp	tpch10	arcadedb_embedded	relaxed	-	lane	0.4800	0.4449	build_s median
+jvm	l1tpc	oltp	tpch10	arcadedb_embedded	strict	-	lane	0.1800	0.1404	build_s median (relaxed twin)
+native	l1tpc	oltp	tpch10	arcadedb_embedded	strict	-	lane	0.4500	0.4449	build_s median (relaxed twin)
+jvm	l2	olap	sf1full	arcadedb_graph_embedded	relaxed	-	lane	0.0800	0.0297	build_s median
+native	l2	olap	sf1full	arcadedb_graph_embedded	relaxed	-	lane	0.1100	0.0430	build_s median
+jvm	l2	olap	sf1full	arcadedb_graph_embedded	relaxed	nogav	lane	0.5800	0.0297	build_s median (olap, GAV-on)
+native	l2	olap	sf1full	arcadedb_graph_embedded	relaxed	nogav	lane	0.6500	0.0430	build_s median (olap, GAV-on)
+jvm	l2	oltp	sf1	arcadedb_graph_embedded	relaxed	-	lane	0.1600	0.0008	build_s median
+native	l2	oltp	sf1	arcadedb_graph_embedded	relaxed	-	lane	0.2000	0.0005	build_s median
+jvm	l2	oltp	sf1	arcadedb_graph_embedded	strict	-	lane	0.1600	0.0008	build_s median (relaxed twin)
+native	l2	oltp	sf1	arcadedb_graph_embedded	strict	-	lane	0.2000	0.0005	build_s median (relaxed twin)
+jvm	l2	oltp	sf10	arcadedb_graph_embedded	relaxed	-	lane	0.3400	0.0040	build_s median
+native	l2	oltp	sf10	arcadedb_graph_embedded	relaxed	-	lane	0.4500	0.0209	build_s median
+jvm	l2	oltp	sf10	arcadedb_graph_embedded	strict	-	lane	0.3500	0.0040	build_s median (relaxed twin)
+native	l2	oltp	sf10	arcadedb_graph_embedded	strict	-	lane	0.8300	0.0209	build_s median (relaxed twin)
+jvm	l3d	search	deep10m	arcadedb_dense_embedded	relaxed	-	lane	0.6600	0.6476	build_s median
+native	l3d	search	deep10m	arcadedb_dense_embedded	relaxed	-	lane	1.6000	1.5727	build_s median
+jvm	l3d	search	deep10m	arcadedb_dense_embedded	relaxed	-	overlay	0.6200	0.0000	overlay, skipped
+native	l3d	search	deep10m	arcadedb_dense_embedded	relaxed	-	overlay	1.4800	0.0000	overlay, skipped
+jvm	l3d	search	small	arcadedb_dense_embedded	relaxed	-	lane	0.0500	0.0412	build_s median
+native	l3d	search	small	arcadedb_dense_embedded	relaxed	-	lane	0.1500	0.1483	build_s median
+jvm	l3d	search	small	arcadedb_dense_embedded	relaxed	-	overlay	0.0400	0.0000	overlay, skipped
+native	l3d	search	small	arcadedb_dense_embedded	relaxed	-	overlay	0.0800	0.0000	overlay, skipped

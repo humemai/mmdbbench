@@ -13,7 +13,7 @@ import time
 
 HARNESS = "table_lanes/2"
 SEED = 20261203
-CAP_S = 300            # one execution of one query
+CAP_S = int(os.environ.get("TABLELANES_SMOKE_CAP_S") or 300)            # one execution of one query; only the adapter smoke in CI sets the variable (a runner must not wait 300 s for a query that is over cap on a tiny scale)
 COLD_REDUCE_S = 60     # a cold execution above this leaves one timed execution
 W_TIMED = 3            # timed executions after the cold one
 OPS = {"point_read": 1000, "insert": 1000, "update": 1000, "delete": 1000, "read_modify_write": 500}

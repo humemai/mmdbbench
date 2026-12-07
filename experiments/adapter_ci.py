@@ -30,6 +30,9 @@ REFERENCE = ("sqlite", "duckdb")
 OK_OUTCOMES = ("answered", "rewrite")
 RECALL_FLOOR = 0.95      # the vector lane's target (vector_lane.scoring.TARGET): a tiny cell must reach it against the brute-force answers
 DECLARED = "cannot express"
+# the table lane also has `over cap` as an outcome of a cell (a query that passes the cap of one execution); the smoke runs with a cap of 20 s (TABLELANES_SMOKE_CAP_S)
+TABLE_DECLARED = (DECLARED, "over cap")
+TABLE_ENV = {"TABLELANES_SMOKE_CAP_S": "20", "TABLELANES_RUN_ID": f"adapter-ci-{os.getpid()}"}
 
 # lane id -> kit folder, registry module, packages of the engines' clients (the pins of docs/reproduce-next.md), paths that put the lane in a pull request's matrix
 LANES = {
@@ -44,7 +47,7 @@ LANES = {
     # the data is the stand-in of table_standin.py (DuckDB's own dbgen, answers checked against DuckDB's expected ones): the official dbgen and qgen cannot be fetched
     "table": {
         "dir": "table_lanes", "cli": "table_cli.py", "registry": "table_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0"],
     },
     "text_search": {
         "dir": "text_search_lane", "cli": "text_search_cli.py", "registry": "text_search_engines",
@@ -158,7 +161,7 @@ def uv(deps, script, args, env_extra=None):
     for d in deps:
         cmd += ["--with", d]
     cmd += ["python", "-I", script] + list(args)
-    env = dict(os.environ, **(env_extra or {}))
+    env = dict(os.environ, **TABLE_ENV, **(env_extra or {})) if "table_lanes" in script else dict(os.environ, **(env_extra or {}))
     print("+", " ".join(cmd[:2]), "...", os.path.basename(script), " ".join(args), flush=True)
     return subprocess.run(cmd, env=env).returncode
 
@@ -187,7 +190,9 @@ def engine_steps(lane, backend):
     """(step, extra arguments) in order. The text lane loads and qualifies each engine in both configurations on both datasets and reads the class settings back once."""
     if lane == "document":
         return [(st, []) for st in ("load", "qualify", "capabilities")]
-    if lane in ("table", "time_series"):
+    if lane == "table":
+        return [(st, []) for st in ("load", "qualify", "readback")]
+    if lane == "time_series":
         return [(st, []) for st in ("load", "qualify")]
     if lane == "text_search":
         out = []
@@ -196,6 +201,17 @@ def engine_steps(lane, backend):
                 out += [(st, ["--config", cfg, "--dataset", ds]) for st in (("load", "qualify", "capabilities") if ds == "nq" else ("load", "qualify"))]
         return out + [("readback", ["--config", "aligned", "--dataset", "nq"])]
     return [(st, []) for st in ("load", "integrity", "qualify")]
+
+
+def remove_run_containers(volumes=False):
+    """The containers (and at the end of the job the volumes, which hold the loaded stores) that this run's adapters labelled (`TABLELANES_RUN_ID`), nothing else."""
+    label = "mmdb.table_lanes.run=" + TABLE_ENV["TABLELANES_RUN_ID"]
+    ids = subprocess.run(["docker", "ps", "-aq", "--filter", f"label={label}"], capture_output=True, text=True).stdout.split()
+    if ids:
+        subprocess.run(["docker", "rm", "-f", "-v", *ids], capture_output=True)
+    vols = subprocess.run(["docker", "volume", "ls", "-q", "--filter", f"label={label}"], capture_output=True, text=True).stdout.split() if volumes else []
+    if vols:
+        subprocess.run(["docker", "volume", "rm", "-f", *vols], capture_output=True)
 
 
 def read_json_files(study, prefix):
@@ -218,7 +234,7 @@ def read_caps(study, backend):
     return read_json_files(study, f"capabilities_{backend}")
 
 
-def judge(forms, caps):
+def judge(forms, caps, declared_outcomes=(DECLARED,)):
     """(problems, declared): a problem is a cell without an answer equal to the expected one, a capability that errored; declared are `cannot express` cells."""
     problems, declared = [], []
     if not forms:
@@ -227,8 +243,8 @@ def judge(forms, caps):
         o = f.get("outcome")
         if o in OK_OUTCOMES:
             continue
-        if o == DECLARED:
-            declared.append((cell, (f.get("error") or "")[:160]))
+        if o in declared_outcomes:
+            declared.append((cell, (("" if o == DECLARED else o + ": ") + (f.get("error") or ""))[:160]))
             continue
         tried = "; ".join(f"{t.get('form')}: {t.get('status')} {t.get('note') or t.get('error') or ''}"[:200] for t in f.get("tried", []))
         problems.append(f"{cell}: {o}: {(f.get('error') or '')[:200]} [{tried}]")
@@ -245,7 +261,7 @@ def summary_md(lane, backend, forms, caps, problems, declared, seconds):
         lines += [f"| {c} | {f.get('outcome')} | {f.get('form', '')} |" for c, f in sorted(forms.items())]
         lines.append("")
     for c, why in declared:
-        lines.append(f"- `{c}` cannot express: {why}")
+        lines.append(f"- `{c}` {'cannot express: ' if not why.startswith('over cap') else ''}{why}")
     for pr in problems:
         lines.append(f"- PROBLEM {pr}")
     return "\n".join(lines) + "\n"
@@ -366,15 +382,22 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
             problems, forms, caps = [], {}, {}
             for st, extra in engine_steps(lane, b):
                 rc = uv(deps, script, [st, *common, "--backend", b, *extra])
+                # the lane's `qualify` ends the process (exit 3) when a query passes the cap, after it has written the cell; the next call resumes at the next query. The
+                # container of the query that is over cap still runs: it is removed (by the run label) before the next call, or it would take cpus from the next query.
+                while rc == 3 and lane == "table" and st == "qualify":
+                    remove_run_containers()
+                    rc = uv(deps, script, [st, *common, "--backend", b])
                 if rc:
                     problems.append(f"step {st} exited {rc}")
                     if st == "load":
                         break
             forms, caps = read_forms(study, b), read_caps(study, b)
-            more, declared = judge(forms, caps)
+            more, declared = judge(forms, caps, TABLE_DECLARED if lane == "table" else (DECLARED,))
             problems += more
             summary.append(summary_md(lane, b, forms, caps, problems, declared, time.time() - t_b))
             failures += [f"{b}: {x}" for x in problems]
+    if lane == "table":
+        remove_run_containers(volumes=True)
     return finish(lane, backends, summary, failures, expected)
 
 

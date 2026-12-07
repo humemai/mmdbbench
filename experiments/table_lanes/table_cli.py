@@ -10,6 +10,7 @@
   parallel     the shared-queue parallel pass (--workers, --budget-gb, --margin-mb: no default)
   analyze      verdict per cell, class verdicts, the A/A control, a markdown table
   run-one      (internal) one run in this process, prints one ROW line
+  readback     untimed: open the loaded engine at each class it has (bounded, and strict where it has a check cell), apply and READ BACK the class settings, fail on a difference
   durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
   smoke-data   tiny-scale data from the official dbgen, for smoke.sh (never a study input)
   standin-data the same from DuckDB's own dbgen, where the official tool cannot be fetched (CI), with a check against DuckDB's expected answers (never a study input)
@@ -263,6 +264,29 @@ def cmd_analyze(a):
     return 0
 
 
+def cmd_readback(a):
+    """For the engines that run in a container or a process of their own (`durability` traces the in-process ones): the class is applied at open and the settings are
+    read back from the running engine, as the write rows carry them (#328, the `strict` read-back). Writes `capabilities_<backend>.json`, one entry per class."""
+    os.makedirs(a.work, exist_ok=True)
+    out, bad_any = {}, False
+    classes = [engines.CLASS_BOUNDED] + ([engines.CLASS_STRICT] if engines.ENGINES[a.backend].has_check_cell() else [])
+    for cls in classes:
+        eng = make_engine(a.backend, a, cls)
+        run_dir = p(a.work, "run", f"readback-{a.backend}-{cls}")
+        try:
+            eng.open(p(a.work, "store", a.backend), run_dir, True)
+            ok, bad = eng.settings_ok()
+            out[f"durability_{cls}"] = {"status": "ok" if ok else "error", "error": "" if ok else f"read back differs from the class: {bad}", "readback": eng.settings(), "row_fields": eng.durability_fields()}
+        except Exception as e:
+            out[f"durability_{cls}"] = {"status": "error", "error": f"{type(e).__name__}: {e}"[:400]}
+        finally:
+            eng.close()
+        bad_any |= out[f"durability_{cls}"]["status"] == "error"
+        print(a.backend, cls, out[f"durability_{cls}"]["status"], out[f"durability_{cls}"].get("error", ""))
+    json.dump(out, open(p(a.work, f"capabilities_{a.backend}.json"), "w"), indent=1, default=str)
+    return 1 if bad_any else 0
+
+
 def cmd_durability(a):
     """Untimed: per class, the setting read back from the opened engine and the durability calls per commit under a tracer (design 3.0). In-process engines."""
     os.makedirs(a.work, exist_ok=True)
@@ -336,6 +360,7 @@ def parser():
     s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
     s = sub.add_parser("durability"); s.add_argument("--work", required=True); s.add_argument("--backend", required=True, choices=BACKENDS)
     s.add_argument("--cpus", default="14,15"); s.add_argument("--commits", type=int, default=300); s.set_defaults(f=cmd_durability)
+    s = sub.add_parser("readback"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.set_defaults(f=cmd_readback)
     s = sub.add_parser("smoke-data"); common(s, True)
     s.add_argument("--dbgen-dir", required=True, help="the built dbgen folder of the TPC-H kit (smoke data only)")
     s.add_argument("--sf", default="0.01"); s.set_defaults(f=cmd_smoke_data)

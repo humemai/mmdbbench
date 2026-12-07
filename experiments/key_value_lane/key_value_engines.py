@@ -31,6 +31,7 @@ import csv
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1421,6 +1422,266 @@ class KVMongoDB(KVMixin, tl.Engine):
         return getattr(exc, "code", None) in (2, 9, 168, 40324)        # BadValue, FailedToParse, InvalidPipelineOperator, an unrecognized pipeline stage
 
 
+# ---------------------------------------------------------------- SurrealDB (a container; the schemaless table `usertable`, the key is the record id)
+
+SURREAL_IMAGE = os.environ.get("KV_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")       # v3.2.6, the document lanes' pin
+SURREAL_NS, SURREAL_DB = "bench", "kv"
+SURREAL_SYNC = {"bounded": "1s", "strict": "every"}                    # the RocksDB path option `sync` of `surreal start` (design 6.6)
+SURREAL_NONROOT = "65532:65532"                                       # the user the image runs as; a new volume is owned by root
+SURREAL_CONFLICT_MARKS = ("transaction conflict", "try again")        # the storage layer's retryable write conflict, the statement was rolled back
+SURREAL_KEY = re.compile(r"^[A-Za-z0-9_]+$")           # the keys of the lane; the record range of `scan` has the key in the statement text, so it is checked
+
+
+def surreal_connect(url):
+    """The served connection every lane opens (`surreal_common.served_client`: no client keepalive, one reconnect of a dropped socket, DECISIONS #91)."""
+    exp = os.path.dirname(HERE)
+    if exp not in sys.path:
+        sys.path.append(exp)
+    import surreal_common
+    return surreal_common.served_client(url=url, ns=SURREAL_NS, db=SURREAL_DB)
+
+
+def surreal_session(url):
+    return SurrealSession(surreal_connect(url))
+
+
+class SurrealSession:
+    """One client of SurrealDB over its WebSocket RPC. One record per key: the record id `usertable:<key>`, the ten fields as stored fields. Every statement takes its values as `$` variables;
+    `scan` is the record range `usertable:<start>..`, the ordered read by id of the key-value store under the table (the key is in the statement text, so it is checked against the lane's alphabet).
+    A write the storage layer rejected as a retryable conflict is sent again (the statement was rolled back)."""
+    COLS = ", ".join(data.FIELDS)
+    PAGE = 5000
+
+    def __init__(self, cx):
+        self.cx = cx
+
+    def rid(self, key):
+        from surrealdb import RecordID
+        return RecordID(data.TABLE, key)
+
+    def _q(self, sql, vars=None):
+        for attempt in range(100):
+            try:
+                return self.cx.query(sql, vars)
+            except Exception as e:  # noqa: BLE001
+                t = f"{type(e).__name__}: {e}".lower()
+                if not all(m in t for m in SURREAL_CONFLICT_MARKS) or attempt == 99:
+                    raise
+                time.sleep(0.0005 * (attempt + 1))
+
+    def read(self, key):
+        r = self._q(f"SELECT {self.COLS} FROM $rid", {"rid": self.rid(key)})
+        return {f: r[0][f] for f in data.FIELDS} if r else None
+
+    def update(self, key, fields):
+        names = tuple(fields)
+        self._q(f"UPDATE $rid SET {', '.join(f'{f} = ${f}' for f in names)} RETURN NONE", {"rid": self.rid(key), **{f: fields[f] for f in names}})
+
+    def insert(self, key, fields):
+        self._q("CREATE $rid CONTENT $doc RETURN NONE", {"rid": self.rid(key), "doc": {f: fields[f] for f in data.FIELDS}})
+
+    def _range(self, start, n, after=False):
+        if not SURREAL_KEY.match(start or "a"):
+            raise ValueError(f"the key {start!r} is outside the lane's alphabet; the record range cannot take it")
+        lo = f"{data.TABLE}:\u27e8{start}\u27e9{'>' if after else ''}.." if start else f"{data.TABLE}:.."
+        rows = self._q(f"SELECT id, {self.COLS} FROM {lo} LIMIT {int(n)}")
+        return [(r["id"].id if hasattr(r["id"], "id") else r["id"], {f: r[f] for f in data.FIELDS}) for r in rows]
+
+    def scan(self, start, n):
+        return self._range(start, n)
+
+    def scan_where(self, start, n):
+        rows = self._q(f"SELECT id, {self.COLS} FROM {data.TABLE} WHERE id >= $rid ORDER BY id LIMIT {int(n)}", {"rid": self.rid(start)})
+        return [(r["id"].id, {f: r[f] for f in data.FIELDS}) for r in rows]
+
+    def rmw(self, key, field, text):
+        rec = self.read(key)
+        self.update(key, {field: text})
+        return rec
+
+    def all_rows(self):
+        rows = self._range("", self.PAGE)
+        while rows:
+            yield from rows
+            if len(rows) < self.PAGE:
+                return
+            rows = self._range(rows[-1][0], self.PAGE, after=True)
+
+    def count(self):
+        r = self._q(f"SELECT count() AS n FROM {data.TABLE} GROUP ALL")
+        return int(r[0]["n"]) if r else 0
+
+    def close(self):
+        try:
+            self.cx.close()
+        except Exception:
+            pass
+
+
+class KVSurrealDB(KVMixin, tl.Engine):
+    """SurrealDB v3.2.6 served from a container (`SURREAL_IMAGE`, pinned by digest, the document lanes' pin) on RocksDB, the schemaless table `usertable` with the key as the record id, the
+    ten fields as stored fields, SurrealQL over the WebSocket RPC, one connection per client process. Load: the bulk form of `INSERT INTO usertable $docs RETURN NONE`, 1,000 records per
+    statement. The class is the RocksDB path option `sync` of `surreal start`: `1s` (a background flush of the write-ahead log every second) for `bounded`, `every` (a sync at every
+    commit) for `strict`; both are read back from the server's startup log (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=...)`). One container per run on a
+    clone of the loaded volume."""
+    name = "surrealdb"
+    klass = "served"
+    IMAGE = SURREAL_IMAGE
+    FORMS = {"scan": ["scan", "scan_where"]}
+    MULTI_PROCESS_WRITERS = True
+    LOAD_BATCH = 1000
+    CLASS_SETTINGS = {"bounded": {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}, "strict": {"sync_mode": "every transaction commit"}}
+    INGEST_PATH = f"`INSERT INTO usertable $docs RETURN NONE`, {LOAD_BATCH} records per statement over the WebSocket RPC (the bulk form of INSERT); no index is defined (the key is the record id)"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.cname = self.run_vol = self.port = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        if importlib.util.find_spec("surrealdb") is None:
+            return "the surrealdb package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return [f"{data.TABLE}: the key is the record id (the primary key; the range read is the record range `{data.TABLE}:<start>..`)"]
+
+    def _log(self):
+        r = tl._sh("docker", "logs", self.cname, check=False)
+        return (r.stdout or "") + (r.stderr or "")
+
+    def _start(self, volume):
+        import uuid
+        cname = f"kv-sdb-{uuid.uuid4().hex[:10]}"
+        path = f"rocksdb:/store/db?sync={SURREAL_SYNC[self.durability]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", self.IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.cname = cname
+        self.port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
+        deadline = time.time() + 180
+        while True:
+            try:
+                self.cx = surreal_connect(f"ws://127.0.0.1:{self.port}/rpc")
+                return
+            except Exception:
+                state = tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip()
+                if state != "true" or time.time() > deadline:
+                    raise RuntimeError("surrealdb did not start: " + self._log()[-400:])
+                time.sleep(0.5)
+
+    def _prepare_volume(self, vol):
+        """A new volume is owned by root and the server runs as `nonroot`: give it to that user (the PostgreSQL image of the harness supplies `chown` and `cp`)."""
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, SURREAL_NONROOT, "/d")
+
+    def load(self, data_dir, store):
+        import uuid
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        vol = f"kv_sdb_golden_{uuid.uuid4().hex[:8]}"
+        self._prepare_volume(vol)
+        t0, n, ok = time.time(), 0, False
+        try:
+            self._start(vol)
+            s = SurrealSession(self.cx)
+            batch = []
+            for _, k, v in data.iter_records(spec["recordcount"]):
+                batch.append({"id": s.rid(k), **dict(zip(data.FIELDS, v))})
+                n += 1
+                if len(batch) >= self.LOAD_BATCH:
+                    s._q(f"INSERT INTO {data.TABLE} $docs RETURN NONE", {"docs": batch})
+                    batch = []
+            if batch:
+                s._q(f"INSERT INTO {data.TABLE} $docs RETURN NONE", {"docs": batch})
+            stored = s.count()
+            if stored != n:
+                raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
+            dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
+            back = self.settings()
+            s.close()
+            self.cx = None
+            tl._sh("docker", "stop", "-t", "120", self.cname)
+            tl._sh("docker", "rm", "-f", self.cname)
+            self.cname = None
+            ok = True
+        finally:
+            if not ok:
+                if self.cname:
+                    tl._sh("docker", "rm", "-f", self.cname, check=False)
+                    self.cname = None
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
+                "load_durability": {"requested": self.durability, "sync": SURREAL_SYNC[self.durability], "sync_mode": back.get("sync_mode")}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    def open(self, store, run_dir, writable):
+        import uuid
+        with open(os.path.join(store, "store.json")) as fh:
+            vol = json.load(fh)["volume"]
+        self.run_vol = f"kv_sdb_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            tl.PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        self.writable = writable
+
+    def close(self):
+        try:
+            if self.cx is not None:
+                SurrealSession(self.cx).close()
+        finally:
+            self.cx = None
+            if self.cname:
+                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                self.cname = None
+            if self.run_vol:
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+                self.run_vol = None
+
+    def version(self):
+        return "surrealdb " + str(self.cx.version()).replace("surrealdb-", "") + " image " + self.IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        """Read back from the server's startup log, never assumed."""
+        log = self._log()
+        out = {}
+        m = re.search(r"Sync mode: ([^\r\n]+)", log)
+        out["sync_mode"] = m.group(1).strip() if m else None
+        m = re.search(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
+        out["wal_flush_interval_ms"] = int(m.group(1)) if m else None
+        return out
+
+    def expected_settings(self):
+        return kd.expectation(self.name, self.durability)
+
+    def client_spec(self):
+        return surreal_session, {"url": f"ws://127.0.0.1:{self.port}/rpc"}
+
+    def session(self):
+        return SurrealSession(surreal_connect(f"ws://127.0.0.1:{self.port}/rpc"))
+
+    def count(self):
+        return SurrealSession(self.cx).count()
+
+    run_stats_cgroup = tl.PostgresEngine.run_stats
+
+    def run_stats(self):
+        return {**self.durability_fields(), **self.run_stats_cgroup(), "ingest_path": self.INGEST_PATH}
+
+    def is_syntax_error(self, exc):
+        t = f"{type(exc).__name__}: {exc}"
+        return "Parse error" in t or "Invalid function/constant path" in t
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1443,5 +1704,5 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres, KVMongoDB)}
-STUBS = {n: _stub(n, k) for n, k in (("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"))}
+ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres, KVMongoDB, KVSurrealDB)}
+STUBS = {n: _stub(n, k) for n, k in (("arangodb", "served"), ("cratedb", "served"))}

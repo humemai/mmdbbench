@@ -28,9 +28,14 @@ The two base prefixes are not header-patched: the header says 35,000,000 or 7,41
 | `duckdb_vss` | DuckDB 2.0.1 with `vss`, HNSW | `ip` | `l2sq` | `hnsw_ef_search` |
 | `sqlite_vec` | SQLite with `sqlite-vec`, exact scan | `cannot express` (no inner product) | L2 | none, recall is read as measured on a fixed random subset of 200 queries (20 warm-up) |
 | `pgvector` | PostgreSQL 18, pgvector 0.8.7, HNSW, container pinned by digest | `vector_ip_ops` | `vector_l2_ops` | `hnsw.ef_search` |
+| `qdrant` | Qdrant 1.20.2, HNSW | `Dot` | `Euclid` | `hnsw_ef` |
+| `redis` | Redis 8.12.0, HNSW | `IP` | `L2` | `ef_runtime` |
+| `mongodb` | MongoDB 9.0.8 with mongot 1.79.1 | `dotProduct` | `euclidean` | `numCandidates` |
+| `arangodb` | ArangoDB 3.12.14, vector index | `innerProduct` | `l2` | `nProbe` |
+| `ladybugdb` | LadybugDB 0.23.1, `vector` extension, `mu` 60 and `ml` 120 | `cannot express` (the extension's `dotproduct` is not a similarity) | `l2` | `efs` |
 | `tiervec` | extension point only | | | |
 
-Every index uses the engine's defaults. The only parameter beyond the dimensions and the metric is resource fitting, the same rule for all engines (memory settings from the cell's memory cap, threads from the cpus of the slot). The one tuning knob family is the search breadth, taken from one fixed ladder. There is no `vec1` arm, and tiervec has no installable release in this harness: `Tiervec` in `vector_lane/engines.py` is the extension point, and adding it needs no change elsewhere.
+Every index uses the engine's defaults, except the degree of LadybugDB (`mu` 60, `ml` 120, written on its row; [registration, section 11](https://github.com/humemai/mmdbbench/blob/main/experiments/vector_lane/PREREG-vector-lane.md)). The only parameter beyond the dimensions and the metric is resource fitting, the same rule for all engines (memory settings from the cell's memory cap, threads from the cpus of the slot). The one tuning knob family is the search breadth, taken from one fixed ladder. There is no `vec1` arm, and tiervec has no installable release in this harness: `Tiervec` in `vector_lane/engines.py` is the extension point, and adding it needs no change elsewhere.
 
 ## Smoke: 10,000 vectors, seconds
 

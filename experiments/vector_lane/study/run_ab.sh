@@ -27,6 +27,14 @@ mkdir -p "$HERE/$OUT" "$HERE/run" "$WORK"
 SA=()
 if [ -n "${VECLANE_STORES:-}" ]; then mkdir -p "$VECLANE_STORES"; SA=(--store-root "$VECLANE_STORES"); fi
 
+# The MongoDB arm runs in an image built from pinned digests (Dockerfile.mongosearch); build it once when the host has not got it (any phase that runs a cell).
+case "$OUT" in build|smoke|solo|topup[12]|anchors|queue)
+  if ! docker image inspect dbbench:mongo-search >/dev/null 2>&1; then
+    docker build -t dbbench:mongo-search -f "$HERE/../../Dockerfile.mongosearch" "$HERE/../.."
+  fi ;;
+  *) ;;
+esac
+
 # numpy is imported at module top (datasets, scoring, engines), so every subcommand needs it, also plan and verdict, which read no data.
 # The host has no numpy in its Python and this folder is no project. Per-arm dependencies come from cell_argv (run-plan) and the smoke loop.
 vl() { uv run --no-project --with numpy python -m vector_lane "$@"; }
@@ -38,13 +46,18 @@ case "$OUT" in
     [ -n "${VECLANE_STORES:-}" ] || { echo "OUT=build needs VECLANE_STORES, the folder of built stores" >&2; exit 2; }
     vl build --schedule "$HERE/schedule.json" --store-root "$VECLANE_STORES" --data-root "$DATA" --workdir "$WORK" --arcadedb "$AVER" ;;
   smoke)
-    for arm in arcadedb_native arcadedb_jvm duckdb_vss sqlite_vec pgvector; do
+    for arm in arcadedb_native arcadedb_jvm duckdb_vss sqlite_vec pgvector qdrant redis mongodb arangodb ladybugdb; do
       case "$arm" in
         arcadedb_native) deps=(--with numpy --with "arcadedb==$AVER") ;;
         arcadedb_jvm) deps=(--with numpy --with "arcadedb-jvm==$AVER") ;;
         duckdb_vss) deps=(--with numpy --with pyarrow --with duckdb==2.0.1) ;;
         sqlite_vec) deps=(--with numpy --with sqlite-vec) ;;
         pgvector) deps=(--with numpy --with 'psycopg[binary]' --with pgvector) ;;
+        qdrant) deps=(--with numpy --with qdrant-client==1.20.0) ;;
+        redis) deps=(--with numpy --with redis==8.2.0) ;;
+        mongodb) deps=(--with numpy --with pymongo==4.20.2) ;;
+        arangodb) deps=(--with numpy --with python-arango==8.3.8) ;;
+        ladybugdb) deps=(--with numpy --with pyarrow --with ladybug==0.23.1) ;;
       esac
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \
         --out-dir "$HERE/$OUT" --arms "$arm" --heap 4g --mem-gib 6

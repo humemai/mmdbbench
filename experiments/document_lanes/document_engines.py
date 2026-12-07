@@ -358,7 +358,7 @@ class DocPostgres(DocBase, tl.PostgresEngine):
 
     def d01(self, key):
         r = self.cx.execute("SELECT doc FROM works WHERE id = %s", (key,)).fetchone()
-        return r[0] if r else None
+        return {**r[0], "cited_by_count": -1} if r else None
 
     def d02(self, doc):
         self.cx.execute("INSERT INTO works VALUES (%s, %s::jsonb)", (doc["id"], json.dumps(doc)))

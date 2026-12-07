@@ -72,8 +72,21 @@ LANES = {
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
 # and what each one needs are listed here, and test_adapter_ci.py checks the list against `vector_lane.engines` and `vector_lane.__main__.ARM_DEPS`.
 # job name -> arms; arm -> client packages (the pins of docs/reproduce-next.md) and the image the job pulls first (the adapter starts its own container from it)
-VECTOR_JOBS = {"reference": ["sqlite_vec", "duckdb_vss"], "pgvector": ["pgvector"], "qdrant": ["qdrant"], "redis": ["redis"], "mongodb": ["mongodb"], "arangodb": ["arangodb"], "ladybugdb": ["ladybugdb"]}
+VECTOR_JOBS = {
+    "arcadedb_native": ["arcadedb_native"],
+    "arcadedb_jvm": ["arcadedb_jvm"],
+    "reference": ["sqlite_vec", "duckdb_vss"],
+    "pgvector": ["pgvector"],
+    "qdrant": ["qdrant"],
+    "redis": ["redis"],
+    "mongodb": ["mongodb"],
+    "arangodb": ["arangodb"],
+    "ladybugdb": ["ladybugdb"],
+}
+ARCADEDB_SPEC = "==26.11.1.post4"      # the two ArcadeDB wheels at the latest release of PyPI (docs/reproduce-next.md); the kit's `ARM_DEPS` write the version as `{spec}`
 VECTOR_ARMS = {
+    "arcadedb_native": {"deps": ["numpy", f"arcadedb{ARCADEDB_SPEC}"], "image": ""},
+    "arcadedb_jvm": {"deps": ["numpy", f"arcadedb-jvm{ARCADEDB_SPEC}"], "image": "", "java": "21"},      # the Java engine through JPype: the job sets up the JDK first
     "sqlite_vec": {"deps": ["numpy", "sqlite-vec"], "image": ""},
     "duckdb_vss": {"deps": ["numpy", "pyarrow", "duckdb==2.0.1"], "image": ""},
     "pgvector": {"deps": ["numpy", "psycopg[binary]", "pgvector"], "image": "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"},
@@ -144,6 +157,7 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
             build = next((VECTOR_ARMS[a]["build"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("build")), ("", "")) if lane == "vector" else ("", "")
             jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0), "pull_image": pull,
                          "build_image": build[0], "build_file": build[1],
+                         "java": next((VECTOR_ARMS[a]["java"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("java")), "") if lane == "vector" else "",
                          "expected_red": f"{lane}/{name}" in expected_red()})
     return jobs, skipped
 

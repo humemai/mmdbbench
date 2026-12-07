@@ -1,0 +1,237 @@
+"""The graph lanes kit (experiments/graph_lanes): cells against the design page, the stand-in and its manifest, the oracle on a graph small enough to count by
+hand, the SQL reference engines end to end (SQLite here, DuckDB in the adapter smoke), the registry of analytics options against the registration file, the
+registration in the adapter smoke, and the shared passes reused from the table lanes.
+
+No docker, no JVM, no DuckDB and no server here.
+"""
+import json
+import os
+import re
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GL = os.path.join(HERE, "graph_lanes")
+TL = os.path.join(HERE, "table_lanes")
+for p_ in (GL, TL, HERE):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import adapter_ci  # noqa: E402
+import bounded_class as bc  # noqa: E402
+import graph_cells as gc  # noqa: E402
+import graph_cli  # noqa: E402
+import graph_data as data  # noqa: E402
+import graph_engines as ge  # noqa: E402
+import graph_options as options  # noqa: E402
+import table_core as core  # noqa: E402
+import table_driver as driver  # noqa: E402
+
+DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
+PREREG = open(os.path.join(GL, "PREREG-graph-lanes.md"), encoding="utf-8").read()
+ROSTER_NAMES = {"ArangoDB": ["arangodb"], "ArcadeDB": ["arcadedb_embedded", "arcadedb_server"], "DuckDB with DuckPGQ": ["duckdb_duckpgq"], "LadybugDB": ["ladybugdb"],
+                "Memgraph": ["memgraph"], "MongoDB": ["mongodb"], "Neo4j": ["neo4j"], "PostgreSQL with AGE": ["postgresql_age"], "SurrealDB": ["surrealdb_embedded", "surrealdb_server"]}
+
+
+@pytest.fixture
+def lanes():
+    """The graph lanes' settings for one test, then the table lanes' again (the module state is shared with test_table_lanes.py)."""
+    old = (core.HARNESS, list(core.LANES), list(core.OLTP_LANES), driver.CLI)
+    graph_cli.setup()
+    yield
+    core.HARNESS = old[0]
+    core.use_lanes(old[1], old[2])
+    driver.CLI = old[3]
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory):
+    r = str(tmp_path_factory.mktemp("graphroot"))
+    data.generate(r, "smoke")
+    return r
+
+
+@pytest.fixture(scope="module")
+def prepared(root):
+    params, golden = data.draw_params(data.read_tables(root), "smoke")
+    man = json.load(open(os.path.join(root, "inputs.json")))
+    params.update({"profile": "smoke", "tables": man["tables"], "generator": man["generator"]})
+    return params, golden
+
+
+# ---------------------------------------------------------------- the cells are the design page's
+
+def test_roster_of_the_design_is_the_roster_of_the_kit():
+    row = [ln for ln in DESIGN.splitlines() if ln.startswith("| Graph OLTP and OLAP |")][0]
+    named = [x.strip() for x in row.split("|")[2].split(",")]
+    wanted = [re.sub(r" \(embedded and server\)", "", x) for x in named]
+    assert set(wanted) == set(ROSTER_NAMES), wanted
+    keys = {k for ks in ROSTER_NAMES.values() for k in ks}
+    assert keys == set(ge.STUBS)
+    assert set(ge.ENGINES) == {"sqlite", "duckdb"} and not (set(ge.ENGINES) & set(ge.STUBS))
+
+
+def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
+    assert gc.QUERIES == [f"G{i:02d}" for i in range(1, 10)]
+    section = DESIGN.split("### 3.5 Graph lanes")[1].split("### 3.6")[0]
+    for c in gc.CELLS:
+        for suite_id in re.findall(r"\b(?:IS|IC|BI|Q)\d+\b", c[4]):
+            assert suite_id[:2] in ("IS", "IC", "BI", "Q1") or suite_id in section
+    assert {c[1] for c in gc.CELLS} == {gc.LANE_OLTP, gc.LANE_OLAP} and gc.OLTP + gc.OLAP == gc.QUERIES
+    assert not any("LDBC benchmark" in c[3] for c in gc.CELLS)
+    assert "This is not an LDBC Benchmark" in PREREG
+
+
+def test_cell_list_is_read_only_and_unique():
+    cells = gc.cell_list(["sqlite", "duckdb"], "snb_small")
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 18
+    assert {c["durability_class"] for c in cells} == {bc.NO_CLASS} and not any(gc.is_write(c) or gc.is_check_cell(c) for c in cells)
+    assert core.cell_id(cells[0]) == "sqlite/graph_oltp/snb_small/G01@-"
+
+
+# ---------------------------------------------------------------- the stand-in and its manifest
+
+def test_standin_manifest_and_determinism(tmp_path, root):
+    man = json.load(open(os.path.join(root, "inputs.json")))
+    assert man["generator"]["kind"] == "standin" and not core.verify_inputs(root, man)
+    assert sorted(man["tables"]) == sorted(data.TABLES) and man["tables"]["person"]["rows"] == data.PROFILES["smoke"]["persons"]
+    again = str(tmp_path / "again")
+    assert data.generate(again, "smoke") == man
+    t = data.read_tables(root)
+    knows = {(a, b) for a, b, _ in t["knows"]}
+    assert all((b, a) in knows for a, b in knows) and not any(a == b for a, b in knows)      # both directions in the file, no self loop
+    bad = dict(man, files={k: dict(v, bytes=v["bytes"] + 1) for k, v in man["files"].items()})
+    assert core.verify_inputs(root, bad)
+
+
+def test_oracle_on_a_graph_counted_by_hand():
+    # persons 1-2-3 form a triangle, 4 hangs off 3, 5 is alone; persons 1 and 4 are called Ada
+    person = [(1, "Ada", 0), (2, "Bao", 0), (3, "Chen", 1), (4, "Ada", 1), (5, "Eli", 1)]
+    pairs = [(1, 2, 10), (2, 3, 20), (1, 3, 30), (3, 4, 40)]
+    knows = [(a, b, s) for a, b, s in pairs] + [(b, a, s) for a, b, s in pairs]
+    tables = {"person": person, "knows": knows, "message": [(1, 1), (2, 1), (3, 4)], "tag": [(1,), (2,), (3,)],
+              "has_tag": [(1, 1), (1, 2), (2, 1), (2, 2), (3, 3)]}
+    g = data.Graph(tables)
+    assert g.friends_of(3) == [(4, 40), (1, 30), (2, 20)]
+    assert g.friends_within_3_named(1, "Ada") == [(4, 2)]
+    assert g.shortest_path_length(1, 4) == [(2,)] and g.shortest_path_length(1, 5) == [(-1,)]
+    assert g.reachable_within_4(1) == [(3,)]
+    assert g.friend_message_counts(3) == [(1, 2), (4, 1), (2, 0)]
+    assert g.triangle_count() == [(1,)]
+    assert g.two_hop_paths() == [(2 * 1 + 2 * 1 + 3 * 2 + 1 * 0,)]      # per middle person: its degree times its degree less one
+    assert g.tag_cooccurrence_top() == [(1, 2, 2)]
+    assert g.messages_per_city() == [(0, 2, 2), (1, 3, 1)]
+
+
+def test_two_hop_paths_by_hand():
+    # a-b-c path graph: the paths a-b-c and c-b-a, none that returns to its start
+    tables = {"person": [(1, "A", 0), (2, "B", 0), (3, "C", 0)], "knows": [(1, 2, 1), (2, 1, 1), (2, 3, 1), (3, 2, 1)], "message": [], "tag": [], "has_tag": []}
+    assert data.Graph(tables).two_hop_paths() == [(2,)]
+
+
+# ---------------------------------------------------------------- the SQL reference engine, end to end
+
+def args(root, work, **kw):
+    import argparse
+    return argparse.Namespace(data_root=root, work=work, cpus="0-1", mem_gb=1, profile="smoke", backend="sqlite", **kw)
+
+
+def test_sqlite_answers_every_cell_equal_to_the_oracle(root, tmp_path, lanes):
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    assert graph_cli.cmd_prepare(a) == 0 and graph_cli.cmd_load(a) == 0 and graph_cli.cmd_qualify(a) == 0
+    forms = json.load(open(os.path.join(work, "forms_sqlite.json")))
+    assert sorted(forms) == gc.QUERIES and all(f["outcome"] == "answered" and f["form"] == "sql" for f in forms.values())
+
+
+def test_a_wrong_answer_is_wrong_not_a_fast_time(root, prepared, tmp_path, lanes):
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    params, golden = prepared
+    eng = graph_cli.make_engine("sqlite", a)
+    eng.open(os.path.join(work, "store", "sqlite"), str(tmp_path / "run"), False)
+    bad = {q: [list(map(list, r)) for r in v] for q, v in golden.items()}
+    bad["G07"][0][0][0] += 1
+    f = gc.qualify_query(eng, "G07", params, bad, graph_cli.classify(eng))
+    eng.close()
+    assert f["outcome"] == "wrong" and f["tried"][0]["status"] == "wrong"
+
+
+def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes):
+    work = str(tmp_path / "study")
+    a = args(root, work)
+    graph_cli.cmd_prepare(a)
+    graph_cli.cmd_load(a)
+    params, golden = prepared
+    eng = graph_cli.make_engine("sqlite", a)
+    eng.open(os.path.join(work, "store", "sqlite"), str(tmp_path / "run"), False)
+    eng.FORMS = {"G01": ["native_graph_language"]}
+    f = gc.qualify_query(eng, "G01", params, golden, graph_cli.classify(eng))
+    eng.close()
+    assert f["outcome"] == "cannot express" and "no form" in f["error"]
+
+
+def test_the_smoke_runs_every_cell_once_and_stubs_say_so(tmp_path, lanes):
+    work = str(tmp_path / "smoke")
+    ns = graph_cli.parser().parse_args(["smoke", "--work", work, "--backends", "sqlite,neo4j", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"])
+    assert graph_cli.cmd_smoke(ns) == 0
+    table = open(os.path.join(work, "study", "smoke_outcomes.md")).read().splitlines()
+    assert len(table) == 2 + len(gc.QUERIES) and all(ln.endswith("| answered | stub |") for ln in table[2:])
+    rows = [json.loads(ln) for ln in open(os.path.join(work, "study", "rows.jsonl"))]
+    assert {r["harness"] for r in rows} == {"graph_lanes/1"}
+    answered = [r for r in rows if r["backend"] == "sqlite"]
+    assert answered and all(r["analytics_option"] == {"option": None, "arm": "default"} for r in answered)
+
+
+def test_setup_names_the_harness_and_the_lanes(lanes):
+    assert core.HARNESS == "graph_lanes/1" and core.LANES == [gc.LANE_OLTP, gc.LANE_OLAP] and core.OLTP_LANES == [gc.LANE_OLTP]
+    assert driver.CLI == os.path.join(GL, "graph_cli.py")
+
+
+# ---------------------------------------------------------------- the analytics options of #272
+
+def test_every_engine_of_the_registry_has_a_complete_option_entry():
+    assert options.problems() == []
+    for k in list(ge.ENGINES) + list(ge.STUBS):
+        e = (ge.ENGINES.get(k) or ge.STUBS[k])
+        assert (e.ANALYTICS_KEY or e.name) in options.OPTIONS, k
+    for k in ("arcadedb_embedded", "arcadedb_server"):
+        assert options.OPTIONS[k]["arms"] == ("on", "off")
+    assert options.arm_row("arcadedb_embedded", "off") == {"option": "Graph Analytical View", "arm": "off"}
+    with pytest.raises(ValueError):
+        options.arm_row("neo4j", "on")
+
+
+def test_the_registration_file_holds_the_table_of_the_code():
+    assert options.markdown() in PREREG
+    assert set(options.pending()) == set(options.OPTIONS) - {"sqlite", "duckdb", "arcadedb_embedded", "arcadedb_server"}
+    for k in options.pending():       # a row that is not read yet is not in the registration
+        assert f"| {k} |" not in PREREG
+
+
+def test_the_five_things_an_option_needs_are_the_issues_two():
+    assert options.FIELDS == ("creation", "default", "keep_current", "memory", "property_columns")
+
+
+# ---------------------------------------------------------------- the adapter smoke and the files
+
+def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
+    jobs, skipped = adapter_ci.build_matrix(only_lanes={"graph"})
+    assert [(j["lane"], j["name"], j["backends"]) for j in jobs] == [("graph", "reference", "sqlite,duckdb")] and not skipped
+    changed, _ = adapter_ci.build_matrix(["experiments/graph_lanes/graph_cells.py"])
+    assert {j["lane"] for j in changed} == {"graph"}
+    steps, common = adapter_ci.lane_steps("graph", "/x", "0-1", 3)
+    assert [s[0] for s in steps] == ["make-synth", "check-data", "prepare"] and common[-2:] == ["--profile", "smoke"]
+    assert adapter_ci.engine_steps("graph", "sqlite") == [("load", []), ("qualify", [])]
+
+
+def test_run_script_and_prereg_exist():
+    sh = os.path.join(GL, "run_ab.sh")
+    assert os.access(sh, os.X_OK)
+    text = open(sh).read()
+    for phase in ("inputs", "check", "load", "qualify", "solo", "plan", "parallel", "analyze", "par"):
+        assert f"  {phase})" in text
+    assert re.search(r"^## 11\. Decisions of the harness author", PREREG, flags=re.M)

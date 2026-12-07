@@ -59,12 +59,15 @@ jobs:
         run: $VERIFY layout
 
       - name: Every URL answers with the pinned size, host MD5 and header
+        if: ${{ !cancelled() }}
         run: $VERIFY urls
 
       - name: Files up to 100 MB, downloaded and hashed in full
+        if: ${{ !cancelled() }}
         run: $VERIFY hash --max-bytes 100000000
 
       - name: Hugging Face dataset against its pin, id lists hashed
+        if: ${{ !cancelled() }}
         run: $VERIFY hf --hash ids
 
   hash-large-files:
@@ -86,8 +89,10 @@ jobs:
       - name: Download and hash
         run: $VERIFY hash --min-bytes 100000001 --max-bytes 1000000000
 
-      # The two prefixes of the vector files (3.07 GB and 6.14 GB) by byte range, never the 107 GB and 45 GB files they are cut from.
+      # The two prefixes of the vector files (3.07 GB and 6.14 GB) by byte range, never the 107 GB and 45 GB files they are cut from. Every step runs
+      # even when an earlier one failed, so a run names every file that is wrong, not the first.
       - name: Download and hash the two prefixes
+        if: ${{ !cancelled() }}
         run: $VERIFY hash --ranges --min-bytes 1000000001 --max-bytes 10000000000
 
   hugging-face-all:

@@ -18,6 +18,7 @@ import argparse
 import fnmatch
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -27,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"   # 8.12.0, the pin of COMPARATORS.md
 REFERENCE = ("sqlite", "duckdb")
 OK_OUTCOMES = ("answered", "rewrite")
+RECALL_FLOOR = 0.95      # the vector lane's target (vector_lane.scoring.TARGET): a tiny cell must reach it against the brute-force answers
 DECLARED = "cannot express"
 
 # lane id -> kit folder, registry module, packages of the engines' clients (the pins of docs/reproduce-next.md), paths that put the lane in a pull request's matrix
@@ -53,13 +55,25 @@ LANES = {
         "dir": "time_series_lane", "cli": "time_series_cli.py", "registry": "time_series_engines",
         "deps": ["duckdb==2.0.1"],
     },
+    "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
 }
+# The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
+# and what each one needs are listed here, and test_adapter_ci.py checks the list against `vector_lane.engines` and `vector_lane.__main__.ARM_DEPS`.
+# job name -> arms; arm -> client packages (the pins of docs/reproduce-next.md) and the image the job pulls first (the adapter starts its own container from it)
+VECTOR_JOBS = {"reference": ["sqlite_vec", "duckdb_vss"], "pgvector": ["pgvector"], "qdrant": ["qdrant"]}
+VECTOR_ARMS = {
+    "sqlite_vec": {"deps": ["numpy", "sqlite-vec"], "image": ""},
+    "duckdb_vss": {"deps": ["numpy", "pyarrow", "duckdb==2.0.1"], "image": ""},
+    "pgvector": {"deps": ["numpy", "psycopg[binary]", "pgvector"], "image": "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"},
+    "qdrant": {"deps": ["numpy", "qdrant-client==1.20.0"], "image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"},
+}
+VECTOR_DATASETS = {"bounded": ["wiki768", "caselaw1536"], "strict": ["caselaw1536"]}     # ip and l2; the strict check cell runs on the one every engine can express
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = ["experiments/table_lanes/table_*.py", "experiments/bounded_class.py", "experiments/adapter_ci.py", ".github/workflows/adapter-smoke.yml"]
 
 
 def lane_paths(lane):
-    return [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}.py"]
+    return [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}*.py"]
 
 
 def registry(lane):
@@ -90,19 +104,26 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
             pats = lane_paths(lane) + SHARED
             if not any(fnmatch.fnmatch(c, p) for c in changed for p in pats):
                 continue
-        served, ref = served_engines(lane)
-        if not served and not ref:
-            skipped.append(lane)
-            continue
-        entries = [(b, b) for b in served]
-        if ref:
-            entries.append(("reference", ",".join(ref)))
+        if lane == "vector":
+            served, ref = [], []
+            entries = [(name, ",".join(arms)) for name, arms in VECTOR_JOBS.items()]
+        else:
+            served, ref = served_engines(lane)
+            if not served and not ref:
+                skipped.append(lane)
+                continue
+            entries = [(b, b) for b in served]
+            if ref:
+                entries.append(("reference", ",".join(ref)))
         for name, backends in entries:
             if only_backends and name not in only_backends:
                 continue
             svc = services_of(lane, name)
             # an adapter whose `unavailable_reason` wants the image present (the key-value ArcadeDB server) does not pull it: the job does
-            pull = getattr(registry(lane).get(name), "IMAGE", "") if name != "reference" else ""
+            if lane == "vector":
+                pull = next((VECTOR_ARMS[a]["image"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a]["image"]), "")
+            else:
+                pull = getattr(registry(lane).get(name), "IMAGE", "") if name != "reference" else ""
             jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0), "pull_image": pull,
                          "expected_red": f"{lane}/{name}" in expected_red()})
     return jobs, skipped
@@ -230,7 +251,95 @@ def summary_md(lane, backend, forms, caps, problems, declared, seconds):
     return "\n".join(lines) + "\n"
 
 
+def uv_vector(deps, args):
+    """One `python -m vector_lane` command of the vector kit, isolated (`-I`): the experiments folder is put on the path by the command itself."""
+    cmd = ["uv", "run", "--no-project"]
+    for d in deps:
+        cmd += ["--with", d]
+    cmd += ["python", "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); from vector_lane.__main__ import main; sys.exit(main(sys.argv[2:]))", HERE, *args]
+    print("+ uv run ... vector_lane", " ".join(args), flush=True)
+    return subprocess.run(cmd).returncode
+
+
+def judge_vector(rows, durability):
+    """(problems, declared) of the smoke rows of one arm at one class. A cell passes when its recall by score against the brute-force answers reaches the floor of the lane
+    and the row says the class it ran in with a read-back that did not fail; `cannot express` is a declared outcome with its reason."""
+    problems, declared = [], []
+    if not rows:
+        problems.append("no cell was run (no smoke rows)")
+    for r in rows:
+        cell = f"{r.get('backend')}/{r.get('dataset')}@{durability}"
+        if r.get("outcome") == DECLARED:
+            declared.append((cell, (r.get("reason") or "")[:160]))
+            if not r.get("reason"):
+                problems.append(f"{cell}: cannot express with no reason")
+            continue
+        if r.get("outcome") != "reached":
+            problems.append(f"{cell}: {r.get('outcome')}: {r.get('error') or ''} (recall {r.get('recall10')}, best {r.get('best_recall10')})"[:300])
+            continue
+        if not (r.get("recall10") is not None and r["recall10"] >= RECALL_FLOOR):
+            problems.append(f"{cell}: recall {r.get('recall10')} is under the floor {RECALL_FLOOR}")
+        if r.get("gt_source") != "bruteforce-smoke":
+            problems.append(f"{cell}: the answers are from {r.get('gt_source')}, not the brute-force oracle")
+        if r.get("durability_class_engine") != durability:
+            problems.append(f"{cell}: the row says class {r.get('durability_class_engine')}, the job asked {durability}")
+        back = r.get("durability_readback")
+        if not back or "error" in back:
+            problems.append(f"{cell}: the durability setting was not read back: {back}")
+    return problems, declared
+
+
+def run_vector_job(arms, work, expected, cpus, mem_gb):
+    mem_gb = max(mem_gb, 8)      # the memory cap of the container: pgvector derives shared_buffers from it (a quarter), which must be at least 1 GB
+    data = os.path.join(work, "data")
+    os.makedirs(work, exist_ok=True)
+    failures, summary = [], []
+    if uv_vector(["numpy"], ["make-smoke-data", "--data-root", data]):
+        failures.append("step make-smoke-data failed")
+    for arm in [] if failures else arms:
+        t_b = time.time()
+        problems, declared, lines = [], [], []
+        for durability, dsets in VECTOR_DATASETS.items():
+            out = os.path.join(work, "out", f"{arm}-{durability}")
+            shutil.rmtree(out, ignore_errors=True)      # the rows of an earlier run in this folder are not this run's
+            rc = uv_vector(VECTOR_ARMS[arm]["deps"], ["smoke", "--data-root", data, "--workdir", os.path.join(work, "engine", f"{arm}-{durability}"), "--out-dir", out,
+                                                      "--arms", arm, "--cpus", cpus, "--mem-gib", str(mem_gb), "--heap", "2g", "--durability", durability, "--datasets", *dsets])
+            path = os.path.join(out, "smoke_rows.jsonl")
+            rows = [json.loads(x) for x in open(path) if x.strip()] if os.path.exists(path) else []
+            if rc:
+                problems.append(f"smoke at {durability} exited {rc}")
+            more, decl = judge_vector(rows, durability)
+            problems += more
+            declared += decl
+            lines += [f"| {r.get('dataset')} | {durability} | {r.get('outcome')} | {r.get('recall10')} | {r.get('operating_breadth')} |" for r in rows]
+        text = [f"### vector / {arm}: {'red' if problems else 'green'} ({time.time() - t_b:.0f} s)", "", "| dataset | class | outcome | recall at 10 | breadth |", "|---|---|---|---|---|", *lines, ""]
+        text += [f"- `{c}` cannot express: {why}" for c, why in declared] + [f"- PROBLEM {p}" for p in problems]
+        summary.append("\n".join(text) + "\n")
+        failures += [f"{arm}: {x}" for x in problems]
+    return finish("vector", arms, summary, failures, expected)
+
+
+def finish(lane, backends, summary, failures, expected):
+    text = "".join(summary)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+            fh.write(text)
+    if failures:
+        print("\n".join("FAIL " + f for f in failures))
+        if expected:
+            print("::warning::expected red, and it is red: " + f"{lane}/{','.join(backends)}")
+            return 0
+        return 1
+    if expected:
+        print(f"::error::{lane}/{','.join(backends)} is listed in EXPECTED_RED and passes: remove it from the list")
+        return 1
+    return 0
+
+
 def run_job(lane, backends, work, expected, cpus, mem_gb):
+    if lane == "vector":
+        return run_vector_job(backends, work, expected, cpus, mem_gb)
     cfg = LANES[lane]
     script = os.path.join(HERE, cfg["dir"], cfg["cli"])
     deps = cfg["deps"]
@@ -266,21 +375,7 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
             problems += more
             summary.append(summary_md(lane, b, forms, caps, problems, declared, time.time() - t_b))
             failures += [f"{b}: {x}" for x in problems]
-    text = "".join(summary)
-    print(text)
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
-            fh.write(text)
-    if failures:
-        print("\n".join("FAIL " + f for f in failures))
-        if expected:
-            print("::warning::expected red, and it is red: " + f"{lane}/{','.join(backends)}")
-            return 0
-        return 1
-    if expected:
-        print(f"::error::{lane}/{','.join(backends)} is listed in EXPECTED_RED and passes: remove it from the list")
-        return 1
-    return 0
+    return finish(lane, backends, summary, failures, expected)
 
 
 def cmd_run(a):

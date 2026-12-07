@@ -13,7 +13,7 @@ def names(jobs):
     return {f"{j['lane']}/{j['name']}" for j in jobs}
 
 
-def test_full_matrix_has_the_served_adapters_of_both_lanes():
+def test_full_matrix_has_the_served_adapters_of_every_lane():
     jobs, skipped = ci.build_matrix()
     n = names(jobs)
     for want in ("document/postgresql", "document/arangodb", "document/mongodb", "document/elasticsearch", "document/cratedb", "document/surrealdb",
@@ -112,3 +112,42 @@ def test_table_lane_steps_make_the_stand_in_first_and_read_its_manifest():
     assert steps[0][0] == "standin-data" and [s[0] for s in steps] == ["standin-data", "check-data", "prepare"]
     assert common[common.index("--manifest") + 1] == "/w/data/inputs.json"
     assert ci.engine_steps("table", "postgresql") == [("load", []), ("qualify", [])]
+
+
+def test_the_vector_lane_list_matches_the_kit():
+    """adapter_ci.py cannot import the kit (it needs numpy), so its list of arms, packages and images is checked here against `vector_lane`."""
+    from vector_lane import __main__ as vm
+    from vector_lane import engines as ve
+    listed = {a for arms in ci.VECTOR_JOBS.values() for a in arms}
+    assert listed <= set(ve.ENGINES) and set(ve.SCHEDULED) - listed <= {"arcadedb_native", "arcadedb_jvm"}
+    assert listed == set(ci.VECTOR_ARMS)
+    for arm in listed:
+        assert ci.VECTOR_ARMS[arm]["deps"] == vm.ARM_DEPS[arm], arm
+        image = getattr(ve.ENGINES[arm], "container_image", None)
+        assert ci.VECTOR_ARMS[arm]["image"] == (image or ""), arm
+
+
+def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed():
+    ok = {"backend": "qdrant", "dataset": "caselaw1536", "outcome": "reached", "recall10": 0.97, "gt_source": "bruteforce-smoke", "durability_class_engine": "bounded",
+          "durability_readback": {"flush_interval_sec": 5}}
+    assert ci.judge_vector([ok], "bounded") == ([], [])
+    cannot = {"backend": "sqlite_vec", "dataset": "wiki768", "outcome": "cannot express", "reason": "no ip distance"}
+    assert ci.judge_vector([cannot], "bounded") == ([], [("sqlite_vec/wiki768@bounded", "no ip distance")])
+    assert len(ci.judge_vector([{**cannot, "reason": None}], "bounded")[0]) == 1
+    assert len(ci.judge_vector([{**ok, "recall10": 0.5}], "bounded")[0]) == 1
+    assert len(ci.judge_vector([ok], "strict")[0]) == 1
+    assert len(ci.judge_vector([{**ok, "durability_readback": {"error": "boom"}}], "bounded")[0]) == 1
+    assert len(ci.judge_vector([{**ok, "outcome": "error", "error": "x"}], "bounded")[0]) == 1
+    assert ci.judge_vector([], "bounded")[0] == ["no cell was run (no smoke rows)"]
+
+
+def test_a_change_to_the_vector_kit_brings_the_vector_lane_only():
+    jobs, _ = ci.build_matrix(["experiments/vector_lane/engines.py"])
+    assert {j["lane"] for j in jobs} == {"vector"}
+    jobs, _ = ci.build_matrix(["experiments/test_vector_lane_engines_and_cell.py"])
+    assert {j["lane"] for j in jobs} == {"vector"}
+
+
+def test_the_vector_lane_has_a_job_for_the_reference_engines_and_each_served_engine():
+    n = names(ci.build_matrix()[0])
+    assert {"vector/reference", "vector/pgvector", "vector/qdrant"} <= n

@@ -27,7 +27,8 @@ def test_sqlite_vec_cannot_express_inner_product_and_tiervec_is_an_extension_poi
     with pytest.raises(engines.NotInstalled):
         engines.Tiervec(engines.Config(8, "l2", 1)).open()
     assert "tiervec" not in engines.SCHEDULED and set(engines.SCHEDULED) <= set(engines.ENGINES)
-    assert set(engines.SCHEDULED) == set(cli.ARM_DEPS)
+    assert set(engines.SCHEDULED) | set(engines.UNSCHEDULED) == set(cli.ARM_DEPS) and not set(engines.SCHEDULED) & set(engines.UNSCHEDULED)
+    assert set(engines.UNSCHEDULED) <= set(engines.ENGINES)
 
 
 def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
@@ -334,3 +335,24 @@ def test_a_cell_row_says_the_class_the_engine_ran_in(toy):
     assert r["durability_class_engine"] == "bounded" and r["durability_setting"] == "no row in design 6.6" and r["loss_window"] == "not verified"
     assert r["durability_flag"] is None and "error" in r["durability_readback"]        # a test engine has no read-back: the row says so, it does not invent one
     assert run(toy, durability="strict", calibrate=True)["durability_class_engine"] == "strict"
+
+
+def test_qdrant_is_pinned_by_digest_flagged_stricter_and_reads_its_settings_back():
+    assert engines.QDRANT_IMAGE.startswith("qdrant/qdrant@sha256:") and engines.Qdrant.container_image == engines.QDRANT_IMAGE
+    with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
+        text = f.read()
+    assert f"`{engines.QDRANT_IMAGE.split('sha256:')[1][:12]}" in text or engines.QDRANT_IMAGE.split("sha256:")[1][:8] in text
+    assert "qdrant" not in engines.SCHEDULED and "qdrant" in engines.UNSCHEDULED
+    assert engines.Qdrant.DESIGN_ROW == "qdrant" and bc.flag_of("qdrant") == "stricter" and not bc.has_check_cell("qdrant")
+    assert {m: engines.Qdrant.DISTANCE[m] for m in ("ip", "l2", "cosine")} == {"ip": "Dot", "l2": "Euclid", "cosine": "Cosine"}
+    e = engines.Qdrant(engines.Config(8, "l2", 1, durability="strict"))
+    assert e.expected_readback() == {}       # nothing to set: the one cell runs at the only setting, and the row carries what the collection reports
+
+
+def test_make_smoke_data_writes_the_parts_that_smoke_reads(tmp_path):
+    assert cli.main(["make-smoke-data", "--data-root", str(tmp_path), "--datasets", "wiki768"]) == 0
+    spec = datasets.SPECS["wiki768"]
+    base = tmp_path / os.path.dirname(spec.base) / "parts_base" / "part000"
+    query = tmp_path / os.path.dirname(spec.queries) / "parts_query" / "part000"
+    ds = datasets.load_dataset("wiki768", str(tmp_path), n_base=10_000, n_queries=100, smoke_base_file=str(base), smoke_query_file=str(query))
+    assert ds.gt_source == "bruteforce-smoke" and ds.base.shape == (10_000, 768) and ds.queries.shape == (100, 768)

@@ -1,5 +1,6 @@
 """Command line of the vector lane: plan, check-data, cell, pair, run-plan, verdict, smoke. See docs/reproduce.md and PREREG-vector-lane.md."""
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -17,6 +18,7 @@ ARM_DEPS = {
     "duckdb_vss": ["numpy", "pyarrow", "duckdb==2.0.1"],
     "sqlite_vec": ["numpy", "sqlite-vec"],
     "pgvector": ["numpy", "psycopg[binary]", "pgvector"],
+    "qdrant": ["numpy", "qdrant-client==1.20.0"],
 }
 
 
@@ -160,12 +162,33 @@ def cmd_verdict(a):
     return 0
 
 
+SMOKE_ROWS, SMOKE_QUERIES, SMOKE_CENTERS = 10_000, 100, 32
+
+
+def cmd_make_smoke_data(a):
+    """Tiny synthetic stand-ins in the layout `smoke` reads (the first part of the published base and query files, Big-ANN binary format): a mixture of Gaussians, so
+    that a graph index can reach the recall floor at a small breadth. Not a dataset of the lane: the answers are computed by brute force (`bruteforce-smoke`)."""
+    import numpy as np
+    for ds_id in a.datasets:
+        spec = datasets.SPECS[ds_id]
+        rng = np.random.default_rng(int.from_bytes(hashlib.sha256(f"smoke/{ds_id}".encode()).digest()[:8], "little"))
+        centers = rng.normal(size=(SMOKE_CENTERS, spec.dim)).astype(np.float32)
+        for rel, n, part in ((spec.base, SMOKE_ROWS, "parts_base"), (spec.queries, SMOKE_QUERIES, "parts_query")):
+            x = centers[rng.integers(0, SMOKE_CENTERS, n)] + 0.3 * rng.normal(size=(n, spec.dim)).astype(np.float32)
+            path = os.path.join(a.data_root, os.path.dirname(rel), part, "part000")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(np.array([n, spec.dim], dtype="<u4").tobytes())
+                f.write(x.astype("<f4").tobytes())
+            print(f"{path}: {n} x {spec.dim}")
+    return 0
+
+
 def cmd_smoke(a):
     """Every scheduled arm on a 10,000-vector prefix with brute-force answers (labelled bruteforce-smoke), seconds, nothing timed."""
     containers.install_term_handlers()
     rc = 0
     os.makedirs(a.out_dir, exist_ok=True)
-    sup = engines.support_table()
     for arm in a.arms or engines.SCHEDULED:
         for ds_id in a.datasets:
             spec = datasets.SPECS[ds_id]
@@ -173,16 +196,17 @@ def cmd_smoke(a):
             smoke_base = None if os.path.exists(base) else os.path.join(a.data_root, os.path.dirname(spec.base), "parts_base", "part000")
             qfile = os.path.join(a.data_root, spec.queries)
             smoke_query = None if os.path.exists(qfile) else os.path.join(a.data_root, os.path.dirname(spec.queries), "parts_query", "part000")
-            if spec.engine_metric not in sup[arm]:
+            if spec.engine_metric not in engines.ENGINES[arm].metrics:
                 print(f"{arm}/{ds_id}: cannot express ({spec.engine_metric})")
             row = cellmod.run_cell(arm, ds_id, 1, "smoke", a.data_root, a.workdir, cellmod.parse_cpus(a.cpus) if a.cpus else None,
                                    mem_gib=a.mem_gib, heap=a.heap, calibrate=True,
                                    oppoints_path=os.path.join(a.out_dir, "oppoints.json"),
                                    smoke_base=smoke_base if spec.fmt == "bigann" else None,
-                                   smoke_query=smoke_query if spec.fmt == "bigann" else None, n_base=a.n_base, n_queries=a.n_queries)
+                                   smoke_query=smoke_query if spec.fmt == "bigann" else None, n_base=a.n_base, n_queries=a.n_queries, durability=a.durability)
             cellmod.append_row(os.path.join(a.out_dir, "smoke_rows.jsonl"), row)
             print(arm, ds_id, row.get("outcome"), row.get("recall10"), row.get("operating_breadth"), row.get("p50_ms"), row.get("error") or row.get("reason") or "")
             rc |= row.get("outcome") not in ("reached", "cannot express")
+            print(json.dumps({k: row.get(k) for k in ("durability_class_engine", "durability_readback", "recall10", "gt_source")}, default=str))
     return int(rc)
 
 
@@ -212,7 +236,10 @@ def main(argv=None):
     s.add_argument("--out-dir", required=True); s.add_argument("--arms", nargs="*"); s.add_argument("--cpus")
     s.add_argument("--datasets", nargs="+", default=["wiki768", "caselaw1536"])
     s.add_argument("--n-base", type=int, default=10_000); s.add_argument("--n-queries", type=int, default=100)
+    s.add_argument("--durability", choices=engines.bc.CLASSES, default=engines.bc.DEFAULT_CLASS)
     s.set_defaults(f=cmd_smoke)
+    s = sub.add_parser("make-smoke-data"); s.add_argument("--data-root", required=True)
+    s.add_argument("--datasets", nargs="+", default=["wiki768", "caselaw1536"]); s.set_defaults(f=cmd_make_smoke_data)
     a = p.parse_args(argv)
     if a.cmd == "run-plan" and a.phase == "pairs" and not a.round:
         p.error("--phase pairs needs --round")

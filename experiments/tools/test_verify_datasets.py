@@ -98,6 +98,14 @@ def test_a_replaced_file_fails_the_hash_and_names_it(base):
     assert [n for n, _ in rep.failures] == ["ds/blob.txt"] and "MD5" in rep.failures[0][1]
 
 
+def test_a_prefix_is_hashed_by_its_byte_range(base):
+    f = blob_entry(base, kind="range", range="0-99", bytes=100, sha256=hashlib.sha256(BLOB[:100]).hexdigest(), host_md5="0" * 32)
+    f.pop("md5")
+    assert run(V.check_hash, f).failures == []  # the host MD5 of a prefix is of the whole file and is not compared
+    rep = run(V.check_hash, {**f, "sha256": "0" * 64})
+    assert [n for n, _ in rep.failures] == ["ds/blob.txt"] and "SHA-256" in rep.failures[0][1]
+
+
 def test_a_dead_link_names_the_file(base):
     rep = run(V.check_url, blob_entry(base, url=base + "/gone.txt"))
     assert rep.failures == [("ds/blob.txt", f"{base}/gone.txt answers HTTP 404")]
@@ -149,6 +157,11 @@ def test_a_generated_file_is_hashed_as_it_streams_and_a_change_fails(tmp_path):
     text = b"a\nb\nc\n"
     f = {"path": "ds/out.txt", "kind": "generated", "command": "gen --x=1", "bytes": len(text), "sha256": hashlib.sha256(text).hexdigest(), "rows": 3}
     assert run(lambda r, f: V.check_generated(r, f, str(tmp_path)), f).failures == []
+    noeol = tmp_path / "noeol"
+    noeol.write_text("#!/bin/sh\nprintf 'a\\nb'\n")
+    noeol.chmod(0o755)
+    g = {**f, "command": "noeol", "bytes": 3, "sha256": hashlib.sha256(b"a\nb").hexdigest(), "rows": 2}
+    assert run(lambda r, f: V.check_generated(r, f, str(tmp_path)), g).failures == []  # the 42 query files end without a newline
     for change, word in (({"sha256": "0" * 64}, "SHA-256"), ({"bytes": 7}, "bytes"), ({"rows": 4}, "lines")):
         rep = run(lambda r, f: V.check_generated(r, f, str(tmp_path)), {**f, **change})
         assert [n for n, _ in rep.failures] == ["ds/out.txt"] and word in rep.failures[0][1]

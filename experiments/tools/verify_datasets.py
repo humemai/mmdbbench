@@ -13,8 +13,8 @@ library only and no key: every source it reads is public (the Hugging Face datas
     uv run --no-project python experiments/tools/verify_datasets.py layout
         no network: the size of every vector file is its header plus count x dimension x width (4 bytes for vectors, 8 for answers)
     uv run --no-project python experiments/tools/verify_datasets.py hash --max-bytes 100000000 [--min-bytes N]
-        downloads every whole file (not a prefix) in that size range, reads it once, and compares its size, SHA-256 and, where the manifest
-        holds one, its MD5
+        downloads every whole file in that size range (with --ranges, the two prefix files too, by byte range), reads it once, and compares
+        its size, SHA-256 and, where the manifest holds one, its MD5 (the host MD5 of a prefix is of the whole file, so it is not compared)
     uv run --no-project python experiments/tools/verify_datasets.py hf [--hash ids|small|all]
         the Hugging Face dataset humemai/mmdbbench-openalex against datasets/hf-openalex.json: SHA256SUMS has the pinned hash, every
         line equals the hash the Hub itself records for that file (LFS object id) and its size, no file is missing or extra, the folder
@@ -218,10 +218,12 @@ def cmd_layout(args):
     return rep.finish("Vector layout")
 
 
-def stream_hash(url):
-    """Download once; return (bytes, sha256 hex, md5 hex)."""
+def stream_hash(url, rng=None):
+    """Download once (the byte range `rng` of the file, as `0-N`, when given); return (bytes, sha256 hex, md5 hex)."""
     sha, md5, n = hashlib.sha256(), hashlib.md5(), 0  # noqa: S324 - md5 only compares with the host's own checksum
-    with opener(url, timeout=300) as r:
+    with opener(url, headers={"Range": f"bytes={rng}"} if rng else None, timeout=300) as r:
+        if rng and r.status != 206:
+            raise RuntimeError(f"the host answered {r.status} to a range request, not 206")
         while True:
             b = r.read(CHUNK)
             if not b:
@@ -236,7 +238,7 @@ def check_hash(rep, f):
     name = f["path"]
     for attempt in range(3):
         try:
-            n, sha, md5 = stream_hash(f["url"])
+            n, sha, md5 = stream_hash(f["url"], f.get("range"))
             break
         except urllib.error.HTTPError as e:
             return rep.fail(name, f"{f['url']} answers HTTP {e.code}")
@@ -251,6 +253,8 @@ def check_hash(rep, f):
     else:
         rep.ok("whole file hashed, SHA-256 equals the manifest")
     for key in ("host_md5", "md5"):
+        if key == "host_md5" and f["kind"] == "range":
+            continue  # the MD5 the host sends is of the whole file
         if f.get(key) and md5 != f[key]:
             rep.fail(name, f"MD5 is {md5}, the manifest {key} says {f[key]}")
         elif f.get(key):
@@ -259,7 +263,8 @@ def check_hash(rep, f):
 
 def cmd_hash(args):
     rep = Report()
-    files = [f for _, f in manifest_files(load_manifest(), ("download",)) if args.min_bytes <= f["bytes"] <= args.max_bytes]
+    kinds = ("download", "range") if args.ranges else ("download",)
+    files = [f for _, f in manifest_files(load_manifest(), kinds) if args.min_bytes <= f["bytes"] <= args.max_bytes]
     total = sum(f["bytes"] for f in files)
     print(f"hashing {len(files)} files, {total / 1e6:.1f} MB", flush=True)
     t = time.time()
@@ -448,7 +453,7 @@ def load_pin_repo():
 
 def run_hashed(argv, cwd):
     """Run a generator and stream its standard output through SHA-256 and a line count; the output is never stored."""
-    sha, n, lines = hashlib.sha256(), 0, 0
+    sha, n, lines, last = hashlib.sha256(), 0, 0, b"\n"
     p = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     while True:
         b = p.stdout.read(CHUNK)
@@ -457,8 +462,9 @@ def run_hashed(argv, cwd):
         sha.update(b)
         n += len(b)
         lines += b.count(b"\n")
+        last = b[-1:]
     code = p.wait()
-    return code, n, sha.hexdigest(), lines
+    return code, n, sha.hexdigest(), lines + (last != b"\n")  # a last line without a newline is a line
 
 
 def check_generated(rep, f, bindir):
@@ -509,6 +515,7 @@ def main(argv=None):
     h = sub.add_parser("hash")
     h.add_argument("--max-bytes", type=int, required=True)
     h.add_argument("--min-bytes", type=int, default=0)
+    h.add_argument("--ranges", action="store_true", help="also the prefix files: only their byte range is downloaded (3 GB and 6 GB)")
     h.set_defaults(fn=cmd_hash)
     g = sub.add_parser("hf")
     g.add_argument("--hash", choices=["none", "ids", "small", "all"], default="none")

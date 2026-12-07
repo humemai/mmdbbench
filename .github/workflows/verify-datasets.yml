@@ -5,7 +5,7 @@
 # Pull request (a change to the manifest, the pin or the tool, about 6 minutes): every URL answers with the pinned size (a one-byte Range request, so the
 # 107 GB and 45 GB files are not read), the host MD5 and the 8-byte header of every vector file, the files up to 100 MB hashed in full (322 MB), and the
 # Hugging Face dataset humemai/mmdbbench-openalex against datasets/hf-openalex.json (SHA256SUMS, the Hub's own hash of every file, the id lists).
-# Weekly and by hand (Monday 05:17 UTC): the files from 100 MB to 1 GB hashed in full (2.2 GB), every file of the Hugging Face dataset downloaded and
+# Weekly and by hand (Monday 05:17 UTC): the files from 100 MB up hashed in full (2.2 GB, and the two vector prefixes, 9.2 GB, by byte range), every file of the Hugging Face dataset downloaded and
 # hashed (7.7 GB) with the works counted, and the TSBS data file and 42 query files regenerated with the pinned commit and hashed.
 # Not covered: TPC-H. Its tool is behind a registration form with a single-use link and may not be re-hosted, so a runner cannot fetch it.
 # No key and no token: every source is public. Nothing is uploaded and no dataset is changed. Run by hand: see experiments/tools/CHECKS.md.
@@ -68,7 +68,7 @@ jobs:
         run: $VERIFY hf --hash ids
 
   hash-large-files:
-    name: files from 100 MB to 1 GB, hashed in full
+    name: files from 100 MB up, hashed in full
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -85,6 +85,10 @@ jobs:
 
       - name: Download and hash
         run: $VERIFY hash --min-bytes 100000001 --max-bytes 1000000000
+
+      # The two prefixes of the vector files (3.07 GB and 6.14 GB) by byte range, never the 107 GB and 45 GB files they are cut from.
+      - name: Download and hash the two prefixes
+        run: $VERIFY hash --ranges --min-bytes 1000000001 --max-bytes 10000000000
 
   hugging-face-all:
     name: every file of the Hugging Face dataset, hashed

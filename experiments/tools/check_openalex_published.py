@@ -11,7 +11,7 @@ The files are read as downloaded: nothing here knows how they were sampled. Two 
         runs the harness's own draw (`experiments/document_lanes/document_data.py` draw_params, profile small, seed 20261203) on the published files,
         which counts the works every drawn binding matches and stops when a read binding matches fewer than 20 works or a D07a predicate falls outside
         10 to 30. The match counts are printed per family. The insert set of the harness is not published as such (it is the next ranks of the pool),
-        so the first works of `large/` stand in for it: they only decide the absent keys of D06, never a binding.
+        so the first 40 files of `large/` (about 88,000 works) stand in for it: they only decide the absent keys of D06, never a binding.
 
 DIR holds `small/`, `large/`, `ids/` and `SHA256SUMS` as downloaded (`huggingface.co/datasets/humemai/mmdbbench-openalex`). Standard library only.
 Exit status 0 when every check passed, 1 when one failed.
@@ -155,7 +155,7 @@ def cmd_stats(a):
 
 def cmd_draw(a):
     load = files_of(a.root, a.size)
-    ins = files_of(a.root, "large")[:12]
+    ins = files_of(a.root, "large")[:40]
     t0 = time.time()
     params, _ = dd.draw_params(load, ins, "small")   # raises SystemExit when a binding is outside its rule (check_floors)
     counts = params["match_counts"]

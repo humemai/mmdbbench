@@ -201,7 +201,7 @@ jobs:
           sh "$installer"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Download the size (and the first 12 files of large, the stand-in of the insert set)
+      - name: Download the size (and the first 40 files of large, the stand-in of the insert set)
         run: bash experiments/tools/fetch_openalex_published.sh "$RUNNER_TEMP/oa" ${{ matrix.size }}
 
       - name: Draw the bindings and count their matches

@@ -1,0 +1,9 @@
+# stages.tsv: TAB separated (README.md, rules 1 to 3). stage, program, args, envs, jdk, rounds0, want, max, timeout s, xmx, mem, ok regex, key regex, cols, ref, test.
+# ratio = test / ref of microseconds per query; above 1 = test slower. aa = A/A control, hvm = head against main (the claim), hvb = head against the first base, mvb = main against the first base (context).
+aa-j25	pr13762-head306a0c70e6-20261204/CypherRangeRead.java	-	-	25	9	7	15	900	2g	3g	^RESULT sql-count median	cypher-|sql-count	0	main	mainZ
+hvm-j25	pr13762-head306a0c70e6-20261204/CypherRangeRead.java	-	-	25	9	7	15	900	2g	3g	^RESULT sql-count median	cypher-|sql-count	0	main	head
+hvb-j25	pr13762-head306a0c70e6-20261204/CypherRangeRead.java	-	-	25	9	7	15	900	2g	3g	^RESULT sql-count median	cypher-|sql-count	0	base0	head
+mvb-j25	pr13762-head306a0c70e6-20261204/CypherRangeRead.java	-	-	25	9	7	15	900	2g	3g	^RESULT sql-count median	cypher-|sql-count	0	base0	main
+aa-j21	pr13762-head306a0c70e6-20261204/CypherRangeRead.java	-	-	21	9	7	15	900	2g	3g	^RESULT sql-count median	cypher-|sql-count	0	main	mainZ
+hvm-j21	pr13762-head306a0c70e6-20261204/CypherRangeRead.java	-	-	21	9	7	15	900	2g	3g	^RESULT sql-count median	cypher-|sql-count	0	main	head
+hvb-j21	pr13762-head306a0c70e6-20261204/CypherRangeRead.java	-	-	21	9	7	15	900	2g	3g	^RESULT sql-count median	cypher-|sql-count	0	base0	head

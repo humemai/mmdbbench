@@ -1,0 +1,16 @@
+path            native delta   jvm delta    excess  native tm   jvm tm  data MiB   (MiB; medians over reps; delta = VmHWM peak - RSS before the read)
+ijb                    629.8       219.0     410.8      478.2      6.5      25.3
+ijb1k                  629.7       227.7     402.0      478.2      0.7      25.3
+iter_dicts             114.5       132.3     -17.8        0.9      0.0      25.3
+to_list                438.6       480.8     -42.2      294.7    294.6      25.3
+to_json_list           628.7       548.4      80.3      478.2    295.2      25.3
+to_columns             472.6       405.4      67.2      333.7    110.5      25.3
+to_arrow               562.5       395.4     167.1      337.7     62.8      25.3
+to_polars              583.6       546.4      37.2          -     73.0      25.3
+to_dataframe           592.0       581.5      10.5          -    154.8      25.3
+VERDICT survive: iter_json_batches excess 410.8 MiB (native 629.8 - jvm 219.0) against 1.5 x data 37.9 MiB (data 25.3 MiB)
+### ENV
+ENV mode=load backend=jvm dist=arcadedb-jvm version=26.11.1.dev0 python=3.12.13 isolate_args='' jvm_args='-Xmx2g' cpus=[8, 9, 10, 11, 12, 13, 14, 15] rows=1000000
+ENV mode=load backend=native dist=arcadedb version=26.11.1.dev0 python=3.12.13 isolate_args='-Xmx2g' jvm_args='' cpus=[8, 9, 10, 11, 12, 13, 14, 15] rows=1000000
+ENV mode=read backend=jvm dist=arcadedb-jvm version=26.11.1.dev0 python=3.12.13 isolate_args='' jvm_args='-Xmx2g' cpus=[8, 9, 10, 11, 12, 13, 14, 15] rows=1000000
+ENV mode=read backend=native dist=arcadedb version=26.11.1.dev0 python=3.12.13 isolate_args='-Xmx2g' jvm_args='' cpus=[8, 9, 10, 11, 12, 13, 14, 15] rows=1000000

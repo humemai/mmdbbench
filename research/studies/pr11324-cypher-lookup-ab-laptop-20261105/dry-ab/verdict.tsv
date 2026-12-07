@@ -1,0 +1,13 @@
+point	jdk	role	figure	clean_pairs	ratio	lo	hi	class
+dry-ab	jdk25	gating	Cypher lookup warm median latency	0				WEAK
+dry-ab	jdk25	control	SQL lookup warm median latency	0				WEAK
+dry-ab	jdk25	info	Cypher first pass	0				info
+dry-ab	jdk25	info	Cypher warm passes median	0				info
+dry-ab	jdk25	info	SQL first pass	0				info
+dry-ab	jdk25	info	SQL warm passes median	0				info
+dry-ab	jdk21	gating	Cypher lookup warm median latency	0				WEAK
+dry-ab	jdk21	control	SQL lookup warm median latency	0				WEAK
+dry-ab	jdk21	info	Cypher first pass	0				info
+dry-ab	jdk21	info	Cypher warm passes median	0				info
+dry-ab	jdk21	info	SQL first pass	0				info
+dry-ab	jdk21	info	SQL warm passes median	0				info

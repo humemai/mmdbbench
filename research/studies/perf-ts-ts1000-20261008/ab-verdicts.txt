@@ -1,0 +1,44 @@
+=== doc high
+high.to_list wall: A(26.10.1 bindings) 3967.5 ms, B(main bindings) 1461.3 ms; read A 3965.7833729870617 B 1459.6717157401145
+   clean pairs 13, dropped 5 [1, 8, 9, 15, 18] | median ratio B vs A 0.366  95% CI [0.362, 0.377]  (>1 = B worse) | VERDICT: B better by 62 to 64 percent
+high.to_list cpu: A(26.10.1 bindings) 7848.5 ms, B(main bindings) 4683.7 ms; read A 3965.7833729870617 B 1459.6717157401145
+   clean pairs 13, dropped 5 [1, 8, 9, 15, 18] | median ratio B vs A 0.596  95% CI [0.589, 0.619]  (>1 = B worse) | VERDICT: B better by 38 to 41 percent
+high.to_arrow wall: A(26.10.1 bindings) 1368.9 ms, B(main bindings) 1366.9 ms; read A 1365.7358577474952 B 1365.9087740816176
+   clean pairs 13, dropped 5 [1, 8, 9, 15, 18] | median ratio B vs A 1.003  95% CI [0.955, 1.013]  (>1 = B worse) | VERDICT: no detectable difference
+high.to_arrow cpu: A(26.10.1 bindings) 4700.7 ms, B(main bindings) 4644.7 ms; read A 1365.7358577474952 B 1365.9087740816176
+   clean pairs 13, dropped 5 [1, 8, 9, 15, 18] | median ratio B vs A 0.988  95% CI [0.964, 1.007]  (>1 = B worse) | VERDICT: no detectable difference
+=== native high
+high.to_list wall: A(26.10.1 bindings) 5924.5 ms, B(main bindings) 1838.6 ms; read A 5602.292434312403 B 1592.8291059099138
+   clean pairs 7, dropped 9 [1, 3, 6, 11, 12, 13, 14, 15, 17] | median ratio B vs A 0.304  95% CI [0.285, 0.321]  (>1 = B worse) | VERDICT: B better by 68 to 71 percent
+high.to_list cpu: A(26.10.1 bindings) 6940.8 ms, B(main bindings) 2762.4 ms; read A 5602.292434312403 B 1592.8291059099138
+   clean pairs 7, dropped 9 [1, 3, 6, 11, 12, 13, 14, 15, 17] | median ratio B vs A 0.381  95% CI [0.369, 0.431]  (>1 = B worse) | VERDICT: B better by 57 to 63 percent
+high.to_arrow wall: A(26.10.1 bindings) 1492.0 ms, B(main bindings) 1511.6 ms; read A 1096.4541849680245 B 1229.0895590558648
+   clean pairs 7, dropped 9 [1, 3, 6, 11, 12, 13, 14, 15, 17] | median ratio B vs A 0.995  95% CI [0.987, 1.044]  (>1 = B worse) | VERDICT: no detectable difference
+high.to_arrow cpu: A(26.10.1 bindings) 2359.5 ms, B(main bindings) 2444.9 ms; read A 1096.4541849680245 B 1229.0895590558648
+   clean pairs 7, dropped 9 [1, 3, 6, 11, 12, 13, 14, 15, 17] | median ratio B vs A 1.039  95% CI [1.003, 1.066]  (>1 = B worse) | VERDICT: B worse by 0 to 7 percent
+=== doc groupby
+groupby.to_arrow wall: A(26.10.1 bindings) 1747.1 ms, B(main bindings) 1763.8 ms; read A 2.5932290591299534 B 2.5862432084977627
+   clean pairs 4, dropped 14 [1, 2, 3, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_arrow cpu: A(26.10.1 bindings) 6589.3 ms, B(main bindings) 6556.0 ms; read A 2.5932290591299534 B 2.5862432084977627
+   clean pairs 4, dropped 14 [1, 2, 3, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_list wall: A(26.10.1 bindings) 1813.1 ms, B(main bindings) 1720.8 ms; read A 113.84639190509915 B 10.060109663754702
+   clean pairs 4, dropped 14 [1, 2, 3, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_list cpu: A(26.10.1 bindings) 6658.2 ms, B(main bindings) 6580.0 ms; read A 113.84639190509915 B 10.060109663754702
+   clean pairs 4, dropped 14 [1, 2, 3, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_json_list wall: A(26.10.1 bindings) 1788.2 ms, B(main bindings) 1800.2 ms; read A 11.692451313138008 B 11.670648586004972
+   clean pairs 4, dropped 14 [1, 2, 3, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_json_list cpu: A(26.10.1 bindings) 6821.6 ms, B(main bindings) 6697.4 ms; read A 11.692451313138008 B 11.670648586004972
+   clean pairs 4, dropped 14 [1, 2, 3, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+=== native groupby
+groupby.to_arrow wall: A(26.10.1 bindings) 3084.1 ms, B(main bindings) 3178.8 ms; read A 5.570854060351849 B 5.6137810461223125
+   clean pairs 1, dropped 15 [1, 2, 4, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_arrow cpu: A(26.10.1 bindings) 4433.4 ms, B(main bindings) 4608.1 ms; read A 5.570854060351849 B 5.6137810461223125
+   clean pairs 1, dropped 15 [1, 2, 4, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_list wall: A(26.10.1 bindings) 3128.9 ms, B(main bindings) 3035.3 ms; read A 143.31810222938657 B 13.527607079595327
+   clean pairs 1, dropped 15 [1, 2, 4, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_list cpu: A(26.10.1 bindings) 4375.5 ms, B(main bindings) 4099.5 ms; read A 143.31810222938657 B 13.527607079595327
+   clean pairs 1, dropped 15 [1, 2, 4, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_json_list wall: A(26.10.1 bindings) 2977.7 ms, B(main bindings) 3012.8 ms; read A 12.07263395190239 B 11.533698998391628
+   clean pairs 1, dropped 15 [1, 2, 4, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)
+groupby.to_json_list cpu: A(26.10.1 bindings) 4078.0 ms, B(main bindings) 4112.1 ms; read A 12.07263395190239 B 11.533698998391628
+   clean pairs 1, dropped 15 [1, 2, 4, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] | VERDICT: too few clean pairs (need >= 7)

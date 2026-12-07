@@ -1,0 +1,33 @@
+ENV python 3.12.13 arcadedb ~/.cache/uv/archive-v0/Pio3dQ24CSUR7Mp0/lib/python3.12/site-packages/arcadedb/__init__.py backend native database.py sha256 17def316f2144c1254dffba4ca4cee42f2284254e149685dfda7acee5a0178b3 libarcadedb e96dbc9b189b9ba59a12f6760a6ca6e55e4dd1415cf9bed7de443a73383d0fd1
+CHECK arm.native ok=1 native
+PATH tx_text_path=False (True: the build with PR 226's status read, False: main)
+RESULT begin_commit_wall_us 7.338 reps 3000
+RESULT insert1_wall_us 67.86 reps 1500
+RESULT insert10_wall_us 238.9 reps 600
+RESULT rollback_wall_us 6.811 reps 3000
+RESULT is_active_wall_us 3.045 reps 5000
+RESULT ctl_query_wall_us 14.4 reps 3000
+SPLIT empty wall_wrapped_us 12.82 before_us 0.589 crossing_us 6.405 decode_us 3.744 between_us 1.563 after_us 0.504 python_glue_share_pct 49.9 crossings 3-3 decodes 3-3 (wrapper cost is inside every figure)
+SPLIT begin_commit wall_wrapped_us 8.544 before_us 0.392 crossing_us 4.566 decode_us 2.481 between_us 0.699 after_us 0.393 python_glue_share_pct 46.4 crossings 2-2 decodes 2-2 (wrapper cost is inside every figure)
+SPLIT insert1 wall_wrapped_us 74.61 before_us 0.547 crossing_us 60.2 decode_us 3.395 between_us 9.737 after_us 0.543 python_glue_share_pct 19.1 crossings 3-3 decodes 2-2 (wrapper cost is inside every figure)
+SPLIT insert10 wall_wrapped_us 248.4 before_us 1.01 crossing_us 190.8 decode_us 5.197 between_us 50.07 after_us 0.748 python_glue_share_pct 23.0 crossings 13-13 decodes 3-3 (wrapper cost is inside every figure)
+SPLIT rollback wall_wrapped_us 8.36 before_us 0.389 crossing_us 4.341 decode_us 2.546 between_us 0.698 after_us 0.383 python_glue_share_pct 48.0 crossings 2-2 decodes 2-2 (wrapper cost is inside every figure)
+SPLIT is_active wall_wrapped_us 3.899 before_us 0.362 crossing_us 1.922 decode_us 1.216 between_us 0 after_us 0.3865 python_glue_share_pct 50.4 crossings 1-1 decodes 1-1 (wrapper cost is inside every figure)
+SPLIT ctl_query wall_wrapped_us 17.18 before_us 2.126 crossing_us 10.38 decode_us 2.328 between_us 0 after_us 2.322 python_glue_share_pct 39.5 crossings 1-1 decodes 1-1 (wrapper cost is inside every figure)
+CHECK crossings.empty ok=1 per op 3-3 want 3
+CHECK decodes.empty ok=1 per op 3-3 (main: begin_commit 2, empty 3, rollback 2, is_active 1; the PR: 0, 1, 0, 0)
+CHECK crossings.begin_commit ok=1 per op 2-2 want 2
+CHECK decodes.begin_commit ok=1 per op 2-2 (main: begin_commit 2, empty 3, rollback 2, is_active 1; the PR: 0, 1, 0, 0)
+CHECK crossings.insert1 ok=1 per op 3-3
+CHECK decodes.insert1 ok=1 per op 2-2 (main: begin_commit 2, empty 3, rollback 2, is_active 1; the PR: 0, 1, 0, 0)
+CHECK crossings.insert10 ok=1 per op 13-13
+CHECK decodes.insert10 ok=1 per op 3-3 (main: begin_commit 2, empty 3, rollback 2, is_active 1; the PR: 0, 1, 0, 0)
+CHECK crossings.rollback ok=1 per op 2-2 want 2
+CHECK decodes.rollback ok=1 per op 2-2 (main: begin_commit 2, empty 3, rollback 2, is_active 1; the PR: 0, 1, 0, 0)
+CHECK crossings.is_active ok=1 per op 1-1 want 1
+CHECK decodes.is_active ok=1 per op 1-1 (main: begin_commit 2, empty 3, rollback 2, is_active 1; the PR: 0, 1, 0, 0)
+CHECK crossings.ctl_query ok=1 per op 1-1
+CHECK decodes.ctl_query ok=1 per op 1-1 (main: begin_commit 2, empty 3, rollback 2, is_active 1; the PR: 0, 1, 0, 0)
+CHECK rows ok=1 count 23500 want 23500
+CHECK state ok=1 no transaction open after the last op
+DONE checks=17 failed=0

@@ -1,0 +1,16 @@
+<!-- REMOVE WHEN: the TA-5 verdict (native save() echo, PR 246) is recorded in BACKLOG-bindings.md and the study native-save-echo-ab-laptop-20261104 is finished or dropped. PREPARED 2026-11-04, NOT RUN. -->
+# TA-5 step 0: what a native save() spends on the echo and on merging every value (untimed probe)
+
+Question (backlog TA-5): how much of a save is the reply echo and the MERGE of every value, so that the A/B study `../native-save-echo-ab-laptop-20261104` is worth timing? Drop rule (backlog): echo under about 5% of a save = drop with the number.
+
+Forms (one fresh process each, per tree): `insert_small`, `insert_medium`, `update_small`, `update_medium`. Trees: A = main CI wheel + PR 194 (`ea2b429`), B = A + PR 246 (`324e41d`), built by `../native-save-echo-ab-laptop-20261104/pin.sh` (already run). Cores 8-15 (MEASURE lane), `python -I`, numpy 2.5.4, `--offline`, the isolate `-Xmx` flag of the other native studies.
+
+No engine instrumentation is invented. The bindings have `arcadedb_n_diag` exec timers, but they time the call (args, JSON, engine, the first-rows pull) and not the encode and decode of a reply, which happen later in `arcadedb_n_next` and in Python; so the echo is read as a difference of two forms of the same statement: the reply row read (`.first()`, what `save()` does) against the cursor closed unread (the lazy command row, which is never encoded). For updates the same split is done for the statement that carries every value (A's) and for the one that carries the changed value (B's).
+
+Rule, pre-written (`score.py` prints one `VERDICT` line): `merge_pct` = (statement with every value minus statement with the changed value) / `save_us`, on arm A. `VERDICT survive` when it is at least 5.0 on `update_small` or `update_medium`; else `VERDICT drop` with the numbers. The insert and update reply echoes are printed (`echo_pct_*`), but the insert echo cannot be cut in Python (the record adopts the stored row because the engine converts to declared types), so it only sets `java_plan=worth|not_worth` (at least 5.0%: a Java plan with an image rebuild, NEED_GB 13, is worth writing; see the study README) and never makes the line survive. B's `save_us` against A's is printed as an untimed indication only.
+
+Files: `probe.py` (one process), `run.sh` (8 processes, then score.py; MEASURE job), `score.py`. Output: `out-<UTC date>/` (logs, `SUMMARY.txt`, `FILES.sha256`) and `queue.out` (the MEASURE line's stdout; `../native-save-echo-ab-laptop-20261104/release_if_survive.sh` greps its `VERDICT survive`).
+
+## MEASURE line (text; the parent adds it; MEASURE 1: runs alone; no pipe inside the command)
+`native-save-echo-probe | 1 | 4 | 4 | 8-15 | bash $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/native-save-echo-probe-20261104/run.sh > $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/native-save-echo-probe-20261104/queue.out 2>&1 | pins=$REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/native-save-echo-probe-20261104`
+NEED_GB 4 and JOB_MEM_GB 4 are derived (a few thousand small records and about 5,000 medium ones with a 3 KB vector each, plus the isolate's working set), not measured. Cost 8 processes of 20 to 40 s: 5 to 10 min (derived). A smoke (`SMOKE=1`: N=200, REPS=2, K=100, plumbing only) goes through a MEASURE line that sets it.

@@ -1,0 +1,13 @@
+| form | arm | save us | statement with reply read | reply unread | echo us | echo % of save | merge-all minus merge-changed us | merge % of save |
+|---|---|---|---|---|---|---|---|---|
+| insert_small | A | 42.5 | 36.5 | 24.7 | 11.8 | 27.9 | - | - |
+| insert_small | B | 43.0 | 36.9 | 24.9 | 11.9 | 27.8 | - | - |
+| insert_medium | A | 200.1 | 189.8 | 153.7 | 36.1 | 18.1 | - | - |
+| insert_medium | B | 199.3 | 189.3 | 153.0 | 36.3 | 18.2 | - | - |
+| update_small | A | 90.3 | 33.1 | 22.8 | 10.2 | 11.3 | 2.7 | 3.0 |
+| update_small | B | 87.0 | 33.0 | 22.7 | 10.3 | 11.8 | 2.6 | 3.0 |
+| update_medium | A | 341.7 | 121.6 | 109.8 | 11.9 | 3.5 | 62.4 | 18.3 |
+| update_medium | B | 270.4 | 121.3 | 110.6 | 10.7 | 4.0 | 62.7 | 23.2 |
+INFO update_small: save_us B/A 0.963 (untimed, one process each: indicative only)
+INFO update_medium: save_us B/A 0.791 (untimed, one process each: indicative only)
+VERDICT survive merge_pct_update_small=3.0 merge_pct_update_medium=18.3 echo_pct_insert_small=27.9 echo_pct_insert_medium=18.1 echo_pct_update_small=11.3 echo_pct_update_medium=3.5 java_plan=worth rule=merge_pct>=5.0_on_update_small_or_medium

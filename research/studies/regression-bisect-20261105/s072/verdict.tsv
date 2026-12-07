@@ -1,0 +1,8 @@
+point	role	figure	clean_pairs	ratio	lo	hi	class
+s072	gating	lookup	13	0.994	0.974	1.005	fast
+s072	gating	vector	22	1.261	1.189	1.305	slow
+s072	control	lookup-sql	13	0.992	0.972	1.007	in-band
+s072	info	lookup-first	13	0.998	0.965	1.148	info
+s072	info	lookup-passes	13	0.991	0.976	1.004	info
+s072	info	vector-total	22	1.182	1.04	1.324	info
+s072	info	vector-build	22	0.952	0.942	0.957	info

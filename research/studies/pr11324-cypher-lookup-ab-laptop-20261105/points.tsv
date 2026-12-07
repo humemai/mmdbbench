@@ -1,0 +1,4 @@
+# points.tsv: one row per queue line (OUT=<id>; OUT=<id>-r2 reruns it). Columns: id, state (unused), A sha10, A full, B sha10, B full, B date, B title, role. A is always the merge's first parent.
+id	state	A_sha10	A_full	B_sha10	B_full	B_date	B_title	role
+aa	0	efe93a598d	efe93a598d007d9bb23225ba1dcd4998b088a2ea	efe93a598d	efe93a598d007d9bb23225ba1dcd4998b088a2ea	2026-11-05	A again (A/A control, arm Z)	validity control: arm B uses the same jars as arm A
+ab	1	efe93a598d	efe93a598d007d9bb23225ba1dcd4998b088a2ea	74536eb676	74536eb676ea65f8a1d976b0446fdffcd613e6f8	2026-11-05	perf(#11323, #11104, #11102, #10820): read-only Cypher plans skip the write-hazard walk, algo adjacency from entries, pushed WHERE once, shared page view readers (#11324)	the merge of PR 11324 against its first parent

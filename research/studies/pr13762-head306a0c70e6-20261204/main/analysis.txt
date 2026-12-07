@@ -1,0 +1,48 @@
+# pr13762-head306a0c70e6-20261204: analysis (made by analyze.py from the result files)
+
+arms: base0 185333f068, main cc06931563, mainZ cc06931563, head 306a0c70e6
+
+## JDK 25
+answers (rows, last value) per figure over all runs: cypher-count: ['rows 1, last value 911']; cypher-sum: ['rows 1, last value 450782250']; cypher-rows: ['rows 911, last value 999']; sql-count: ['rows 1, last value 911']
+A/A control (main against the same jar, rule: median in [0.97, 1.03], interval holds 1.0, >= 7 clean pairs): VALID | cypher-count: 0.995 [0.977, 1.024] (9 clean pairs) ok; cypher-sum: 1.015 [0.988, 1.038] (9 clean pairs) ok
+A/A control, other figures (information): cypher-rows: 1.009 [0.972, 1.021] (9 clean pairs); sql-count: 1.004 [0.974, 1.036] (9 clean pairs)
+head against main (the claim): cypher-count: 0.706 [0.686, 0.717] (8 clean pairs); cypher-sum: 0.725 [0.685, 0.742] (8 clean pairs); cypher-rows: 0.995 [0.989, 1.019] (8 clean pairs); sql-count: 1.014 [0.996, 1.046] (8 clean pairs)
+head against the first base 185333f068: cypher-count: 0.708 [0.679, 0.737] (7 clean pairs); cypher-sum: 0.723 [0.697, 0.727] (7 clean pairs); cypher-rows: 1.011 [0.997, 1.034] (7 clean pairs); sql-count: 1.032 [1.019, 1.048] (7 clean pairs)
+main against the first base (context): cypher-count: 1.015 [0.988, 1.030] (7 clean pairs); cypher-sum: 1.000 [0.959, 1.021] (7 clean pairs); cypher-rows: 1.007 [1.005, 1.025] (7 clean pairs); sql-count: 1.008 [0.997, 1.051] (7 clean pairs)
+label JDK 25: HOLDS (both intervals end below 0.80)
+microseconds per query, hvm-j25-jdk25 main: cypher-count 457.0 (442.3..470.5, n=9); cypher-sum 491.6 (472.8..506.3, n=9); cypher-rows 558.8 (541.7..569.2, n=9); sql-count 270.9 (263.5..281.4, n=9)
+microseconds per query, hvm-j25-jdk25 head: cypher-count 320.1 (310.4..328.7, n=9); cypher-sum 346.7 (341.3..383.9, n=9); cypher-rows 554.7 (523.1..567.9, n=9); sql-count 275.7 (270.1..281.7, n=9)
+microseconds per query, hvb-j25-jdk25 base0: cypher-count 450.6 (434.4..464.4, n=9); cypher-sum 492.3 (477.5..518.5, n=9); cypher-rows 553.8 (538.8..573.1, n=9); sql-count 268.3 (264.6..276.7, n=9)
+microseconds per query, hvb-j25-jdk25 head: cypher-count 319.7 (301.2..328.9, n=9); cypher-sum 353.9 (341.4..359.6, n=9); cypher-rows 557.1 (528.1..570.7, n=9); sql-count 276.2 (268.8..280.9, n=9)
+core throttle over all finished runs of this JDK: 0 ms
+
+## JDK 21
+answers (rows, last value) per figure over all runs: cypher-count: ['rows 1, last value 911']; cypher-sum: ['rows 1, last value 450782250']; cypher-rows: ['rows 911, last value 999']; sql-count: ['rows 1, last value 911']
+A/A control (main against the same jar, rule: median in [0.97, 1.03], interval holds 1.0, >= 7 clean pairs): INVALID | cypher-count: 0.986 [0.972, 1.028] (8 clean pairs) ok; cypher-sum: 0.966 [0.944, 1.003] (8 clean pairs) OUTSIDE the rule
+A/A control, other figures (information): cypher-rows: 0.991 [0.986, 1.004] (8 clean pairs); sql-count: 0.996 [0.978, 1.017] (8 clean pairs)
+head against main (the claim): cypher-count: 0.683 [0.675, 0.698] (8 clean pairs); cypher-sum: 0.682 [0.673, 0.710] (8 clean pairs); cypher-rows: 1.008 [1.001, 1.016] (8 clean pairs); sql-count: 0.985 [0.968, 1.002] (8 clean pairs)
+head against the first base 185333f068: cypher-count: 0.699 [0.689, 0.717] (7 clean pairs); cypher-sum: 0.693 [0.684, 0.707] (7 clean pairs); cypher-rows: 1.040 [1.031, 1.045] (7 clean pairs); sql-count: 1.009 [0.996, 1.024] (7 clean pairs)
+main against the first base (context): not run
+label JDK 21: NO READING (the A/A control is invalid)
+microseconds per query, hvm-j21-jdk21 main: cypher-count 470.5 (457.9..480.7, n=11); cypher-sum 517.9 (496.1..548.0, n=11); cypher-rows 560.5 (546.4..583.7, n=11); sql-count 280.9 (271.1..287.8, n=11)
+microseconds per query, hvm-j21-jdk21 head: cypher-count 321.0 (313.6..334.2, n=11); cypher-sum 357.4 (347.1..379.6, n=11); cypher-rows 562.1 (544.7..573.0, n=11); sql-count 274.7 (272.6..291.8, n=11)
+microseconds per query, hvb-j21-jdk21 base0: cypher-count 461.4 (457.9..479.6, n=11); cypher-sum 522.0 (511.7..538.3, n=11); cypher-rows 552.9 (544.4..582.3, n=11); sql-count 276.8 (269.2..284.5, n=11)
+microseconds per query, hvb-j21-jdk21 head: cypher-count 323.2 (309.8..334.4, n=11); cypher-sum 359.3 (353.0..380.0, n=11); cypher-rows 571.7 (548.3..582.0, n=11); sql-count 278.9 (272.2..289.1, n=11)
+core throttle over all finished runs of this JDK: 0 ms
+
+## Validity
+answers identical in every run of every arm: yes
+labels: JDK 25: HOLDS (both intervals end below 0.80); JDK 21: NO READING (the A/A control is invalid)
+
+## Table for the comment (microseconds per query, medians of rounds 1 and later; ratios are ab.py's median of paired ratios with the 95% interval)
+
+| query | JDK | main (µs) | head (µs) | head / main | first base (µs) | head / first base |
+|---|---:|---:|---:|---|---:|---|
+| openCypher `count(*)` | 25 | 457.0 | 320.1 | 0.71 [0.69, 0.72] | 450.6 | 0.71 [0.68, 0.74] |
+| openCypher `sum(v.b)` | 25 | 491.6 | 346.7 | 0.72 [0.69, 0.74] | 492.3 | 0.72 [0.70, 0.73] |
+| openCypher `RETURN v.a` | 25 | 558.8 | 554.7 | 0.99 [0.99, 1.02] | 553.8 | 1.01 [1.00, 1.03] |
+| SQL `count(*)` | 25 | 270.9 | 275.7 | 1.01 [1.00, 1.05] | 268.3 | 1.03 [1.02, 1.05] |
+| openCypher `count(*)` | 21 | 470.5 | 321.0 | 0.68 [0.68, 0.70] | 461.4 | 0.70 [0.69, 0.72] |
+| openCypher `sum(v.b)` | 21 | 517.9 | 357.4 | 0.68 [0.67, 0.71] | 522.0 | 0.69 [0.68, 0.71] |
+| openCypher `RETURN v.a` | 21 | 560.5 | 562.1 | 1.01 [1.00, 1.02] | 552.9 | 1.04 [1.03, 1.04] |
+| SQL `count(*)` | 21 | 280.9 | 274.7 | 0.98 [0.97, 1.00] | 276.8 | 1.01 [1.00, 1.02] |

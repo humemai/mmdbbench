@@ -1,0 +1,150 @@
+### native json_list
+ENV probe=json_list backend=native dist=arcadedb version=26.11.1.dev0 python=3.12.13 numpy=2.5.4 isolate_args='-Xmx2g' jvm_args='' cpus=[8, 9, 10, 11, 12, 13, 14, 15]
+PATH json_list_library next_bin=True binary_params=True bin_reply=True first_batch=256 next_batch=2048 persons=10000 source=_native/database.py:293-296 (to_json_list), _native/codec.py:359-383 (loads), :398-415 (json_native)
+CHECK json_list.point ok=1 rows=1/1 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=agg1 lang=opencypher lane='l2 hop1 / OLAP aggregate (int, float)' rows=1 cols=2 reply_bytes_per_row=73 tagged_replies=0/1 reps=300 stmt_us=3706.26 to_list_us=1.70 to_json_list_us=3.35 identity_us=2.49 drain_us=1.61 walk_us=1.82 walk_ns_per_row=1820 walk_share_of_to_json_list_pct=53.0 walk_share_of_statement_pct=0.0 json_over_list_pct_of_statement=0.0 identity_saves_pct_of_statement=0.0
+CHECK json_list.agg1 ok=1 rows=1/1 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=agg_n lang=opencypher lane='l2 hop2 / hop3f / LSQB count' rows=1 cols=1 reply_bytes_per_row=62 tagged_replies=0/1 reps=300 stmt_us=3854.65 to_list_us=1.72 to_json_list_us=3.24 identity_us=2.56 drain_us=1.65 walk_us=1.72 walk_ns_per_row=1721 walk_share_of_to_json_list_pct=51.0 walk_share_of_statement_pct=0.0 json_over_list_pct_of_statement=0.0 identity_saves_pct_of_statement=0.0
+CHECK json_list.agg_n ok=1 rows=1/1 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=top10_2col lang=opencypher lane='l2 top_degree' rows=10 cols=2 reply_bytes_per_row=24 tagged_replies=0/1 reps=200 stmt_us=2574.70 to_list_us=1.94 to_json_list_us=9.14 identity_us=3.11 drain_us=1.86 walk_us=7.31 walk_ns_per_row=731 walk_share_of_to_json_list_pct=79.7 walk_share_of_statement_pct=0.3 json_over_list_pct_of_statement=0.3 identity_saves_pct_of_statement=0.2
+CHECK json_list.top10_2col ok=1 rows=10/10 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=top10_3col lang=opencypher lane='l2 friend_age_by_city' rows=10 cols=3 reply_bytes_per_row=40 tagged_replies=0/1 reps=200 stmt_us=3536.21 to_list_us=2.13 to_json_list_us=11.71 identity_us=3.42 drain_us=2.02 walk_us=9.84 walk_ns_per_row=984 walk_share_of_to_json_list_pct=83.0 walk_share_of_statement_pct=0.3 json_over_list_pct_of_statement=0.3 identity_saves_pct_of_statement=0.2
+CHECK json_list.top10_3col ok=1 rows=10/10 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=hist100 lang=opencypher lane='l2 degree_dist' rows=100 cols=2 reply_bytes_per_row=22 tagged_replies=0/1 reps=200 stmt_us=2671.02 to_list_us=4.96 to_json_list_us=68.70 identity_us=9.05 drain_us=4.87 walk_us=63.96 walk_ns_per_row=640 walk_share_of_to_json_list_pct=92.9 walk_share_of_statement_pct=2.3 json_over_list_pct_of_statement=2.4 identity_saves_pct_of_statement=2.2
+CHECK json_list.hist100 ok=1 rows=100/100 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=scan4_r1 lang=opencypher lane='l2 person_scan (untimed in the lane; width and count)' rows=1 cols=4 reply_bytes_per_row=105 tagged_replies=0/1 reps=1000 stmt_us=2170.04 to_list_us=1.59 to_json_list_us=3.60 identity_us=2.34 drain_us=1.53 walk_us=2.08 walk_ns_per_row=2080 walk_share_of_to_json_list_pct=57.6 walk_share_of_statement_pct=0.1 json_over_list_pct_of_statement=0.1 identity_saves_pct_of_statement=0.1
+CHECK json_list.scan4_r1 ok=1 rows=1/1 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=scan4_r10 lang=opencypher lane='l2 person_scan (untimed in the lane; width and count)' rows=10 cols=4 reply_bytes_per_row=59 tagged_replies=0/1 reps=800 stmt_us=2185.96 to_list_us=1.90 to_json_list_us=12.94 identity_us=2.91 drain_us=1.82 walk_us=11.23 walk_ns_per_row=1123 walk_share_of_to_json_list_pct=86.1 walk_share_of_statement_pct=0.5 json_over_list_pct_of_statement=0.5 identity_saves_pct_of_statement=0.5
+CHECK json_list.scan4_r10 ok=1 rows=10/10 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=scan4_r100 lang=opencypher lane='l2 person_scan (untimed in the lane; width and count)' rows=100 cols=4 reply_bytes_per_row=57 tagged_replies=0/1 reps=400 stmt_us=2322.63 to_list_us=5.08 to_json_list_us=107.71 identity_us=9.12 drain_us=5.00 walk_us=103.06 walk_ns_per_row=1031 walk_share_of_to_json_list_pct=95.4 walk_share_of_statement_pct=4.2 json_over_list_pct_of_statement=4.4 identity_saves_pct_of_statement=4.1
+CHECK json_list.scan4_r100 ok=1 rows=100/100 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=scan4_r1000 lang=opencypher lane='l2 person_scan (untimed in the lane; width and count)' rows=1000 cols=4 reply_bytes_per_row=59 tagged_replies=0/2 reps=100 stmt_us=614.83 to_list_us=3014.28 to_json_list_us=4076.55 identity_us=3047.70 drain_us=3024.64 walk_us=1035.46 walk_ns_per_row=1035 walk_share_of_to_json_list_pct=25.5 walk_share_of_statement_pct=22.1 json_over_list_pct_of_statement=29.3 identity_saves_pct_of_statement=21.9
+CHECK json_list.scan4_r1000 ok=1 rows=1000/1000 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=scan4_r10000 lang=opencypher lane='l2 person_scan (untimed in the lane; width and count)' rows=10000 cols=4 reply_bytes_per_row=61 tagged_replies=0/6 reps=25 stmt_us=687.15 to_list_us=17166.67 to_json_list_us=28022.17 identity_us=17655.42 drain_us=17336.78 walk_us=10584.00 walk_ns_per_row=1058 walk_share_of_to_json_list_pct=37.9 walk_share_of_statement_pct=37.0 json_over_list_pct_of_statement=60.8 identity_saves_pct_of_statement=36.1
+CHECK json_list.scan4_r10000 ok=1 rows=10000/10000 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+RESULT json_list shape=sparse10 lang=sql lane='l3_sparse search result (id, score)' rows=10 cols=2 reply_bytes_per_row=42 tagged_replies=0/1 reps=500 stmt_us=437.46 to_list_us=1.38 to_json_list_us=8.20 identity_us=2.10 drain_us=1.32 walk_us=7.00 walk_ns_per_row=700 walk_share_of_to_json_list_pct=84.1 walk_share_of_statement_pct=1.6 json_over_list_pct_of_statement=1.6 identity_saves_pct_of_statement=1.4
+CHECK json_list.sparse10 ok=1 rows=10/10 untagged=1 outputs_equal=1 (to_list, to_json_list, identity-patched, split) json_dumps=ok
+PROFILE shape=point calls=600 total_s=0.0254 json_native_calls=1800 json_native_tt_share_pct=6.6 json_native_ct_share_pct=10.5 (cProfile inflates Python-level calls relative to C calls: an upper bound)
+PROFILE_TOP shape=point rank=1 func=lib.py:363(exec_query) calls=600 tt_share_pct=28.6
+PROFILE_TOP shape=point rank=2 func=database.py:501(_exec) calls=600 tt_share_pct=7.2
+PROFILE_TOP shape=point rank=3 func=codec.py:398(json_native) calls=1800 tt_share_pct=6.6
+PROFILE_TOP shape=point rank=4 func=~:0(<built-in method builtins.isinstance>) calls=15000 tt_share_pct=5.6
+PROFILE_TOP shape=point rank=5 func=codec.py:177(encode_params) calls=600 tt_share_pct=5.4
+PROFILE_TOP shape=point rank=6 func=encoder.py:205(iterencode) calls=600 tt_share_pct=3.1
+PROFILE_TOP shape=point rank=7 func=database.py:274(_drain_dicts) calls=600 tt_share_pct=3.0
+PROFILE_TOP shape=point rank=8 func=decoder.py:344(raw_decode) calls=600 tt_share_pct=2.7
+PROFILE shape=top10_3col calls=150 total_s=0.5599 json_native_calls=6000 json_native_tt_share_pct=0.7 json_native_ct_share_pct=1.2 (cProfile inflates Python-level calls relative to C calls: an upper bound)
+PROFILE_TOP shape=top10_3col rank=1 func=lib.py:363(exec_query) calls=150 tt_share_pct=98.1
+PROFILE_TOP shape=top10_3col rank=2 func=codec.py:398(json_native) calls=6000 tt_share_pct=0.7
+PROFILE_TOP shape=top10_3col rank=3 func=~:0(<built-in method builtins.isinstance>) calls=36300 tt_share_pct=0.4
+PROFILE_TOP shape=top10_3col rank=4 func=decoder.py:344(raw_decode) calls=150 tt_share_pct=0.1
+PROFILE_TOP shape=top10_3col rank=5 func=database.py:501(_exec) calls=150 tt_share_pct=0.1
+PROFILE_TOP shape=top10_3col rank=6 func=database.py:293(to_json_list) calls=150 tt_share_pct=0.1
+PROFILE_TOP shape=top10_3col rank=7 func=database.py:274(_drain_dicts) calls=150 tt_share_pct=0.0
+PROFILE_TOP shape=top10_3col rank=8 func=decoder.py:333(decode) calls=150 tt_share_pct=0.0
+PROFILE shape=scan4_r1000 calls=60 total_s=0.5482 json_native_calls=300000 json_native_tt_share_pct=34.2 json_native_ct_share_pct=55.6 (cProfile inflates Python-level calls relative to C calls: an upper bound)
+PROFILE_TOP shape=scan4_r1000 rank=1 func=codec.py:398(json_native) calls=300000 tt_share_pct=34.2
+PROFILE_TOP shape=scan4_r1000 rank=2 func=lib.py:327(call_bin) calls=60 tt_share_pct=30.6
+PROFILE_TOP shape=scan4_r1000 rank=3 func=~:0(<built-in method builtins.isinstance>) calls=1800480 tt_share_pct=20.5
+PROFILE_TOP shape=scan4_r1000 rank=4 func=lib.py:363(exec_query) calls=60 tt_share_pct=5.8
+PROFILE_TOP shape=scan4_r1000 rank=5 func=decoder.py:344(raw_decode) calls=120 tt_share_pct=4.2
+PROFILE_TOP shape=scan4_r1000 rank=6 func=database.py:293(to_json_list) calls=60 tt_share_pct=1.4
+PROFILE_TOP shape=scan4_r1000 rank=7 func=~:0(<method 'items' of 'dict' objects>) calls=60000 tt_share_pct=0.9
+PROFILE_TOP shape=scan4_r1000 rank=8 func=~:0(<method 'extend' of 'list' objects>) calls=120 tt_share_pct=0.6
+FINDING json_native_unit case='RID value' json_dumps=TypeError: Object of type RID is not JSON serializable
+FINDING json_native_unit case='RID in list' json_dumps=TypeError: Object of type RID is not JSON serializable
+FINDING json_native_unit case='map with RID key' json_dumps=TypeError: keys must be str, int, float, bool or None, not RID
+NOTE rid fixture partial: ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun
+PATH json_list_vectors bin_reply=on rows=1000 replies=2 tagged_replies=2 replies_with_float_tail=2 b_tags=1000 to_list_type=list to_json_list_type=list json_chars=2097051
+CHECK json_list.vec.bin_on ok=1 json_dumps=ok list_of_float=1 values_equal_float32_source=1 binary_path_exercised=1
+PATH json_list_vectors bin_reply=off rows=1000 replies=2 tagged_replies=0 replies_with_float_tail=0 b_tags=0 to_list_type=list to_json_list_type=list json_chars=2097051
+CHECK json_list.vec.bin_off ok=1 json_dumps=ok list_of_float=1 values_equal_float32_source=1 binary_path_exercised=1
+PATH json_list_mixed tagged_replies=1/1 to_list_types=d:date,dt:datetime,dec:Decimal to_json_list_values=d:1767312000000,dt:1767323045123,dec:1.25 (expected d=1767312000000 dt=1767323045123 dec=1.25 if the engine keeps UTC wall clock)
+CHECK json_list.mixed ok=1 json_dumps=ok date_dt_int_millis_decimal_float=1 tagged_replies=1
+DONE probe=json_list expected=15 checks=15 failed=0 missing=0
+### native timeseries
+ENV probe=timeseries backend=native dist=arcadedb version=26.11.1.dev0 python=3.12.13 numpy=2.5.4 isolate_args='-Xmx2g' jvm_args='' cpus=[8, 9, 10, 11, 12, 13, 14, 15]
+PATH ts_shape points=1000000 hosts=100 instants=10000 chunk=100000 primitive=True numpy_cols_in_lane_variant=True source=l4_tsbs.py:597-622 (ArcadeNativeTS.ingest), parse_lp :186-222
+CHUNK wheel=native variant=lane pass=A i=0 points=100000 lane_prep_ms=32.3 append_total_ms=82.3 glue_ms=12.6 enc_ms=36.9 crossing_ms=32.8 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=1 points=100000 lane_prep_ms=16.5 append_total_ms=84.3 glue_ms=10.6 enc_ms=34.5 crossing_ms=39.2 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=2 points=100000 lane_prep_ms=15.9 append_total_ms=70.6 glue_ms=10.5 enc_ms=34.2 crossing_ms=25.9 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=3 points=100000 lane_prep_ms=16.0 append_total_ms=71.4 glue_ms=10.2 enc_ms=34.8 crossing_ms=26.4 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=4 points=100000 lane_prep_ms=15.6 append_total_ms=75.2 glue_ms=10.3 enc_ms=33.7 crossing_ms=31.2 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=5 points=100000 lane_prep_ms=15.6 append_total_ms=85.8 glue_ms=9.7 enc_ms=34.7 crossing_ms=41.3 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=6 points=100000 lane_prep_ms=16.0 append_total_ms=70.5 glue_ms=9.3 enc_ms=35.2 crossing_ms=26.0 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=7 points=100000 lane_prep_ms=15.4 append_total_ms=69.9 glue_ms=9.1 enc_ms=35.0 crossing_ms=25.8 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=8 points=100000 lane_prep_ms=15.9 append_total_ms=75.9 glue_ms=8.9 enc_ms=34.6 crossing_ms=32.4 wait_ms=0.0
+CHUNK wheel=native variant=lane pass=A i=9 points=100000 lane_prep_ms=15.8 append_total_ms=82.7 glue_ms=8.4 enc_ms=34.0 crossing_ms=40.3 wait_ms=0.0
+RESULT ts wheel=native variant=lane pass=A points=1000000 chunks=10 wall_s=0.957 lane_prep_s=0.175 append_s=0.769 final_wait_s=0.013 pts_per_s_orientation_only=1044849 us_per_point_prep=0.159 us_per_point_append=0.755 us_per_point_glue=0.100 us_per_point_enc=0.347 us_per_point_crossing=0.318 glue_plus_enc_share_of_wall_pct=46.7 crossing_share_of_wall_pct=33.6 prep_share_of_wall_pct=18.3 final_wait_share_of_wall_pct=1.4 gc_collections=0 gc_ms=0.0
+CHECK ts.native.lane.A ok=1 count_sums_equal=1 got=(1000000, 49979244.0, 50034965.0, 49981166.0) want=(1000000, 49979244.0, 50034965.0, 49981166.0) windows_bad=[] ts_type=datetime src_sha=0531f7ebdfa2
+PATH ts wheel=native variant=lists pass=A appends=10 enc_calls=10 crossings=10 encoder=one JSON text per chunk, every column .tolist()ed first text_bytes_per_point=43.6 binary_equiv_bytes_per_point=38.9 text_over_binary=1.12x chunk_points=100000
+CHUNK wheel=native variant=lists pass=A i=0 points=100000 lane_prep_ms=19.6 append_total_ms=116.0 glue_ms=9.7 enc_ms=61.9 crossing_ms=44.4 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=1 points=100000 lane_prep_ms=8.2 append_total_ms=76.5 glue_ms=4.6 enc_ms=34.2 crossing_ms=37.8 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=2 points=100000 lane_prep_ms=8.5 append_total_ms=64.2 glue_ms=4.6 enc_ms=34.0 crossing_ms=25.5 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=3 points=100000 lane_prep_ms=7.6 append_total_ms=64.2 glue_ms=4.1 enc_ms=34.8 crossing_ms=25.2 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=4 points=100000 lane_prep_ms=7.6 append_total_ms=69.0 glue_ms=4.3 enc_ms=34.0 crossing_ms=30.7 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=5 points=100000 lane_prep_ms=7.6 append_total_ms=76.9 glue_ms=4.3 enc_ms=33.9 crossing_ms=38.7 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=6 points=100000 lane_prep_ms=8.1 append_total_ms=64.2 glue_ms=4.4 enc_ms=34.2 crossing_ms=25.5 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=7 points=100000 lane_prep_ms=7.4 append_total_ms=63.0 glue_ms=4.1 enc_ms=33.3 crossing_ms=25.6 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=8 points=100000 lane_prep_ms=7.6 append_total_ms=68.6 glue_ms=4.2 enc_ms=33.4 crossing_ms=31.1 wait_ms=0.0
+CHUNK wheel=native variant=lists pass=A i=9 points=100000 lane_prep_ms=7.5 append_total_ms=79.2 glue_ms=4.3 enc_ms=34.3 crossing_ms=40.7 wait_ms=0.0
+RESULT ts wheel=native variant=lists pass=A points=1000000 chunks=10 wall_s=0.846 lane_prep_s=0.090 append_s=0.742 final_wait_s=0.015 pts_per_s_orientation_only=1182054 us_per_point_prep=0.076 us_per_point_append=0.688 us_per_point_glue=0.043 us_per_point_enc=0.341 us_per_point_crossing=0.309 glue_plus_enc_share_of_wall_pct=49.3 crossing_share_of_wall_pct=38.4 prep_share_of_wall_pct=10.6 final_wait_share_of_wall_pct=1.7 gc_collections=0 gc_ms=0.0
+CHECK ts.native.lists.A ok=1 count_sums_equal=1 got=(1000000, 49979244.0, 50034965.0, 49981166.0) want=(1000000, 49979244.0, 50034965.0, 49981166.0) windows_bad=[] ts_type=datetime src_sha=0531f7ebdfa2
+PATH ts wheel=native variant=lane pass=B appends=10 enc_calls=10 crossings=10 encoder=one JSON text per chunk, every column .tolist()ed first text_bytes_per_point=43.6 binary_equiv_bytes_per_point=38.9 text_over_binary=1.12x chunk_points=100000
+CHUNK wheel=native variant=lane pass=B i=0 points=100000 lane_prep_ms=41.0 append_total_ms=139.6 glue_ms=22.7 enc_ms=78.8 crossing_ms=38.0 wait_ms=17.0
+CHUNK wheel=native variant=lane pass=B i=1 points=100000 lane_prep_ms=15.8 append_total_ms=72.4 glue_ms=10.6 enc_ms=35.2 crossing_ms=26.6 wait_ms=22.8
+CHUNK wheel=native variant=lane pass=B i=2 points=100000 lane_prep_ms=16.0 append_total_ms=69.8 glue_ms=9.8 enc_ms=34.1 crossing_ms=25.9 wait_ms=14.5
+CHUNK wheel=native variant=lane pass=B i=3 points=100000 lane_prep_ms=15.6 append_total_ms=73.7 glue_ms=9.6 enc_ms=34.0 crossing_ms=30.1 wait_ms=13.4
+CHUNK wheel=native variant=lane pass=B i=4 points=100000 lane_prep_ms=15.7 append_total_ms=75.1 glue_ms=9.0 enc_ms=33.3 crossing_ms=32.8 wait_ms=15.9
+CHUNK wheel=native variant=lane pass=B i=5 points=100000 lane_prep_ms=16.1 append_total_ms=68.8 glue_ms=8.9 enc_ms=34.0 crossing_ms=25.8 wait_ms=24.6
+CHUNK wheel=native variant=lane pass=B i=6 points=100000 lane_prep_ms=15.7 append_total_ms=69.1 glue_ms=8.8 enc_ms=34.5 crossing_ms=25.7 wait_ms=16.8
+CHUNK wheel=native variant=lane pass=B i=7 points=100000 lane_prep_ms=16.1 append_total_ms=73.7 glue_ms=7.9 enc_ms=34.2 crossing_ms=31.6 wait_ms=14.7
+CHUNK wheel=native variant=lane pass=B i=8 points=100000 lane_prep_ms=16.1 append_total_ms=76.0 glue_ms=7.7 enc_ms=34.6 crossing_ms=33.7 wait_ms=13.5
+CHUNK wheel=native variant=lane pass=B i=9 points=100000 lane_prep_ms=15.8 append_total_ms=84.0 glue_ms=7.8 enc_ms=34.5 crossing_ms=41.7 wait_ms=14.4
+RESULT ts wheel=native variant=lane pass=B points=1000000 chunks=10 wall_s=1.154 lane_prep_s=0.184 append_s=0.802 final_wait_s=0.000 pts_per_s_orientation_only=866484 us_per_point_prep=0.159 us_per_point_append=0.737 us_per_point_glue=0.089 us_per_point_enc=0.343 us_per_point_crossing=0.308 glue_plus_enc_share_of_wall_pct=42.5 crossing_share_of_wall_pct=27.0 prep_share_of_wall_pct=15.9 final_wait_share_of_wall_pct=0.0 us_per_point_engine_wait=0.153 wait_share_of_wall_pct=14.5 gc_collections=0 gc_ms=0.0
+CHECK ts.native.lane.B ok=1 count_sums_equal=1 got=(1000000, 49979244.0, 50034965.0, 49981166.0) want=(1000000, 49979244.0, 50034965.0, 49981166.0) windows_bad=[] ts_type=datetime src_sha=0531f7ebdfa2
+MICRO ts wheel=native points=100000 tolist_4_numpy_cols_us_per_point=0.043 stamps_int_loop_us_per_point=0.026 host_list_copy_us_per_point=0.001 enc_us_per_point=0.359 json_dumps_only_us_per_point=0.315 prep_walk_us_per_point=0.044 text_bytes_per_point=43.6
+DONE probe=timeseries expected=3 checks=3 failed=0 missing=0
+### jvm timeseries
+ENV probe=timeseries backend=jvm dist=arcadedb-jvm version=26.11.1.dev0 python=3.12.13 numpy=2.5.4 isolate_args='' jvm_args='-Xmx2g' cpus=[8, 9, 10, 11, 12, 13, 14, 15]
+PATH ts_shape points=1000000 hosts=100 instants=10000 chunk=100000 primitive=True numpy_cols_in_lane_variant=True source=l4_tsbs.py:597-622 (ArcadeNativeTS.ingest), parse_lp :186-222
+CHUNK wheel=jvm variant=lane pass=A i=0 points=100000 lane_prep_ms=43.5 append_total_ms=32.4 glue_ms=32.4 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=1 points=100000 lane_prep_ms=17.5 append_total_ms=20.2 glue_ms=20.2 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=2 points=100000 lane_prep_ms=17.8 append_total_ms=76.3 glue_ms=76.3 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=3 points=100000 lane_prep_ms=24.4 append_total_ms=72.6 glue_ms=72.6 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=4 points=100000 lane_prep_ms=42.9 append_total_ms=51.8 glue_ms=51.8 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=5 points=100000 lane_prep_ms=19.4 append_total_ms=30.3 glue_ms=30.3 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=6 points=100000 lane_prep_ms=81.4 append_total_ms=29.5 glue_ms=29.5 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=7 points=100000 lane_prep_ms=18.9 append_total_ms=38.5 glue_ms=38.5 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=8 points=100000 lane_prep_ms=40.6 append_total_ms=24.4 glue_ms=24.4 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lane pass=A i=9 points=100000 lane_prep_ms=18.6 append_total_ms=23.9 glue_ms=23.9 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+RESULT ts wheel=jvm variant=lane pass=A points=1000000 chunks=10 wall_s=0.736 lane_prep_s=0.325 append_s=0.400 final_wait_s=0.011 pts_per_s_orientation_only=1358236 us_per_point_prep=0.219 us_per_point_append=0.314 append_share_of_wall_pct=54.3 prep_share_of_wall_pct=44.2 final_wait_share_of_wall_pct=1.5 gc_collections=11 gc_ms=297.7
+CHECK ts.jvm.lane.A ok=1 count_sums_equal=1 got=(1000000, 49979244.0, 50034965.0, 49981166.0) want=(1000000, 49979244.0, 50034965.0, 49981166.0) windows_bad=[] ts_type=datetime src_sha=0531f7ebdfa2
+PATH ts wheel=jvm variant=lists pass=A appends=10 primitive_calls=10 (TimeSeriesBatcher: one JNI array per numeric column, setStringColumn for host) chunk_points=100000
+CHUNK wheel=jvm variant=lists pass=A i=0 points=100000 lane_prep_ms=22.7 append_total_ms=88.9 glue_ms=88.9 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=1 points=100000 lane_prep_ms=11.2 append_total_ms=59.2 glue_ms=59.2 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=2 points=100000 lane_prep_ms=9.5 append_total_ms=37.7 glue_ms=37.7 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=3 points=100000 lane_prep_ms=9.5 append_total_ms=37.0 glue_ms=37.0 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=4 points=100000 lane_prep_ms=8.3 append_total_ms=100.7 glue_ms=100.7 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=5 points=100000 lane_prep_ms=9.1 append_total_ms=43.6 glue_ms=43.6 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=6 points=100000 lane_prep_ms=13.9 append_total_ms=121.7 glue_ms=121.7 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=7 points=100000 lane_prep_ms=9.6 append_total_ms=64.2 glue_ms=64.2 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=8 points=100000 lane_prep_ms=9.6 append_total_ms=43.0 glue_ms=43.0 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+CHUNK wheel=jvm variant=lists pass=A i=9 points=100000 lane_prep_ms=8.1 append_total_ms=39.1 glue_ms=39.1 enc_ms=0.0 crossing_ms=0.0 wait_ms=0.0
+RESULT ts wheel=jvm variant=lists pass=A points=1000000 chunks=10 wall_s=0.760 lane_prep_s=0.111 append_s=0.635 final_wait_s=0.014 pts_per_s_orientation_only=1315188 us_per_point_prep=0.095 us_per_point_append=0.514 append_share_of_wall_pct=83.5 prep_share_of_wall_pct=14.7 final_wait_share_of_wall_pct=1.8 gc_collections=6 gc_ms=208.8
+CHECK ts.jvm.lists.A ok=1 count_sums_equal=1 got=(1000000, 49979244.0, 50034965.0, 49981166.0) want=(1000000, 49979244.0, 50034965.0, 49981166.0) windows_bad=[] ts_type=datetime src_sha=0531f7ebdfa2
+PATH ts wheel=jvm variant=lane pass=B appends=10 primitive_calls=10 (TimeSeriesBatcher: one JNI array per numeric column, setStringColumn for host) chunk_points=100000
+CHUNK wheel=jvm variant=lane pass=B i=0 points=100000 lane_prep_ms=42.6 append_total_ms=46.6 glue_ms=46.6 enc_ms=0.0 crossing_ms=0.0 wait_ms=33.5
+CHUNK wheel=jvm variant=lane pass=B i=1 points=100000 lane_prep_ms=45.4 append_total_ms=42.6 glue_ms=42.6 enc_ms=0.0 crossing_ms=0.0 wait_ms=12.0
+CHUNK wheel=jvm variant=lane pass=B i=2 points=100000 lane_prep_ms=23.2 append_total_ms=21.4 glue_ms=21.4 enc_ms=0.0 crossing_ms=0.0 wait_ms=12.9
+CHUNK wheel=jvm variant=lane pass=B i=3 points=100000 lane_prep_ms=19.7 append_total_ms=43.5 glue_ms=43.5 enc_ms=0.0 crossing_ms=0.0 wait_ms=10.5
+CHUNK wheel=jvm variant=lane pass=B i=4 points=100000 lane_prep_ms=17.9 append_total_ms=21.0 glue_ms=21.0 enc_ms=0.0 crossing_ms=0.0 wait_ms=10.5
+CHUNK wheel=jvm variant=lane pass=B i=5 points=100000 lane_prep_ms=18.5 append_total_ms=21.3 glue_ms=21.3 enc_ms=0.0 crossing_ms=0.0 wait_ms=10.6
+CHUNK wheel=jvm variant=lane pass=B i=6 points=100000 lane_prep_ms=20.9 append_total_ms=20.6 glue_ms=20.6 enc_ms=0.0 crossing_ms=0.0 wait_ms=9.9
+CHUNK wheel=jvm variant=lane pass=B i=7 points=100000 lane_prep_ms=16.8 append_total_ms=71.2 glue_ms=71.2 enc_ms=0.0 crossing_ms=0.0 wait_ms=14.2
+CHUNK wheel=jvm variant=lane pass=B i=8 points=100000 lane_prep_ms=18.0 append_total_ms=23.0 glue_ms=23.0 enc_ms=0.0 crossing_ms=0.0 wait_ms=11.6
+CHUNK wheel=jvm variant=lane pass=B i=9 points=100000 lane_prep_ms=18.8 append_total_ms=49.5 glue_ms=49.5 enc_ms=0.0 crossing_ms=0.0 wait_ms=10.2
+RESULT ts wheel=jvm variant=lane pass=B points=1000000 chunks=10 wall_s=0.739 lane_prep_s=0.242 append_s=0.361 final_wait_s=0.000 pts_per_s_orientation_only=1353813 us_per_point_prep=0.192 us_per_point_append=0.328 append_share_of_wall_pct=48.8 prep_share_of_wall_pct=32.7 final_wait_share_of_wall_pct=0.0 us_per_point_engine_wait=0.111 wait_share_of_wall_pct=18.4 gc_collections=4 gc_ms=99.4
+CHECK ts.jvm.lane.B ok=1 count_sums_equal=1 got=(1000000, 49979244.0, 50034965.0, 49981166.0) want=(1000000, 49979244.0, 50034965.0, 49981166.0) windows_bad=[] ts_type=datetime src_sha=0531f7ebdfa2
+MICRO ts wheel=jvm points=100000 ts_jlong_array_us_per_point=0.003 three_jdouble_arrays_us_per_point=0.008 host_jstring_array_us_per_point=0.166 (the JNI marshalling of one chunk, without the engine)
+DONE probe=timeseries expected=3 checks=3 failed=0 missing=0

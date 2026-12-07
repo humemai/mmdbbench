@@ -1,0 +1,133 @@
+# REMOVE WHEN: ArcadeData/arcadedb#11007 is closed (this file is evidence behind it; make_issue.py in repros/regression-replyknows-profile-20261030 reads it)
+# state 0 = e5040d03399113b4f12081692f556160a7a9f696 (good, older). state k = the k-th first-parent commit that changes engine code or a dependency version; every first-parent commit up to the next state commit has the same engine behaviour, so a jar of ANY commit in [idx..last_idx] is a jar of state k. test_sha10/test_full = the commit to build or use (one with jars on disk if any, else the state commit).
+state	idx	last_idx	state_sha10	test_sha10	test_full	class	jars_on_disk	reason
+0	0	0	e5040d0339	e5040d0339	e5040d03399113b4f12081692f556160a7a9f696	base	yes	good state
+1	2	2	80244cb58c	80244cb58c	80244cb58c83c270a207e2afe5aee6afb7c2defe	POSSIBLE	no	BinarySerializer, GlobalConfiguration, LocalDatabase (record (de)serializer)
+2	3	6	0f065731c2	0f065731c2	0f065731c29b66390d0f45102aaf2d7983ff7e01	LIKELY	no	ImmutableDocument.toMap/ResultInternal via BinarySerializer (record to map); count(*) reads no prope
+3	7	7	7764923a17	7764923a17	7764923a17020422ed89ec5b35eeec89381ba334	UNLIKELY	no	engine code off this path: index/TypeIndex.java
+4	8	8	6507e07715	6507e07715	6507e07715a03665b939ea78dc0b05e50eb880af	POSSIBLE	no	FileManager, LocalDatabase (file manager)
+5	9	11	9757f16967	9757f16967	9757f16967847a53289ae8db221a0ca188e587de	POSSIBLE	no	LocalBucket (bucket record read/slot logic)
+6	12	13	0e6f4c6d3f	0e6f4c6d3f	0e6f4c6d3f210c3f91887ac260135d81dc67172e	POSSIBLE	no	LocalDatabase (query/lookup entry, engine-wide)
+7	14	14	31dd92519c	31dd92519c	31dd92519cbdce78e81f0940abc0d1552a2dfbcd	LIKELY	no	ResettableIteratorBase.lastEntryAt(): two field writes per next() on every edge walk; new EdgeEntryR
+8	15	16	11a310d899	8bebc13f6b	8bebc13f6b413d0d0b3e3f1af2f79e5c81af7833	UNLIKELY	yes	engine code off this path: exception/CauseChain.java, exception/ErrorCategory.java
+9	17	17	bfb8ce2da6	bfb8ce2da6	bfb8ce2da69a7feee1094ddf3668bde98965e4e2	LIKELY	no	CypherPlanCache/StatementCache/OpenCypherQueryEngine/LiteralParameterizer: per-statement cache path
+10	18	20	48900c9919	48900c9919	48900c9919ddf7b3899d7c3b222d584b5525b985	LIKELY	no	IteratorFilterBase/EdgeIteratorFilter/VertexIteratorFilter: validatedRecord kept per entry, takeVali
+11	21	22	80ef5d48dc	a759246daa	a759246daa5c8e598aab5c293e4123d260e4a69a	UNLIKELY	yes	engine code off this path: function/sql
+12	23	24	15958b48f0	15958b48f0	15958b48f0b534c18a9229473e6189e40e489cf8	POSSIBLE	no	LocalDatabase (query/lookup entry, engine-wide)
+13	25	25	4dc5030e9e	4dc5030e9e	4dc5030e9ef3e0abdfe2b414e5f5da21cee3b70f	UNLIKELY	no	engine code off this path: function/path
+14	26	26	6919aa3cec	6919aa3cec	6919aa3cecd7cb49a29114f33c757ef0d9fd34f1	POSSIBLE	no	ResultInternal null handling for SQL (generic result class; Cypher count(*) result is one row)
+15	27	27	ffc4de1c4c	ffc4de1c4c	ffc4de1c4c62619b54635faf804e50727e2943d3	POSSIBLE	no	MutableEdgeSegment (edge segment write)
+16	28	28	b28fa820fc	b28fa820fc	b28fa820fc123c910ecb1c1b8b50090e4a655126	POSSIBLE	no	ArithmeticExpression, ComparisonExpression (Cypher expression eval)
+17	29	29	4fc3a75d65	4fc3a75d65	4fc3a75d6514bc93fdfd08d465406340b10a8a12	UNLIKELY	no	engine code off this path: graph/olap
+18	30	30	ec371ba37e	ec371ba37e	ec371ba37e70dd2af38f46252821de2f7cad0e44	LIKELY	no	CypherOptimizer + RIDIteratorFilter/IteratorFilterBase reset() changes; auto-commit wrapper in OpenC
+19	31	31	54e8f07156	54e8f07156	54e8f0715645cd1a0aee95a456cf4623db6d0f17	POSSIBLE	no	EdgeLinkedList write helpers (writeEdgeListHead), Labels composite types: edge-list code but write s
+20	32	34	5fbf2c0ff8	5fbf2c0ff8	5fbf2c0ff889e492d738aead59cde4041423c9a4	UNLIKELY	yes	engine code off this path: function/sql, query/sql, database/DocumentIndexer.java
+21	35	35	b4c8be04e9	b4c8be04e9	b4c8be04e90954f6bb0f9680b92e291851baf017	UNLIKELY	no	engine code off this path: query/sql, database/DocumentValidator.java, database/ExistingRecordsCheck
+22	36	36	a2c54ef20f	a2c54ef20f	a2c54ef20fcf3fefbe49bce67cb62ec14af4823e	POSSIBLE	yes	GraphEngine (graph engine (edge list ops))
+23	37	37	f8f93a9a6c	f8f93a9a6c	f8f93a9a6c826d4472f40c50388db767ecca32e8	POSSIBLE	yes	GlobalConfiguration, TransactionContext (config defaults)
+24	38	43	cdaade99c1	cdaade99c1	cdaade99c17ec0269636ea7df2c92e666dfdb4ed	LIKELY	no	CypherExecutionPlan, PhysicalOperator (base of every operator), CypherOptimizer, new CypherEagerness
+25	44	44	7dee7c0efa	7dee7c0efa	7dee7c0efa26b12a94fd737982a8fa9b4a125dd4	UNLIKELY	no	engine code off this path: query/sql
+26	45	45	98c3bd99c2	98c3bd99c2	98c3bd99c246da45d560be944a980cd7bff1654e	UNLIKELY	no	engine code off this path: index/fulltext
+27	46	46	b5b2feae79	b5b2feae79	b5b2feae7983381e33af2572d6d19a37d0c2ca33	POSSIBLE	no	LocalDatabase (query/lookup entry, engine-wide)
+28	47	47	354f046948	354f046948	354f046948a8a518b5696575fa9553805a99adcb	POSSIBLE	no	GraphEngine (graph engine (edge list ops))
+29	48	48	9e50cc9864	9e50cc9864	9e50cc9864870a11d076791ae04643db9dd8a147	UNLIKELY	no	engine code off this path: schema/TypeBuilder.java
+30	49	49	cd71ae9f0e	cd71ae9f0e	cd71ae9f0e0452bcb111c2aafa122692362edb14	UNLIKELY	no	engine code off this path: database/MutableDocument.java, schema/LocalTimeSeriesType.java
+31	50	50	1a8d72a72d	1a8d72a72d	1a8d72a72dfad0e35292cd028df50b720f49e9a2	POSSIBLE	no	LocalDatabase (query/lookup entry, engine-wide)
+32	51	53	c3a88812cc	c3a88812cc	c3a88812cc52593693eb111d5f3a9c82ede469e8	POSSIBLE	no	GraphEngine (graph engine (edge list ops))
+33	54	55	b212d59e9b	b212d59e9b	b212d59e9bb3294a6bfd2965e9491fcd29856662	UNLIKELY	no	engine code off this path: exception/RecordVetoedException.java
+34	56	56	a830b2114a	a830b2114a	a830b2114ac3d071be1c25c1326af7726c7ae09e	UNLIKELY	yes	engine code off this path: index/hash, index/lsm, database/TransactionIndexContext.java
+35	57	57	1e4c388285	1e4c388285	1e4c388285241e66a3fe08ffbb3e0e27dbda23a7	UNLIKELY	no	engine code off this path: query/sql, function/sql, index/IntegralKeyBound.java
+36	58	58	7080129623	7080129623	7080129623aed2d9cfbfdb556d6155da086e7dde	UNLIKELY	no	engine code off this path: engine/timeseries
+37	59	59	14ce29fb67	14ce29fb67	14ce29fb6706d7a5c8b8698ada6714cc0ba75752	POSSIBLE	no	EdgeLinkedList/StripedEdgeList/ImmutableDocument: diff seen is the delete side (removeEdge) only
+38	60	61	52925c93d0	52925c93d0	52925c93d098192372d5a61ed43f136bfe06d474	POSSIBLE	no	GraphEngine, LocalBucket (graph engine (edge list ops))
+39	62	64	0762d99b16	0762d99b16	0762d99b16dc2a01724abb50296f27d5c189f214	POSSIBLE	no	EdgeLinkedList/EdgeSegment/StripedEdgeList/TransactionContext: diff seen is the delete/conflict side
+40	65	65	39a05c7992	39a05c7992	39a05c799208bd72d1dbbf264f5371fff2990f35	LIKELY	no	CypherExecutionPlan + ProjectReturnStep/WithStep/GroupByAggregationStep/ParallelAggregation: aggrega
+41	66	66	6d7e4400a3	6d7e4400a3	6d7e4400a3772d57ea472d2fed7f6d8560108759	UNLIKELY	yes	engine code off this path: engine/timeseries, database/ExistingRecordsCheck.java, query/sql
+42	67	67	bb6f593dab	bb6f593dab	bb6f593dab49934a5c40e6b8f6bb49142c6f16cb	POSSIBLE	no	GraphEngine, LocalBucket (graph engine (edge list ops))
+43	68	71	6905b6d6c4	6905b6d6c4	6905b6d6c4ff069b07118870493fdae7524239af	UNLIKELY	no	engine code off this path: graph/olap
+44	72	72	cdd5bdc0ef	cdd5bdc0ef	cdd5bdc0efdc6d3091ce8069e5d28325490f4ecd	POSSIBLE	no	GraphEngine, TransactionContext (graph engine (edge list ops))
+45	73	77	02c5cc9a69	02c5cc9a69	02c5cc9a69503516885fe72228d18b7ad68c225d	POSSIBLE	no	StripedEdgeList: super-node delete only (no striped lists with 10 edges per vertex)
+46	78	86	2ee8156411	2ee8156411	2ee8156411ad60ebf2860c65cd2186243706cf3d	UNLIKELY	no	graalvm jars on classpath (not loaded here)
+47	87	99	57b63d3f7a	57b63d3f7a	57b63d3f7a35ea13c96ece193766fbd908e0fde9	UNLIKELY	no	opentelemetry BOM
+48	100	100	a945e0411e	a945e0411e	a945e0411e3908a26b0ea3a240b7a50f2c9def99	POSSIBLE	no	DatabaseContext, GlobalConfiguration (per-thread context)
+49	101	102	e99aadbaef	e99aadbaef	e99aadbaef11db30df4783910725cf5c305ea49b	POSSIBLE	no	BinarySerializer, LocalDatabase, TransactionContext (record (de)serializer)
+50	103	104	f5b6f7d0fb	f5b6f7d0fb	f5b6f7d0fb210407cd797501e29fc35a26dd8b3a	POSSIBLE	no	GlobalConfiguration, TransactionManager, WALFile (config defaults)
+51	105	106	00b5c25608	00b5c25608	00b5c256082f05db1d4757a1913b05df04fe5377	POSSIBLE	no	DenseNodeIdProvider, GraphTraversalProvider (GAV id provider)
+52	107	107	a26f6bf014	a26f6bf014	a26f6bf01487ba34880d16f35a870590b568b700	POSSIBLE	no	MatchNodeStep: IN-list index seek on the legacy MATCH path (no IN in this query)
+53	108	108	ea180479d7	ea180479d7	ea180479d70ed2afc8f4103ba14c09204cf6e17c	UNLIKELY	yes	engine code off this path: index/TypeIndex.java, schema/LocalDocumentType.java, schema/LocalSchema.j
+54	109	109	4e9495b32a	4e9495b32a	4e9495b32a06623e50c8bcabe266b4f9080602e4	UNLIKELY	no	engine code off this path: index/lsm, schema/TypeIndexBuilder.java
+55	110	111	b061c8904a	b061c8904a	b061c8904a99264366178fbadf08d86d4656428d	LIKELY	no	OpenCypherQueryEngine + IsolationLevels/BeginStatement: per-statement entry path
+56	112	112	74282bfd9e	74282bfd9e	74282bfd9eebbda27af4a958edd0c33af31a17f5	POSSIBLE	yes	GlobalConfiguration (config defaults)
+57	113	113	58e00054b1	58e00054b1	58e00054b1f6c3f15df47d24402a13545929b61b	POSSIBLE	yes	ComparisonExpression, LocalDatabase, TransactionContext (Cypher expression eval)
+58	114	117	8173cc6c43	8173cc6c43	8173cc6c43039a7dd8c594a0b9ffd916bf7ab7fe	POSSIBLE	no	PaginatedComponentFile (page file IO)
+59	118	118	ffa66aba61	ffa66aba61	ffa66aba61ae3a64cba0f719e867d1f9c06dba11	POSSIBLE	no	InterleavedIterator/MultiIterator remove() support: striped lists only
+60	119	124	8fde3cf4dd	8fde3cf4dd	8fde3cf4ddb344de465a5bab67bbd629a1239fbf	POSSIBLE	no	ResettableIteratorBase/EdgeLinkedList: iterator removal path (updateRewrittenSegment), write side
+61	125	125	c8712bbcd9	c8712bbcd9	c8712bbcd9e49adc25f0ec617d14283757c2c3e4	UNLIKELY	yes	engine code off this path: engine/timeseries, query/sql, database/async
+62	126	126	c835d683b9	c835d683b9	c835d683b94824d6e020f015da22d32b03ac07c2	LIKELY	no	CypherExecutionPlan + ResettableIteratorBase/EdgeLinkedList/StripedEdgeList + GraphViewPins: one vie
+63	127	127	7d8b472e9e	7d8b472e9e	7d8b472e9e9ccd1c7b9096950c074bf6bc9b31db	POSSIBLE	no	GraphEngine, LocalDatabase, TransactionContext (graph engine (edge list ops))
+64	128	129	03635fd1fb	03635fd1fb	03635fd1fbf068e131e09f1ed3c081b76ef0b894	POSSIBLE	yes	MatchNodeStep: IN-list seek order (no IN in this query)
+65	130	130	7b263ae3d3	7b263ae3d3	7b263ae3d393d9c03f241f5d51fa12aaa99ea26e	POSSIBLE	no	CypherASTBuilder, CypherExpressionBuilder (Cypher parse)
+66	131	131	216ca67261	216ca67261	216ca67261b7e96ecb3179f051651e9e12231de9	LIKELY	no	CypherExecutionPlanner TimeSeriesPatternGuard + MatchNodeStep + Labels: extra check per pattern labe
+67	132	132	bb18f781c1	bb18f781c1	bb18f781c1cc5e621e2eac0f28936ca2fc6a381a	UNLIKELY	no	engine code off this path: function/sql, query/opencypher
+68	133	138	ae9ddb364b	ae9ddb364b	ae9ddb364bc67037dc90310799a9df84686b2c8d	UNLIKELY	no	engine code off this path: query/sql, schema/LocalDocumentType.java, schema/Schema.java
+69	139	140	194b9e35ad	66e6cadca0	66e6cadca02c7ee723871d8c5fc7e714d8150567	POSSIBLE	yes	TransactionContext (transaction state, read path touches)
+70	141	141	6c6d05d406	6c6d05d406	6c6d05d40648af6610b0d1f274ce8d2c06082d45	POSSIBLE	yes	GraphEngine (graph engine (edge list ops))
+71	142	142	107b1b2783	107b1b2783	107b1b27839d6a4576ef38fcd2e965c3f8dc93be	POSSIBLE	yes	GraphTraverser (traversal helper)
+72	143	143	ba9ec1450c	ba9ec1450c	ba9ec1450c8d6a8cca0c45a5d9cf3c933f74685d	POSSIBLE	no	IncomingEdgeLookup, UnidirectionalEdgeChanges (edge lookup)
+73	144	144	890a7f4797	890a7f4797	890a7f479780bc236806dcb3724b7452609f170c	POSSIBLE	no	BinaryComparator, WhereClause (value comparison)
+74	145	145	3bcf7fb85a	3bcf7fb85a	3bcf7fb85af953b1228ff5819cfd02cfda887b8f	POSSIBLE	yes	DenseNodeIdProvider, GAVFusedChainOperator, GraphTraversalProvider (GAV id provider)
+75	146	146	e726b3d534	e726b3d534	e726b3d5346fb578aee6797bfd4a9da611218a7e	UNLIKELY	no	engine code off this path: function/text, database/async, engine/timeseries
+76	147	147	83c93e6d84	83c93e6d84	83c93e6d8494676ee366ef24e278d109662dbb43	POSSIBLE	no	TransactionContext (transaction state, read path touches)
+77	148	148	7691ae7571	7691ae7571	7691ae7571b419177c6e45437d1c823ce7db144b	POSSIBLE	yes	GraphEngine, LocalDatabase, TransactionContext (graph engine (edge list ops))
+78	149	149	0efb8be908	0efb8be908	0efb8be908de23e847fca93399f97b14d2cb4357	POSSIBLE	no	GlobalConfiguration (config defaults)
+79	150	151	7050ef7978	7050ef7978	7050ef797809ad9508cee2eb2b7a12977a798aa6	POSSIBLE	no	GlobalConfiguration, LocalDatabase, MutablePage, PageManager (config defaults)
+80	152	154	2a493486a3	2a493486a3	2a493486a300fcae05cdf8e8d2df56e7861120b5	POSSIBLE	no	GlobalConfiguration (config defaults)
+81	155	159	046db7b20e	046db7b20e	046db7b20ec3113b982de747d72eadbcee45db87	POSSIBLE	yes	DatabaseContext, GlobalConfiguration (per-thread context)
+82	160	160	6f09585b23	6f09585b23	6f09585b233bcc6b8ed116e0b1299c21e889ebbe	POSSIBLE	no	GraphTraverser, IncomingEdgeLookup, SelfLoops (traversal helper)
+83	161	161	8a9d936e40	8a9d936e40	8a9d936e4019e83a239edcad35635e9ce3ef1a6f	UNLIKELY	no	engine code off this path: function/text, query/sql, engine/timeseries
+84	162	162	8b93bb7ee2	8b93bb7ee2	8b93bb7ee27b222ba0bc6b2cc1a2372384fabdf3	LIKELY	no	ResettableIteratorBase.walkable(): per edge-list walk, segment.getDatabase() cast, getTransactionIfE
+85	163	163	1ba42268e8	1ba42268e8	1ba42268e83d5781048eae4db263dd4c279924fd	POSSIBLE	no	GraphEngine (graph engine (edge list ops))
+86	164	164	5f16fa5409	5f16fa5409	5f16fa54095e7c33fa34539dd7f8978ea57259cc	LIKELY	no	AnchorSelector + NodeIndexSeek + Labels + BinaryComparator: start-node choice and index seek (no ind
+87	165	165	09ac837288	09ac837288	09ac83728891663086c59069122e37a267e85d14	POSSIBLE	no	CypherExpressionWalker, CypherSemanticValidator (Cypher AST walk)
+88	166	166	a5661e9176	a5661e9176	a5661e91762c74c245a14d609326dc6b4b09a38a	UNLIKELY	no	engine code off this path: query/select, index/vector, function/sql
+89	167	169	c2703141be	c2703141be	c2703141be53955325704eceec0b787c047784b3	POSSIBLE	no	GlobalConfiguration (config defaults)
+90	170	170	fb6d4c0e68	fb6d4c0e68	fb6d4c0e68b9ccb76d3f52f5fdca13b319888459	LIKELY	no	CypherExecutionPlan planner pass, RowAliases/TraversalPath/AggregationStep: write-after-read handlin
+91	171	172	564fcc964f	564fcc964f	564fcc964f9953076307e19733e7f0044de84cb5	POSSIBLE	yes	GlobalConfiguration, LockManager, MutablePage, TransactionContext (config defaults)
+92	173	173	8648175756	8648175756	86481757560c034856bf24a68c37db22920291c5	LIKELY	no	CypherOptimizer/CypherExecutionPlan/PhysicalPlan: var-length push-down rule evaluated at plan time f
+93	174	174	91810becd4	91810becd4	91810becd42138bc085e5f0127a2d85eae5d131c	LIKELY	no	EdgeIterator.next(): new deletedSelfLoops null check and nextVertexRID comparison per entry; Resetta
+94	175	176	54f1c391fa	54f1c391fa	54f1c391fa8e98e3683e86634e80465dcd8f01b4	POSSIBLE	no	LocalBucket, TransactionContext (bucket record read/slot logic)
+95	177	177	a003b96ee4	a003b96ee4	a003b96ee4fbec656188814a948f3c460ee3b656	UNLIKELY	no	engine code off this path: schema/TypeIndexBuilder.java
+96	178	178	088e2e9db8	088e2e9db8	088e2e9db87dedfa0ff6c86a9fdda66699be70e7	LIKELY	no	CypherExecutionPlan: count shortcut guard for grouped counts; our query ends in count(*)
+97	179	179	3daac72647	3daac72647	3daac72647ce90daaa4e38618f7cd4518a2957c4	POSSIBLE	no	TransactionManager (tx/WAL manager)
+98	180	180	d499b7e9c6	d499b7e9c6	d499b7e9c695ea208ca01de56b781799e5f81af6	UNLIKELY	no	engine code off this path: index/vector
+99	181	181	4c989d6919	4c989d6919	4c989d69194abbe7937436cd313d35af097f4a1c	POSSIBLE	no	GlobalConfiguration (config defaults)
+100	182	182	4561131188	4561131188	45611311886909ab17f12aa3ba2f0f6b078a03e8	UNLIKELY	no	engine code off this path: query/opencypher, graph/olap
+101	183	183	ee04bd202a	ee04bd202a	ee04bd202abce0183c6263a3c4d8a61a4d526960	POSSIBLE	no	LocalBucket, MutablePage (bucket record read/slot logic)
+102	184	184	c0f96479da	c0f96479da	c0f96479da605e2bbe0156944016cc9b79acb751	UNLIKELY	yes	engine code off this path: exception/ErrorCategory.java
+103	185	185	990b2127b1	990b2127b1	990b2127b1fbca0b5ccd29e39ed7fff8cd44c4bb	POSSIBLE	yes	CypherBuiltinFunctions, CypherSemanticValidator (Cypher functions)
+104	186	186	93a5781ed5	93a5781ed5	93a5781ed5a991c2fdb4b721fce4caf0d3d9fcba	POSSIBLE	yes	GlobalConfiguration, LocalDatabase, MutableEdgeSegment, MutablePage (config defaults)
+105	187	187	4ffa8ca240	4ffa8ca240	4ffa8ca240f46ea589c2e5a38eb2c650a6f92c52	UNLIKELY	yes	engine code off this path: query/sql, schema/LocalDocumentType.java, schema/LocalSchema.java
+106	188	188	98263fb1ad	98263fb1ad	98263fb1ad98a50f627f403f4e5c8066b7f68a5d	UNLIKELY	yes	engine code off this path: query/opencypher, graph/olap, query/sql
+107	189	190	5387b5716b	624c9e5ba9	624c9e5ba98eadf52d7b6bee28c3d4cd826e7d8b	POSSIBLE	yes	BinaryComparator, TransactionContext, TransactionManager (value comparison)
+108	191	191	e382db4fbc	e382db4fbc	e382db4fbc9651622d97d7ed5fdeb80afccab169	POSSIBLE	yes	LocalBucket, MutablePage, TransactionContext (bucket record read/slot logic)
+109	192	192	91c537ec00	91c537ec00	91c537ec003a3efe32f96ed0e84de6270577db6a	POSSIBLE	yes	GlobalConfiguration (config defaults)
+110	193	194	d8ea9ec589	d8ea9ec589	d8ea9ec5899b142b86795991faa93cc605b7f509	POSSIBLE	yes	BinarySerializer, BinaryTypes, RidHashSet (record (de)serializer)
+111	195	198	3ff2a7ce14	3ff2a7ce14	3ff2a7ce146db8ab1e7caba51c6060fd91409111	UNLIKELY	yes	engine code off this path: index/vector
+112	199	200	8c0809cdd3	8c0809cdd3	8c0809cdd344950257d8aad2b3b5885f15f198df	UNLIKELY	no	engine code off this path: engine/timeseries, schema/ContinuousAggregateImpl.java, schema/Continuous
+113	201	201	887b921692	887b921692	887b921692f8425b01e3ec56c9a8e9d0ee84ec06	POSSIBLE	no	FileManager (file manager)
+114	202	206	1bfa7fecf0	1bfa7fecf0	1bfa7fecf00a865366eee66985aafb6f01351586	POSSIBLE	no	LocalBucket (bucket record read/slot logic)
+115	207	207	f689c894c3	f689c894c3	f689c894c3fb7b836a8a3fc4616efffa49f3172f	POSSIBLE	no	jackson bump
+116	208	219	c784fc6178	7a258492fe	7a258492fe9e6e636a37cb15338b6ef89e436f76	UNLIKELY	yes	jboss-threads (server)
+117	220	220	ed2a8b10e9	ed2a8b10e9	ed2a8b10e918329e987759c2401f448eff2d39d8	UNLIKELY	no	engine code off this path: query/sql
+118	221	221	57c55015e1	57c55015e1	57c55015e12954750244f7b002e7bcf5dd90d3ba	POSSIBLE	no	PageId (page cache key)
+119	222	223	ad9ebddead	ad9ebddead	ad9ebddeada8d6b53472865e584300e29419f458	POSSIBLE	no	LocalBucket, MutablePage (bucket record read/slot logic)
+120	224	224	9b8e1078a0	9b8e1078a0	9b8e1078a0a4ef9997c9548e91235a535e405048	POSSIBLE	no	LocalBucket (bucket record read/slot logic)
+121	225	225	db5591736c	db5591736c	db5591736c223e6f74650baf7d3752be0ddccb10	UNLIKELY	no	engine code off this path: engine/timeseries, schema/ContinuousAggregateImpl.java, schema/Continuous
+122	226	226	9dd4111b1b	9dd4111b1b	9dd4111b1b701dca5b52d8956c148f72cb6ae7f1	UNLIKELY	no	engine code off this path: schema/ContinuousAggregateImpl.java, schema/ContinuousAggregateRefresher.
+123	227	229	81e86df440	81e86df440	81e86df440c0713d2c3e7ef68b2d8ab1682a6e0c	UNLIKELY	no	engine code off this path: query/sql, schema/ContinuousAggregateRefresher.java
+124	230	230	c5fc5cbfaf	c5fc5cbfaf	c5fc5cbfafb9db8aa1a64fe31801bbd296cd4d90	UNLIKELY	no	engine code off this path: query/sql, utility/DateUtils.java
+125	231	234	d9faba8ca3	d9faba8ca3	d9faba8ca314779a58cc4e267cbf7a2b2679468b	POSSIBLE	yes	TransactionContext (transaction state, read path touches)
+126	235	235	cdf161f4c4	cdf161f4c4	cdf161f4c49504208eb8279143d5be733aae00c1	UNLIKELY	no	micrometer-tracing BOM
+127	236	236	df3c33bdb6	df3c33bdb6	df3c33bdb6f2fd3a412137f9637eb706b6f8496c	UNLIKELY	no	jboss-threads (server)
+128	237	244	24222630f5	24222630f5	24222630f5e7794bc4bf7c620e04bff66d3c0594	POSSIBLE	no	lz4-java bump (compression)
+129	245	250	4ecc6c32f9	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	POSSIBLE	yes	micrometer-core (engine pool metrics)

@@ -1,0 +1,11 @@
+# points.tsv: one row per queue line (OUT=<id>); A is always 888b83c926 (state 0). Columns: id, B state, A sha10, A full, B sha10, B full, B date, B title, role.
+id	state	A_sha10	A_full	B_sha10	B_full	B_date	B_title	role
+aa	0	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	2026-10-26	A again (A/A control)	validity control: arm B uses the same jars as arm A
+e150	150	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	07c0cc742b	07c0cc742b9f9e5f1a954e1874cf36c3a67c337a	2026-11-04	B of the sweep, replicated here	endpoint replication: the slow reference of this plan
+s023	23	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	c3af6d9028	c3af6d9028b36112f3d180a39287f0703e6ab31c	2026-10-27	fix(#10789, #10786, #10782): sparse index refuses non-whole dimension ids, PQ codes bound to their o	bisect point
+s041	41	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	9d9aa076ab	9d9aa076ab045b409f4371e223da662fefd745f8	2026-10-28	fix(#10879, #10876, #10871): one row extractor for every vector function, a bucket page holds at lea	bisect point
+s056	56	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	9b171025bb	9b171025bbc61caf30fb9000048d126ec95b5e84	2026-10-29	fix(#10921): vector where pre-filter takes the pre-filter plan for selective indexed predicates (#10	bisect point
+s072	72	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	2940064d75	2940064d7524847eadf9f239556272a298e1212a	2026-10-30	perf(#11003): vector search scores nodes in place in a flat cache, graph reader reads neighbour list	bisect point
+s095	95	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	d955107174	d9551071744defbf57b79b539e17aa0cc900ca31	2026-11-01	fix(#11098, #11069, #11047): unbound SQL parameters refused, full-text filters decided before the lo	bisect point
+s117	117	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	633f9c395a	633f9c395afa2001c6bb1203942898eac62f59bf	2026-11-02	fix(#11004, #11005): projected property values survive a later write of the same key; CALL IN TRANSA	bisect point
+s132	132	888b83c926	888b83c926307c3bd8ac618639bcb92777d61906	98aa02ccd4	98aa02ccd4db4c406a56c3c884efa16006493197	2026-11-03	fix(#11173): a MATCH filter reads the graph before a later write of the key it filters on (#11228) [	bisect point

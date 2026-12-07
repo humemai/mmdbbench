@@ -1,0 +1,4 @@
+# figures.tsv: the two regressed figure sets of regression-sweep-07c0cc742b-laptop-20261105 (same programs, args, JDK 25, container -Xmx2g / 3g, cores 6-7, key regex; copied rows). TAB separated. Columns: set, mode, jdks, program (@/ = this folder), args, envs, runner, rounds0 (rounds 0..n0), want (clean pairs for every keyed figure), max round, timeout s, -Xmx, container cap, ok regex, key regex, ab_jsonl --cols
+# Changed against the sweep (README, power section): watch-lookup n0 12 / want 12 / max 24 (sweep: 12/10/22); watch-vector n0 24 / want 16 / max 44 (sweep: 12/10/22; the vector p50 per-pair spread is sd(ln ratio) 0.14, so 10 pairs cannot resolve a 1.05 line).
+watch-lookup	both	25	@/LookupProbe.java	200000	-	run1	12	12	24	600	2g	3g	^RESULT	RESULT	0
+watch-vector	both	25	@/WatchProbe.java	vector 20000	-	run1	24	16	44	900	2g	3g	^RESULT	RESULT	0

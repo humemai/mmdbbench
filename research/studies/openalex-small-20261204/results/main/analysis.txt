@@ -1,0 +1,280 @@
+openalex-small-20261204: sizes of the OpenAlex works for the document lanes (label main)
+release 2026-10-14, seed mmdbbench-next-openalex-2026-10-14, pool of 1,898 parts, pool target 4,200,000, pool threshold 02503c9b994e1b1b
+small = the 1,000,000 works with the lowest rank hash (cut-off 008d1f0be89ed197); large = the whole pool (4,197,423 works, highest rank 02503c8f6d19681f)
+
+1. Integrity checks (one failed check makes the run FINAL FAIL)
+check                                                                                                            result                                                  detail
+---------------------------------------------------------------------------------------------------------------  ------  ------------------------------------------------------
+pool: every id is unique                                                                                             ok                                           4197423 works
+pool: every rank hash is unique (no tie anywhere)                                                                    ok
+pool: pool_summary.pool_works equals the works read                                                                  ok                      pool_summary 4197423, read 4197423
+pool: every rank is below the pool threshold of the sampler                                                          ok   max rank 02503c8f6d19681f, threshold 02503c9b994e1b1b
+small: the cut-off rank is strict (the K-th and the K+1-th ranks differ)                                             ok
+small: every small rank is below every other pool rank                                                               ok  small max 008d1f0be89ed197 < rest min 008d1f16688d083a
+large: raw JSON bytes (line plus newline) equal pool_summary.pool_json_bytes                                         ok                   45465726433, pool_summary 45465726433
+stage B parsed every work and selected the same works as stage A                                                     ok                        parsed 4197423, selected 1000000
+prefix: the small files hold exactly the K lowest-rank works of the pool (set equal, recomputed from the ranks)      ok                   1000000 works in the files, K=1000000
+prefix: every small id is in the pool, so small is a subset of large                                                 ok
+prefix: the small files are in pool (snapshot) order                                                                 ok
+prefix: the lines in the small files equal the pool's lines byte for byte (order-free hash of every line)            ok                              line hash 1e78ca01e8bac43a
+small: 100000 works per file, the last one the rest                                                                  ok
+small: the ranks recomputed from the ids in the small files have the recorded cut-off as their maximum               ok                                        008d1f0be89ed197
+
+2. Size of the records (JSON bytes are the line plus its newline, as pool_summary.json counts them)
+size       works  raw JSON bytes    raw GB  mean B/work  median     p90     p99   p99.9        max    min
+-----  ---------  --------------  --------  -----------  ------  ------  ------  ------  ---------  -----
+small  1,000,000  10,838,512,187  10.84 GB       10,839   9,114  17,727  33,969  54,431  3,743,987  2,159
+large  4,197,423  45,465,726,433  45.47 GB       10,832   9,119  17,713  33,943  54,449  4,542,940  2,149
+size      gzip bytes  gzip GB  gzip B/work  raw/gzip                                                                  what was measured
+-----  -------------  -------  -----------  --------  ---------------------------------------------------------------------------------
+small  1,507,901,338  1.51 GB        1,508     7.188                            the small/ files (gzip level 6, 100,000 works per file)
+large  6,207,486,322  6.21 GB        1,479     7.324  the pool part files of the sample pass (gzip level 6, one file per snapshot part)
+
+3. Raw JSON bytes by rank prefix (the k lowest ranks of the pool): what the size of large is chosen on
+k works    raw JSON bytes    raw GB  mean B/work
+---------  --------------  --------  -----------
+100,000     1,076,510,233   1.08 GB       10,765
+250,000     2,703,268,388   2.70 GB       10,813
+500,000     5,413,898,864   5.41 GB       10,828
+1,000,000  10,838,512,187  10.84 GB       10,839
+2,000,000  21,664,675,853  21.66 GB       10,832
+3,000,000  32,506,718,668  32.51 GB       10,836
+4,000,000  43,331,180,540  43.33 GB       10,833
+4,197,423  45,465,726,433  45.47 GB       10,832
+
+4. Fields that are missing, null or empty (missing: the key is absent, or its parent object is absent or null; empty: [] or {} or an empty string)
+field                     size    missing       null    empty    present  null or missing  null, missing or empty
+-----------------------  -----  ---------  ---------  -------  ---------  ---------------  ----------------------
+type                     small          0          0        0  1,000,000          0.0000%                 0.0000%
+type                     large          0          0        0  4,197,423          0.0000%                 0.0000%
+language                 small          0     51,364        1    948,635          5.1364%                 5.1365%
+language                 large          0    216,756        2  3,980,665          5.1640%                 5.1641%
+publication_year         small          0     33,822        0    966,178          3.3822%                 3.3822%
+publication_year         large          0    141,738        0  4,055,685          3.3768%                 3.3768%
+cited_by_count           small          0          0        0  1,000,000          0.0000%                 0.0000%
+cited_by_count           large          0          0        0  4,197,423          0.0000%                 0.0000%
+authorships              small          0          0   68,864    931,136          0.0000%                 6.8864%
+authorships              large          0          0  290,113  3,907,310          0.0000%                 6.9117%
+abstract_inverted_index  small          0    445,340        0    554,660         44.5340%                44.5340%
+abstract_inverted_index  large          0  1,868,520        0  2,328,903         44.5159%                44.5159%
+primary_location         small          0          0        0  1,000,000          0.0000%                 0.0000%
+primary_location         large          0          0        0  4,197,423          0.0000%                 0.0000%
+open_access.oa_status    small          0          0        0  1,000,000          0.0000%                 0.0000%
+open_access.oa_status    large          0          0        0  4,197,423          0.0000%                 0.0000%
+ids.doi                  small    339,609          0        0    660,391         33.9609%                33.9609%
+ids.doi                  large  1,425,197          0        0  2,772,226         33.9541%                33.9541%
+topics                   small          0          0  102,304    897,696          0.0000%                10.2304%
+topics                   large          0          0  427,330  3,770,093          0.0000%                10.1808%
+concepts                 small          0          0   49,488    950,512          0.0000%                 4.9488%
+concepts                 large          0          0  207,455  3,989,968          0.0000%                 4.9424%
+keywords                 small          0          0  115,492    884,508          0.0000%                11.5492%
+keywords                 large          0          0  483,642  3,713,781          0.0000%                11.5224%
+
+5. Distribution of `type` (null: the key is absent or null; D12 groups by type and the design wants it present in every work)
+type                       small  small share      large  large share
+-----------------------  -------  -----------  ---------  -----------
+article                  518,021     51.8021%  2,173,698     51.7865%
+dataset                  161,511     16.1511%    679,780     16.1952%
+other                     92,818      9.2818%    388,656      9.2594%
+book-chapter              50,982      5.0982%    213,063      5.0760%
+dissertation              42,434      4.2434%    178,237      4.2463%
+conference-paper          39,453      3.9453%    166,062      3.9563%
+book                      20,829      2.0829%     87,148      2.0762%
+paratext                  14,352      1.4352%     60,068      1.4311%
+preprint                  13,563      1.3563%     57,327      1.3658%
+conference-abstract        8,203      0.8203%     33,845      0.8063%
+report                     7,791      0.7791%     32,891      0.7836%
+reference-entry            7,222      0.7222%     30,420      0.7247%
+book-review                4,892      0.4892%     20,588      0.4905%
+libguides                  3,497      0.3497%     15,188      0.3618%
+peer-review                2,971      0.2971%     12,594      0.3000%
+editorial                  2,859      0.2859%     11,817      0.2815%
+review                     2,607      0.2607%     10,850      0.2585%
+erratum                    1,333      0.1333%      5,723      0.1363%
+letter                     1,306      0.1306%      5,632      0.1342%
+supplementary-materials    1,267      0.1267%      5,142      0.1225%
+standard                     986      0.0986%      3,991      0.0951%
+software                     917      0.0917%      3,900      0.0929%
+retraction                    95      0.0095%        446      0.0106%
+data-paper                    74      0.0074%        289      0.0069%
+software-paper                17      0.0017%         68      0.0016%
+
+6. Value spaces of the bindings (values with at least 20 matching works; D11 and D13 also with at least 5, the harness floor)
+value space                                            size  values  >= 20 works  >= 5 works  no predicate
+----------------------------------------------------  -----  ------  -----------  ----------  ------------
+D08 (type, year)                                      small   2,636        1,166
+D08 (type, year)                                      large   3,359        1,647
+D10 (oa_status, year >= Y)                            small   1,189        1,185
+D10 (oa_status, year >= Y)                            large   1,382        1,376
+D11 topics                                            small   4,418        4,354       4,407
+D11 topics                                            large   4,424        4,402       4,414
+D11 concepts                                          small  63,757       22,157      49,313
+D11 concepts                                          large  65,001       49,625      64,158
+D13 DOI registrants                                   small  17,877        1,487       4,711
+D13 DOI registrants                                   large  28,599        4,423      12,510
+D09 cited_by_count                                    small   1,058          243
+D09 cited_by_count                                    large   1,867          427
+D07a (type, year) with a predicate of 10 to 30 works  small   2,636        1,104                        75
+D07a (type, year) with a predicate of 10 to 30 works  large   3,359        1,599                        57
+
+7. The bindings the harness draws (seed 20261203, K=5, D07a 22 predicates, floors {"D08": 20, "D10": 20, "D11": 5, "D13": 5}; a mirror of document_data.draw_params)
+A binding drawn on the small data runs on small and on large and needs >= 20 matches in both; one drawn on the large data runs on large only. D07a needs 10 to 30 matches in its own size (design 3.3: chosen per size). D12 has no binding; D01, D02, D03, D04, D05, D06 and D07b take keys (section 8).
+drawn on the small data
+query                                                                           binding  matches small  matches large   rule
+----------------------  ---------------------------------------------------------------  -------------  -------------  -----
+D07a                                   {"cbc_min": 0, "type": "paratext", "year": 1894}              2             16  BELOW
+D07a                              {"cbc_min": 24, "type": "book-chapter", "year": 2015}             27            133     ok
+D07a                                {"cbc_min": 18, "type": "data-paper", "year": 2024}              1              2  BELOW
+D07a                                     {"cbc_min": 0, "type": "letter", "year": 1970}              1             14  BELOW
+D07a                                    {"cbc_min": 2, "type": "dataset", "year": 1976}              1              4  BELOW
+D07a                                    {"cbc_min": 65, "type": "review", "year": 2018}             30            112     ok
+D07a                                   {"cbc_min": 2, "type": "preprint", "year": 2002}             29            150     ok
+D07a                               {"cbc_min": 4, "type": "dissertation", "year": 1963}              1              7  BELOW
+D07a                                   {"cbc_min": 0, "type": "paratext", "year": 1927}             17             51     ok
+D07a                                      {"cbc_min": 1, "type": "other", "year": 1931}              1              2  BELOW
+D07a                               {"cbc_min": 0, "type": "book-chapter", "year": 1892}              2             22  BELOW
+D07a                                   {"cbc_min": 0, "type": "standard", "year": 1929}              1              1  BELOW
+D07a                                 {"cbc_min": 3, "type": "retraction", "year": 2022}              1              4  BELOW
+D07a                                     {"cbc_min": 2, "type": "report", "year": 1929}              1              1  BELOW
+D07a                                    {"cbc_min": 0, "type": "dataset", "year": 1912}              1             13  BELOW
+D07a                                   {"cbc_min": 0, "type": "paratext", "year": 1914}             10             31     ok
+D07a                    {"cbc_min": 1, "type": "supplementary-materials", "year": 2022}              2              9  BELOW
+D07a                                   {"cbc_min": 1, "type": "paratext", "year": 2008}             20             77     ok
+D07a                                    {"cbc_min": 0, "type": "dataset", "year": 1894}              2              5  BELOW
+D07a                          {"cbc_min": 43, "type": "conference-paper", "year": 2020}             30             97     ok
+D07a                                {"cbc_min": 0, "type": "peer-review", "year": 1998}              1              3  BELOW
+D07a                                     {"cbc_min": 1, "type": "report", "year": 2009}             29            127     ok
+D08                                               {"type": "book-review", "year": 2021}             79            351     ok
+D08                                                     {"type": "other", "year": 1967}            130            528     ok
+D08                                              {"type": "book-chapter", "year": 1964}             75            275     ok
+D08                                                   {"type": "article", "year": 2021}         15,597         65,103     ok
+D08                                                   {"type": "dataset", "year": 2022}          6,455         27,008     ok
+D09                                                                  {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D09                                                                  {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D09                                                                  {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D09                                                                  {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D09                                                                  {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D10                                                  {"status": "bronze", "year": 2013}         15,559         65,096     ok
+D10                                                 {"status": "diamond", "year": 1970}         45,201        190,574     ok
+D10                                                   {"status": "green", "year": 1897}        340,176      1,428,928     ok
+D10                                                  {"status": "closed", "year": 1887}        481,371      2,018,555     ok
+D10                                                    {"status": "gold", "year": 1970}         41,333        173,370     ok
+D11                                            {"topic": "https://openalex.org/T13742"}            424          1,878     ok
+D11                                            {"topic": "https://openalex.org/T10869"}            352          1,416     ok
+D11                                            {"topic": "https://openalex.org/T10671"}            443          1,868     ok
+D11                                            {"topic": "https://openalex.org/T12466"}             98            410     ok
+D11                                            {"topic": "https://openalex.org/T12343"}            555          2,359     ok
+D13                                              {"prefix": "https://doi.org/10.1292/"}             39            167     ok
+D13                                             {"prefix": "https://doi.org/10.14357/"}              6             22  BELOW
+D13                                              {"prefix": "https://doi.org/10.5594/"}             55            249     ok
+D13                                             {"prefix": "https://doi.org/10.22124/"}              5             35  BELOW
+D13                                             {"prefix": "https://doi.org/10.25365/"}            117            525     ok
+D11 (concepts variant)                     {"topic": "https://openalex.org/C191555408"}             16             60  BELOW
+D11 (concepts variant)                    {"topic": "https://openalex.org/C2991926665"}              9             42  BELOW
+D11 (concepts variant)                      {"topic": "https://openalex.org/C38904191"}              9             40  BELOW
+D11 (concepts variant)                     {"topic": "https://openalex.org/C555944384"}          2,114          8,837     ok
+D11 (concepts variant)                    {"topic": "https://openalex.org/C2992847057"}            118            454     ok
+drawn on the large data
+query                                                                binding  matches small  matches large   rule
+----------------------  ----------------------------------------------------  -------------  -------------  -----
+D07a                            {"cbc_min": 1, "type": "book", "year": 1918}              2             14     ok
+D07a                       {"cbc_min": 560, "type": "article", "year": 1988}              7             30     ok
+D07a                          {"cbc_min": 3, "type": "letter", "year": 1965}              1              2  BELOW
+D07a                           {"cbc_min": 3, "type": "other", "year": 2024}              5             25     ok
+D07a                            {"cbc_min": 0, "type": "book", "year": 1784}              0              2  BELOW
+D07a                          {"cbc_min": 0, "type": "letter", "year": 1920}              2              2  BELOW
+D07a                       {"cbc_min": 5, "type": "editorial", "year": 2014}              8             30     ok
+D07a                    {"cbc_min": 0, "type": "book-chapter", "year": 1626}              0              1  BELOW
+D07a                            {"cbc_min": 1, "type": "book", "year": 1922}              6             26     ok
+D07a                        {"cbc_min": 1, "type": "preprint", "year": 1973}              0              1  BELOW
+D07a                        {"cbc_min": 0, "type": "standard", "year": 1941}              0              2  BELOW
+D07a                       {"cbc_min": 3, "type": "editorial", "year": 2002}              4             29     ok
+D07a                          {"cbc_min": 116, "type": "book", "year": 1999}              7             30     ok
+D07a                        {"cbc_min": 4, "type": "preprint", "year": 1933}              0              1  BELOW
+D07a                        {"cbc_min": 0, "type": "paratext", "year": 1872}              0              5  BELOW
+D07a                          {"cbc_min": 5, "type": "report", "year": 1995}              9             27     ok
+D07a                          {"cbc_min": 0, "type": "letter", "year": 1930}              0              4  BELOW
+D07a                       {"cbc_min": 0, "type": "editorial", "year": 1889}              2              5  BELOW
+D07a                          {"cbc_min": 2, "type": "report", "year": 1929}              1              1  BELOW
+D07a                            {"cbc_min": 1, "type": "book", "year": 1901}              8             22     ok
+D07a                          {"cbc_min": 3, "type": "report", "year": 1927}              0              1  BELOW
+D07a                         {"cbc_min": 1, "type": "article", "year": 1865}              2             15     ok
+D08                                   {"type": "book-chapter", "year": 1971}             82            351     ok
+D08                                   {"type": "dissertation", "year": 1944}              3             21     ok
+D08                                           {"type": "book", "year": 2003}            238          1,098     ok
+D08                                        {"type": "article", "year": 1997}          5,282         21,800     ok
+D08                                    {"type": "book-review", "year": 2011}            111            469     ok
+D09                                                       {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D09                                                       {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D09                                                       {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D09                                                       {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D09                                                       {"hi": 1, "lo": 0}        755,929      3,174,409     ok
+D10                                       {"status": "bronze", "year": 1947}         29,898        126,053     ok
+D10                                       {"status": "closed", "year": 1939}        469,607      1,969,730     ok
+D10                                      {"status": "diamond", "year": 1985}         44,544        187,802     ok
+D10                                        {"status": "green", "year": 1970}        330,714      1,389,141     ok
+D10                                       {"status": "bronze", "year": 1999}         23,620         99,483     ok
+D11                                 {"topic": "https://openalex.org/T13414"}            417          1,744     ok
+D11                                 {"topic": "https://openalex.org/T12848"}            770          3,260     ok
+D11                                 {"topic": "https://openalex.org/T13741"}            168            760     ok
+D11                                 {"topic": "https://openalex.org/T10869"}            352          1,416     ok
+D11                                 {"topic": "https://openalex.org/T10671"}            443          1,868     ok
+D13                                  {"prefix": "https://doi.org/10.61345/"}              0              5  BELOW
+D13                                  {"prefix": "https://doi.org/10.26507/"}              7             24     ok
+D13                                  {"prefix": "https://doi.org/10.25732/"}              2              5  BELOW
+D13                                  {"prefix": "https://doi.org/10.12984/"}              1              6  BELOW
+D13                                  {"prefix": "https://doi.org/10.14394/"}              4             18  BELOW
+D11 (concepts variant)          {"topic": "https://openalex.org/C173689827"}              3             13  BELOW
+D11 (concepts variant)           {"topic": "https://openalex.org/C39920418"}            712          2,972     ok
+D11 (concepts variant)           {"topic": "https://openalex.org/C34981463"}             10             36     ok
+D11 (concepts variant)         {"topic": "https://openalex.org/C2779878486"}             29            152     ok
+D11 (concepts variant)         {"topic": "https://openalex.org/C2780962315"}             11             26     ok
+
+Bindings that fail their rule: 36
+  drawn on small: D07a {"cbc_min": 0, "type": "paratext", "year": 1894} matches small 2, large 16
+  drawn on small: D07a {"cbc_min": 18, "type": "data-paper", "year": 2024} matches small 1, large 2
+  drawn on small: D07a {"cbc_min": 0, "type": "letter", "year": 1970} matches small 1, large 14
+  drawn on small: D07a {"cbc_min": 2, "type": "dataset", "year": 1976} matches small 1, large 4
+  drawn on small: D07a {"cbc_min": 4, "type": "dissertation", "year": 1963} matches small 1, large 7
+  drawn on small: D07a {"cbc_min": 1, "type": "other", "year": 1931} matches small 1, large 2
+  drawn on small: D07a {"cbc_min": 0, "type": "book-chapter", "year": 1892} matches small 2, large 22
+  drawn on small: D07a {"cbc_min": 0, "type": "standard", "year": 1929} matches small 1, large 1
+  drawn on small: D07a {"cbc_min": 3, "type": "retraction", "year": 2022} matches small 1, large 4
+  drawn on small: D07a {"cbc_min": 2, "type": "report", "year": 1929} matches small 1, large 1
+  drawn on small: D07a {"cbc_min": 0, "type": "dataset", "year": 1912} matches small 1, large 13
+  drawn on small: D07a {"cbc_min": 1, "type": "supplementary-materials", "year": 2022} matches small 2, large 9
+  drawn on small: D07a {"cbc_min": 0, "type": "dataset", "year": 1894} matches small 2, large 5
+  drawn on small: D07a {"cbc_min": 0, "type": "peer-review", "year": 1998} matches small 1, large 3
+  drawn on small: D13 {"prefix": "https://doi.org/10.14357/"} matches small 6, large 22
+  drawn on small: D13 {"prefix": "https://doi.org/10.22124/"} matches small 5, large 35
+  drawn on small: D11 (concepts variant) {"topic": "https://openalex.org/C191555408"} matches small 16, large 60
+  drawn on small: D11 (concepts variant) {"topic": "https://openalex.org/C2991926665"} matches small 9, large 42
+  drawn on small: D11 (concepts variant) {"topic": "https://openalex.org/C38904191"} matches small 9, large 40
+  drawn on large: D07a {"cbc_min": 3, "type": "letter", "year": 1965} matches small 1, large 2
+  drawn on large: D07a {"cbc_min": 0, "type": "book", "year": 1784} matches small 0, large 2
+  drawn on large: D07a {"cbc_min": 0, "type": "letter", "year": 1920} matches small 2, large 2
+  drawn on large: D07a {"cbc_min": 0, "type": "book-chapter", "year": 1626} matches small 0, large 1
+  drawn on large: D07a {"cbc_min": 1, "type": "preprint", "year": 1973} matches small 0, large 1
+  drawn on large: D07a {"cbc_min": 0, "type": "standard", "year": 1941} matches small 0, large 2
+  drawn on large: D07a {"cbc_min": 4, "type": "preprint", "year": 1933} matches small 0, large 1
+  drawn on large: D07a {"cbc_min": 0, "type": "paratext", "year": 1872} matches small 0, large 5
+  drawn on large: D07a {"cbc_min": 0, "type": "letter", "year": 1930} matches small 0, large 4
+  drawn on large: D07a {"cbc_min": 0, "type": "editorial", "year": 1889} matches small 2, large 5
+  drawn on large: D07a {"cbc_min": 2, "type": "report", "year": 1929} matches small 1, large 1
+  drawn on large: D07a {"cbc_min": 3, "type": "report", "year": 1927} matches small 0, large 1
+  drawn on large: D13 {"prefix": "https://doi.org/10.61345/"} matches small 0, large 5
+  drawn on large: D13 {"prefix": "https://doi.org/10.25732/"} matches small 2, large 5
+  drawn on large: D13 {"prefix": "https://doi.org/10.12984/"} matches small 1, large 6
+  drawn on large: D13 {"prefix": "https://doi.org/10.14394/"} matches small 4, large 18
+  drawn on large: D11 (concepts variant) {"topic": "https://openalex.org/C173689827"} matches small 3, large 13
+
+8. Keys, eligibility and inserts
+size   works (D01, D04a, D06, D07b keys)  authorships present (D04b)  keywords present (D05)  type present (D12)  each >= 1100 keys
+-----  ---------------------------------  --------------------------  ----------------------  ------------------  -----------------
+small                          1,000,000                     931,136                 884,508           1,000,000                yes
+large                          4,197,423                   3,907,310               3,713,781           4,197,423                yes
+Insert works (D02, D03, D06 absent keys): the small profile needs 11,551. Works of the pool outside the small size: 3,197,423 (enough). Outside the large size: 0 (the large size is the whole pool, so its inserts need another source or a reserve cut from it).
+
+9. Run
+workers 6, seconds: stage0_s 2, stageA_s 67, stageB_s 281, stageC_s 166, stageD_s 19, ids_s 57, total_s 616; peak RSS main 1,085 MB, largest worker 773 MB
+kit sha256: build_sizes.py 4ec0f253aa72, analyze.py 85869fe4f821, sample_works.py a64915c37b72, manifest.json 00ea35c5696d, config.env 1c28059230e1

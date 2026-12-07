@@ -1,0 +1,30 @@
+
+-O3 build vs -O2 build (ratio = -O3 / -O2 build; > 1 = -O3 worse; lower-is-better figures use time or MiB, ops/s uses --higher-is-better)
+figure                          unit       -O2 build median      -O3 median  ratio [95% CI]             pairs  verdict
+agg_1st_ms                      ms                   184.70          183.30  0.955 [0.930, 1.000]          11  B better by 0 to 7 percent
+agg_warm_ms                     ms                   173.18          172.97  0.997 [0.980, 1.015]          11  no detectable difference
+batch_graph_ms                  ms                   538.03          507.27  0.966 [0.893, 1.018]          11  no detectable difference
+batch_items_first_chunk_ms      ms                   327.83          326.20  0.986 [0.978, 1.012]          11  no detectable difference
+batch_items_ms                  ms                  2811.40         2814.61  0.998 [0.981, 1.016]          11  no detectable difference
+batch_vec_load_ms               ms                   655.94          652.82  0.985 [0.950, 1.021]          11  no detectable difference
+create_db_ms                    ms                    38.95           39.04  1.002 [0.969, 1.048]          11  no detectable difference
+cypher_2hop_1st_ms              ms                    43.80           42.28  0.973 [0.838, 1.013]          11  no detectable difference
+cypher_2hop_warm_ms             ms                    41.12           46.76  1.084 [0.983, 1.290]          11  no detectable difference
+end_rss_mib                     mib                  337.64          333.45  0.990 [0.943, 1.040]          11  no detectable difference
+first_select1_ms                ms                     9.01            8.76  0.993 [0.869, 1.038]          11  no detectable difference
+idle_rss_mib                    mib                  151.99          152.57  1.004 [1.003, 1.004]          11  B worse by 0 to 0 percent
+lookup_1st_ms                   ms                  1169.29         1311.29  1.142 [1.002, 1.374]          11  B worse by 0 to 37 percent
+lookup_first100_ms              ms                    17.48           16.80  0.959 [0.700, 1.009]          11  no detectable difference
+lookup_warm_ms                  ms                  1090.14         1181.72  1.071 [0.667, 1.335]          11  no detectable difference
+peak_rss_mib                    mib                  581.40          621.87  1.037 [0.937, 1.082]          11  no detectable difference
+ready_ms                        ms                   421.24          417.96  0.975 [0.942, 1.064]          11  no detectable difference
+rss_after_ingest_mib            mib                  376.61          386.78  1.135 [0.798, 1.370]          11  no detectable difference
+sql_insert_first500_ms          ms                   197.70          201.25  1.010 [0.966, 1.086]          11  no detectable difference
+sql_insert_last500_ms           ms                   178.01          183.31  1.045 [0.999, 1.110]          11  no detectable difference
+sql_insert_ms                   ms                  7311.94         7319.70  1.000 [0.987, 1.006]          11  no detectable difference
+tput_mix_c1_ops_s               ops/s               1211.60         1218.45  1.002 [0.987, 1.008]          11  no detectable difference
+tput_mix_c4_ops_s               ops/s               2166.50         2167.90  1.001 [0.992, 1.010]          11  no detectable difference
+tput_mix_c8_ops_s               ops/s               2156.00         2152.45  1.002 [0.988, 1.018]          11  no detectable difference
+vec_build_ms                    ms                  7931.63         7919.57  0.998 [0.985, 1.009]          11  no detectable difference
+vec_search_1st_ms               ms                   339.40          335.03  0.994 [0.958, 1.076]          11  no detectable difference
+vec_search_warm_ms              ms                   225.33          233.83  0.998 [0.982, 1.048]          11  no detectable difference

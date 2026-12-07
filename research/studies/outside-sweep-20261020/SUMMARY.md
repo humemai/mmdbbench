@@ -1,0 +1,10 @@
+# Light outside sweep, 2026-10-20 (threads since the 2026-10-18 sweep)
+
+REMOVE WHEN: the next weekly pass (2026-10-26) supersedes it.
+
+Read: the 37 issues opened in ArcadeData/arcadedb since 2026-10-18 by others than tae898, lvca, robfrank (`outside.json`), and the Discussions updated since then.
+
+- Waiting on us: nothing. The five Discussions that moved (#1157, #1359, #9559, #6888, #9391) end with our comment.
+- To file: nothing. 32 of the 37 are ruispereira's, each with its own duplicate search and reproduction; the rest are two Gremlin performance reports and the Cypher IN-list seek (closed, fixed) and two bot consolidations (#10309, #10415).
+- Ours that they extend (the remainder next to a fix of ours, found by ruispereira): #10378 text.charAt/indexOf/lpad/rpad still UTF-16 (next to our #10248, SQL methods only), #10379 a Cypher write failing inside the caller's transaction (next to our #10190 auto-commit and #10194 SQL), #10381 async appendSamples skips the TIMESERIES constraints (next to #10238 and our #10336), #10391 JSONL round trip of a DECLARED LIST OF / MAP OF property (next to our #10201), #10368 a Graph Analytical View's source type can be dropped or renamed (next to our #10317), #10369 a lightweight self-loop reported deleted twice in the view overlay (next to our #10339, #10340), #10376 a lightweight unidirectional edge delete hides every twin, #10394 and #10396 notes on PRs #10348 and #10306.
+- What it says about our hunts: each is a shape our differentials and fuzzers did not generate (non-BMP text through the `text.*` registry, a failing Cypher write inside an open transaction, the async time-series API, declared container properties in export/import, schema changes on a view's source type, lightweight edges and self-loops in the view fuzz). They are hunt-queue items, not filings: when lvca's fix PRs for them merge (#10413 for #10378-#10380), rerun our own repros of the neighbouring fixes (#10248, #10190, #10194) on the merge to make sure nothing of ours moved.

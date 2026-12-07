@@ -1,0 +1,30 @@
+cold start s (n=10/10): jpype median 1.015 min 0.920 max 1.093, native median 0.136 min 0.131 max 0.190
+cold ratio native/jpype 0.134
+oltp   insert_100k_s                jpype     2.623 [2.544, 2.702]  native     3.070 [3.029, 3.111]  native/jpype 1.17
+oltp   lookup_10k_s                 jpype     0.689 [0.599, 0.778]  native     0.268 [0.249, 0.287]  native/jpype 0.39
+oltp   peak_rss_mb                  jpype   365.600 [349.6, 381.6]  native   157.150 [157.0, 157.3]  native/jpype 0.43
+oltp   update_10k_s                 jpype     0.945 [0.839, 1.051]  native     0.512 [0.499, 0.524]  native/jpype 0.54
+  check chk_count OK
+  check lookup_chk OK
+sql    filter_count_s               jpype     0.364 [0.679, 0.311, 0.195, 0.417]  native     0.278 [0.278, 0.277, 0.27, 0.398]  native/jpype 0.76
+sql    groupby_grp_s                jpype     0.578 [1.658, 0.463, 0.515, 0.64]  native     0.307 [0.291, 0.32, 0.294, 0.568]  native/jpype 0.53
+sql    groupby_two_orderby_sum_s    jpype     0.298 [0.561, 0.201, 0.352, 0.245]  native     0.343 [0.328, 0.355, 0.33, 0.522]  native/jpype 1.15
+sql    load_1M_s                    jpype    11.823 [11.688, 11.959, 11.096, 13.215]  native    32.207 [33.465, 30.055, 30.949, 36.547]  native/jpype 2.72
+sql    orderby_val_limit_s          jpype     0.245 [0.438, 0.202, 0.198, 0.289]  native     0.315 [0.311, 0.318, 0.31, 0.44]  native/jpype 1.28
+sql    peak_rss_mb                  jpype   673.500 [759.0, 691.2, 577.5, 655.8]  native   179.250 [183.3, 160.2, 178.7, 179.8]  native/jpype 0.27
+sql    query_total_s                jpype     1.425 [3.336, 1.177, 1.26, 1.591]  native     1.239 [1.208, 1.27, 1.204, 1.928]  native/jpype 0.87
+  check filter_count_chk OK
+  check groupby_grp_chk OK
+  check groupby_two_orderby_sum_chk OK
+  check orderby_val_limit_chk OK
+graph  edges_500k_s                 jpype    32.394 [63.65, 28.096, 28.072, 36.692]  native    57.107 [56.344, 53.85, 57.87, 70.981]  native/jpype 1.76
+graph  peak_rss_mb                  jpype  1328.800 [1322.1, 1312.0, 1372.9, 1335.5]  native   484.300 [488.6, 440.9, 484.4, 484.2]  native/jpype 0.36
+graph  two_hop_cypher_1000_s        jpype     0.746 [3.4, 0.551, 0.642, 0.85]  native     0.171 [0.157, 0.152, 0.185, 0.198]  native/jpype 0.23
+graph  two_hop_sql_match_1000_s     jpype     1.046 [5.626, 0.857, 1.028, 1.065]  native     0.281 [0.237, 0.256, 0.306, 0.319]  native/jpype 0.27
+graph  vertices_100k_s              jpype     3.311 [3.461, 3.162, 2.839, 3.851]  native     3.614 [12.075, 3.075, 3.336, 3.893]  native/jpype 1.09
+  check cypher_chk OK
+  check match_chk OK
+
+size (untimed direction, not ab.py): JPype wheel 80.8 MB zipped / venv install 107 MB unpacked (jre 64 + jars 43);
+native image libarcadedb.so 114.4 MB unpacked + libjvector 0.1 MB, 42.2 MB zip -9 (p5/p6bin, Highway FFM, binary float32 buffer); python glue ~1 MB.
+image: ~/build-scratch/native-lib/p5/p6bin/libarcadedb.so, bindings from wt-native-spike de5844aea0; cores 12-13, nice 0, other agents loaded the laptop (load 4-8), so rep1 jpype times are noisy.

@@ -540,13 +540,13 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # nothing listens there
     assert "redis" in ke.ENGINES and ke.KVRedis.unavailable_reason()
     assert ke.KVSQLite.unavailable_reason() is None
-    a = argparse.Namespace(backends="surrealdb,redis,sqlite", only="", work=str(tmp_path), clients="1,8")
+    a = argparse.Namespace(backends="arangodb,redis,sqlite", only="", work=str(tmp_path), clients="1,8")
     cs = key_value_cli.study_cells(a)
-    for b in ("surrealdb", "redis"):
+    for b in ("arangodb", "redis"):
         mine = [(c, f) for c, f in cs if c["backend"] == b]
         assert len(mine) == 2 * (1 + 5) + 1 and all(f["outcome"] == "not run" and f["error"] for _, f in mine)
     assert all(not f.get("form") for c, f in cs if c["backend"] == "sqlite")        # no forms file yet
-    stub = [(c, f) for c, f in cs if c["backend"] == "surrealdb"]
+    stub = [(c, f) for c, f in cs if c["backend"] == "arangodb"]
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
@@ -699,9 +699,9 @@ def test_prereg_has_no_results_and_neutral_wording():
     assert "—" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "Redis", "PostgreSQL", "MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "ArcadeDB"):
         assert name in PREREG, name
-    for name in ("surrealdb", "arangodb", "cratedb"):
+    for name in ("arangodb", "cratedb"):
         assert name in ke.STUBS
-    assert not {"postgresql", "mongodb"} & set(ke.STUBS) and {"postgresql", "mongodb"} <= set(ke.ENGINES)
+    assert not {"postgresql", "mongodb", "surrealdb"} & set(ke.STUBS) and {"postgresql", "mongodb", "surrealdb"} <= set(ke.ENGINES)
 
 
 def test_run_script_parses():
@@ -720,14 +720,14 @@ def _design_bounded_tables():
 
 def test_the_registered_classes_and_the_default():
     assert kd.CLASSES == ("bounded", "strict") and kd.DEFAULT_CLASS == "bounded" and kd.CHECK_CLASS == "strict" and kd.CHECK_WORKLOAD == "A" and kd.CHECK_REPS == 3
-    for cls in (ke.KVSQLite, ke.KVDuckDB, ke.KVRedis, ke.KVHumemDB, ke.KVArcadeEmbedded, ke.KVArcadeJVM, ke.KVArcadeServer, ke.KVPostgres, ke.KVMongoDB):
+    for cls in (ke.KVSQLite, ke.KVDuckDB, ke.KVRedis, ke.KVHumemDB, ke.KVArcadeEmbedded, ke.KVArcadeJVM, ke.KVArcadeServer, ke.KVPostgres, ke.KVMongoDB, ke.KVSurrealDB):
         assert cls().durability == "bounded", cls
         with pytest.raises(ValueError, match="bounded, strict"):
             cls(durability="relaxed")
 
 
 def test_every_engine_of_the_kit_is_registered_with_its_settings():
-    assert {"sqlite", "duckdb", "duckdb_threads", "redis", "humemdb", "arcadedb", "arcadedb_jvm", "arcadedb_server", "postgresql", "mongodb"} == set(ke.ENGINES)
+    assert {"sqlite", "duckdb", "duckdb_threads", "redis", "humemdb", "arcadedb", "arcadedb_jvm", "arcadedb_server", "postgresql", "mongodb", "surrealdb"} == set(ke.ENGINES)
     assert not {"arcadedb_embedded"} & (set(ke.ENGINES) | set(ke.STUBS))
     for name in ke.ENGINES:
         for klass in kd.CLASSES:
@@ -1094,3 +1094,35 @@ def test_mongodb_client_checks_its_write_concern():
     assert sess.coll.write_concern.document == {"w": 1, "j": True}
     assert ke.mongo_session(1, "bounded").coll.write_concern.document == {"w": 1, "j": False}
     sess.close()
+
+
+# ---------------------------------------------------------------- SurrealDB (#334)
+
+def test_surrealdb_class_settings_follow_the_class():
+    b, s = ke.KVSurrealDB(durability="bounded"), ke.KVSurrealDB(durability="strict")
+    assert b.klass == "served" and b.class_flag() is None and kd.classes_of("surrealdb") == ("bounded", "strict")
+    assert b.expected_settings() == {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}
+    assert s.expected_settings() == {"sync_mode": "every transaction commit"}
+    assert ke.SURREAL_SYNC == {"bounded": "1s", "strict": "every"} and b.IMAGE.startswith("surrealdb/surrealdb@sha256:") and b.FORMS == {"scan": ["scan", "scan_where"]}
+    assert kd.window_of("surrealdb")[1] == "yes"
+    with pytest.raises(ValueError, match="bounded, strict"):
+        ke.KVSurrealDB(durability="relaxed")
+
+
+def test_surrealdb_image_is_the_pin_of_the_document_lanes():
+    doc = open(os.path.join(HERE, "document_lanes", "document_engine_surrealdb.py")).read()
+    assert f'"{ke.SURREAL_IMAGE}"' in doc, "the key-value lane and the document lanes must run the same pinned server"
+
+
+def test_surrealdb_settings_are_read_from_the_startup_log(monkeypatch):
+    e = ke.KVSurrealDB(durability="bounded")
+    monkeypatch.setattr(e, "_log", lambda: "INFO Sync mode: background syncing on interval\nBackground write-ahead-log flushing: enabled (interval=1000ms)\n")
+    assert e.settings() == {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000} and e.settings_ok() == (True, {})
+    monkeypatch.setattr(e, "_log", lambda: "INFO Sync mode: every transaction commit\n")
+    assert e.settings_ok()[0] is False
+
+
+def test_surrealdb_range_read_checks_the_key_alphabet():
+    sess = ke.SurrealSession(None)
+    with pytest.raises(ValueError, match="outside the lane's alphabet"):
+        sess._range("user1'; DROP", 3)

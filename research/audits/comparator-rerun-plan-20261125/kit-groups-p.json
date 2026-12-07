@@ -1,0 +1,204 @@
+{
+ "phase": "p",
+ "seed": 20261125,
+ "kept": [
+  "memgraph_e2",
+  "memgraph_graph",
+  "sqlite",
+  "sqlite_vec_dense",
+  "surrealdb_e2",
+  "surrealdb_graph",
+  "surrealdb_tpc"
+ ],
+ "groups": {
+  "pg": {
+   "title": "PostgreSQL 18.7 family (pgvector, AGE)",
+   "arms": [
+    "pg_age_e2",
+    "pgage_graph",
+    "pgvector_dense"
+   ],
+   "cells": [
+    {
+     "backend": "pg_age_e2",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    },
+    {
+     "backend": "pgage_graph",
+     "lane": "l2",
+     "scale": "sf1",
+     "mem_gb": 8
+    },
+    {
+     "backend": "pgvector_dense",
+     "lane": "l3d",
+     "scale": "small",
+     "mem_gb": 8
+    }
+   ]
+  },
+  "sdb": {
+   "title": "SurrealDB server v3.2.6",
+   "arms": [
+    "surrealdb_e2_server",
+    "surrealdb_graph_server"
+   ],
+   "cells": [
+    {
+     "backend": "surrealdb_e2_server",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    },
+    {
+     "backend": "surrealdb_graph_server",
+     "lane": "l2",
+     "scale": "sf1",
+     "mem_gb": 8
+    }
+   ]
+  },
+  "redis": {
+   "title": "Redis 8.12.0",
+   "arms": [
+    "redis_dense"
+   ],
+   "cells": [
+    {
+     "backend": "redis_dense",
+     "lane": "l3d",
+     "scale": "small",
+     "mem_gb": 8
+    }
+   ]
+  },
+  "arango": {
+   "title": "ArangoDB 3.12.14",
+   "arms": [
+    "arangodb_dense",
+    "arangodb_e2",
+    "arangodb_graph"
+   ],
+   "cells": [
+    {
+     "backend": "arangodb_dense",
+     "lane": "l3d",
+     "scale": "small",
+     "mem_gb": 8
+    },
+    {
+     "backend": "arangodb_e2",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    },
+    {
+     "backend": "arangodb_graph",
+     "lane": "l2",
+     "scale": "sf1",
+     "mem_gb": 8
+    }
+   ]
+  },
+  "mongo": {
+   "title": "MongoDB 9.0.8 with mongot 1.79.1",
+   "arms": [
+    "mongodb_dense",
+    "mongodb_e2",
+    "mongodb_graph"
+   ],
+   "cells": [
+    {
+     "backend": "mongodb_dense",
+     "lane": "l3d",
+     "scale": "small",
+     "mem_gb": 8
+    },
+    {
+     "backend": "mongodb_e2",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    },
+    {
+     "backend": "mongodb_graph",
+     "lane": "l2",
+     "scale": "sf1",
+     "mem_gb": 8
+    }
+   ]
+  },
+  "neo4jq": {
+   "title": "Neo4j 2026.10.2 and Qdrant v1.20.2",
+   "arms": [
+    "composed_qdrant_neo4j",
+    "neo4j_graph",
+    "qdrant_dense"
+   ],
+   "cells": [
+    {
+     "backend": "composed_qdrant_neo4j",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    },
+    {
+     "backend": "neo4j_graph",
+     "lane": "l2",
+     "scale": "sf1",
+     "mem_gb": 8
+    },
+    {
+     "backend": "qdrant_dense",
+     "lane": "l3d",
+     "scale": "small",
+     "mem_gb": 8
+    }
+   ]
+  },
+  "ladybug": {
+   "title": "LadybugDB 0.22.3",
+   "arms": [
+    "composed_embedded_sqlite_lance_ladybug",
+    "ladybug_e2",
+    "ladybug_graph"
+   ],
+   "cells": [
+    {
+     "backend": "composed_embedded_sqlite_lance_ladybug",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    },
+    {
+     "backend": "ladybug_e2",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    },
+    {
+     "backend": "ladybug_graph",
+     "lane": "l2",
+     "scale": "sf1",
+     "mem_gb": 8
+    }
+   ]
+  },
+  "duckdb": {
+   "title": "DuckDB 2.0.1",
+   "arms": [
+    "duckdb_e2"
+   ],
+   "cells": [
+    {
+     "backend": "duckdb_e2",
+     "lane": "e2",
+     "scale": "e2",
+     "mem_gb": 12
+    }
+   ]
+  }
+ }
+}

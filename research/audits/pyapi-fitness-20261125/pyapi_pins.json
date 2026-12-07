@@ -1,0 +1,34 @@
+{
+ "duckdb==2.0.1": [
+  {
+   "file": "duckdb-2.0.1-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "sha256": "39ffeb136abed770a496e5592a464f18a07b1543e7ddb1ff6453215e179f1647",
+   "bytes": 24944619,
+   "upload_time": "2026-11-20T13:35:45.136305Z"
+  }
+ ],
+ "ladybug==0.22.3": [
+  {
+   "file": "ladybug-0.22.3-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+   "sha256": "d58f4457ce6fd0bc36656426cd663972429b94c8a9e49e153dd37d04f256b9c4",
+   "bytes": 9986939,
+   "upload_time": "2026-11-06T20:40:56.820053Z"
+  }
+ ],
+ "jpype1==1.7.1": [
+  {
+   "file": "jpype1-1.7.1-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+   "sha256": "4de86ec7f9f381c7aea8cbbecaa189c020e5fb700620bd96f4762f954757656b",
+   "bytes": 438525,
+   "upload_time": "2026-05-06T23:54:21.395005Z"
+  }
+ ],
+ "packaging==26.4": [
+  {
+   "file": "packaging-26.4-py3-none-any.whl",
+   "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+   "bytes": 140049,
+   "upload_time": "2026-11-23T21:44:09.531657Z"
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+picked cells: 4   probe boxes read from $REPOS/tae898/humem-ops/src/controlplane/worker/lanes/probes.py: {'cpu': 60, 'membw': 60, 'io': 90, 'ab': 120}
+design: solo 3 before + 3 after at two widths, 3 anchors, neighbour levels idle, compute, memory bandwidth, disk I/O; lane-width factor f low/central/high 1.0/1.25/1.5 (ASSUMED), start overhead 30 s (ASSUMED)
+
+reading                            target runs neighbour runs  hours low  central   high
+A: 5 per target in all                      80              0       13.3     15.3   17.6
+B: 5 per target and level                  140           1340       23.2     27.9   33.1
+C: 6 per target and level                  156           1608       25.8     31.2   37.2
+
+Per picked cell, reading B, central: runs and hours
+  l2_arcadedb_graph_embedded_oltp_sf1_dstrict                jvm-embedded     runs  35  neighbour runs  350  hours   7.0   (median wall 585 s)
+  l2_arcadedb_graph_server_oltp_sf1_dstrict                  jvm-server       runs  35  neighbour runs  350  hours   7.1   (median wall 594 s)
+  l2_arcadedb_graph_embedded_oltp_sf1                        jvm-embedded     runs  35  neighbour runs  320  hours   6.9   (median wall 575 s)
+  l2_arcadedb_graph_server_oltp_sf1                          jvm-server       runs  35  neighbour runs  320  hours   6.8   (median wall 565 s)
+
+Blocks (reading B): 80 permuted blocks of three lanes; solo and anchor runs: 60 sequential runs on the host

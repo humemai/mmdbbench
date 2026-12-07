@@ -1,0 +1,542 @@
+{
+ "n_runs": {
+  "memcmp": 20,
+  "smaps_cum": 3,
+  "smaps_delta": 3
+ },
+ "proc": {
+  "python": {
+   "peak_med": 12.46875,
+   "peak_min": 12.4609375,
+   "peak_max": 12.48046875,
+   "over_med": 0.0,
+   "anon_med": 3.96875,
+   "file_med": 8.5,
+   "w0": 12.515625,
+   "lib_mib": null
+  },
+  "arcadedb-native-26.11.1.post2": {
+   "peak_med": 92.75,
+   "peak_min": 92.69921875,
+   "peak_max": 92.80078125,
+   "over_med": 80.28125,
+   "anon_med": 33.21484375,
+   "file_med": 59.53515625,
+   "w0": 92.62890625,
+   "lib_mib": 160.50234985351562
+  },
+  "arcadedb-native-26.11.1": {
+   "peak_med": 88.0390625,
+   "peak_min": 87.98046875,
+   "peak_max": 88.07421875,
+   "over_med": 75.5703125,
+   "anon_med": 33.1015625,
+   "file_med": 54.9375,
+   "w0": 88.0703125,
+   "lib_mib": 160.31484985351562
+  },
+  "arcadedb-native-26.12.1.dev2": {
+   "peak_med": 90.06640625,
+   "peak_min": 90.0390625,
+   "peak_max": 90.0703125,
+   "over_med": 77.59765625,
+   "anon_med": 33.78515625,
+   "file_med": 56.28515625,
+   "w0": 90.03125,
+   "lib_mib": 165.62734985351562
+  },
+  "arcadedb-jvm-26.11.1.post2": {
+   "peak_med": 178.41796875,
+   "peak_min": 177.4765625,
+   "peak_max": 181.96875,
+   "over_med": 165.94921875,
+   "anon_med": 136.98828125,
+   "file_med": 41.45703125,
+   "w0": 173.37890625,
+   "lib_mib": null
+  }
+ },
+ "python_peak_med": 12.46875,
+ "lib_file_bytes": 168298912,
+ "has_symtab": false,
+ "lib_resident_work_mib": 48.19140625,
+ "sections_work_mib": {
+  ".note.gnu.build-id": 0.0,
+  ".gnu.hash": 0.0,
+  ".dynsym": 0.01171875,
+  ".dynstr": 0.0078125,
+  ".gnu.version": 0.0,
+  ".gnu.version_r": 0.0,
+  ".rela.dyn": 0.05859375,
+  ".rela.plt": 0.0078125,
+  ".init": 0.0,
+  ".plt": 0.00390625,
+  ".text": 26.64453125,
+  ".fini": 0.0,
+  ".rodata": 0.1015625,
+  ".eh_frame_hdr": 0.00390625,
+  ".eh_frame": 0.01953125,
+  ".init_array": 0.0,
+  ".fini_array": 0.0,
+  ".data.rel.ro": 0.00390625,
+  ".dynamic": 0.0,
+  ".got": 0.0,
+  ".got.plt": 0.00390625,
+  ".data": 0.01171875,
+  ".svm_heap": 21.14453125,
+  ".bss": 0.00390625,
+  "(gap)": 0.1640625
+ },
+ "sections_create_mib": {
+  ".note.gnu.build-id": 0.0,
+  ".gnu.hash": 0.0,
+  ".dynsym": 0.01171875,
+  ".dynstr": 0.0078125,
+  ".gnu.version": 0.0,
+  ".gnu.version_r": 0.0,
+  ".rela.dyn": 0.05859375,
+  ".rela.plt": 0.0078125,
+  ".init": 0.0,
+  ".plt": 0.00390625,
+  ".text": 16.2265625,
+  ".fini": 0.0,
+  ".rodata": 0.1015625,
+  ".eh_frame_hdr": 0.00390625,
+  ".eh_frame": 0.01953125,
+  ".init_array": 0.0,
+  ".fini_array": 0.0,
+  ".data.rel.ro": 0.00390625,
+  ".dynamic": 0.0,
+  ".got": 0.0,
+  ".got.plt": 0.00390625,
+  ".data": 0.01171875,
+  ".svm_heap": 17.17578125,
+  ".bss": 0.00390625,
+  "(gap)": 0.1640625
+ },
+ "sections_isolate_mib": {
+  ".note.gnu.build-id": 0.0,
+  ".gnu.hash": 0.0,
+  ".dynsym": 0.01171875,
+  ".dynstr": 0.0078125,
+  ".gnu.version": 0.0,
+  ".gnu.version_r": 0.0,
+  ".rela.dyn": 0.05859375,
+  ".rela.plt": 0.0078125,
+  ".init": 0.0,
+  ".plt": 0.00390625,
+  ".text": 3.3828125,
+  ".fini": 0.0,
+  ".rodata": 0.1015625,
+  ".eh_frame_hdr": 0.00390625,
+  ".eh_frame": 0.01953125,
+  ".init_array": 0.0,
+  ".fini_array": 0.0,
+  ".data.rel.ro": 0.00390625,
+  ".dynamic": 0.0,
+  ".got": 0.0,
+  ".got.plt": 0.00390625,
+  ".data": 0.01171875,
+  ".svm_heap": 3.7578125,
+  ".bss": 0.00390625,
+  "(gap)": 0.1640625
+ },
+ "sections_disk_mib": {
+  ".note.gnu.build-id": 3.4332275390625e-05,
+  ".gnu.hash": 0.000942230224609375,
+  ".dynsym": 0.00860595703125,
+  ".dynstr": 0.00734710693359375,
+  ".gnu.version": 0.0007171630859375,
+  ".gnu.version_r": 0.000335693359375,
+  ".rela.dyn": 0.0599212646484375,
+  ".rela.plt": 0.00482940673828125,
+  ".init": 2.574920654296875e-05,
+  ".plt": 0.00323486328125,
+  ".text": 110.33464908599854,
+  ".fini": 1.239776611328125e-05,
+  ".rodata": 0.100128173828125,
+  ".eh_frame_hdr": 0.005558013916015625,
+  ".eh_frame": 0.026195526123046875,
+  ".init_array": 7.62939453125e-06,
+  ".fini_array": 7.62939453125e-06,
+  ".data.rel.ro": 0.0026702880859375,
+  ".dynamic": 0.0005035400390625,
+  ".got": 6.866455078125e-05,
+  ".got.plt": 0.0016326904296875,
+  ".data": 0.010623931884765625,
+  ".svm_heap": 49.625,
+  ".bss": 0.0,
+  "(gap)": 0.0
+ },
+ "lib_anon_work_mib": 0.59375,
+ "text_windows": {
+  "text_full_share": null,
+  "text_pages": 6837,
+  "text_windows": 431,
+  "text_full_windows": 423,
+  "text_pages_in_full": 6768
+ },
+ "lib_ro_resident_mib": 41.78125,
+ "referenced_equals_rss_cum": true,
+ "lib_windows_present": 779,
+ "lib_windows_full": 759,
+ "lib_pages_present": 12337,
+ "lib_pages_in_full_windows": 12144,
+ "phase_sums": {
+  "load": [
+   "7.54",
+   "7.54"
+  ],
+  "create": [
+   "26.26",
+   "28.85"
+  ],
+  "workload": [
+   "14.39",
+   "22.25"
+  ]
+ },
+ "ck": {
+  "start": {
+   "anon": 4.63671875,
+   "file": 8.5546875,
+   "total": 13.19140625,
+   "lib": 0.0
+  },
+  "import": {
+   "anon": 12.85546875,
+   "file": 11.0390625,
+   "total": 23.89453125,
+   "lib": 0.0
+  },
+  "isolate": {
+   "anon": 13.2109375,
+   "file": 19.04296875,
+   "total": 32.25390625,
+   "lib": 7.54296875
+  },
+  "create": {
+   "anon": 15.54296875,
+   "file": 45.3515625,
+   "total": 60.89453125,
+   "lib": 33.8046875
+  },
+  "work": {
+   "anon": 34.1328125,
+   "file": 59.62109375,
+   "total": 93.75390625,
+   "lib": 48.19140625
+  }
+ },
+ "groups_top": [
+  [
+   "libarcadedb.so",
+   48.1875
+  ],
+  [
+   "anonymous",
+   27.58984375
+  ],
+  [
+   "python3.12",
+   9.90625
+  ],
+  [
+   "[heap]",
+   4.578125
+  ],
+  [
+   "libc.so.6",
+   1.921875
+  ],
+  [
+   "libm.so.6",
+   0.6328125
+  ],
+  [
+   "locale-archive",
+   0.3984375
+  ],
+  [
+   "ld-linux-x86-64.so.2",
+   0.2421875
+  ]
+ ],
+ "top_anon_run1_size_rss_kb": [
+  [
+   17920,
+   17760
+  ],
+  [
+   7168,
+   7040
+  ],
+  [
+   1540,
+   1528
+  ],
+  [
+   1436,
+   1044
+  ],
+  [
+   408,
+   408
+  ],
+  [
+   196,
+   196
+  ]
+ ],
+ "import_module_count": 205,
+ "import_modules": [
+  "__future__",
+  "__main__",
+  "_abc",
+  "_ast",
+  "_bisect",
+  "_blake2",
+  "_bz2",
+  "_codecs",
+  "_collections",
+  "_collections_abc",
+  "_compression",
+  "_csv",
+  "_ctypes",
+  "_datetime",
+  "_decimal",
+  "_frozen_importlib",
+  "_frozen_importlib_external",
+  "_functools",
+  "_hashlib",
+  "_imp",
+  "_io",
+  "_json",
+  "_locale",
+  "_lzma",
+  "_opcode",
+  "_operator",
+  "_posixsubprocess",
+  "_random",
+  "_sha2",
+  "_signal",
+  "_sitebuiltins",
+  "_socket",
+  "_sre",
+  "_stat",
+  "_string",
+  "_struct",
+  "_thread",
+  "_tokenize",
+  "_typing",
+  "_warnings",
+  "_weakref",
+  "_weakrefset",
+  "abc",
+  "arcadedb",
+  "array",
+  "ast",
+  "atexit",
+  "base64",
+  "binascii",
+  "bisect",
+  "builtins",
+  "bz2",
+  "calendar",
+  "codecs",
+  "collections",
+  "contextlib",
+  "copy",
+  "copyreg",
+  "csv",
+  "ctypes",
+  "dataclasses",
+  "datetime",
+  "decimal",
+  "dis",
+  "email",
+  "encodings",
+  "enum",
+  "errno",
+  "fcntl",
+  "fnmatch",
+  "functools",
+  "gc",
+  "genericpath",
+  "glob",
+  "hashlib",
+  "hmac",
+  "importlib",
+  "inspect",
+  "io",
+  "ipaddress",
+  "itertools",
+  "json",
+  "keyword",
+  "linecache",
+  "locale",
+  "logging",
+  "lzma",
+  "marshal",
+  "math",
+  "ntpath",
+  "numbers",
+  "opcode",
+  "operator",
+  "os",
+  "pathlib",
+  "platform",
+  "posix",
+  "posixpath",
+  "quopri",
+  "random",
+  "re",
+  "reprlib",
+  "secrets",
+  "select",
+  "selectors",
+  "shlex",
+  "shutil",
+  "signal",
+  "site",
+  "socket",
+  "stat",
+  "string",
+  "struct",
+  "subprocess",
+  "sys",
+  "tempfile",
+  "textwrap",
+  "threading",
+  "time",
+  "token",
+  "tokenize",
+  "traceback",
+  "types",
+  "typing",
+  "urllib",
+  "warnings",
+  "weakref",
+  "zipfile",
+  "zipimport",
+  "zlib"
+ ],
+ "jvm": {
+  "args": [
+   "--add-modules=jdk.incubator.vector",
+   "-Djava.awt.headless=true",
+   "--enable-native-access=ALL-UNNAMED",
+   "--sun-misc-unsafe-memory-access=allow",
+   "-Dfile.encoding=UTF8",
+   "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED",
+   "--add-opens=java.base/java.nio.channels.spi=ALL-UNNAMED",
+   "--add-opens=java.base/java.lang=ALL-UNNAMED",
+   "-Darcadedb.polyglotEngineEnabled=false",
+   "-XX:+UseCompactObjectHeaders",
+   "-XX:MaxRAMPercentage=50",
+   "-Darcadedb.server.logsDirectory=<home>/.local/state/arcadedb/log",
+   "-Djava.util.logging.config.file=<home>/.local/state/arcadedb/log/logging.properties",
+   "-XX:ErrorFile=<home>/.local/state/arcadedb/log/hs_err_pid%p.log"
+  ],
+  "max_heap_mib": 15544.0,
+  "initial_heap_mib": 488.0,
+  "total_memory_mib": 32.0
+ },
+ "build": {
+  "included_modules": [
+   "arcadedb-bolt",
+   "arcadedb-console",
+   "arcadedb-engine",
+   "arcadedb-graphql",
+   "arcadedb-integration",
+   "arcadedb-mcp",
+   "arcadedb-network",
+   "arcadedb-postgresw",
+   "arcadedb-redisw",
+   "arcadedb-server"
+  ],
+  "excluded": [
+   "com.arcadedb:arcadedb-gremlin",
+   "com.arcadedb:arcadedb-grpcw",
+   "com.arcadedb:arcadedb-ha-raft",
+   "com.arcadedb:arcadedb-metrics",
+   "com.arcadedb:arcadedb-mongodbw",
+   "com.arcadedb:arcadedb-tracing",
+   "com.fasterxml.jackson.core:*",
+   "com.fasterxml.jackson.dataformat:*",
+   "com.fasterxml.jackson.datatype:*",
+   "org.apache.commons:commons-math3",
+   "org.graalvm.js:*",
+   "org.graalvm.polyglot:js",
+   "org.graalvm.regex:*",
+   "org.graalvm.shadowed:icu4j",
+   "org.graalvm.truffle:*",
+   "org.jline:*",
+   "org.xerial.snappy:*"
+  ],
+  "init_build": [
+   "io.github.jbellis.jvector.vector.cnative.FastMode,io.github.jbellis.jvector.vector.cnative.FfmKernels",
+   "org.slf4j,org.slf4j.helpers,org.slf4j.spi,org.slf4j.event,org.slf4j.jul"
+  ],
+  "reflection_entries": 819,
+  "resources": 58,
+  "bundles": 0
+ },
+ "prev_vs_post2": {
+  ".text": [
+   23.421875,
+   26.64453125
+  ],
+  ".rodata": [
+   0.1015625,
+   0.1015625
+  ],
+  ".svm_heap": [
+   19.75,
+   21.14453125
+  ],
+  "(gap)": [
+   0.15625,
+   0.1640625
+  ]
+ },
+ "prev_lib_resident_mib": 43.5625,
+ "prev_ck": {
+  "import": [
+   12.77734375,
+   10.921875
+  ],
+  "isolate": [
+   13.11328125,
+   18.78515625
+  ],
+  "create": [
+   15.42578125,
+   42.97265625
+  ],
+  "work": [
+   33.9453125,
+   55.04296875
+  ]
+ },
+ "gc_default_stderr": "",
+ "gc_xmx64m_stderr": "[0.094s] GC(0) Pause Incremental GC (Collect on allocation) 13.00M->3.00M 3.724ms",
+ "gc_runs": {
+  "default_anon_mib": 33.21484375,
+  "xmx64m_anon_mib": 29.35546875,
+  "default_peak_mib": 92.95703125,
+  "xmx64m_peak_mib": 89.76171875
+ },
+ "binary_strings": {
+  "com.oracle.svm.core.genscavenge": true,
+  "genscavenge.": true,
+  "EpsilonGC": true,
+  "epsilon": true,
+  "MaximumHeapSizePercent": true,
+  "MaximumYoungGenerationSizePercent": true,
+  "MinHeapSize": true,
+  "ParallelGC": true,
+  "UseSerialGC": false,
+  "G1": true
+ }
+}

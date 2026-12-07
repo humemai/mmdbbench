@@ -1,0 +1,435 @@
+COMPLETE
+lane layout study lanes599-mini-20261128, set main-b, host mini
+counters on. Rounds with runs: 11 of 11. Bar: 0.03. Gain needed: 1.15.
+
+== 1. Verdicts (quality = slowdown, paired answer, noise, and throttle; gain = finished work per second over today's layout, median [95% interval])
+
+layout  class      quality 1-3  verdict                    throttle  gain                                                          note
+T       cache      UNDECIDED    today's layout             PASS      narrow cache 1.00 [1.00, 1.00]  wide cache 1.00 [1.00, 1.00]
+T       compute    PASS         today's layout             PASS      narrow int 1.00 [1.00, 1.00]  wide int 1.00 [1.00, 1.00]
+T       memory     FAIL         today's layout             PASS      narrow mem 1.00 [1.00, 1.00]                                  information only
+T       paired_ab  PASS         today's layout             PASS      narrow llc 1.00 [1.00, 1.00]
+W2x3    cache      UNDECIDED    NOT WORTH IT               PASS      narrow cache 0.66 [0.66, 0.68]  wide cache 0.99 [0.98, 1.00]
+W2x3    compute    PASS         NOT WORTH IT               PASS      narrow int 0.67 [0.67, 0.67]  wide int 1.00 [1.00, 1.00]
+W2x3    memory     FAIL         information: not worth it  PASS      narrow mem 0.77 [0.76, 0.78]                                  information only (today's layout fails this class too)
+W2x3    paired_ab  PASS         NOT WORTH IT               PASS      narrow llc 0.67 [0.66, 0.67]
+E       cache      UNDECIDED    UNDECIDED                  PASS      narrow cache 1.19 [1.17, 1.21]  wide cache 1.29 [1.29, 1.31]
+E       compute    PASS         WORTH IT                   PASS      narrow int 1.20 [1.20, 1.20]  wide int 1.40 [1.40, 1.40]
+E       memory     FAIL         information: not worth it  PASS      narrow mem 1.05 [1.03, 1.06]                                  information only (today's layout fails this class too)
+E       paired_ab  FAIL         NOT WORTH IT               PASS      narrow llc 1.16 [1.15, 1.16]
+
+T: today: three lanes of two P cores, one thread each, sibling threads idle (lanes 0,2 | 4,6 | 8,10)
+W2x3: two wider lanes of three P cores, one thread each (lanes 0,2,4 | 6,8,10)
+E: today's three lanes and a fourth lane on four E cores, for paired A/B only (lanes 0,2 | 4,6 | 8,10 | 12-15)
+
+== 2. A/A control (the control lane alone, second run over first): every ratio of a cell and shape is UNDECIDED unless both are clean
+
+cell/shape    work rate                  clean  B/A answer                 clean
+int/narrow    1.000 [0.999, 1.001] n=11  True   1.000 [1.000, 1.000] n=11  True
+int/wide      1.000 [1.000, 1.000] n=11  True   1.000 [1.000, 1.000] n=11  True
+cache/narrow  0.997 [0.977, 1.011] n=11  True   1.004 [0.969, 1.058] n=11  True
+cache/wide    0.985 [0.966, 0.991] n=11  True   1.041 [1.023, 1.089] n=11  False
+llc/narrow    1.000 [0.987, 1.005] n=11  True   0.999 [0.997, 1.002] n=11  True
+mem/narrow    0.998 [0.997, 1.006] n=11  True   1.000 [0.985, 1.013] n=11  True
+
+== 3. Deciding figures, judged lanes: beside over alone (slowdown = work rate, answer = B/A)
+
+layout  cell   shape   lane    alone ref  figure    ratio                      outcome    note
+T       int    narrow  0,2     0,2        slowdown  1.000 [1.000, 1.001] n=11  PASS
+T       int    narrow  0,2     0,2        answer    1.000 [1.000, 1.000] n=11  PASS
+T       int    narrow  8,10    8,10       slowdown  1.000 [1.000, 1.001] n=11  PASS
+T       int    narrow  8,10    8,10       answer    1.000 [1.000, 1.000] n=11  PASS
+T       int    wide    0,2     0,2        slowdown  1.000 [0.999, 1.000] n=11  PASS
+T       int    wide    0,2     0,2        answer    1.000 [1.000, 1.000] n=11  PASS
+T       int    wide    8,10    8,10       slowdown  1.001 [1.000, 1.001] n=11  PASS
+T       int    wide    8,10    8,10       answer    1.000 [1.000, 1.000] n=11  PASS
+T       cache  narrow  0,2     0,2        slowdown  0.991 [0.969, 1.005] n=11  PASS
+T       cache  narrow  0,2     0,2        answer    1.016 [0.990, 1.086] n=11  UNDECIDED
+T       cache  narrow  8,10    8,10       slowdown  1.010 [0.973, 1.025] n=11  PASS
+T       cache  narrow  8,10    8,10       answer    0.974 [0.944, 1.072] n=11  UNDECIDED
+T       cache  wide    0,2     0,2        slowdown  0.994 [0.983, 1.020] n=11  UNDECIDED  the A/A control is not clean
+T       cache  wide    0,2     0,2        answer    1.013 [0.952, 1.043] n=11  UNDECIDED  the A/A control is not clean
+T       cache  wide    8,10    8,10       slowdown  1.012 [1.000, 1.046] n=11  UNDECIDED  the A/A control is not clean
+T       cache  wide    8,10    8,10       answer    0.972 [0.896, 0.999] n=11  UNDECIDED  the A/A control is not clean
+T       llc    narrow  0,2     0,2        slowdown  0.994 [0.989, 1.001] n=11  PASS
+T       llc    narrow  0,2     0,2        answer    1.006 [1.002, 1.012] n=11  PASS
+T       llc    narrow  8,10    8,10       slowdown  0.995 [0.987, 1.006] n=11  PASS
+T       llc    narrow  8,10    8,10       answer    1.003 [1.000, 1.006] n=11  PASS
+T       mem    narrow  0,2     0,2        slowdown  0.803 [0.795, 0.814] n=11  FAIL
+T       mem    narrow  0,2     0,2        answer    0.830 [0.778, 0.893] n=11  FAIL
+T       mem    narrow  8,10    8,10       slowdown  0.789 [0.779, 0.798] n=11  FAIL
+T       mem    narrow  8,10    8,10       answer    0.829 [0.778, 0.893] n=11  FAIL
+W2x3    int    narrow  0,2,4   0,2,4      slowdown  1.001 [1.000, 1.001] n=11  PASS
+W2x3    int    narrow  0,2,4   0,2,4      answer    1.000 [1.000, 1.000] n=11  PASS
+W2x3    int    narrow  6,8,10  6,8,10     slowdown  1.000 [0.999, 1.001] n=11  PASS
+W2x3    int    narrow  6,8,10  6,8,10     answer    1.000 [1.000, 1.000] n=11  PASS
+W2x3    int    wide    0,2,4   0,2,4      slowdown  1.000 [1.000, 1.000] n=11  PASS
+W2x3    int    wide    0,2,4   0,2,4      answer    1.000 [1.000, 1.000] n=11  PASS
+W2x3    int    wide    6,8,10  6,8,10     slowdown  1.000 [1.000, 1.000] n=11  PASS
+W2x3    int    wide    6,8,10  6,8,10     answer    1.000 [1.000, 1.000] n=11  PASS
+W2x3    cache  narrow  0,2,4   0,2,4      slowdown  1.010 [0.975, 1.044] n=11  PASS
+W2x3    cache  narrow  0,2,4   0,2,4      answer    0.977 [0.898, 1.070] n=11  UNDECIDED
+W2x3    cache  narrow  6,8,10  6,8,10     slowdown  0.981 [0.961, 1.017] n=11  PASS
+W2x3    cache  narrow  6,8,10  6,8,10     answer    1.045 [0.955, 1.106] n=11  UNDECIDED
+W2x3    cache  wide    0,2,4   0,2,4      slowdown  1.001 [0.990, 1.011] n=11  UNDECIDED  the A/A control is not clean
+W2x3    cache  wide    0,2,4   0,2,4      answer    0.983 [0.958, 1.022] n=11  UNDECIDED  the A/A control is not clean
+W2x3    cache  wide    6,8,10  6,8,10     slowdown  0.991 [0.972, 1.002] n=11  UNDECIDED  the A/A control is not clean
+W2x3    cache  wide    6,8,10  6,8,10     answer    1.015 [0.953, 1.075] n=11  UNDECIDED  the A/A control is not clean
+W2x3    llc    narrow  0,2,4   0,2,4      slowdown  0.989 [0.977, 0.994] n=11  PASS
+W2x3    llc    narrow  0,2,4   0,2,4      answer    0.999 [0.993, 1.004] n=11  PASS
+W2x3    llc    narrow  6,8,10  6,8,10     slowdown  0.997 [0.977, 1.002] n=11  PASS
+W2x3    llc    narrow  6,8,10  6,8,10     answer    0.997 [0.994, 1.003] n=11  PASS
+W2x3    mem    narrow  0,2,4   0,2,4      slowdown  0.910 [0.900, 0.913] n=11  FAIL
+W2x3    mem    narrow  0,2,4   0,2,4      answer    1.024 [0.993, 1.037] n=11  PASS
+W2x3    mem    narrow  6,8,10  6,8,10     slowdown  0.901 [0.896, 0.905] n=11  FAIL
+W2x3    mem    narrow  6,8,10  6,8,10     answer    1.005 [0.990, 1.013] n=11  PASS
+E       int    narrow  0,2     0,2        slowdown  1.000 [1.000, 1.001] n=11  PASS
+E       int    narrow  0,2     0,2        answer    1.000 [1.000, 1.001] n=11  PASS
+E       int    narrow  12-15   12-15      answer    1.000 [1.000, 1.000] n=11  PASS
+E       int    wide    0,2     0,2        slowdown  1.000 [1.000, 1.000] n=11  PASS
+E       int    wide    0,2     0,2        answer    1.000 [1.000, 1.000] n=11  PASS
+E       int    wide    12-15   12-15      answer    1.000 [1.000, 1.000] n=11  PASS
+E       cache  narrow  0,2     0,2        slowdown  0.998 [0.931, 1.000] n=11  UNDECIDED
+E       cache  narrow  0,2     0,2        answer    1.009 [1.002, 1.189] n=11  UNDECIDED
+E       cache  narrow  12-15   12-15      answer    0.997 [0.940, 1.044] n=11  UNDECIDED
+E       cache  wide    0,2     0,2        slowdown  1.006 [0.986, 1.021] n=11  UNDECIDED  the A/A control is not clean
+E       cache  wide    0,2     0,2        answer    0.987 [0.949, 1.035] n=11  UNDECIDED  the A/A control is not clean
+E       cache  wide    12-15   12-15      answer    0.846 [0.836, 0.861] n=11  UNDECIDED  the A/A control is not clean
+E       llc    narrow  0,2     0,2        slowdown  0.978 [0.964, 0.987] n=11  PASS
+E       llc    narrow  0,2     0,2        answer    1.052 [1.050, 1.059] n=11  FAIL
+E       llc    narrow  12-15   12-15      answer    1.013 [1.010, 1.018] n=11  PASS
+E       mem    narrow  0,2     0,2        slowdown  0.681 [0.676, 0.688] n=11  FAIL
+E       mem    narrow  0,2     0,2        answer    0.733 [0.691, 0.764] n=11  FAIL
+E       mem    narrow  12-15   12-15      answer    1.262 [1.247, 1.288] n=11  FAIL
+
+== 4. Deciding figures, A/A noise inside every run, every lane (worst lane per layout, cell, and shape; all lanes are in analysis.json)
+
+layout  cell   shape   worst lane  A/A                        outcome
+T       int    narrow  4,6         1.000 [1.000, 1.000] n=11  PASS
+T       int    wide    4,6         1.000 [1.000, 1.000] n=11  PASS
+T       cache  narrow  0,2         1.000 [1.000, 1.000] n=11  PASS
+T       cache  wide    0,2         1.000 [1.000, 1.000] n=11  PASS
+T       llc    narrow  8,10        1.000 [1.000, 1.000] n=11  PASS
+T       mem    narrow  4,6         0.984 [0.982, 0.993] n=11  PASS
+W2x3    int    narrow  6,8,10      1.000 [1.000, 1.000] n=11  PASS
+W2x3    int    wide    6,8,10      1.000 [1.000, 1.000] n=11  PASS
+W2x3    cache  narrow  0,2,4       1.000 [1.000, 1.000] n=11  PASS
+W2x3    cache  wide    6,8,10      1.000 [1.000, 1.000] n=11  PASS
+W2x3    llc    narrow  0,2,4       1.000 [0.999, 1.000] n=11  PASS
+W2x3    mem    narrow  6,8,10      0.991 [0.983, 0.996] n=11  PASS
+E       int    narrow  12-15       1.000 [0.999, 1.000] n=11  PASS
+E       int    wide    12-15       1.000 [0.999, 1.000] n=11  PASS
+E       cache  narrow  12-15       1.000 [1.000, 1.000] n=11  PASS
+E       cache  wide    12-15       1.000 [0.999, 1.000] n=11  PASS
+E       llc    narrow  8,10        1.000 [0.999, 1.001] n=11  PASS
+E       mem    narrow  4,6         0.987 [0.983, 0.992] n=11  PASS
+
+== 5. Deciding figures, heat: throttled time over run time, with every lane of the layout busy
+
+layout  runs  runs above the limit  largest share in a run  largest share in the sustained run  pkg max C (runs)  pkg max C (sustained)  outcome
+T       66    0                     0.0000                  0.0000                              75.0              70.0                   PASS
+W2x3    66    0                     0.0000                  0.0000                              72.0              72.0                   PASS
+E       66    0                     0.0000                  0.0000                              73.0              73.0                   PASS
+
+== 5b. Would a paired answer on the extra cores be the answer on today's cores (both alone)? PASS means interchangeable
+
+lane   against  cell   shape   B/A ratio                  outcome
+12-15  0,2      int    narrow  1.184 [1.184, 1.184] n=11  FAIL
+12-15  0,2      int    wide    1.183 [1.183, 1.183] n=11  FAIL
+12-15  0,2      cache  narrow  1.275 [1.233, 1.312] n=11  FAIL
+12-15  0,2      cache  wide    2.438 [2.364, 2.491] n=11  FAIL
+12-15  0,2      llc    narrow  1.033 [1.031, 1.035] n=11  FAIL
+12-15  0,2      mem    narrow  0.428 [0.422, 0.431] n=11  FAIL
+
+== 6. The sustained runs, lane by lane (explanation)
+
+layout  lane    rounds/s  MHz mean  MHz min  core ms  package ms  foreign  IPC   package W  pkg C mean  pkg C max
+E       0,2     133.4     2478      400      0        0           0.00     3.45  19.9       70.9        73.0
+E       4,6     133.5     2477      400      0        0           0.00     3.45  19.9       70.9        73.0
+E       8,10    133.5     2478      483      0        0           0.00     3.45  19.9       70.9        73.0
+E       12-15   161.8     1796      499      0        0           0.00     2.89  19.9       70.9        73.0
+T       0,2     133.4     2477      400      0        0           0.00     3.45  16.6       65.8        70.0
+T       4,6     133.5     2480      471      0        0           0.00     3.45  16.6       65.8        70.0
+T       8,10    133.5     2479      400      0        0           0.00     3.45  16.6       65.8        70.0
+W2x3    0,2,4   200.2     2478      459      0        0           0.00     3.45  16.7       69.2        72.0
+W2x3    6,8,10  200.2     2481      397      0        0           0.00     3.45  16.7       69.2        72.0
+
+== 7. Explanation, side by side per layout (judged lanes; medians over valid rounds)
+
+-- cell int, shape narrow
+reading (explanation only)     T alone  T beside  W2x3 alone  W2x3 beside  E alone  E beside
+rounds/s per process           66.68    66.70     66.69       66.74        53.51    53.53
+B/A                            0.9564   0.9568    0.9570      0.9570       1.0437   1.0439
+A/A                            1.0000   1.0000    1.0000      1.0000       1.0000   1.0000
+A/A spread in a run (p90-p10)  0.0029   0.0029    0.0022      0.0021       0.0059   0.0058
+run queue wait share           0.0002   0.0002    0.0002      0.0001       0.0002   0.0001
+involuntary switches/s         9.5      6.0       9.5         5.0          9.4      2.8
+voluntary switches/s           0.0      0.0       0.0         0.0          0.0      0.0
+minor faults/s                 0.7      0.7       0.7         0.7          0.5      0.6
+major faults                   0        0         0           0            0        0
+resident MB, lane              17       17        17          17           17       17
+core changes seen              0        0         0           0            0        0
+clock of the lane, mean MHz    1409     1410      1074        1129         1222     1354
+clock of the lane, min MHz     400      400       400         400          400      400
+busy cores of the lane         0.98     0.98      0.98        0.98         0.98     0.98
+foreign cores on the lane      0.002    0.004     0.004       0.003        0.003    0.003
+core throttle ms               0.0      0.0       0.0         0.0          0.0      0.0
+package throttle ms            0.0      0.0       0.0         0.0          0.0      0.0
+core throttle events           0.0      0.0       0.0         0.0          0.0      0.0
+package throttle events        0.0      0.0       0.0         0.0          0.0      0.0
+instructions per cycle         3.44     3.44      3.43        3.42         3.13     3.15
+L3 references per 1000 instr.  0.051    0.062     0.088       0.222        0.077    0.057
+L3 misses per 1000 instr.      0.004    0.008     0.007       0.007        0.010    0.006
+context switches/s, lane       130      106       162         104          149      115
+CPU migrations/s, lane         1.5      2.9       1.5         1.4          1.9      3.5
+page faults/s, lane            1        3         1           1            58       2
+memory traffic, host GB/s      0.09     0.18      0.06        0.08         0.09     0.08
+package power W                7.2      10.9      7.1         9.0          6.7      11.6
+package temperature, max C     58.5     59.0      59.0        59.0         58.0     59.0
+core temperature, max C        58.0     59.0      58.5        59.0         58.0     59.0
+disk read MB/s                 0.00     0.00      0.00        0.00         0.00     0.00
+disk write MB/s                0.14     0.16      0.16        0.06         0.13     0.08
+disk busy share                0.006    0.006     0.005       0.005        0.006    0.006
+iowait, measured cores         0.0002   0.0002    0.0001      0.0001       0.0001   0.0001
+context switches/s, host       1263     1495      1247        1254         1415     1359
+runnable tasks, mean           1.9      3.6       1.9         2.8          1.9      4.4
+available memory, min GB       59.2     59.2      59.2        59.2         59.2     59.2
+swap used, max MB              0        0         0           0            0        0
+pressure stall cpu, share      0.0006   0.0004    0.0010      0.0007       0.0007   0.0003
+pressure stall memory, share   0.0000   0.0000    0.0000      0.0000       0.0000   0.0000
+pressure stall io, share       0.0001   0.0001    0.0001      0.0001       0.0002   0.0000
+other measured cores busy      0.007    0.000     0.005       0.000        0.009    0.000
+start temperature C            58.0     59.0      59.0        58.0         58.0     58.0
+gate wait s                    0.0      0.0       0.0         0.0          0.0      0.0
+
+-- cell int, shape wide
+reading (explanation only)     T alone  T beside  W2x3 alone  W2x3 beside  E alone  E beside
+rounds/s per process           66.71    66.72     66.72       66.73        53.56    53.56
+B/A                            0.9568   0.9568    0.9569      0.9569       1.0440   1.0440
+A/A                            1.0000   1.0000    1.0000      1.0000       0.9999   0.9998
+A/A spread in a run (p90-p10)  0.0027   0.0025    0.0019      0.0020       0.0055   0.0061
+run queue wait share           0.0001   0.0001    0.0001      0.0000       0.0001   0.0000
+involuntary switches/s         9.9      8.3       11.4        6.8          10.8     6.2
+voluntary switches/s           0.0      0.0       0.0         0.0          0.0      0.0
+minor faults/s                 1.4      1.5       2.3         2.3          1.4      1.5
+major faults                   0        0         0           0            0        0
+resident MB, lane              34       34        51          51           46       46
+core changes seen              0        0         0           0            0        0
+clock of the lane, mean MHz    2313     2310      2348        2316         2036     2034
+clock of the lane, min MHz     440      400       400         400          523      494
+busy cores of the lane         1.96     1.96      2.94        2.94         2.94     2.94
+foreign cores on the lane      0.002    0.001     0.002       0.002        0.002    0.001
+core throttle ms               0.0      0.0       0.0         0.0          0.0      0.0
+package throttle ms            0.0      0.0       0.0         0.0          0.0      0.0
+core throttle events           0.0      0.0       0.0         0.0          0.0      0.0
+package throttle events        0.0      0.0       0.0         0.0          0.0      0.0
+instructions per cycle         3.45     3.45      3.45        3.45         3.16     3.17
+L3 references per 1000 instr.  0.005    0.005     0.005       0.005        0.005    0.004
+L3 misses per 1000 instr.      0.001    0.001     0.001       0.001        0.001    0.001
+context switches/s, lane       21       18        25          16           24       16
+CPU migrations/s, lane         0.2      0.2       0.4         0.4          0.4      0.3
+page faults/s, lane            2        2         3           3            2        2
+memory traffic, host GB/s      0.07     0.07      0.09        0.07         0.08     0.07
+package power W                8.9      16.2      10.8        16.3         8.5      19.3
+package temperature, max C     60.0     62.0      60.0        63.0         60.0     63.0
+core temperature, max C        60.0     62.0      60.0        63.0         60.0     63.0
+disk read MB/s                 0.00     0.00      0.00        0.00         0.00     0.00
+disk write MB/s                0.13     0.11      0.09        0.18         0.12     0.13
+disk busy share                0.006    0.005     0.006       0.005        0.006    0.005
+iowait, measured cores         0.0001   0.0000    0.0001      0.0000       0.0002   0.0001
+context switches/s, host       1291     1237      1324        1291         1294     1231
+runnable tasks, mean           2.8      6.1       3.5         6.2          3.6      9.3
+available memory, min GB       59.2     59.2      59.2        59.2         59.2     59.2
+swap used, max MB              0        0         0           0            0        0
+pressure stall cpu, share      0.0004   0.0004    0.0003      0.0003       0.0004   0.0002
+pressure stall memory, share   0.0000   0.0000    0.0000      0.0000       0.0000   0.0000
+pressure stall io, share       0.0001   0.0000    0.0001      0.0000       0.0000   0.0000
+other measured cores busy      0.008    0.000     0.007       0.001        0.008    0.003
+start temperature C            59.5     59.0      60.0        59.0         60.0     59.0
+gate wait s                    0.0      0.0       0.0         0.0          0.0      0.0
+
+-- cell cache, shape narrow
+reading (explanation only)     T alone  T beside  W2x3 alone  W2x3 beside  E alone  E beside
+rounds/s per process           59.14    58.61     59.18       59.10        45.10    44.27
+B/A                            1.3249   1.3626    1.3286      1.3364       1.5918   1.6277
+A/A                            1.0000   1.0000    1.0000      1.0000       1.0000   0.9999
+A/A spread in a run (p90-p10)  0.0067   0.0066    0.0061      0.0056       0.0072   0.0072
+run queue wait share           0.0002   0.0001    0.0003      0.0001       0.0002   0.0001
+involuntary switches/s         9.2      4.7       9.5         5.1          8.7      2.8
+voluntary switches/s           0.0      0.0       0.0         0.0          0.0      0.0
+minor faults/s                 0.7      0.8       0.7         0.7          0.5      0.6
+major faults                   0        0         0           0            0        0
+resident MB, lane              17       17        17          17           17       17
+core changes seen              0        0         0           0            0        0
+clock of the lane, mean MHz    1377     1403      1068        1120         1102     1209
+clock of the lane, min MHz     400      400       400         400          400      400
+busy cores of the lane         0.98     0.98      0.98        0.98         0.98     0.98
+foreign cores on the lane      0.003    0.003     0.004       0.004        0.002    0.003
+core throttle ms               0.0      0.0       0.0         0.0          0.0      0.0
+package throttle ms            0.0      0.0       0.0         0.0          0.0      0.0
+core throttle events           0.0      0.0       0.0         0.0          0.0      0.0
+package throttle events        0.0      0.0       0.0         0.0          0.0      0.0
+instructions per cycle         2.81     2.78      2.80        2.79         2.45     2.42
+L3 references per 1000 instr.  0.307    0.403     0.425       0.636        0.376    0.480
+L3 misses per 1000 instr.      0.007    0.008     0.011       0.010        0.009    0.012
+context switches/s, lane       143      108       162         136          162      175
+CPU migrations/s, lane         1.4      1.8       2.2         1.6          1.9      3.6
+page faults/s, lane            2        1         22          3            2        1
+memory traffic, host GB/s      0.07     0.06      0.07        0.07         0.07     0.07
+package power W                7.1      10.5      7.0         8.9          6.4      11.3
+package temperature, max C     58.0     58.0      57.5        58.0         58.0     58.0
+core temperature, max C        57.5     58.0      57.0        58.0         57.0     57.0
+disk read MB/s                 0.00     0.00      0.00        0.00         0.00     0.00
+disk write MB/s                0.12     0.08      0.08        0.05         0.07     0.15
+disk busy share                0.006    0.005     0.006       0.006        0.006    0.005
+iowait, measured cores         0.0000   0.0000    0.0000      0.0000       0.0000   0.0000
+context switches/s, host       1243     1212      1318        1289         1227     1342
+runnable tasks, mean           1.9      3.6       1.9         2.8          1.9      4.4
+available memory, min GB       59.2     59.2      59.2        59.2         59.2     59.2
+swap used, max MB              0        0         0           0            0        0
+pressure stall cpu, share      0.0012   0.0003    0.0011      0.0005       0.0006   0.0003
+pressure stall memory, share   0.0000   0.0000    0.0000      0.0000       0.0000   0.0000
+pressure stall io, share       0.0001   0.0000    0.0001      0.0001       0.0001   0.0000
+other measured cores busy      0.006    0.000     0.006       0.000        0.007    0.000
+start temperature C            57.0     57.0      57.0        58.0         57.0     57.0
+gate wait s                    0.0      0.0       0.0         0.0          0.0      0.0
+
+-- cell cache, shape wide
+reading (explanation only)     T alone  T beside  W2x3 alone  W2x3 beside  E alone  E beside
+rounds/s per process           58.30    58.84     59.02       58.77        40.37    41.71
+B/A                            1.3787   1.3534    1.3591      1.3483       2.3895   2.1245
+A/A                            1.0000   1.0000    1.0000      1.0000       1.0000   0.9998
+A/A spread in a run (p90-p10)  0.0056   0.0053    0.0056      0.0060       0.0070   0.0064
+run queue wait share           0.0001   0.0000    0.0001      0.0001       0.0001   0.0000
+involuntary switches/s         9.6      6.2       10.0        10.3         10.7     4.9
+voluntary switches/s           0.0      0.0       0.0         0.0          0.0      0.0
+minor faults/s                 1.4      1.4       2.3         2.2          1.4      1.5
+major faults                   0        0         0           0            0        0
+resident MB, lane              34       34        51          51           46       46
+core changes seen              0        0         1           0            0        0
+clock of the lane, mean MHz    2304     2309      2333        2313         2032     2027
+clock of the lane, min MHz     400      400       400         400          470      484
+busy cores of the lane         1.96     1.96      2.94        2.94         2.94     2.93
+foreign cores on the lane      0.001    0.001     0.002       0.002        0.002    0.002
+core throttle ms               0.0      0.0       0.0         0.0          0.0      0.0
+package throttle ms            0.0      0.0       0.0         0.0          0.0      0.0
+core throttle events           0.0      0.0       0.0         0.0          0.0      0.0
+package throttle events        0.0      0.0       0.0         0.0          0.0      0.0
+instructions per cycle         2.78     2.80      2.81        2.80         2.14     2.23
+L3 references per 1000 instr.  0.354    0.279     0.250       0.285        6.347    5.986
+L3 misses per 1000 instr.      0.002    0.002     0.002       0.001        0.003    0.002
+context switches/s, lane       21       14        22          22           26       15
+CPU migrations/s, lane         0.2      0.2       0.4         0.4          0.4      0.4
+page faults/s, lane            2        2         3           3            2        2
+memory traffic, host GB/s      0.09     0.07      0.09        0.08         0.08     0.08
+package power W                8.8      15.9      10.6        15.9         8.4      18.7
+package temperature, max C     61.0     60.0      60.0        62.0         60.0     63.0
+core temperature, max C        61.0     60.0      60.0        62.0         60.5     63.0
+disk read MB/s                 0.00     0.00      0.00        0.00         0.00     0.00
+disk write MB/s                0.16     0.05      0.08        0.05         0.14     0.09
+disk busy share                0.006    0.006     0.005       0.005        0.007    0.005
+iowait, measured cores         0.0001   0.0000    0.0000      0.0000       0.0001   0.0000
+context switches/s, host       1302     1252      1281        1296         1220     1274
+runnable tasks, mean           2.8      6.1       3.6         6.1          3.7      9.5
+available memory, min GB       59.2     59.2      59.2        59.2         59.2     59.2
+swap used, max MB              0        0         0           0            0        0
+pressure stall cpu, share      0.0003   0.0002    0.0003      0.0004       0.0003   0.0002
+pressure stall memory, share   0.0000   0.0000    0.0000      0.0000       0.0000   0.0000
+pressure stall io, share       0.0001   0.0000    0.0000      0.0000       0.0001   0.0000
+other measured cores busy      0.007    0.001     0.006       0.001        0.008    0.004
+start temperature C            61.0     59.0      59.0        59.0         59.0     59.0
+gate wait s                    0.0      0.0       0.0         0.0          0.0      0.0
+
+-- cell llc, shape narrow
+reading (explanation only)     T alone  T beside  W2x3 alone  W2x3 beside  E alone  E beside
+rounds/s per process           15.65    15.58     15.67       15.62        11.69    11.50
+B/A                            1.3950   1.4022    1.3919      1.3898       1.4164   1.4655
+A/A                            1.0000   0.9999    1.0000      0.9998       1.0000   0.9998
+A/A spread in a run (p90-p10)  0.0096   0.0104    0.0101      0.0110       0.0071   0.0063
+run queue wait share           0.0002   0.0001    0.0003      0.0001       0.0003   0.0001
+involuntary switches/s         9.7      4.0       9.5         3.2          9.3      5.3
+voluntary switches/s           0.0      0.0       0.0         0.0          0.0      0.0
+minor faults/s                 0.1      0.1       0.1         0.1          0.1      0.1
+major faults                   0        0         0           0            0        0
+resident MB, lane              34       34        34          34           34       34
+core changes seen              0        0         0           0            0        0
+clock of the lane, mean MHz    1510     1448      1136        1162         1267     1164
+clock of the lane, min MHz     400      400       400         400          400      400
+busy cores of the lane         0.98     0.98      0.98        0.98         0.98     0.98
+foreign cores on the lane      0.003    0.003     0.003       0.004        0.004    0.003
+core throttle ms               0.0      0.0       0.0         0.0          0.0      0.0
+package throttle ms            0.0      0.0       0.0         0.0          0.0      0.0
+core throttle events           0.0      0.0       0.0         0.0          0.0      0.0
+package throttle events        0.0      0.0       0.0         0.0          0.0      0.0
+instructions per cycle         5.48     5.46      5.50        5.41         4.65     4.59
+L3 references per 1000 instr.  0.123    0.126     0.145       0.222        0.324    0.272
+L3 misses per 1000 instr.      0.013    0.016     0.010       0.013        0.038    0.075
+context switches/s, lane       109      106       151         144          144      156
+CPU migrations/s, lane         1.5      2.2       1.8         1.8          2.1      2.7
+page faults/s, lane            0        1         1           2            1        1
+memory traffic, host GB/s      0.10     0.10      0.09        0.10         0.13     0.22
+package power W                9.1      16.3      8.9         12.7         7.8      17.4
+package temperature, max C     62.5     64.0      61.0        62.0         61.0     64.0
+core temperature, max C        62.5     64.0      61.0        62.0         61.0     64.0
+disk read MB/s                 0.00     0.00      0.00        0.00         0.00     0.00
+disk write MB/s                0.14     0.04      0.04        0.11         0.14     0.16
+disk busy share                0.006    0.004     0.005       0.006        0.006    0.005
+iowait, measured cores         0.0001   0.0000    0.0000      0.0000       0.0001   0.0000
+context switches/s, host       1280     1292      1271        1447         1293     1301
+runnable tasks, mean           2.0      3.8       2.0         2.8          2.0      4.5
+available memory, min GB       59.2     59.1      59.2        59.2         59.2     59.1
+swap used, max MB              0        0         0           0            0        0
+pressure stall cpu, share      0.0007   0.0004    0.0007      0.0007       0.0007   0.0002
+pressure stall memory, share   0.0000   0.0000    0.0000      0.0000       0.0000   0.0000
+pressure stall io, share       0.0002   0.0000    0.0002      0.0002       0.0002   0.0000
+other measured cores busy      0.008    0.000     0.005       0.000        0.008    0.000
+start temperature C            61.0     59.0      61.0        59.0         61.5     59.0
+gate wait s                    0.0      0.0       0.0         0.0          0.0      0.0
+
+-- cell mem, shape narrow
+reading (explanation only)     T alone  T beside  W2x3 alone  W2x3 beside  E alone  E beside
+rounds/s per process           44.58    35.51     45.73       41.27        32.61    25.06
+B/A                            2.7826   2.3182    2.7758      2.7994       1.9446   1.6334
+A/A                            0.9889   0.9845    0.9889      0.9934       0.9990   1.0000
+A/A spread in a run (p90-p10)  0.1974   0.7200    0.2058      0.6232       0.1273   0.5111
+run queue wait share           0.0002   0.0001    0.0002      0.0001       0.0003   0.0001
+involuntary switches/s         9.5      4.6       9.8         5.3          8.9      2.8
+voluntary switches/s           0.0      0.0       0.0         0.0          0.0      0.0
+minor faults/s                 0.3      0.4       0.3         0.3          0.3      0.3
+major faults                   0        0         0           0            0        0
+resident MB, lane              386      386       386         386          386      386
+core changes seen              0        0         0           0            0        0
+clock of the lane, mean MHz    1481     1462      1142        1175         1272     1196
+clock of the lane, min MHz     400      400       400         400          400      400
+busy cores of the lane         0.98     0.98      0.98        0.98         0.98     0.98
+foreign cores on the lane      0.002    0.002     0.004       0.003        0.003    0.003
+core throttle ms               0.0      0.0       0.0         0.0          0.0      0.0
+package throttle ms            0.0      0.0       0.0         0.0          0.0      0.0
+core throttle events           0.0      0.0       0.0         0.0          0.0      0.0
+package throttle events        0.0      0.0       0.0         0.0          0.0      0.0
+instructions per cycle         0.28     0.23      0.29        0.26         0.25     0.19
+L3 references per 1000 instr.  143.728  142.260   142.302     143.044      186.148  191.102
+L3 misses per 1000 instr.      101.543  112.343   101.018     104.037      126.040  152.687
+context switches/s, lane       97       105       143         127          159      145
+CPU migrations/s, lane         1.8      2.5       1.8         1.5          2.0      3.3
+page faults/s, lane            2        6         24          0            3        1
+memory traffic, host GB/s      12.08    29.03     12.36       22.35        9.33     30.97
+package power W                8.7      13.0      8.8         11.2         8.0      13.9
+package temperature, max C     59.0     59.0      59.0        59.0         59.0     59.0
+core temperature, max C        59.0     59.0      58.0        58.0         59.0     59.0
+disk read MB/s                 0.00     0.00      0.00        0.00         0.00     0.00
+disk write MB/s                0.13     0.05      0.15        0.04         0.11     0.05
+disk busy share                0.006    0.006     0.005       0.005        0.006    0.005
+iowait, measured cores         0.0001   0.0001    0.0001      0.0001       0.0000   0.0000
+context switches/s, host       1275     1385      1256        1286         1247     1298
+runnable tasks, mean           2.0      3.8       2.0         3.0          2.0      4.8
+available memory, min GB       58.7     58.0      58.7        58.3         58.7     57.7
+swap used, max MB              0        0         0           0            0        0
+pressure stall cpu, share      0.0006   0.0003    0.0006      0.0005       0.0007   0.0002
+pressure stall memory, share   0.0000   0.0000    0.0000      0.0000       0.0000   0.0000
+pressure stall io, share       0.0002   0.0001    0.0002      0.0000       0.0001   0.0000
+other measured cores busy      0.008    0.001     0.005       0.001        0.008    0.000
+start temperature C            58.5     58.0      58.0        58.0         58.0     58.0
+gate wait s                    0.0      0.0       0.0         0.0          0.0      0.0
+
+== 8. Runs not read: 0

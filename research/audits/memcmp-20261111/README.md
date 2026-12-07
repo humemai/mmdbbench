@@ -1,0 +1,3 @@
+# Resident memory of an embedded engine for a tiny database (2026-11-11)
+
+`memcmp.sh` runs `memcmp.py` once per engine (python baseline, sqlite3, duckdb 2.0.0, arcadedb 26.11.1.post2 with defaults and with the Humem Log's setting), each in its own process at nice 19: open a new database, insert 1,000 rows of about 100 bytes, one `count(*)`, close. `memcmp.out` is the raw output of the run on the laptop. Not a benchmark: it answers what the engine costs in resident memory before it holds anything. Posted as a comment on tae898/control-plane#26. The script has absolute paths of the session scratchpad in `memcmp.sh`; edit `S` before repeating.

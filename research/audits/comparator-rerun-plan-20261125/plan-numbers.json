@@ -1,0 +1,140 @@
+{
+ "seed": 20261125,
+ "perm_s": [
+  "ladybug",
+  "crate",
+  "redis",
+  "duckdb",
+  "sdb",
+  "mongo",
+  "arango",
+  "neo4jq",
+  "pg"
+ ],
+ "perm_p": [
+  "ladybug",
+  "redis",
+  "sdb",
+  "neo4jq",
+  "mongo",
+  "pg",
+  "arango",
+  "duckdb"
+ ],
+ "ord_s": [
+  [
+   "ladybug",
+   "crate",
+   "redis",
+   "duckdb",
+   "sdb",
+   "mongo",
+   "arango",
+   "neo4jq",
+   "pg"
+  ],
+  [
+   "arango",
+   "neo4jq",
+   "pg",
+   "ladybug",
+   "crate",
+   "redis",
+   "duckdb",
+   "sdb",
+   "mongo"
+  ],
+  [
+   "duckdb",
+   "sdb",
+   "mongo",
+   "arango",
+   "neo4jq",
+   "pg",
+   "ladybug",
+   "crate",
+   "redis"
+  ]
+ ],
+ "ord_p": [
+  [
+   "ladybug",
+   "redis",
+   "sdb",
+   "neo4jq",
+   "mongo",
+   "pg",
+   "arango",
+   "duckdb"
+  ],
+  [
+   "pg",
+   "arango",
+   "duckdb",
+   "ladybug",
+   "redis",
+   "sdb",
+   "neo4jq",
+   "mongo"
+  ],
+  [
+   "sdb",
+   "neo4jq",
+   "mongo",
+   "pg",
+   "arango",
+   "duckdb",
+   "ladybug",
+   "redis"
+  ]
+ ],
+ "lane_load": {
+  "compare2": 15.842437499999999
+ },
+ "claims": 51,
+ "batches": 5,
+ "S_low": 16.176350000000003,
+ "S_central": 24.264525000000003,
+ "P_low": 10.561625000000001,
+ "P_central": 15.8424375,
+ "total_low": 16.17635,
+ "kept_low": 6.827886111111112,
+ "groups": {
+  "pg": {
+   "all": 1.3575851851851852,
+   "fit": 1.2386712962962965
+  },
+  "sdb": {
+   "all": 1.2837259259259262,
+   "fit": 0.9623731481481483
+  },
+  "redis": {
+   "all": 0.7271472222222223,
+   "fit": 0.015318518518518518
+  },
+  "arango": {
+   "all": 0.7092240740740741,
+   "fit": 0.5072268518518518
+  },
+  "mongo": {
+   "all": 0.612326851851852,
+   "fit": 0.468688888888889
+  },
+  "neo4jq": {
+   "all": 0.303987962962963,
+   "fit": 0.22769907407407408
+  },
+  "ladybug": {
+   "all": 0.17863240740740738,
+   "fit": 0.09816388888888888
+  },
+  "crate": {
+   "all": 0.15484814814814815,
+   "fit": 0
+  },
+  "duckdb": {
+   "all": 0.0646388888888889,
+   "fit": 0.0024000000000000002
+  }
+ }
+}

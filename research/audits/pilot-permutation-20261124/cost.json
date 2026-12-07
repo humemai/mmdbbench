@@ -1,0 +1,62 @@
+{
+ "targets": [
+  "l2_arcadedb_graph_embedded_oltp_sf1_dstrict",
+  "l2_arcadedb_graph_server_oltp_sf1_dstrict",
+  "l2_arcadedb_graph_embedded_oltp_sf1",
+  "l2_arcadedb_graph_server_oltp_sf1"
+ ],
+ "readings": {
+  "A: 5 per target in all": {
+   "low": {
+    "target_runs": 80,
+    "neighbour_runs": 0,
+    "hours": 13.3
+   },
+   "central": {
+    "target_runs": 80,
+    "neighbour_runs": 0,
+    "hours": 15.3
+   },
+   "high": {
+    "target_runs": 80,
+    "neighbour_runs": 0,
+    "hours": 17.6
+   }
+  },
+  "B: 5 per target and level": {
+   "low": {
+    "target_runs": 140,
+    "neighbour_runs": 1080,
+    "hours": 23.2
+   },
+   "central": {
+    "target_runs": 140,
+    "neighbour_runs": 1340,
+    "hours": 27.9
+   },
+   "high": {
+    "target_runs": 140,
+    "neighbour_runs": 1660,
+    "hours": 33.1
+   }
+  },
+  "C: 6 per target and level": {
+   "low": {
+    "target_runs": 156,
+    "neighbour_runs": 1296,
+    "hours": 25.8
+   },
+   "central": {
+    "target_runs": 156,
+    "neighbour_runs": 1608,
+    "hours": 31.2
+   },
+   "high": {
+    "target_runs": 156,
+    "neighbour_runs": 1992,
+    "hours": 37.2
+   }
+  }
+ },
+ "blocks_B": 80
+}

@@ -1,0 +1,2980 @@
+{
+ "plan_format": 1,
+ "host": "laptop",
+ "seed": 1,
+ "layout_sha": "ed24c8e5426e942dfeb8d612b0ce55bf4d10b4f09d167ab434c9af37032e91e7",
+ "topology_root": "/",
+ "thresholds": {
+  "band": 0.04,
+  "margin": 0.04,
+  "interval_inside": 0.08,
+  "accept_rounds": 10,
+  "reject_rounds": {
+   "2x": 3,
+   "1.3x": 5,
+   "below": 10
+  },
+  "ladder": [
+   3,
+   5,
+   10
+  ],
+  "big_ratio_low": 0.9,
+  "big_ratio_high": 1.1,
+  "gate_ok_fraction_min": 0.9,
+  "invalid_round_fraction_max": 0.1,
+  "bootstrap_resamples": 10000,
+  "bootstrap_seed": 1
+ },
+ "probes": {
+  "cpu": {
+   "what": "a fixed integer and floating point kernel on a working set that fits the L2 cache, run for the probe's time box on the lane's cores",
+   "cell_class": "compute",
+   "unit": "ops/s",
+   "better": "higher",
+   "duration_s": 60,
+   "timeout_s": 300
+  },
+  "membw": {
+   "what": "a streaming copy between two buffers that are each four times the size of the L3 cache",
+   "cell_class": "bw_heavy",
+   "unit": "MB/s",
+   "better": "higher",
+   "duration_s": 60,
+   "timeout_s": 300
+  },
+  "io": {
+   "what": "write, fsync, drop the cache and read back of a 64 MiB file in a scratch directory on the data disk, repeated for the time box",
+   "cell_class": "io_heavy",
+   "unit": "MB/s",
+   "better": "higher",
+   "duration_s": 90,
+   "timeout_s": 600
+  },
+  "ab": {
+   "what": "a small timed paired A/B in the style of tools/ab.py: arm A is the cpu kernel, arm B the same kernel plus a walk over a 16 MiB table; the arm order alternates, round 0 is dropped, and the value is the median of the per-round time ratios B over A",
+   "cell_class": "paired_ab",
+   "unit": "ratio",
+   "better": "none",
+   "duration_s": 120,
+   "timeout_s": 600
+  }
+ },
+ "lanes": [
+  {
+   "id": "solo",
+   "class": "solo",
+   "cpuset": "4-13",
+   "idle": "",
+   "foreign": "",
+   "purpose": "one job alone: A/B pairs and heavy loads"
+  },
+  {
+   "id": "compare1",
+   "class": "compare",
+   "cpuset": "6-7",
+   "idle": "4-5",
+   "foreign": "",
+   "purpose": "the timed A/B pair of the night queue"
+  },
+  {
+   "id": "compare2",
+   "class": "compare",
+   "cpuset": "10-11",
+   "idle": "8-9",
+   "foreign": "10-11",
+   "purpose": "a second timed A/B lane beside compare1"
+  },
+  {
+   "id": "bulk",
+   "class": "bulk",
+   "cpuset": "12-15",
+   "idle": "",
+   "foreign": "",
+   "purpose": "untimed work and core requests: dry runs, checks"
+  }
+ ],
+ "cases": [
+  {
+   "id": "alone-solo",
+   "kind": "alone",
+   "busy": [
+    "solo"
+   ],
+   "victims": [
+    "solo"
+   ],
+   "lanes": {
+    "solo": {
+     "role": "victim",
+     "cpuset": "4-13",
+     "idle": "",
+     "locks": [],
+     "expect_mode": "solo",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "alone-compare1",
+   "kind": "alone",
+   "busy": [
+    "compare1"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "6-7",
+     "idle": "4-5",
+     "locks": [],
+     "expect_mode": "solo",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "alone-compare2",
+   "kind": "alone",
+   "busy": [
+    "compare2"
+   ],
+   "victims": [
+    "compare2"
+   ],
+   "lanes": {
+    "compare2": {
+     "role": "victim",
+     "cpuset": "10-11",
+     "idle": "8-9",
+     "locks": [],
+     "expect_mode": "solo",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "aa-solo",
+   "kind": "aa",
+   "busy": [
+    "solo"
+   ],
+   "victims": [
+    "solo"
+   ],
+   "lanes": {
+    "solo": {
+     "role": "victim",
+     "cpuset": "4-13",
+     "idle": "",
+     "locks": [],
+     "expect_mode": "solo",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "aa-compare1",
+   "kind": "aa",
+   "busy": [
+    "compare1"
+   ],
+   "victims": [
+    "compare1"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "6-7",
+     "idle": "4-5",
+     "locks": [],
+     "expect_mode": "solo",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "aa-compare2",
+   "kind": "aa",
+   "busy": [
+    "compare2"
+   ],
+   "victims": [
+    "compare2"
+   ],
+   "lanes": {
+    "compare2": {
+     "role": "victim",
+     "cpuset": "10-11",
+     "idle": "8-9",
+     "locks": [],
+     "expect_mode": "solo",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "all-compare",
+   "kind": "all-compare",
+   "busy": [
+    "compare1",
+    "compare2"
+   ],
+   "victims": [
+    "compare1",
+    "compare2"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "6-7",
+     "idle": "4-5",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "compare2": {
+     "role": "victim",
+     "cpuset": "10-11",
+     "idle": "8-9",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "all-compare+bulk-cpu",
+   "kind": "bulk",
+   "busy": [
+    "compare1",
+    "compare2",
+    "bulk"
+   ],
+   "victims": [
+    "compare1",
+    "compare2"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "6-7",
+     "idle": "4-5",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "compare2": {
+     "role": "victim",
+     "cpuset": "10-11",
+     "idle": "8-9",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "bulk": {
+     "role": "load",
+     "cpuset": "12-15",
+     "idle": "",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": "cpu"
+    }
+   },
+   "admission_today": "admitted",
+   "override_needed": false
+  },
+  {
+   "id": "all-compare+bulk-bw_heavy",
+   "kind": "bulk",
+   "busy": [
+    "compare1",
+    "compare2",
+    "bulk"
+   ],
+   "victims": [
+    "compare1",
+    "compare2"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "6-7",
+     "idle": "4-5",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "compare2": {
+     "role": "victim",
+     "cpuset": "10-11",
+     "idle": "8-9",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "bulk": {
+     "role": "load",
+     "cpuset": "12-15",
+     "idle": "",
+     "locks": [
+      "bw_heavy"
+     ],
+     "expect_mode": "beside",
+     "load": "bw_heavy"
+    }
+   },
+   "admission_today": "refused: lock-beside-compare:bw_heavy",
+   "override_needed": true
+  },
+  {
+   "id": "all-compare+bulk-io_heavy",
+   "kind": "bulk",
+   "busy": [
+    "compare1",
+    "compare2",
+    "bulk"
+   ],
+   "victims": [
+    "compare1",
+    "compare2"
+   ],
+   "lanes": {
+    "compare1": {
+     "role": "victim",
+     "cpuset": "6-7",
+     "idle": "4-5",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "compare2": {
+     "role": "victim",
+     "cpuset": "10-11",
+     "idle": "8-9",
+     "locks": [],
+     "expect_mode": "beside",
+     "load": null
+    },
+    "bulk": {
+     "role": "load",
+     "cpuset": "12-15",
+     "idle": "",
+     "locks": [
+      "io_heavy"
+     ],
+     "expect_mode": "beside",
+     "load": "io_heavy"
+    }
+   },
+   "admission_today": "refused: lock-beside-compare:io_heavy",
+   "override_needed": true
+  }
+ ],
+ "not_run": [
+  {
+   "lanes": [
+    "solo",
+    "compare1"
+   ],
+   "reason": "the exclusion matrix keeps solo and compare1 apart, so no pair of them is run"
+  },
+  {
+   "lanes": [
+    "solo",
+    "compare2"
+   ],
+   "reason": "the exclusion matrix keeps solo and compare2 apart, so no pair of them is run"
+  },
+  {
+   "lanes": [
+    "solo",
+    "bulk"
+   ],
+   "reason": "the exclusion matrix keeps solo and bulk apart, so no pair of them is run"
+  }
+ ],
+ "preconditions": [
+  {
+   "id": "idle-host",
+   "text": "Before the first run no job runs in any lane, no benchmark study is queued to start in the window, and the Tower's status shows the host with no running job."
+  },
+  {
+   "id": "plan-only",
+   "text": "Only the runs of this plan run while the window is open. A job outside the plan that starts on the host makes the rounds it touches invalid."
+  },
+  {
+   "id": "away",
+   "text": "The owner is away: the quiet flag or a planned away window is set, and the owner's cores 0-3 carry no owner work."
+  },
+  {
+   "id": "foreign-compare2",
+   "text": "Other work runs on cores 10-11 of lane compare2 (declared in the profile). Agree a window with its owner first, or the rounds that use compare2 are beside work the plan does not know."
+  },
+  {
+   "id": "thermal",
+   "text": "Before every run the package is at or below 70 C; the gate waits up to 900 s and then goes on and records gate_ok false."
+  },
+  {
+   "id": "turbo",
+   "text": "Turbo is on (no_turbo 0) for the whole window, as the profile says."
+  },
+  {
+   "id": "governor",
+   "text": "The CPU governor is powersave on the cores of every lane for the whole window."
+  },
+  {
+   "id": "memory",
+   "text": "At least 8 GB of memory is available before every run, and the lanes' memory caps are not exceeded."
+  },
+  {
+   "id": "kill-switch",
+   "text": "The kill switch is known: the file <state>/lanes/STOP stops every lane, and STOP.<lane> stops one. Every run has a dead-man deadline: the hours of the rung being run plus 30 minutes."
+  }
+ ],
+ "conditions": {
+  "keys": [
+   "layout_sha",
+   "cpuset",
+   "idle",
+   "no_turbo",
+   "governor",
+   "gate_max_c"
+  ],
+  "gate_max_c": 70,
+  "gate_cap_s": 900,
+  "expect_turbo": true,
+  "expect_governor": "powersave",
+  "memory_floor_gb": 8,
+  "note": "Two rows make a ratio only when these evidence fields are equal in both. Every case lists, per lane, the cpuset, the idle cores, the locks and the host_lane_mode its rows must record."
+ },
+ "row": {
+  "format": 1,
+  "keys": [
+   "plan_sha",
+   "run_id",
+   "round",
+   "case",
+   "probe",
+   "lane",
+   "status",
+   "value",
+   "unit",
+   "evidence"
+  ],
+  "statuses": [
+   "ok",
+   "timeout",
+   "failed"
+  ],
+  "evidence": [
+   "host_lane",
+   "host_lane_class",
+   "cpuset",
+   "idle",
+   "locks",
+   "pkg_c_start",
+   "freq_khz_start",
+   "no_turbo",
+   "governor",
+   "turbo_ok",
+   "governor_ok",
+   "gate_temp_c",
+   "gate_wait_s",
+   "gate_ok",
+   "gate_max_c",
+   "mem_avail_gb_start",
+   "layout_sha",
+   "qualification",
+   "pkg_c_end",
+   "freq_khz_end",
+   "throttle_ms",
+   "foreign_cpu_max",
+   "latency_us_max",
+   "latency_ok",
+   "host_lane_mode",
+   "host_co_runners",
+   "halted_by"
+  ]
+ },
+ "rounds": [
+  {
+   "round": 1,
+   "runs": [
+    {
+     "run_id": "r01-membw-aa-compare1",
+     "order": 1,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r01-membw-all-compare+bulk-cpu",
+     "order": 2,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r01-membw-alone-compare1",
+     "order": 3,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r01-membw-all-compare+bulk-bw_heavy",
+     "order": 4,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r01-membw-all-compare",
+     "order": 5,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r01-membw-all-compare+bulk-io_heavy",
+     "order": 6,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r01-membw-alone-compare2",
+     "order": 7,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r01-membw-alone-solo",
+     "order": 8,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r01-membw-aa-solo",
+     "order": 9,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r01-membw-aa-compare2",
+     "order": 10,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r01-io-all-compare+bulk-bw_heavy",
+     "order": 11,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r01-io-aa-compare2",
+     "order": 12,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r01-io-all-compare+bulk-cpu",
+     "order": 13,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r01-io-alone-compare2",
+     "order": 14,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r01-io-aa-solo",
+     "order": 15,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r01-io-alone-compare1",
+     "order": 16,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r01-io-alone-solo",
+     "order": 17,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r01-io-all-compare",
+     "order": 18,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r01-io-all-compare+bulk-io_heavy",
+     "order": 19,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r01-io-aa-compare1",
+     "order": 20,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r01-cpu-all-compare+bulk-io_heavy",
+     "order": 21,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r01-cpu-alone-solo",
+     "order": 22,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r01-cpu-all-compare+bulk-cpu",
+     "order": 23,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r01-cpu-alone-compare2",
+     "order": 24,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r01-cpu-aa-compare2",
+     "order": 25,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r01-cpu-all-compare+bulk-bw_heavy",
+     "order": 26,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r01-cpu-aa-solo",
+     "order": 27,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r01-cpu-aa-compare1",
+     "order": 28,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r01-cpu-alone-compare1",
+     "order": 29,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r01-cpu-all-compare",
+     "order": 30,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r01-ab-alone-compare2",
+     "order": 31,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r01-ab-alone-compare1",
+     "order": 32,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r01-ab-all-compare+bulk-bw_heavy",
+     "order": 33,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r01-ab-aa-solo",
+     "order": 34,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r01-ab-all-compare+bulk-io_heavy",
+     "order": 35,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r01-ab-aa-compare1",
+     "order": 36,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r01-ab-all-compare+bulk-cpu",
+     "order": 37,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r01-ab-aa-compare2",
+     "order": 38,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r01-ab-alone-solo",
+     "order": 39,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r01-ab-all-compare",
+     "order": 40,
+     "probe": "ab",
+     "case": "all-compare"
+    }
+   ]
+  },
+  {
+   "round": 2,
+   "runs": [
+    {
+     "run_id": "r02-ab-all-compare",
+     "order": 1,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r02-ab-alone-solo",
+     "order": 2,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r02-ab-aa-compare2",
+     "order": 3,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r02-ab-all-compare+bulk-cpu",
+     "order": 4,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r02-ab-aa-compare1",
+     "order": 5,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r02-ab-all-compare+bulk-io_heavy",
+     "order": 6,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r02-ab-aa-solo",
+     "order": 7,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r02-ab-all-compare+bulk-bw_heavy",
+     "order": 8,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r02-ab-alone-compare1",
+     "order": 9,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r02-ab-alone-compare2",
+     "order": 10,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r02-cpu-all-compare",
+     "order": 11,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r02-cpu-alone-compare1",
+     "order": 12,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r02-cpu-aa-compare1",
+     "order": 13,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r02-cpu-aa-solo",
+     "order": 14,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r02-cpu-all-compare+bulk-bw_heavy",
+     "order": 15,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r02-cpu-aa-compare2",
+     "order": 16,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r02-cpu-alone-compare2",
+     "order": 17,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r02-cpu-all-compare+bulk-cpu",
+     "order": 18,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r02-cpu-alone-solo",
+     "order": 19,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r02-cpu-all-compare+bulk-io_heavy",
+     "order": 20,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r02-io-aa-compare1",
+     "order": 21,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r02-io-all-compare+bulk-io_heavy",
+     "order": 22,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r02-io-all-compare",
+     "order": 23,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r02-io-alone-solo",
+     "order": 24,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r02-io-alone-compare1",
+     "order": 25,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r02-io-aa-solo",
+     "order": 26,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r02-io-alone-compare2",
+     "order": 27,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r02-io-all-compare+bulk-cpu",
+     "order": 28,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r02-io-aa-compare2",
+     "order": 29,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r02-io-all-compare+bulk-bw_heavy",
+     "order": 30,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r02-membw-aa-compare2",
+     "order": 31,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r02-membw-aa-solo",
+     "order": 32,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r02-membw-alone-solo",
+     "order": 33,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r02-membw-alone-compare2",
+     "order": 34,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r02-membw-all-compare+bulk-io_heavy",
+     "order": 35,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r02-membw-all-compare",
+     "order": 36,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r02-membw-all-compare+bulk-bw_heavy",
+     "order": 37,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r02-membw-alone-compare1",
+     "order": 38,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r02-membw-all-compare+bulk-cpu",
+     "order": 39,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r02-membw-aa-compare1",
+     "order": 40,
+     "probe": "membw",
+     "case": "aa-compare1"
+    }
+   ]
+  },
+  {
+   "round": 3,
+   "runs": [
+    {
+     "run_id": "r03-membw-all-compare+bulk-bw_heavy",
+     "order": 1,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r03-membw-all-compare+bulk-cpu",
+     "order": 2,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r03-membw-alone-compare2",
+     "order": 3,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r03-membw-alone-compare1",
+     "order": 4,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r03-membw-all-compare+bulk-io_heavy",
+     "order": 5,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r03-membw-aa-solo",
+     "order": 6,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r03-membw-aa-compare1",
+     "order": 7,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r03-membw-aa-compare2",
+     "order": 8,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r03-membw-alone-solo",
+     "order": 9,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r03-membw-all-compare",
+     "order": 10,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r03-cpu-aa-compare2",
+     "order": 11,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r03-cpu-all-compare+bulk-io_heavy",
+     "order": 12,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r03-cpu-alone-compare2",
+     "order": 13,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r03-cpu-all-compare+bulk-bw_heavy",
+     "order": 14,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r03-cpu-aa-solo",
+     "order": 15,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r03-cpu-all-compare",
+     "order": 16,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r03-cpu-aa-compare1",
+     "order": 17,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r03-cpu-alone-solo",
+     "order": 18,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r03-cpu-alone-compare1",
+     "order": 19,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r03-cpu-all-compare+bulk-cpu",
+     "order": 20,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r03-ab-alone-compare2",
+     "order": 21,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r03-ab-all-compare+bulk-bw_heavy",
+     "order": 22,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r03-ab-aa-solo",
+     "order": 23,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r03-ab-all-compare",
+     "order": 24,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r03-ab-all-compare+bulk-cpu",
+     "order": 25,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r03-ab-all-compare+bulk-io_heavy",
+     "order": 26,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r03-ab-alone-compare1",
+     "order": 27,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r03-ab-alone-solo",
+     "order": 28,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r03-ab-aa-compare2",
+     "order": 29,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r03-ab-aa-compare1",
+     "order": 30,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r03-io-alone-compare2",
+     "order": 31,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r03-io-all-compare+bulk-cpu",
+     "order": 32,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r03-io-all-compare+bulk-bw_heavy",
+     "order": 33,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r03-io-all-compare",
+     "order": 34,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r03-io-aa-solo",
+     "order": 35,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r03-io-aa-compare1",
+     "order": 36,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r03-io-alone-compare1",
+     "order": 37,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r03-io-all-compare+bulk-io_heavy",
+     "order": 38,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r03-io-alone-solo",
+     "order": 39,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r03-io-aa-compare2",
+     "order": 40,
+     "probe": "io",
+     "case": "aa-compare2"
+    }
+   ]
+  },
+  {
+   "round": 4,
+   "runs": [
+    {
+     "run_id": "r04-io-aa-compare2",
+     "order": 1,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r04-io-alone-solo",
+     "order": 2,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r04-io-all-compare+bulk-io_heavy",
+     "order": 3,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r04-io-alone-compare1",
+     "order": 4,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r04-io-aa-compare1",
+     "order": 5,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r04-io-aa-solo",
+     "order": 6,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r04-io-all-compare",
+     "order": 7,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r04-io-all-compare+bulk-bw_heavy",
+     "order": 8,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r04-io-all-compare+bulk-cpu",
+     "order": 9,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r04-io-alone-compare2",
+     "order": 10,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r04-ab-aa-compare1",
+     "order": 11,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r04-ab-aa-compare2",
+     "order": 12,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r04-ab-alone-solo",
+     "order": 13,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r04-ab-alone-compare1",
+     "order": 14,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r04-ab-all-compare+bulk-io_heavy",
+     "order": 15,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r04-ab-all-compare+bulk-cpu",
+     "order": 16,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r04-ab-all-compare",
+     "order": 17,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r04-ab-aa-solo",
+     "order": 18,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r04-ab-all-compare+bulk-bw_heavy",
+     "order": 19,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r04-ab-alone-compare2",
+     "order": 20,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r04-cpu-all-compare+bulk-cpu",
+     "order": 21,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r04-cpu-alone-compare1",
+     "order": 22,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r04-cpu-alone-solo",
+     "order": 23,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r04-cpu-aa-compare1",
+     "order": 24,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r04-cpu-all-compare",
+     "order": 25,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r04-cpu-aa-solo",
+     "order": 26,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r04-cpu-all-compare+bulk-bw_heavy",
+     "order": 27,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r04-cpu-alone-compare2",
+     "order": 28,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r04-cpu-all-compare+bulk-io_heavy",
+     "order": 29,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r04-cpu-aa-compare2",
+     "order": 30,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r04-membw-all-compare",
+     "order": 31,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r04-membw-alone-solo",
+     "order": 32,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r04-membw-aa-compare2",
+     "order": 33,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r04-membw-aa-compare1",
+     "order": 34,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r04-membw-aa-solo",
+     "order": 35,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r04-membw-all-compare+bulk-io_heavy",
+     "order": 36,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r04-membw-alone-compare1",
+     "order": 37,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r04-membw-alone-compare2",
+     "order": 38,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r04-membw-all-compare+bulk-cpu",
+     "order": 39,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r04-membw-all-compare+bulk-bw_heavy",
+     "order": 40,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    }
+   ]
+  },
+  {
+   "round": 5,
+   "runs": [
+    {
+     "run_id": "r05-ab-alone-solo",
+     "order": 1,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r05-ab-all-compare+bulk-bw_heavy",
+     "order": 2,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r05-ab-alone-compare2",
+     "order": 3,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r05-ab-aa-compare2",
+     "order": 4,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r05-ab-alone-compare1",
+     "order": 5,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r05-ab-aa-compare1",
+     "order": 6,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r05-ab-all-compare",
+     "order": 7,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r05-ab-all-compare+bulk-io_heavy",
+     "order": 8,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r05-ab-all-compare+bulk-cpu",
+     "order": 9,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r05-ab-aa-solo",
+     "order": 10,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r05-cpu-all-compare+bulk-bw_heavy",
+     "order": 11,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r05-cpu-alone-compare1",
+     "order": 12,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r05-cpu-aa-compare2",
+     "order": 13,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r05-cpu-all-compare+bulk-io_heavy",
+     "order": 14,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r05-cpu-all-compare+bulk-cpu",
+     "order": 15,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r05-cpu-alone-compare2",
+     "order": 16,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r05-cpu-aa-compare1",
+     "order": 17,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r05-cpu-aa-solo",
+     "order": 18,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r05-cpu-all-compare",
+     "order": 19,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r05-cpu-alone-solo",
+     "order": 20,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r05-membw-all-compare",
+     "order": 21,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r05-membw-all-compare+bulk-cpu",
+     "order": 22,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r05-membw-all-compare+bulk-bw_heavy",
+     "order": 23,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r05-membw-alone-compare2",
+     "order": 24,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r05-membw-alone-solo",
+     "order": 25,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r05-membw-aa-solo",
+     "order": 26,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r05-membw-aa-compare2",
+     "order": 27,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r05-membw-alone-compare1",
+     "order": 28,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r05-membw-aa-compare1",
+     "order": 29,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r05-membw-all-compare+bulk-io_heavy",
+     "order": 30,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r05-io-all-compare+bulk-io_heavy",
+     "order": 31,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r05-io-alone-solo",
+     "order": 32,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r05-io-alone-compare2",
+     "order": 33,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r05-io-alone-compare1",
+     "order": 34,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r05-io-all-compare+bulk-cpu",
+     "order": 35,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r05-io-aa-solo",
+     "order": 36,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r05-io-aa-compare1",
+     "order": 37,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r05-io-aa-compare2",
+     "order": 38,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r05-io-all-compare+bulk-bw_heavy",
+     "order": 39,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r05-io-all-compare",
+     "order": 40,
+     "probe": "io",
+     "case": "all-compare"
+    }
+   ]
+  },
+  {
+   "round": 6,
+   "runs": [
+    {
+     "run_id": "r06-io-all-compare",
+     "order": 1,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r06-io-all-compare+bulk-bw_heavy",
+     "order": 2,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r06-io-aa-compare2",
+     "order": 3,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r06-io-aa-compare1",
+     "order": 4,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r06-io-aa-solo",
+     "order": 5,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r06-io-all-compare+bulk-cpu",
+     "order": 6,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r06-io-alone-compare1",
+     "order": 7,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r06-io-alone-compare2",
+     "order": 8,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r06-io-alone-solo",
+     "order": 9,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r06-io-all-compare+bulk-io_heavy",
+     "order": 10,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r06-membw-all-compare+bulk-io_heavy",
+     "order": 11,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r06-membw-aa-compare1",
+     "order": 12,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r06-membw-alone-compare1",
+     "order": 13,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r06-membw-aa-compare2",
+     "order": 14,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r06-membw-aa-solo",
+     "order": 15,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r06-membw-alone-solo",
+     "order": 16,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r06-membw-alone-compare2",
+     "order": 17,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r06-membw-all-compare+bulk-bw_heavy",
+     "order": 18,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r06-membw-all-compare+bulk-cpu",
+     "order": 19,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r06-membw-all-compare",
+     "order": 20,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r06-cpu-alone-solo",
+     "order": 21,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r06-cpu-all-compare",
+     "order": 22,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r06-cpu-aa-solo",
+     "order": 23,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r06-cpu-aa-compare1",
+     "order": 24,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r06-cpu-alone-compare2",
+     "order": 25,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r06-cpu-all-compare+bulk-cpu",
+     "order": 26,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r06-cpu-all-compare+bulk-io_heavy",
+     "order": 27,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r06-cpu-aa-compare2",
+     "order": 28,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r06-cpu-alone-compare1",
+     "order": 29,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r06-cpu-all-compare+bulk-bw_heavy",
+     "order": 30,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r06-ab-aa-solo",
+     "order": 31,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r06-ab-all-compare+bulk-cpu",
+     "order": 32,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r06-ab-all-compare+bulk-io_heavy",
+     "order": 33,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r06-ab-all-compare",
+     "order": 34,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r06-ab-aa-compare1",
+     "order": 35,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r06-ab-alone-compare1",
+     "order": 36,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r06-ab-aa-compare2",
+     "order": 37,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r06-ab-alone-compare2",
+     "order": 38,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r06-ab-all-compare+bulk-bw_heavy",
+     "order": 39,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r06-ab-alone-solo",
+     "order": 40,
+     "probe": "ab",
+     "case": "alone-solo"
+    }
+   ]
+  },
+  {
+   "round": 7,
+   "runs": [
+    {
+     "run_id": "r07-cpu-alone-compare2",
+     "order": 1,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r07-cpu-aa-compare1",
+     "order": 2,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r07-cpu-alone-solo",
+     "order": 3,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r07-cpu-all-compare+bulk-io_heavy",
+     "order": 4,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r07-cpu-all-compare+bulk-bw_heavy",
+     "order": 5,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r07-cpu-aa-compare2",
+     "order": 6,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r07-cpu-all-compare",
+     "order": 7,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r07-cpu-aa-solo",
+     "order": 8,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r07-cpu-alone-compare1",
+     "order": 9,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r07-cpu-all-compare+bulk-cpu",
+     "order": 10,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r07-io-aa-compare2",
+     "order": 11,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r07-io-alone-compare2",
+     "order": 12,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r07-io-alone-compare1",
+     "order": 13,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r07-io-aa-compare1",
+     "order": 14,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r07-io-all-compare+bulk-io_heavy",
+     "order": 15,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r07-io-all-compare+bulk-bw_heavy",
+     "order": 16,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r07-io-alone-solo",
+     "order": 17,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r07-io-aa-solo",
+     "order": 18,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r07-io-all-compare+bulk-cpu",
+     "order": 19,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r07-io-all-compare",
+     "order": 20,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r07-ab-all-compare+bulk-cpu",
+     "order": 21,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r07-ab-all-compare+bulk-bw_heavy",
+     "order": 22,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r07-ab-alone-solo",
+     "order": 23,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r07-ab-all-compare",
+     "order": 24,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r07-ab-all-compare+bulk-io_heavy",
+     "order": 25,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r07-ab-alone-compare2",
+     "order": 26,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r07-ab-aa-solo",
+     "order": 27,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r07-ab-aa-compare2",
+     "order": 28,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r07-ab-aa-compare1",
+     "order": 29,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r07-ab-alone-compare1",
+     "order": 30,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r07-membw-all-compare",
+     "order": 31,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r07-membw-aa-compare1",
+     "order": 32,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r07-membw-aa-solo",
+     "order": 33,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r07-membw-alone-solo",
+     "order": 34,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r07-membw-all-compare+bulk-cpu",
+     "order": 35,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r07-membw-all-compare+bulk-bw_heavy",
+     "order": 36,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r07-membw-all-compare+bulk-io_heavy",
+     "order": 37,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r07-membw-alone-compare1",
+     "order": 38,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r07-membw-alone-compare2",
+     "order": 39,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r07-membw-aa-compare2",
+     "order": 40,
+     "probe": "membw",
+     "case": "aa-compare2"
+    }
+   ]
+  },
+  {
+   "round": 8,
+   "runs": [
+    {
+     "run_id": "r08-membw-aa-compare2",
+     "order": 1,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r08-membw-alone-compare2",
+     "order": 2,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r08-membw-alone-compare1",
+     "order": 3,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r08-membw-all-compare+bulk-io_heavy",
+     "order": 4,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r08-membw-all-compare+bulk-bw_heavy",
+     "order": 5,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r08-membw-all-compare+bulk-cpu",
+     "order": 6,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r08-membw-alone-solo",
+     "order": 7,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r08-membw-aa-solo",
+     "order": 8,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r08-membw-aa-compare1",
+     "order": 9,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r08-membw-all-compare",
+     "order": 10,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r08-ab-alone-compare1",
+     "order": 11,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r08-ab-aa-compare1",
+     "order": 12,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r08-ab-aa-compare2",
+     "order": 13,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r08-ab-aa-solo",
+     "order": 14,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r08-ab-alone-compare2",
+     "order": 15,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r08-ab-all-compare+bulk-io_heavy",
+     "order": 16,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r08-ab-all-compare",
+     "order": 17,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r08-ab-alone-solo",
+     "order": 18,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r08-ab-all-compare+bulk-bw_heavy",
+     "order": 19,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r08-ab-all-compare+bulk-cpu",
+     "order": 20,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r08-io-all-compare",
+     "order": 21,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r08-io-all-compare+bulk-cpu",
+     "order": 22,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r08-io-aa-solo",
+     "order": 23,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r08-io-alone-solo",
+     "order": 24,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r08-io-all-compare+bulk-bw_heavy",
+     "order": 25,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r08-io-all-compare+bulk-io_heavy",
+     "order": 26,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r08-io-aa-compare1",
+     "order": 27,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r08-io-alone-compare1",
+     "order": 28,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r08-io-alone-compare2",
+     "order": 29,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r08-io-aa-compare2",
+     "order": 30,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r08-cpu-all-compare+bulk-cpu",
+     "order": 31,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r08-cpu-alone-compare1",
+     "order": 32,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r08-cpu-aa-solo",
+     "order": 33,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r08-cpu-all-compare",
+     "order": 34,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r08-cpu-aa-compare2",
+     "order": 35,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r08-cpu-all-compare+bulk-bw_heavy",
+     "order": 36,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r08-cpu-all-compare+bulk-io_heavy",
+     "order": 37,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r08-cpu-alone-solo",
+     "order": 38,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r08-cpu-aa-compare1",
+     "order": 39,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r08-cpu-alone-compare2",
+     "order": 40,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    }
+   ]
+  },
+  {
+   "round": 9,
+   "runs": [
+    {
+     "run_id": "r09-membw-all-compare+bulk-bw_heavy",
+     "order": 1,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r09-membw-alone-solo",
+     "order": 2,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r09-membw-aa-solo",
+     "order": 3,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r09-membw-all-compare+bulk-io_heavy",
+     "order": 4,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r09-membw-alone-compare1",
+     "order": 5,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r09-membw-alone-compare2",
+     "order": 6,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r09-membw-all-compare",
+     "order": 7,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r09-membw-all-compare+bulk-cpu",
+     "order": 8,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r09-membw-aa-compare2",
+     "order": 9,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r09-membw-aa-compare1",
+     "order": 10,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r09-io-all-compare+bulk-io_heavy",
+     "order": 11,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r09-io-aa-solo",
+     "order": 12,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r09-io-aa-compare1",
+     "order": 13,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r09-io-alone-compare2",
+     "order": 14,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r09-io-all-compare",
+     "order": 15,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r09-io-aa-compare2",
+     "order": 16,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r09-io-all-compare+bulk-cpu",
+     "order": 17,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r09-io-all-compare+bulk-bw_heavy",
+     "order": 18,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r09-io-alone-compare1",
+     "order": 19,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r09-io-alone-solo",
+     "order": 20,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r09-cpu-all-compare+bulk-io_heavy",
+     "order": 21,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r09-cpu-all-compare+bulk-bw_heavy",
+     "order": 22,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r09-cpu-aa-compare2",
+     "order": 23,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r09-cpu-all-compare",
+     "order": 24,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r09-cpu-alone-solo",
+     "order": 25,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r09-cpu-alone-compare1",
+     "order": 26,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r09-cpu-all-compare+bulk-cpu",
+     "order": 27,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r09-cpu-aa-solo",
+     "order": 28,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r09-cpu-aa-compare1",
+     "order": 29,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r09-cpu-alone-compare2",
+     "order": 30,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r09-ab-alone-compare2",
+     "order": 31,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r09-ab-aa-compare2",
+     "order": 32,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r09-ab-all-compare+bulk-io_heavy",
+     "order": 33,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r09-ab-aa-solo",
+     "order": 34,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r09-ab-alone-compare1",
+     "order": 35,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r09-ab-all-compare",
+     "order": 36,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r09-ab-alone-solo",
+     "order": 37,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r09-ab-aa-compare1",
+     "order": 38,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r09-ab-all-compare+bulk-cpu",
+     "order": 39,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r09-ab-all-compare+bulk-bw_heavy",
+     "order": 40,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    }
+   ]
+  },
+  {
+   "round": 10,
+   "runs": [
+    {
+     "run_id": "r10-ab-all-compare+bulk-bw_heavy",
+     "order": 1,
+     "probe": "ab",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r10-ab-all-compare+bulk-cpu",
+     "order": 2,
+     "probe": "ab",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r10-ab-aa-compare1",
+     "order": 3,
+     "probe": "ab",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r10-ab-alone-solo",
+     "order": 4,
+     "probe": "ab",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r10-ab-all-compare",
+     "order": 5,
+     "probe": "ab",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r10-ab-alone-compare1",
+     "order": 6,
+     "probe": "ab",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r10-ab-aa-solo",
+     "order": 7,
+     "probe": "ab",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r10-ab-all-compare+bulk-io_heavy",
+     "order": 8,
+     "probe": "ab",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r10-ab-aa-compare2",
+     "order": 9,
+     "probe": "ab",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r10-ab-alone-compare2",
+     "order": 10,
+     "probe": "ab",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r10-cpu-alone-compare2",
+     "order": 11,
+     "probe": "cpu",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r10-cpu-aa-compare1",
+     "order": 12,
+     "probe": "cpu",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r10-cpu-aa-solo",
+     "order": 13,
+     "probe": "cpu",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r10-cpu-all-compare+bulk-cpu",
+     "order": 14,
+     "probe": "cpu",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r10-cpu-alone-compare1",
+     "order": 15,
+     "probe": "cpu",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r10-cpu-alone-solo",
+     "order": 16,
+     "probe": "cpu",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r10-cpu-all-compare",
+     "order": 17,
+     "probe": "cpu",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r10-cpu-aa-compare2",
+     "order": 18,
+     "probe": "cpu",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r10-cpu-all-compare+bulk-bw_heavy",
+     "order": 19,
+     "probe": "cpu",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r10-cpu-all-compare+bulk-io_heavy",
+     "order": 20,
+     "probe": "cpu",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r10-io-alone-solo",
+     "order": 21,
+     "probe": "io",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r10-io-alone-compare1",
+     "order": 22,
+     "probe": "io",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r10-io-all-compare+bulk-bw_heavy",
+     "order": 23,
+     "probe": "io",
+     "case": "all-compare+bulk-bw_heavy"
+    },
+    {
+     "run_id": "r10-io-all-compare+bulk-cpu",
+     "order": 24,
+     "probe": "io",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r10-io-aa-compare2",
+     "order": 25,
+     "probe": "io",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r10-io-all-compare",
+     "order": 26,
+     "probe": "io",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r10-io-alone-compare2",
+     "order": 27,
+     "probe": "io",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r10-io-aa-compare1",
+     "order": 28,
+     "probe": "io",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r10-io-aa-solo",
+     "order": 29,
+     "probe": "io",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r10-io-all-compare+bulk-io_heavy",
+     "order": 30,
+     "probe": "io",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r10-membw-aa-compare1",
+     "order": 31,
+     "probe": "membw",
+     "case": "aa-compare1"
+    },
+    {
+     "run_id": "r10-membw-aa-compare2",
+     "order": 32,
+     "probe": "membw",
+     "case": "aa-compare2"
+    },
+    {
+     "run_id": "r10-membw-all-compare+bulk-cpu",
+     "order": 33,
+     "probe": "membw",
+     "case": "all-compare+bulk-cpu"
+    },
+    {
+     "run_id": "r10-membw-all-compare",
+     "order": 34,
+     "probe": "membw",
+     "case": "all-compare"
+    },
+    {
+     "run_id": "r10-membw-alone-compare2",
+     "order": 35,
+     "probe": "membw",
+     "case": "alone-compare2"
+    },
+    {
+     "run_id": "r10-membw-alone-compare1",
+     "order": 36,
+     "probe": "membw",
+     "case": "alone-compare1"
+    },
+    {
+     "run_id": "r10-membw-all-compare+bulk-io_heavy",
+     "order": 37,
+     "probe": "membw",
+     "case": "all-compare+bulk-io_heavy"
+    },
+    {
+     "run_id": "r10-membw-aa-solo",
+     "order": 38,
+     "probe": "membw",
+     "case": "aa-solo"
+    },
+    {
+     "run_id": "r10-membw-alone-solo",
+     "order": 39,
+     "probe": "membw",
+     "case": "alone-solo"
+    },
+    {
+     "run_id": "r10-membw-all-compare+bulk-bw_heavy",
+     "order": 40,
+     "probe": "membw",
+     "case": "all-compare+bulk-bw_heavy"
+    }
+   ]
+  }
+ ],
+ "hours": {
+  "assumed": true,
+  "note": "ASSUMED: each probe's duration_s plus a per-run overhead of the gate wait and the evidence write; the kit's own hours table replaces it once the probes exist",
+  "per_run_overhead_s": 40,
+  "by_rung": {
+   "3": 4.1,
+   "5": 6.8,
+   "10": 13.6
+  },
+  "cap": 13.6
+ },
+ "plan_sha": "1fd0c539d23d0fe88157c7baadb98a49f99da135d50fe49c2190c56cee94cebc"
+}

@@ -1,0 +1,266 @@
+{
+ "arcadedb-after|new_api|S1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|R1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|R2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|R3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|R4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|R5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|R6": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|Q1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|Q2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|Q3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|Q4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|Q5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|Q6": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|C1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|C2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|C3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|C4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|C5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|F1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|F2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|F3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|F4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|F5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|K1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|K2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|K3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|K4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|H1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|H2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|H3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|H4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|S3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-after|bare|S4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|new_api|S1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|R1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|R2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|R3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|R4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|R5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|R6": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|Q1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|Q2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|Q3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|Q4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|Q5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|Q6": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|C1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|C2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|C3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|C4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|C5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|F1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|F2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|F3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|F4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|F5": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|K1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|K2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|K3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|K4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|H1": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|H2": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|H3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|H4": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|S3": {
+  "result": "correct",
+  "error_sig": null
+ },
+ "arcadedb-jvm-after|bare|S4": {
+  "result": "correct",
+  "error_sig": null
+ }
+}

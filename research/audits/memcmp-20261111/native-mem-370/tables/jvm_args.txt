@@ -1,0 +1,14 @@
+--add-modules=jdk.incubator.vector
+-Djava.awt.headless=true
+--enable-native-access=ALL-UNNAMED
+--sun-misc-unsafe-memory-access=allow
+-Dfile.encoding=UTF8
+--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED
+--add-opens=java.base/java.nio.channels.spi=ALL-UNNAMED
+--add-opens=java.base/java.lang=ALL-UNNAMED
+-Darcadedb.polyglotEngineEnabled=false
+-XX:+UseCompactObjectHeaders
+-XX:MaxRAMPercentage=50
+-Darcadedb.server.logsDirectory=<home>/.local/state/arcadedb/log
+-Djava.util.logging.config.file=<home>/.local/state/arcadedb/log/logging.properties
+-XX:ErrorFile=<home>/.local/state/arcadedb/log/hs_err_pid%p.log

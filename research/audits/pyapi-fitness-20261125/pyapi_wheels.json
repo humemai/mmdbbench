@@ -1,0 +1,46 @@
+{
+ "before": {
+  "native": {
+   "path": "$BUILD_SCRATCH/pyapi-fitness/wheels/before/arcadedb-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl",
+   "file": "arcadedb-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl",
+   "sha256": "5a9a6e1e4301cbed451f6d59d7b5f172a8e166ca20c92ee81336c38528b51f46",
+   "bytes": 66087689,
+   "name": "arcadedb",
+   "version": "26.12.1.dev0",
+   "source_commit": "002ccfbb37a3e2328310412cd110a4b15f33d1f4",
+   "note": "CI wheels of main downloaded for the 2026-11-24 bindings audit: JVM run 45412337018 (Test JVM, head da89d87), native run 45400703997 (Test native, head 002ccfb, the parent of da89d87, which changed docs only)"
+  },
+  "jvm": {
+   "path": "$BUILD_SCRATCH/pyapi-fitness/wheels/before/arcadedb_jvm-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl",
+   "file": "arcadedb_jvm-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl",
+   "sha256": "7f9dc024375c39817c6674d2f41c779de8b1e8e7a5ad09ca07541a1f26b00ae0",
+   "bytes": 74116728,
+   "name": "arcadedb-jvm",
+   "version": "26.12.1.dev0",
+   "source_commit": "da89d875671c4d632c3723c1d5066743c7e943a5",
+   "note": "CI wheels of main downloaded for the 2026-11-24 bindings audit: JVM run 45412337018 (Test JVM, head da89d87), native run 45400703997 (Test native, head 002ccfb, the parent of da89d87, which changed docs only)"
+  }
+ },
+ "after": {
+  "native": {
+   "path": "$BUILD_SCRATCH/pyapi-fitness/wheels/after/arcadedb-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl",
+   "file": "arcadedb-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl",
+   "sha256": "11b0658049b8b004138d3f5a44bfe84a5084e9a7d4994c35f68f11c8dee62c5c",
+   "bytes": 66079694,
+   "name": "arcadedb",
+   "version": "26.12.1.dev0",
+   "source_commit": "edf6786bbde1326e40231869710f6f22d8db3a21",
+   "note": "CI wheels of main head edf6786bbde1326e40231869710f6f22d8db3a21 (the merge of the last of the five pull requests): Test JVM run 45479828640 (artifact wheel-linux-amd64), Test native run 45479828500 (artifact native-wheel-linux-x86_64)"
+  },
+  "jvm": {
+   "path": "$BUILD_SCRATCH/pyapi-fitness/wheels/after/arcadedb_jvm-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl",
+   "file": "arcadedb_jvm-26.12.1.dev0-py3-none-manylinux_2_28_x86_64.whl",
+   "sha256": "2b3ee1bfb07cebe9da0d96d7b822aee896fa575ee9de5e8f6d48921af1ac7260",
+   "bytes": 74181949,
+   "name": "arcadedb-jvm",
+   "version": "26.12.1.dev0",
+   "source_commit": "edf6786bbde1326e40231869710f6f22d8db3a21",
+   "note": "CI wheels of main head edf6786bbde1326e40231869710f6f22d8db3a21 (the merge of the last of the five pull requests): Test JVM run 45479828640 (artifact wheel-linux-amd64), Test native run 45479828500 (artifact native-wheel-linux-x86_64)"
+  }
+ }
+}

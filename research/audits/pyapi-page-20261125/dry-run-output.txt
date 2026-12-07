@@ -1,0 +1,48 @@
+136 episodes added (0 before)
+plan page h round 1: 68 requests, input about 866,703 tokens, expected 0.077 USD, pessimistic 0.096 USD (batch prices)
+global: other ledgers 94.54 + this arm 0.000 + pessimistic 0.096 <= 186.52
+guard ok: pessimistic 0.096, other arms spent about 94.54, this study spent 0.000
+batch msgbatch_stub1 submitted for page/h/r1: 68 requests
+not ended: processing 68, succeeded 0, errored 0
+page/h/r1: 68 results, input 1220990, output 41317, 0.0714 USD against expected 0.0770 (ratio 0.93); this study 0.0714 of 6.0
+scored 68 attempts of page h round 1: {'exception': 9, 'correct': 51, 'wrong_answer': 2, 'timeout': 2, 'no_code': 4}
+plan page h round 2: 17 requests, input about 224,513 tokens, expected 0.019 USD, pessimistic 0.024 USD (batch prices)
+global: other ledgers 94.54 + this arm 0.071 + pessimistic 0.024 <= 186.52
+guard ok: pessimistic 0.024, other arms spent about 94.54, this study spent 0.071
+batch msgbatch_stub2 submitted for page/h/r2: 17 requests
+not ended: processing 17, succeeded 0, errored 0
+page/h/r2: 17 results, input 315929, output 10878, 0.0185 USD against expected 0.0188 (ratio 0.98); this study 0.0899 of 6.0
+scored 17 attempts of page h round 2: {'correct': 15, 'exception': 2}
+plan page h round 3: 2 requests, input about 27,345 tokens, expected 0.003 USD, pessimistic 0.003 USD (batch prices)
+global: other ledgers 94.54 + this arm 0.090 + pessimistic 0.003 <= 186.52
+guard ok: pessimistic 0.003, other arms spent about 94.54, this study spent 0.090
+batch msgbatch_stub3 submitted for page/h/r3: 2 requests
+not ended: processing 2, succeeded 0, errored 0
+page/h/r3: 2 results, input 38438, output 1279, 0.0022 USD against expected 0.0026 (ratio 0.86); this study 0.0921 of 6.0
+scored 2 attempts of page h round 3: {'correct': 2}
+round 4: nothing open
+chain of claude-haiku-5-5 page done
+plan page s round 1: 68 requests, input about 866,703 tokens, expected 1.047 USD, pessimistic 1.308 USD (batch prices)
+global: other ledgers 94.54 + this arm 0.092 + pessimistic 1.308 <= 186.52
+guard ok: pessimistic 1.308, other arms spent about 94.54, this study spent 0.092
+batch msgbatch_stub4 submitted for page/s/r1: 68 requests
+not ended: processing 68, succeeded 0, errored 0
+page/s/r1: 68 results, input 1220990, output 40090, 1.4214 USD against expected 1.0468 (ratio 1.36); this study 1.5135 of 6.0
+scored 68 attempts of page s round 1: {'timeout': 5, 'correct': 59, 'wrong_answer': 2, 'no_code': 2}
+plan page s round 2: 9 requests, input about 116,600 tokens, expected 0.154 USD, pessimistic 0.193 USD (batch prices)
+global: other ledgers 94.54 + this arm 1.514 + pessimistic 0.193 <= 186.52
+guard ok: pessimistic 0.193, other arms spent about 94.54, this study spent 1.514
+batch msgbatch_stub5 submitted for page/s/r2: 9 requests
+not ended: processing 9, succeeded 0, errored 0
+page/s/r2: 9 results, input 164176, output 5726, 0.1928 USD against expected 0.1544 (ratio 1.25); this study 1.7063 of 6.0
+scored 9 attempts of page s round 2: {'correct': 7, 'timeout': 1, 'exception': 1}
+plan page s round 3: 2 requests, input about 26,407 tokens, expected 0.040 USD, pessimistic 0.050 USD (batch prices)
+global: other ledgers 94.54 + this arm 1.706 + pessimistic 0.050 <= 186.52
+guard ok: pessimistic 0.050, other arms spent about 94.54, this study spent 1.706
+batch msgbatch_stub6 submitted for page/s/r3: 2 requests
+not ended: processing 2, succeeded 0, errored 0
+page/s/r3: 2 results, input 37159, output 1335, 0.0438 USD against expected 0.0397 (ratio 1.10); this study 1.7501 of 6.0
+scored 2 attempts of page s round 3: {'correct': 2}
+round 4: nothing open
+chain of claude-sonnet-5-5 page done
+{"episodes": 136, "attempts": 166, "verdicts": {"exception": 12, "correct": 136, "wrong_answer": 4, "timeout": 8, "no_code": 6}, "page_in_system_text_of_page_cells_only": true}

@@ -1,0 +1,114 @@
+{
+ "cap_usd": 186.51999999999998,
+ "spent_usd": 4.1463,
+ "entries": [
+  {
+   "scope": "pyapi/claude-haiku-5-5/page/r1",
+   "model": "claude-haiku-5-5",
+   "batch": "msgbatch_01U45FdN772MUBF4KE8prKLh",
+   "results": 204,
+   "input_tokens": 2652660,
+   "output_tokens": 364792,
+   "usd_batch_price": 0.2238,
+   "est_expected_usd": 0.2311,
+   "n_requests": 204,
+   "wave": "page",
+   "round": 1
+  },
+  {
+   "scope": "pyapi/claude-haiku-5-5/page/r2",
+   "model": "claude-haiku-5-5",
+   "batch": "msgbatch_01D3VTfLURDqAHtkzTqN8MUu",
+   "results": 35,
+   "input_tokens": 486660,
+   "output_tokens": 58620,
+   "usd_batch_price": 0.039,
+   "est_expected_usd": 0.0395,
+   "n_requests": 35,
+   "wave": "page",
+   "round": 2
+  },
+  {
+   "scope": "pyapi/claude-haiku-5-5/page/r3",
+   "model": "claude-haiku-5-5",
+   "batch": "msgbatch_01RmJGpvY9hGqQR7yqT9REmP",
+   "results": 19,
+   "input_tokens": 285653,
+   "output_tokens": 46407,
+   "usd_batch_price": 0.0259,
+   "est_expected_usd": 0.0253,
+   "n_requests": 19,
+   "wave": "page",
+   "round": 3
+  },
+  {
+   "scope": "pyapi/claude-haiku-5-5/page/r4",
+   "model": "claude-haiku-5-5",
+   "batch": "msgbatch_01HKfdQPDwBMNMeANYVEcwod",
+   "results": 19,
+   "input_tokens": 305414,
+   "output_tokens": 44552,
+   "usd_batch_price": 0.0264,
+   "est_expected_usd": 0.0273,
+   "n_requests": 19,
+   "wave": "page",
+   "round": 4
+  },
+  {
+   "scope": "pyapi/claude-sonnet-5-5/page/r1",
+   "model": "claude-sonnet-5-5",
+   "batch": "msgbatch_018KP1NPTKq9BKJqKGsSjrzE",
+   "results": 204,
+   "input_tokens": 2652660,
+   "output_tokens": 104472,
+   "usd_batch_price": 3.175,
+   "est_expected_usd": 3.1403,
+   "n_requests": 204,
+   "wave": "page",
+   "round": 1
+  },
+  {
+   "scope": "pyapi/claude-sonnet-5-5/page/r2",
+   "model": "claude-sonnet-5-5",
+   "batch": "msgbatch_01H6kfctdXtSTcgvmKJzj5A4",
+   "results": 18,
+   "input_tokens": 249429,
+   "output_tokens": 19886,
+   "usd_batch_price": 0.3489,
+   "est_expected_usd": 0.3192,
+   "n_requests": 18,
+   "wave": "page",
+   "round": 2
+  },
+  {
+   "scope": "pyapi/claude-sonnet-5-5/page/r3",
+   "model": "claude-sonnet-5-5",
+   "batch": "msgbatch_01GiXh2yR74sQCe9Qh8xFDAW",
+   "results": 6,
+   "input_tokens": 91277,
+   "output_tokens": 11717,
+   "usd_batch_price": 0.1499,
+   "est_expected_usd": 0.1284,
+   "n_requests": 6,
+   "wave": "page",
+   "round": 3
+  },
+  {
+   "scope": "pyapi/claude-sonnet-5-5/page/r4",
+   "model": "claude-sonnet-5-5",
+   "batch": "msgbatch_01Hbed52vwh6pUhzhQws9CxN",
+   "results": 6,
+   "input_tokens": 98242,
+   "output_tokens": 11827,
+   "usd_batch_price": 0.1574,
+   "est_expected_usd": 0.1511,
+   "n_requests": 6,
+   "wave": "page",
+   "round": 4
+  }
+ ],
+ "note": "plan A, the page arms; scopes pyapi/<model>/page/r<k>",
+ "caps": {
+  "pyapi/*": 6.0
+ }
+}

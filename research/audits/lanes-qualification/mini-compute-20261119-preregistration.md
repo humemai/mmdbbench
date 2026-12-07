@@ -1,0 +1,7 @@
+# Mini compute-only lane pilot, pre-registration (written 2026-11-19 04:24 KST, about 3 minutes AFTER the first run started and before any result was read; the plan file itself existed before the start)
+
+- Why: the first mini pilot (plan `8feabb577dd3`, all four probes) ended NOT QUALIFIED for three compare lanes at round 3, because memory bandwidth (`membw`) is shared (the cells fail with the whole interval beyond 1 +- 0.03). Whether two or three compare lanes are valid for compute-bound studies (probes `cpu` and `ab`) is a different question and a new pilot: the thresholds of the plan are unchanged.
+- Tool: `humemops worker lanes qualify plan --seed 1 --probes cpu,ab` on the mini, deployed main aee42adf42, the live profile (5 lanes: solo, compare1 to compare3, bulk; `thermal_gate_c = 70`). Plan id `1b62305a8e21`, layout hash `8fd9c1242f5f` (the same layout as the first pilot), plan file `mini-compute-plan-seed1-20261119.json`, sha256 `237c73a8ba56f345db9590062797c83d90f11d05f05f4d3f1adccca30e84f22a`.
+- Thresholds (as in the first plan, from docs/lanes.md): band 0.03, margin 0.03, interval inside 0.06, accept at 10 rounds, big ratios outside [0.9, 1.1]; read at rounds 3, 5 and 10; 30 runs per round, 300 runs, assumed 10.8 h for 10 rounds. Probes: cpu, ab.
+- Preconditions at the start: no_turbo 1, powersave, load 0.65, 59 GB available, no test gate or study on the mini, none will run during the window. Started 2026-11-18 19:21:30Z in the background (`~/lanes-qual/run-mini-compute-20261119`).
+- A rule changed after a run makes it a new pilot.

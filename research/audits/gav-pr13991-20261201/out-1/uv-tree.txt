@@ -1,0 +1,3 @@
+env v0.1.0
+├── arcadedb-jvm v26.12.1.dev2
+└── numpy v2.5.3

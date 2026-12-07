@@ -1,0 +1,96 @@
+VERDICT NOT QUALIFIED: host laptop, plan 1fd0c539d23d, 560 rows, 10 of 10 rounds have every row
+Compare lanes proven: 1 of 2. Next: the verdict is decided for this plan.
+
+Lane pairs (ratio of parallel over alone, median [95% interval of the median], per round)
+NOT QUALIFIED all-compare: 4 pass, 4 fail, 0 undecided
+    compare1  cpu    n=10  1.009 [0.996, 1.014]       PASS
+    compare1  membw  n=10  0.930 [0.924, 0.933]       FAIL  (the whole interval [0.924, 0.933] is beyond 1 +- 0.04)
+    compare1  io     n=10  0.855 [0.839, 0.863]       FAIL  (the whole interval [0.839, 0.863] is beyond 1 +- 0.04)
+    compare1  ab     n=10  1.001 [0.997, 1.005]       PASS
+    compare2  cpu    n=10  1.006 [0.996, 1.018]       PASS
+    compare2  membw  n=10  0.931 [0.925, 0.934]       FAIL  (the whole interval [0.925, 0.934] is beyond 1 +- 0.04)
+    compare2  io     n=10  0.855 [0.837, 0.859]       FAIL  (the whole interval [0.837, 0.859] is beyond 1 +- 0.04)
+    compare2  ab     n=10  1.003 [1.000, 1.006]       PASS
+NOT QUALIFIED all-compare+bulk-cpu: 4 pass, 2 fail, 2 undecided
+    compare1  cpu    n=10  1.007 [0.998, 1.015]       PASS
+    compare1  membw  n=10  0.930 [0.926, 0.930]       FAIL  (the whole interval [0.926, 0.930] is beyond 1 +- 0.04)
+    compare1  io     n=9   0.884 [0.866, 0.892]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare1  ab     n=10  1.000 [0.999, 1.003]       PASS
+    compare2  cpu    n=10  1.004 [0.991, 1.009]       PASS
+    compare2  membw  n=10  0.931 [0.924, 0.931]       FAIL  (the whole interval [0.924, 0.931] is beyond 1 +- 0.04)
+    compare2  io     n=9   0.884 [0.864, 0.886]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare2  ab     n=10  1.000 [0.997, 1.004]       PASS
+INCONCLUSIVE  all-compare+bulk-bw_heavy: 0 pass, 0 fail, 8 undecided (the Worker would refuse this today, so it is run by the kit's start path)
+    compare1  cpu    n=9   1.004 [0.971, 1.018]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare1  membw  n=9   0.838 [0.821, 0.838]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare1  io     n=9   0.886 [0.863, 0.891]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare1  ab     n=9   0.995 [0.993, 1.006]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare2  cpu    n=9   1.003 [0.985, 1.004]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare2  membw  n=9   0.839 [0.828, 0.840]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare2  io     n=9   0.888 [0.869, 0.890]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare2  ab     n=9   0.997 [0.995, 1.000]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+NOT QUALIFIED all-compare+bulk-io_heavy: 2 pass, 3 fail, 3 undecided (the Worker would refuse this today, so it is run by the kit's start path)
+    compare1  cpu    n=10  1.007 [0.989, 1.010]       PASS
+    compare1  membw  n=9   0.916 [0.912, 0.918]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare1  io     n=10  0.787 [0.776, 0.811]       FAIL  (the whole interval [0.776, 0.811] is beyond 1 +- 0.04)
+    compare1  ab     n=10  1.043 [1.039, 1.055]       UNDECIDED  (median 1.043 and interval [1.039, 1.055] are not inside the band)
+    compare2  cpu    n=10  0.998 [0.989, 1.010]       PASS
+    compare2  membw  n=9   0.918 [0.914, 0.918]       UNDECIDED  (9 valid round(s), 10 are needed to pass)
+    compare2  io     n=10  0.789 [0.783, 0.793]       FAIL  (the whole interval [0.783, 0.793] is beyond 1 +- 0.04)
+    compare2  ab     n=10  1.051 [1.046, 1.066]       FAIL  (the whole interval [1.046, 1.066] is beyond 1 +- 0.04)
+
+A/A noise band (the same lane alone twice, second over first)
+    compare1  ab     n=10  0.999 [0.997, 1.002]       clean
+    compare1  cpu    n=9   1.001 [0.988, 1.008]       clean
+    compare1  io     n=10  1.000 [0.995, 1.003]       clean
+    compare1  membw  n=10  1.000 [1.000, 1.001]       clean
+    compare2  ab     n=9   1.001 [0.997, 1.002]       clean
+    compare2  cpu    n=10  1.008 [1.000, 1.011]       clean
+    compare2  io     n=10  0.997 [0.988, 1.000]       clean
+    compare2  membw  n=10  1.000 [0.999, 1.000]       clean
+    solo      ab     n=8   1.001 [0.998, 1.007]       clean
+    solo      cpu    n=9   0.993 [0.989, 1.004]       clean
+    solo      io     n=7   1.003 [0.993, 1.006]       clean
+    solo      membw  n=8   1.000 [1.000, 1.001]       clean
+
+Calibration per cell class (may absolute rows be taken beside other jobs)
+    bw_heavy   NOT QUALIFIED beside_allowed=false
+    compute    INCONCLUSIVE  beside_allowed=false
+    io_heavy   NOT QUALIFIED beside_allowed=false
+    paired_ab  NOT QUALIFIED beside_allowed=false
+
+Ratios outside the big-ratio limits, listed whatever the verdict (10):
+    all-compare compare1 io role victim: median 0.855 (median), n=10: round 1 0.8388, round 2 0.833, round 3 0.8542, round 4 0.8584, round 5 0.8551
+    all-compare compare2 io role victim: median 0.855 (median), n=10: round 1 0.8368, round 2 0.8573, round 3 0.8487, round 4 0.8584, round 5 0.8592
+    all-compare+bulk-cpu compare1 io role victim: median 0.884 (median), n=9: round 1 0.866, round 2 0.86, round 3 0.8844, round 4 0.8858, round 5 0.8803
+    all-compare+bulk-cpu compare2 io role victim: median 0.884 (median), n=9: round 1 0.864, round 2 0.8851, round 3 0.8787, round 4 0.8857, round 5 0.8845
+    all-compare+bulk-bw_heavy compare1 membw role victim: median 0.838 (median), n=9: round 1 0.8371, round 2 0.838, round 3 0.8393, round 4 0.8382, round 5 0.8385
+    all-compare+bulk-bw_heavy compare1 io role victim: median 0.886 (median), n=9: round 1 0.8714, round 2 0.8626, round 3 0.8867, round 4 0.888, round 5 0.8858
+    all-compare+bulk-bw_heavy compare2 membw role victim: median 0.839 (median), n=9: round 1 0.8386, round 2 0.8402, round 3 0.8394, round 4 0.8401, round 5 0.8382
+    all-compare+bulk-bw_heavy compare2 io role victim: median 0.888 (median), n=9: round 1 0.8694, round 2 0.8877, round 3 0.8809, round 4 0.8879, round 5 0.8901
+    all-compare+bulk-io_heavy compare1 io role victim: median 0.787 (median), n=10: round 1 0.7873, round 2 0.7674, round 3 0.7841, round 4 0.7924, round 5 0.7789
+    all-compare+bulk-io_heavy compare2 io role victim: median 0.789 (median), n=10: round 1 0.7875, round 2 0.7898, round 3 0.7791, round 4 0.7924, round 5 0.7826
+
+Invalid rounds, listed and not counted (22):
+    round 9 aa-solo solo cpu: ref:mode:beside-expected-solo
+    round 8 aa-solo solo membw: mode:beside-expected-solo, ref:mode:beside-expected-solo
+    round 10 aa-solo solo membw: ref:failed
+    round 8 aa-solo solo io: mode:beside-expected-solo, ref:mode:beside-expected-solo
+    round 9 aa-solo solo io: ref:mode:beside-expected-solo
+    round 10 aa-solo solo io: mode:beside-expected-solo
+    round 8 aa-solo solo ab: mode:beside-expected-solo
+    round 10 aa-solo solo ab: ref:failed
+    round 8 aa-compare1 compare1 cpu: mode:beside-expected-solo
+    round 6 aa-compare2 compare2 ab: failed
+    round 10 all-compare+bulk-cpu compare1 io: failed
+    round 10 all-compare+bulk-cpu compare2 io: failed
+    round 10 all-compare+bulk-bw_heavy compare1 cpu: failed
+    round 6 all-compare+bulk-bw_heavy compare1 membw: failed
+    round 9 all-compare+bulk-bw_heavy compare1 io: failed
+    round 8 all-compare+bulk-bw_heavy compare1 ab: failed
+    round 10 all-compare+bulk-bw_heavy compare2 cpu: failed
+    round 6 all-compare+bulk-bw_heavy compare2 membw: failed
+    round 9 all-compare+bulk-bw_heavy compare2 io: failed
+    round 8 all-compare+bulk-bw_heavy compare2 ab: failed
+    round 8 all-compare+bulk-io_heavy compare1 membw: failed
+    round 8 all-compare+bulk-io_heavy compare2 membw: failed

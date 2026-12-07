@@ -1,0 +1,23 @@
+# comparator rerun, claim s2-neo4jq: group neo4jq, rep 2 of 3, phase s, kit cmp-small-2612-s-20261125-b4
+# harness commit e7ddfe6548b8acc020d476ad0053e1787cba54c4 chain pin a3a5d124572608412aa187f9c4b290e071699473 started 2026-11-26T22:11:20+0000
+# lane solo class solo/ cpus 0-11 allowed 0-11 nproc 12 governor powersave mem 48.0 GB (config.env (no cgroup limit readable)) package 61.0 C local False
+# foreign CPU on the lane's cores before the start: 0.03 cores (limit 0.25)
+# comparator chain pin: commit a3a5d124572608412aa187f9c4b290e071699473 wheel arcadedb_jvm-26.11.1-py3-none-manylinux_2_28_x86_64.whl (sha256 ok) server image arcadedb-c25:a3a5d1245 (present)
+# rows file results/runs_page_a3a5d1245_2611_s2-neo4jq.jsonl; runner lane_runner.py; split_cpuset list support in the tree: True (no shim needed)
+PASS pre/guards
+PASS pre/version_pin_check.py --runtime rc=0
+PASS pre/image_check composed: its first 6 layers are those of neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126
+PASS pre/image_check composed: /qdrant holds the 233 file(s) of qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad7 /qdrant
+PASS pre/image_check composed: /lib/x86_64-linux-gnu/libunwind-ptrace.so.0 holds the 1 file(s) of qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad7 /lib/x86_64-linux-gnu/libunwind-ptrace.so.0
+PASS pre/image_check composed: /lib/x86_64-linux-gnu/libunwind-x86_64.so.8 holds the 1 file(s) of qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad7 /lib/x86_64-linux-gnu/libunwind-x86_64.so.8
+PASS pre/image_check composed: /lib/x86_64-linux-gnu/libunwind.so.8 holds the 1 file(s) of qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad7 /lib/x86_64-linux-gnu/libunwind.so.8
+PASS pre/image_check composed: /usr/local/bin/composed-entrypoint.sh is the kit's docker-conf/composed-entrypoint.sh
+PASS l2/sf1/neo4j_graph/oltp rep=2 rc=0 t=491s gate=ok@59C+0s rows=1
+PASS l2/sf1/neo4j_graph/oltp strict rep=2 rc=0 t=485s gate=ok@68C+40s rows=1
+PASS e2/e2/composed_qdrant_neo4j/hybrid rep=2 rc=0 t=50s gate=ok@70C+60s rows=1
+PASS e2/e2/composed_qdrant_neo4j/hybrid strict rep=2 rc=0 t=51s gate=ok@68C+0s rows=1
+PASS e2/e2/composed_qdrant_neo4j/atomicity rep=2 rc=0 t=106s gate=ok@70C+120s rows=1
+PASS l3d/small/qdrant_dense/search rep=2 rc=0 t=79s gate=ok@66C+0s rows=1
+PASS l3d/small/qdrant_dense/search multipass rep=2 rc=0 t=72s gate=ok@68C+0s rows=1
+PASS l2/sf1full/neo4j_graph/olap rep=2 rc=0 t=2946s gate=ok@67C+10s rows=1
+RESULT PASS pass=8 fail=0 timeout=0 skip=0

@@ -1,0 +1,35 @@
+===== /run45034344686/x/AppData/Local/arcadedb/log/hs_err_pid7420.log
+   # JRE version: OpenJDK Runtime Environment Corretto-25.0.5.1.2 (25.0.5.1+2) (build 25.0.5.1+2-LTS)
+   Host: AMD EPYC 9V74 80-Core Processor                , 4 cores, 15G,  Windows Server 2025 , 64 bit Build 26100 (10.0.26100.33822)
+   Time: Sun Nov 22 15:43:13 2026 Coordinated Universal Time elapsed time: 578.696433 seconds (0d 0h 9m 38s)
+   siginfo: EXCEPTION_ACCESS_VIOLATION (0xc0000005), reading address 0x0000000000000010
+   Current thread (0x000001563f20c080):  JavaThread "ForkJoinPool-1-worker-3" daemon [_thread_in_Java, id=6636, stack(0x0000000107fa0000,0x0000000108280000) (2944K)]
+   # J 9363 c2 io.github.jbellis.jvector.graph.diversity.VamanaDiversityProvider.isDiverse(IFLio/github/jbellis/jvector/graph/NodeArray;Lio/github/jbellis/jvector/graph/similarity/ScoreFunction;Lio/github/jbellis/jvector/util/BitSet;F)Z
+   bool UseCompactObjectHeaders                  = true                           {product lp64_product} {command line}
+   None
+   avx512f
+   COH on cmdline: True
+   regs RAX=0x0 RBX=0x180 RCX=0x180 RDX=0xfa00 RSP=0x10827e680 RBP=0x704530ed8 RSI=0x703d2d470 RDI=0x150 R10=0x0 R11=0x23 R12=0x0 R13=0x704b94cb0 R14=0x708a99330 R15=0x1563f20c080 RIP=0x156484f7eb3
+   VM Ope Event: 578.655 Executing safepoint VM operation: G1CollectForAllocation (G1 Evacuation Pause) done
+   VM Ope Event: 578.691 Executing safepoint VM operation: G1PauseRemark
+   VM Ope Event: 578.694 Executing safepoint VM operation: G1PauseRemark done
+   Intern Event: 578.694 Thread 0x000001563f20c080 Implicit null exception at 0x00000156484f7eb3 to 0x0000000000000000
+   nmethod code 2816 bytes, fault at +0x313
+      ja     0x156484f808f
+      lea    r8d,[r11+0x1]
+      cmp    r8d,DWORD PTR [rsp]
+      jge    0x156484f8205
+      mov    r10d,r8d
+      sar    r10d,0x6
+      cmp    r10d,DWORD PTR [rsp+0x4]
+      jae    0x156484f833d
+      vmovq  r9,xmm21
+   => sarx   r8,QWORD PTR [r9+r10*8+0x10],r8
+   base register r9 loaded from xmm21
+   all instructions naming xmm21 : ['vmovq  xmm21,r8', 'vmovq  r9,xmm21', 'vmovq  r11,xmm21', 'vmovq  r8,xmm21']
+      poll +0x331: xmm21 in oopmap = True
+      poll +0x4c1: xmm21 in oopmap = True
+      poll +0x5a9: xmm21 in oopmap = True
+      poll +0x642: xmm21 in oopmap = True
+   upper-bank registers used: [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+   upper-bank oops in oopmaps: ['xmm18', 'xmm19', 'xmm21', 'xmm22', 'xmm23', 'xmm24', 'xmm25', 'xmm26', 'xmm27', 'xmm28']

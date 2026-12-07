@@ -1,0 +1,13 @@
+# Laptop interference log, 2026-11-13
+
+Timed lane study in flight: `vector-wheels-ab-laptop-20261026@ab2` (cores 6 and 7). The mini was not involved.
+
+## 13:20 to 13:27 KST: runaway `uv` processes and a global out-of-memory event
+
+- 13:21: an agent's stage smoke test created a `python3` shim in a scratchpad `bin` directory (`exec uv run --no-project --python 3.12 python "$@"`), put it first in `PATH` and set `HOME` to an empty scratchpad directory. With that `HOME` uv has no managed Python, searches `PATH`, finds the shim and starts itself again without end.
+- 13:23:12 and 13:23:49: the kernel OOM killer ended two VS Code processes (`journalctl -k`, global OOM). The OOM task table lists 4306 `uv` tasks of about 6 MB each. MemAvailable read 0 GB (Tower low-memory event); 5.5 GB of swap were in use afterwards.
+- 13:24:30: MemAvailable 17.7 GB, load average 15.25 (1 minute), 4.9 at 13:26. The Tower status at 13:27 KST reported the laptop at 98 C.
+- A round of the ab2 study whose python process started at about 13:20 KST (`etimes` 263 s at 13:24:30) ran inside this window. The study's pre-registered noise rule has to drop the affected arms when ab2 is scored; read its noise log for 13:20 to 13:27 KST at that time. Nothing was changed in the study.
+- The shim directory was deleted (13:27). Prevention: the humemai queue guard now denies a Bash command that writes `exec uv run` (a shim); the memory note `unpinned-uv-python-shim-recurses` records this second occurrence; agent briefs forbid `HOME` or `PATH` overrides and executing generated stage scripts on the laptop.
+- Not affected: the Humem Worker, collect and push services of the laptop (user units, running), the nightly queue runner `night_queue.sh`, the mini post2 chain.
+- Outcome (2026-11-13 16:54 KST, the study finished and `night_score.sh` scored it): `vector-wheels-ab-laptop-20261026@ab2` ended WEAK on 17 figures (`ab2/weak.txt`): `vec1536` has 9 clean pairs against the 10 its gates need (the round 18 `vec1536 H` run of the OOM window was dropped by the noise rule, and the verdict column reads "too few pairs"), and `vec768` has 7 clean A/A pairs against 10, so its A/A control is "NOT clean". Nothing was changed in the study. The pre-registered follow-up for the weak figures is the queued `result-transport-ab-laptop-20261026@ab3` item (`queue.txt`, line "the 17 WEAK figures of ab2 only"), which the timed lane runs next; the verdicts are quoted from `ab2/ab-score.md` only after that. `vec128` is clean: native over JVM 3.09 [2.99, 3.15] for the index build and about 1.5 to 1.9 for the search medians (JVM faster), native peak RSS about 0.61 to 0.65 of the JVM's.

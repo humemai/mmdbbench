@@ -1,0 +1,3 @@
+# Native wheel memory study, steps 1 to 3 of ArcadeData/arcadedb-python#370 (2026-11-11)
+
+`smapsprobe.py` (page-level breakdown of `libarcadedb.so` by ELF section at five checkpoints), `jvmprobe.py` and `memcmp.py` (the same tiny workload on other builds), `run_all.sh` and `run_extra.sh` (the batches), `report.py` (raw output to `facts.json` and `tables/`, run with `uv run --no-project --python 3.12 --with arcadedb==26.11.1.post2 python -I report.py`) and `build_draft.py` (the comment). `COMMENT-POST.md` is what was posted on the issue. Paths inside the scripts point to $BUILD_SCRATCH/native-mem-370/ where the raw outputs were produced.

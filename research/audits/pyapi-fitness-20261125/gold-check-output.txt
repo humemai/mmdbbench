@@ -1,0 +1,8 @@
+sqlite3: reference solution reaches the gold state and answers for 34 of 34 tasks
+duckdb: reference solution reaches the gold state and answers for 34 of 34 tasks
+ladybug: reference solution reaches the gold state and answers for 34 of 34 tasks
+arcadedb-before: reference solution reaches the gold state and answers for 34 of 34 tasks
+arcadedb-jvm-before: reference solution reaches the gold state and answers for 34 of 34 tasks
+strict probe arcadedb-before: R1 without a transaction block -> exception ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun
+strict probe arcadedb-jvm-before: R1 without a transaction block -> exception ArcadeDBError: Command failed: com.arcadedb.exception.TransactionException: Transaction not begun
+exit 0

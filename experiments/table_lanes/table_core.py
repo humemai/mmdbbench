@@ -23,21 +23,22 @@ MIN_PAR, MIN_SOLO = 4, 3
 AA_BAND = 0.03
 BOOT, BOOT_SEED = 10000, 1
 FOREIGN_CORES = 0.5
-START_GAP_S, OVERLAP_MIN = 5.0, 0.9
+OVERLAP_MIN = 0.9      # all workers busy for at least this share of a parallel run (shared_queue.BUSY_MIN, #378)
+# Constants of the two-slot registrations (PREREG-pass-2 and the lane PREREGs, whose tests pin them). The shared queue does not use them; they go with the
+# dated amendment of each registration, in the pull request that schedules that lane's parallel pass (#378).
+START_GAP_S = 5.0
+FILLER_GAP_MAX_S = 0.015
 MAX_TOPUP = 2
 CLASSES = ("memory", "disk", "compute", "heat", "light")
 HIGHER_IS_BETTER = ("ops_per_s",)
 N_RUNS = 5
 CHECK_RUNS = 3   # the strict check cell runs solo, n=3, and is not part of the parallel pass (design 3.0)
 ANCHOR_MAX_S = 15 * 60
-# PREREG-pass-2: table OLTP runs 20 per side, the A/A control takes two cells per engine and lane (the solo wall time nearest one second),
-# the gate after round 1 stops the pass when the neighbour slot is empty for more than 15 ms (median) between two fillers.
+# PREREG-pass-2: table OLTP runs 20 per side, the A/A control takes two cells per engine and lane (the solo wall time nearest one second).
 N_RUNS_OLTP = 20
 N_DRIFT_PER_STRATUM = 2
 DRIFT_NEAR_S = 1.0
-FILLER_GAP_MAX_S = 0.015
 OLTP_HALF = 0.10
-BLOCK = 5               # rounds of one Latin square
 # The lanes of the study. The table lanes are the default; another lane family (experiments/document_lanes) sets its own with `use_lanes` before it
 # builds a schedule or reads a verdict. A cell id has the form backend/lane/scale/workload@durability.
 LANES = ["table_olap", "table_oltp"]
@@ -415,64 +416,6 @@ def assign_classes(stats):
     return out
 
 
-def make_pairs(cells, rng, pool=None):
-    """cells: [{"id", "class", "wall"}]. Returns five rounds of pairs [(x, y, y_is_standin)]: in round r a cell of class i meets class (r - i) mod 5.
-    Every cell is data once per round. A pair has `x` as data; `y` is data unless the flag says it is a stand-in neighbour.
-    Each cell has a phase h in {0, 1} (alternating inside its class); its slot in round r is A when (r + h) is even, so it has 2 or 3 runs in
-    slot A. Two cells can only be partners when their phases differ. `pool` (default: `cells`) is where stand-in neighbours come from: a stand-in is
-    never data, so it may be any cell of the class that is needed."""
-    pool = pool or cells
-    jit = {c["id"]: c["wall"] * math.exp(rng.gauss(0, 0.3)) for c in pool}
-    phase = {}
-    grp = {}
-    for i in range(5):
-        members = sorted((c for c in cells if c["class"] == CLASSES[i]), key=lambda c: (-jit[c["id"]], c["id"]))
-        for k, c in enumerate(members):
-            phase[c["id"]] = k % 2
-            grp[(i, k % 2)] = grp.get((i, k % 2), []) + [c["id"]]
-    byclass = {i: [c for c in pool if c["class"] == CLASSES[i]] for i in range(5)}
-    rounds = []
-    for r in range(5):
-        pairs = []
-        for i in range(5):
-            j = (r - i) % 5
-            if j < i:
-                continue
-            if i == j:
-                a, b = list(grp.get((i, 0), [])), list(grp.get((i, 1), []))
-                while a and b:
-                    pairs.append((a.pop(0), b.pop(0), False))
-                for x in a + b:
-                    pairs.append((x, _standin(byclass[j], x, jit), True))
-                continue
-            for hi, hj in ((0, 1), (1, 0)):
-                a, b = list(grp.get((i, hi), [])), list(grp.get((j, hj), []))
-                while a and b:
-                    pairs.append((a.pop(0), b.pop(0), False))
-                for x in a:
-                    pairs.append((x, _standin(byclass[j], x, jit), True))
-                for y in b:
-                    pairs.append((y, _standin(byclass[i], y, jit), True))
-        rounds.append(pairs)
-    return rounds, phase
-
-
-def _standin(pool, target, jit):
-    pool = [c["id"] for c in pool if c["id"] != target] or [target]
-    return min(pool, key=lambda i: abs(math.log(jit[i] / jit[target])))
-
-
-def orient(rounds, phase, offset=0):
-    """Slots from the phases: a data cell is in A when (round + phase) is even; its partner is in the other slot. Returns a flat list of units."""
-    units = []
-    for r, pairs in enumerate(rounds, 1):
-        for x, y, standin in pairs:
-            x_in_a = (r + phase[x]) % 2 == 0
-            xs, ys = {"cell": x, "data": True}, {"cell": y, "data": not standin}
-            units.append({"kind": "pair", "round": r + offset, "A": xs if x_in_a else ys, "B": ys if x_in_a else xs})
-    return units
-
-
 def runs_per_side(cell_id):
     return N_RUNS_OLTP if is_oltp(cell_id) else N_RUNS
 
@@ -493,67 +436,50 @@ def drift_cells(cells):
 
 def build_schedule(stats, seed=SEED):
     """stats: [{"id", "rss", "io_rate", "cores", "heat", "wall"}] from the solo runs. Returns the schedule dict (JSON-able).
-    Rounds 1 to 5 hold every cell (one Latin square of the five classes); rounds 6 to 20 hold the table OLTP cells only, three more squares.
-    Every data cell also gets one anchor per round (the cell alone in its slot of that round), before or after the round's pairs, by seeded coin."""
+
+    The parallel pass is one shared queue (shared_queue.py, #378): the queue itself is built by `parallel` from this schedule and the workers config,
+    which has no default. This holds what the queue is built from: every cell with its class, its solo wall time and its measured solo peak (`rss`, in
+    MiB: client maxrss plus server peak), the runs it needs (5, or 20 for a table OLTP cell), and the cells that stay solo because they have no measured
+    peak. It also holds the units that run alone: the A/A drift checks (start and end) and the anchors. A data cell with a short wall time gets as many
+    anchors as it needs runs, half before the queue and half after it, by seeded shuffle; an anchor is the cell alone on the cpus of one worker."""
     rng = random.Random(seed)
     classes = assign_classes(stats)
     cells = [{"id": s["id"], "class": classes[s["id"]], "wall": s["wall"]} for s in stats]
-    rounds, phase = make_pairs(cells, rng)
-    units = orient(rounds, phase)
-    oltp = [c for c in cells if is_oltp(c["id"])]
-    for k in range(1, N_RUNS_OLTP // BLOCK):
-        if not oltp:
-            break
-        rk, pk = make_pairs(oltp, rng, pool=cells)
-        units += orient(rk, pk, offset=BLOCK * k)
+    peaks = {s["id"]: round(s.get("rss") or 0.0, 1) for s in stats}
+    solo_only = {c: "no measured solo peak" for c in sorted(peaks) if peaks[c] <= 0}
+    queued = [c["id"] for c in cells if c["id"] not in solo_only]
     wall = {c["id"]: c["wall"] for c in cells}
-    by_round = {}
-    for u in units:
-        by_round.setdefault(u["round"], []).append(u)
-    sched = [{"kind": "drift", "when": "start", "cell": c} for c in drift_cells(cells)]
-    for r in sorted(by_round):
-        pairs = by_round[r]
-        pre, post = [], []
-        for u in pairs:
-            for slot in ("A", "B"):
-                if u[slot]["data"] and wall[u[slot]["cell"]] <= ANCHOR_MAX_S:
-                    a = {"kind": "anchor", "slot": slot, "cell": u[slot]["cell"], "round": r}
-                    (pre if rng.random() < 0.5 else post).append(a)
-        rng.shuffle(pre)
-        rng.shuffle(post)
-        sched += pre + pairs + post
-    sched += [{"kind": "drift", "when": "end", "cell": c} for c in drift_cells(cells)]
-    return {"seed": seed, "classes": classes, "cells": {c["id"]: {"class": c["class"], "wall": c["wall"]} for c in cells}, "units": sched,
-            "drift_cells": drift_cells(cells), "max_round": max(by_round) if by_round else 0}
+    anchors = []
+    for c in queued:
+        if wall[c] <= ANCHOR_MAX_S:
+            n = runs_per_side(c)
+            when = ["start"] * (n // 2) + ["end"] * (n - n // 2)
+            rng.shuffle(when)
+            anchors += [{"kind": "anchor", "cell": c, "when": w, "rep": i + 1} for i, w in enumerate(when)]
+    rng.shuffle(anchors)
+    drift = drift_cells([c for c in cells if c["id"] in queued])
+    units = ([{"kind": "drift", "when": "start", "cell": c} for c in drift] + [a for a in anchors if a["when"] == "start"]
+             + [a for a in anchors if a["when"] == "end"] + [{"kind": "drift", "when": "end", "cell": c} for c in drift])
+    return {"seed": seed, "classes": classes, "cells": {c["id"]: {"class": c["class"], "wall": c["wall"]} for c in cells}, "peaks_mb": peaks,
+            "needed": {c: runs_per_side(c) for c in queued}, "solo_only": solo_only, "units": units, "drift_cells": drift}
 
 
 def schedule_check(sched):
-    """Problems of a schedule: every data cell once per round of its n (5 or 20), in each block of five rounds it met every class once and had
-    2 or 3 runs in slot A, and every data round of a cell with a short wall time has one anchor."""
+    """Problems of a schedule: every queued cell has a measured peak and a class, every data cell with a short wall time has as many anchors as it needs
+    runs (5, or 20 for a table OLTP cell), and some cell is queued at all."""
     problems = []
-    classes = sched["classes"]
-    data_rounds, met, slots, anchors = {}, {}, {}, {}
+    if not sched["needed"]:
+        problems.append("no cell has a measured solo peak: nothing to queue")
+    anchors = {}
     for u in sched["units"]:
         if u["kind"] == "anchor":
-            anchors.setdefault(u["cell"], []).append(u["round"])
-        if u["kind"] != "pair":
-            continue
-        for s, o in (("A", "B"), ("B", "A")):
-            if u[s]["data"]:
-                data_rounds.setdefault(u[s]["cell"], []).append(u["round"])
-                met.setdefault(u[s]["cell"], []).append((u["round"], classes[u[o]["cell"]]))
-                slots.setdefault(u[s]["cell"], []).append((u["round"], s))
-    for c in classes:
-        n = runs_per_side(c)
-        if sorted(data_rounds.get(c, [])) != list(range(1, n + 1)):
-            problems.append(f"{c}: rounds {sorted(data_rounds.get(c, []))}")
-        if sched["cells"][c]["wall"] <= ANCHOR_MAX_S and sorted(anchors.get(c, [])) != list(range(1, n + 1)):
-            problems.append(f"{c}: anchors in rounds {sorted(anchors.get(c, []))}")
-        for k in range(n // BLOCK):
-            lo, hi = BLOCK * k, BLOCK * (k + 1)
-            if sorted(x for r, x in met.get(c, []) if lo < r <= hi) != sorted(CLASSES):
-                problems.append(f"{c}: neighbour classes in rounds {lo + 1} to {hi}")
-            na = sum(1 for r, x in slots.get(c, []) if lo < r <= hi and x == "A")
-            if na not in (2, 3):
-                problems.append(f"{c}: {na} runs in slot A in rounds {lo + 1} to {hi}")
+            anchors[u["cell"]] = anchors.get(u["cell"], 0) + 1
+    for c, n in sched["needed"].items():
+        if c not in sched["classes"] or sched["peaks_mb"].get(c, 0) <= 0:
+            problems.append(f"{c}: no class or no peak")
+        if n != runs_per_side(c):
+            problems.append(f"{c}: needs {n} runs, expected {runs_per_side(c)}")
+        want = n if sched["cells"][c]["wall"] <= ANCHOR_MAX_S else 0
+        if anchors.get(c, 0) != want:
+            problems.append(f"{c}: {anchors.get(c, 0)} anchors, expected {want}")
     return problems

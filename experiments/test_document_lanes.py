@@ -332,17 +332,12 @@ def test_schedule_and_verdicts_over_document_cells(lanes):
     every = dc.cell_list(["sqlite", "duckdb"], "s")
     cells = [c for c in every if c["durability_class"] != "strict"]     # the check cell has solo rows only and is not part of the parallel pass
     assert len(every) == len(cells) + 1
-    stats = [{"id": core.cell_id(c), "rss": float(i % 7), "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
+    stats = [{"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
     oltp = [core.cell_id(c) for c in cells if c["lane"] == dc.LANE_OLTP]
     olap = [core.cell_id(c) for c in cells if c["lane"] == dc.LANE_OLAP]
-    rounds = {}
-    for u in sched["units"]:
-        if u["kind"] == "pair":
-            for s in "AB":
-                if u[s]["data"]:
-                    rounds.setdefault(u[s]["cell"], set()).add(u["round"])
+    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
     assert all(len(rounds[c]) == 20 for c in oltp) and all(len(rounds[c]) == 5 for c in olap)
     v = analyze.verdicts(_fake_rows(cells), sched["classes"])
     assert set(v["aa"]["anchors"]) == {"all", dc.LANE_OLAP, dc.LANE_OLTP}

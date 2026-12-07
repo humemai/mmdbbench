@@ -3,9 +3,10 @@
 # Phases, in this order, one claim each: inputs, check, load, qualify, solo, plan, parallel (or par: plan, parallel and analyze), analyze.
 # Environment: KV_DATA (the data root: traces/ and inputs.json), KV_WORK (the study folder), KV_RUN (run name, YY.MM), HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11),
 # KV_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), KV_PROFILE (small by default; `inputs` only), KV_BACKENDS, KV_REAL (engines that load and qualify),
-# KV_CLIENTS (comma list of client counts: a PLACEHOLDER until the registration freezes them), KV_ONLY (comma list of workload letters for `solo`), KV_ROUNDS (parallel: A-B),
+# KV_CLIENTS (comma list of client counts: a PLACEHOLDER until the registration freezes them), KV_ONLY (comma list of workload letters for `solo`)
 # KV_CLIENT_MODE (processes, the registered mode and the default; threads is an opt-in that is not used for registered numbers).
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus. Nothing here is started by hand on the mini.
+# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771).
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -14,14 +15,13 @@ KV_DATA=${KV_DATA:?KV_DATA is the data root}
 KV_WORK=${KV_WORK:?KV_WORK is the study folder}
 KV_RUN=${KV_RUN:?KV_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-A=${CPUS%%-*}; Z=${CPUS##*-}; MID=$(( (A + Z) / 2 ))
 BACKENDS=${KV_BACKENDS:-sqlite,duckdb,duckdb_threads,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server,postgresql,mongodb,surrealdb,arangodb,cratedb}
 REAL=${KV_REAL:-sqlite,duckdb,duckdb_threads,humemdb,redis,arcadedb,arcadedb_jvm,arcadedb_server}
 CLIENTS=${KV_CLIENTS:-1,8,32}
 # ArcadeDB: `arcadedb` (native) and `arcadedb-jvm` share the import name, so one environment holds one of them: KV_ARCADE_PACKAGE names it, and the other row set runs in a pass of its own
 cli() { uv run --no-project --with duckdb==2.0.1 --with redis==8.2.0 --with humemdb==0.2.0 --with requests --with "${KV_ARCADE_PACKAGE:-arcadedb==26.11.1.post4}" python -I "$CLI" "$@"; }
 COMMON=(--data-root "$KV_DATA" --work "$KV_WORK" --mem-gb "${KV_MEM_GB:-24}" --cpus "$CPUS" --clients "$CLIENTS")
-STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --run-name "$KV_RUN")
+STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$KV_RUN")
 mkdir -p "$KV_WORK"
 case "$OUT" in
   inputs)  cli make-inputs --data-root "$KV_DATA" --profile "${KV_PROFILE:-small}" ;;
@@ -33,7 +33,7 @@ case "$OUT" in
   qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; done ;;
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${KV_ONLY:+--only "$KV_ONLY"} ;;
   plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ;;
-  parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ${KV_ROUNDS:+--rounds "$KV_ROUNDS"} ;;
+  parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   par)     cli plan "${COMMON[@]}" "${STUDY[@]}"; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;

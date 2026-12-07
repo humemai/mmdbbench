@@ -55,8 +55,7 @@ def base_row(arm, ds_id, rep, mode, extra):
     row = {"backend": arm, "lane": "vector", "scale": spec.size if not extra.get("smoke") else "smoke",
            "workload": WORKLOAD, "durability_class": "-", "rep": rep, "mode": mode, "dataset": ds_id, "metric": spec.engine_metric,
            "score_metric": spec.score_metric, "dim": spec.dim, "k": scoring.K, "target": scoring.TARGET, "tolerance": spec.tol,
-           "slot": os.environ.get("VECLANE_SLOT"), "pair": os.environ.get("VECLANE_PAIR"),
-           "neighbour": os.environ.get("VECLANE_NEIGHBOUR"), "role": os.environ.get("VECLANE_ROLE", "data"), "error": None}
+           "worker": os.environ.get("VECLANE_WORKER"), "job": os.environ.get("VECLANE_JOB"), "role": os.environ.get("VECLANE_ROLE", "data"), "error": None}
     row.update({k: v for k, v in extra.items() if k != "smoke"})
     return row
 

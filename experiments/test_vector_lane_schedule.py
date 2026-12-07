@@ -1,4 +1,4 @@
-"""vector_lane: the permuted two-slot schedule of PREREG section 5 (humemai/mmdbbench#265, #195)."""
+"""vector_lane: the solo and anchor schedule of PREREG section 5; the parallel pass is the shared queue (humemai/mmdbbench#265, #195, #378)."""
 import pytest
 
 from vector_lane import engines, schedule
@@ -12,8 +12,7 @@ def cells(n):
 def test_schedule_properties_hold(n):
     s = schedule.build_schedule(cells(n))
     assert schedule.check_schedule(s)
-    assert len(s["solo"]) == 3 * n and len(s["anchors"]) == n
-    assert sum(p["standin"] for p in s["pairs"]) == (5 if n % 2 else 0)
+    assert len(s["solo"]) == 3 * n and len(s["anchors"]) == n and s["needed"] == 5 and "pairs" not in s
 
 
 def test_schedule_is_deterministic_and_seeded():
@@ -21,16 +20,6 @@ def test_schedule_is_deterministic_and_seeded():
     assert a == schedule.build_schedule(cells(19))
     assert a != schedule.build_schedule(cells(19), seed=1)
     assert a["seed"] == 20261203
-
-
-def test_too_few_cells_cannot_give_five_distinct_neighbours():
-    with pytest.raises(ValueError):
-        schedule.build_schedule(cells(5))
-
-
-def test_anchors_split_the_slots_evenly():
-    s = schedule.build_schedule(cells(20))
-    assert sorted(a["slot"] for a in s["anchors"]).count("A") == 10
 
 
 def _row(cell, rep, ok):
@@ -49,12 +38,6 @@ def test_solo_topups_repeat_an_invalid_run_at_most_twice_in_schedule_order():
     rows += [_row("b/x", 2, True)]                                   # a valid row ends the repeats
     assert {"cell": "b/x", "rep": 2} not in schedule.solo_topups(solo, rows, valid)
     assert schedule.solo_topups(solo, [dict(r, mode="parallel") for r in rows], valid) == solo   # only solo rows count
-
-
-def test_circle_method_is_a_round_robin():
-    rounds = schedule.circle_rounds(list("abcdef"))
-    pairs = [frozenset(p) for r in rounds for p in r]
-    assert len(pairs) == len(set(pairs)) == 15 and all(len(r) == 3 for r in rounds)
 
 
 def test_first_calibration_rep_is_rep_one_and_solo_runs_three_reps():

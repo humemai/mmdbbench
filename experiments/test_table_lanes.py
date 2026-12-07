@@ -190,11 +190,11 @@ def _stats(n, seed=1, oltp_every=3):
     def cid(i):
         e = ("sqlite", "duckdb")[i % 2]
         return f"{e}/table_oltp/tpch_small/w{i:02d}@bounded" if i % oltp_every == 0 else f"{e}/table_olap/tpch_small/q{i:02d}@-"
-    return [{"id": cid(i), "rss": r.random(), "io_rate": r.random(), "cores": r.random(), "heat": r.random(), "wall": 0.2 + i * 0.1} for i in range(n)]
+    return [{"id": cid(i), "rss": 100.0 + r.random(), "io_rate": r.random(), "cores": r.random(), "heat": r.random(), "wall": 0.2 + i * 0.1} for i in range(n)]
 
 
 @pytest.mark.parametrize("n,seed", [(87, 1), (87, core.SEED), (50, 3), (25, 4)])
-def test_schedule_is_a_latin_square_with_balanced_slots(n, seed):
+def test_schedule_holds_what_the_shared_queue_is_built_from(n, seed):
     s = core.build_schedule(_stats(n), seed)
     assert core.schedule_check(s) == []
     assert s == core.build_schedule(_stats(n), seed)   # the same seed gives the same schedule
@@ -202,16 +202,18 @@ def test_schedule_is_a_latin_square_with_balanced_slots(n, seed):
     assert sizes[-1] - sizes[0] <= 1
     units = s["units"]
     n_oltp = sum(1 for c in s["classes"] if "/table_oltp/" in c)
-    assert s["max_round"] == core.N_RUNS_OLTP and sum(1 for u in units if u["kind"] == "anchor") == n_oltp * 20 + (n - n_oltp) * 5
-    # PREREG-pass-2 section 3: the anchor of a round sits in the slot its cell has in that round's pair
-    for u in units:
-        if u["kind"] == "anchor":
-            pair = [x for x in units if x["kind"] == "pair" and x["round"] == u["round"] and x[u["slot"]]["cell"] == u["cell"] and x[u["slot"]]["data"]]
-            assert len(pair) == 1
+    assert sum(v for v in s["needed"].values()) == n_oltp * 20 + (n - n_oltp) * 5 and "pair" not in {u["kind"] for u in units}
+    # an anchor is a cell alone on one worker's cpus: as many as the cell needs runs, half before the queue and half after it
+    assert sum(1 for u in units if u["kind"] == "anchor") == n_oltp * 20 + (n - n_oltp) * 5
+    for c, need in s["needed"].items():
+        w = [u["when"] for u in units if u["kind"] == "anchor" and u["cell"] == c]
+        assert sorted(w) == sorted(["start"] * (need // 2) + ["end"] * (need - need // 2))
     # the start drift checks come first, the end ones last, the same cells
     kinds = [(u["kind"], u.get("when")) for u in units]
     k = len(s["drift_cells"])
     assert kinds[:k] == [("drift", "start")] * k and kinds[-k:] == [("drift", "end")] * k
+    anchors = [u["when"] for u in units if u["kind"] == "anchor"]
+    assert anchors == sorted(anchors, key=lambda w: w != "start")      # start anchors run before the queue, end anchors after it
 
 
 def test_the_a_a_control_takes_two_cells_per_engine_and_lane_nearest_one_second():
@@ -225,15 +227,12 @@ def test_the_a_a_control_takes_two_cells_per_engine_and_lane_nearest_one_second(
     assert core.drift_cells(cells) == pick
 
 
-def test_a_class_with_fewer_cells_gets_stand_in_neighbours_that_are_not_data():
-    s = core.build_schedule(_stats(23), 7)
-    data = {}
-    for u in s["units"]:
-        if u["kind"] == "pair":
-            for slot in "AB":
-                if u[slot]["data"]:
-                    data.setdefault(u[slot]["cell"], []).append(u["round"])
-    assert all(sorted(v) == list(range(1, core.runs_per_side(c) + 1)) for c, v in data.items()) and len(data) == 23
+def test_a_cell_without_a_measured_peak_stays_solo():
+    st = _stats(10)
+    st[4]["rss"] = 0.0
+    s = core.build_schedule(st, 7)
+    assert list(s["solo_only"]) == [st[4]["id"]] and st[4]["id"] not in s["needed"] and len(s["needed"]) == 9
+    assert core.schedule_check(s) == []
 
 
 def test_classes_take_the_top_fifth_in_the_registered_order():
@@ -294,9 +293,6 @@ def test_tables_have_the_standard_column_counts_and_indexes_name_real_columns():
 # ---------------------------------------------------------------- driver judgement
 
 def test_overlap_and_validity_rules():
-    row = {"t0": 100.0, "t1": 200.0}
-    assert driver.overlap(row, [{"t0": 90.0, "t1": 150.0}, {"t0": 150.5, "t1": 210.0}]) == pytest.approx(0.995)
-    assert driver.overlap(row, [{"t0": 90.0, "t1": 150.0}, {"t0": 170.0, "t1": 210.0}]) == pytest.approx(0.8)
     ctx = {}
     base = {"outcome": "answered", "settings_ok": True, "foreign_cores_mean": 0.1, "foreign_containers": 0, "t0": 100.0, "t1": 200.0}
     assert driver.judge(dict(base), ctx) is None
@@ -305,8 +301,6 @@ def test_overlap_and_validity_rules():
     assert driver.judge(dict(base, settings_ok=False), ctx) == "settings differ"
     assert driver.judge(dict(base, outcome="error"), ctx) == "errored"
     assert driver.judge(dict(base, invalid_reason="no row"), ctx) == "no row"
-    assert "less than 90 percent" in driver.judge(dict(base), ctx, [{"t0": 90.0, "t1": 150.0}])
-    assert driver.judge(dict(base), ctx, [{"t0": 90.0, "t1": 210.0}]) is None
     assert driver.judge(dict(base, outcome="over cap"), ctx) is None   # a run at the cap is a result
 
 
@@ -579,12 +573,6 @@ def test_smoke_script_parses_and_stays_on_the_cpus_it_is_given():
     assert "taskset -c \"$CPUS\"" in text and "nice -n 19" in text and "--allow-foreign" in text
 
 
-def test_overlap_reads_the_timed_section_when_the_row_has_one():
-    row = {"t0": 100.0, "t1": 200.0, "exec_t0": 150.0, "exec_t1": 160.0}
-    assert driver.overlap(row, [{"t0": 149.0, "t1": 161.0}]) == 1.0
-    assert driver.overlap({"t0": 100.0, "t1": 200.0}, [{"t0": 149.0, "t1": 161.0}]) == pytest.approx(0.12)
-
-
 def test_arcadedb_runs_a_bare_statement_in_its_own_transaction():
     class Db:
         def __init__(self):
@@ -619,7 +607,7 @@ def test_the_claim_script_has_the_phases_the_guide_and_the_queue_use():
     assert "psycopg[binary]==" in text and "HUMEM_HOST_CPUS" in text and "--run-name" in text
 
 
-# ---------------------------------------------------------------- the neighbour slot has no gap between fillers (#280)
+# ---------------------------------------------------------------- the parallel pass is one shared queue (#378)
 
 class _FakeClock:
     def __init__(self):
@@ -633,25 +621,11 @@ class _FakeClock:
         self.now += dt
 
 
-def _gap_of_the_slot(procs, cpus, t_from, t_to):
-    """Seconds in [t_from, t_to] during which no fake process pinned to `cpus` was running."""
-    covered, cur = 0.0, t_from
-    for s, e in sorted((p.start, p.end if p.end is not None else t_to) for p in procs if p.cpus == cpus):
-        s, e = max(s, cur), min(e, t_to)
-        if e > s:
-            covered += e - s
-            cur = e
-    return (t_to - t_from) - covered
-
-
-def test_the_neighbour_slot_has_no_gap_between_fillers(tmp_path, monkeypatch):
-    clock = _FakeClock()
-    durations = {"q_fast": 0.34, "q_slow": 5.0}
-
+def _fake_children(monkeypatch, clock, durations):
     class FakeProc:
         def __init__(self, cmd, stdout=None, stderr=None, env=None):
             cell = json.loads(cmd[cmd.index("--cell-json") + 1])
-            self.cpus = cmd[cmd.index("--cpus") + 1]
+            self.cmd, self.cpus = cmd, cmd[cmd.index("--cpus") + 1]
             self.start, self.end, self.returncode = clock.now, None, None
             self.dur = durations[cell["query"]]
             stdout.write("ROW " + json.dumps(dict(cell, outcome="answered", metrics={"median_ms": 1.0})) + "\n")
@@ -672,26 +646,59 @@ def test_the_neighbour_slot_has_no_gap_between_fillers(tmp_path, monkeypatch):
 
         kill = terminate
 
-    def fake_docker(*a):
-        clock.now += 0.025  # one `docker ps`
-        return []
-
     monkeypatch.setattr(driver, "time", clock)
     monkeypatch.setattr(driver.subprocess, "Popen", FakeProc)
-    monkeypatch.setattr(driver, "_docker", fake_docker)
-    monkeypatch.setattr(driver, "_docker_lines", lambda *a: [])   # the sweep of ended runs (#370) reads labelled containers
+    monkeypatch.setattr(driver, "_docker", lambda *a: [])
+    monkeypatch.setattr(driver, "_docker_lines", lambda *a: [])
     monkeypatch.setattr(driver, "temp_gate", lambda *a, **k: (True, None))
+
+
+def _queue_study(tmp_path, n_cells=8):
     mk = lambda q: {"backend": "duckdb", "lane": "table_olap", "scale": "tpch_small", "workload": q, "query": q, "durability_class": "-"}
-    cb = {"fast": mk("q_fast"), "slow": mk("q_slow")}
-    ctx = {"work": str(tmp_path), "data_root": str(tmp_path), "mem_gb": 1, "slots": {"A": "0-5", "B": "6-11"}, "claim_cpus": "0-11",
-           "solo_cpus": "0-11", "classes": {}, "nice": None}
-    unit = {"kind": "pair", "round": 1, "A": {"cell": "fast", "data": True}, "B": {"cell": "slow", "data": True}}
-    driver.run_unit(ctx, unit, cb, log=lambda *_: None)
-    a_data = [p for p in clock.procs if p.cpus == "0-5"][0]
-    b_data = [p for p in clock.procs if p.cpus == "6-11"][0]
-    assert len([p for p in clock.procs if p.cpus == "0-5"]) > 5, "the short cell must have been restarted as a filler many times"
-    gap = _gap_of_the_slot(clock.procs, "0-5", a_data.end, b_data.end)
-    assert gap / (b_data.end - a_data.end) < 0.02, f"slot A was empty {gap:.3f} s of {b_data.end - a_data.end:.3f} s"
+    cs = [mk(f"q{i:02d}") for i in range(n_cells)]
+    st = [{"id": core.cell_id(c), "rss": 200.0, "io_rate": float(i), "cores": 1.0, "heat": 1.0, "wall": 0.5} for i, c in enumerate(cs)]
+    sched = core.build_schedule(st)
+    ctx = {"work": str(tmp_path), "data_root": str(tmp_path), "mem_gb": 1, "solo_cpus": "0-11", "claim_cpus": "0-11", "nice": None, "run_name": "t",
+           "queue": {"workers": "0-1/2-3/4-5", "budget_gb": 56, "margin_mb": 100}, "no_cgroup": True}
+    return ctx, sched, cs
+
+
+def test_parallel_pass_without_the_workers_config_refuses_to_start(tmp_path, monkeypatch):
+    ctx, sched, cs = _queue_study(tmp_path)
+    ctx["queue"] = {"workers": None, "budget_gb": 56, "margin_mb": 100}
+    with pytest.raises(SystemExit, match="no default"):
+        driver.parallel_pass(ctx, sched, cs, log=lambda *_: None)
+    assert not os.path.exists(tmp_path / "rows.jsonl")
+
+
+def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypatch):
+    clock = _FakeClock()
+    ctx, sched, cs = _queue_study(tmp_path)
+    _fake_children(monkeypatch, clock, {c["query"]: 0.4 + 0.1 * i for i, c in enumerate(cs)})
+    driver.parallel_pass(ctx, sched, cs, log=lambda *_: None)
+    rows = core.read_rows(str(tmp_path / "rows.jsonl"))
+    par = [r for r in rows if r["mode"] == "parallel"]
+    q = json.load(open(tmp_path / "queue.json"))
+    assert len(q["jobs"]) == 8 * 6 and q["config"]["workers"] == ["0-1", "2-3", "4-5"] and q["problems"] == []
+    assert {r["cpus"] for r in par} == {"0-1", "2-3", "4-5"} and all(r["role"] == "data" for r in par)
+    valid = {}
+    for r in par:
+        assert {"overlaps", "busy_fraction", "worker", "need_mb", "queue_job", "n_workers"} <= set(r) and r["need_mb"] == 300
+        if r["valid"]:
+            valid[core.cell_id(r)] = valid.get(core.cell_id(r), 0) + 1
+        else:
+            assert r["invalid_reason"].startswith("workers not all busy")
+    assert all(valid.get(core.cell_id(c), 0) >= 5 for c in cs)
+    # never two runs of one cell at once, and no filler rows any more
+    for a in par:
+        for b in par:
+            if a is not b and core.cell_id(a) == core.cell_id(b):
+                assert a["t1"] <= b["t0"] or b["t1"] <= a["t0"]
+    assert not [r for r in rows if r.get("role") == "filler"]
+    # anchors run alone on the first worker's cpus, half before the queue and half after it
+    anchors = [r for r in rows if r["mode"] == "anchor"]
+    assert len(anchors) == 8 * 5 and {r["cpus"] for r in anchors} == {"0-1"}
+    assert max(r["t1"] for r in anchors if r["when"] == "start") <= min(r["t0"] for r in par) <= max(r["t1"] for r in par) <= min(r["t0"] for r in anchors if r["when"] == "end")
 
 
 def test_the_second_registration_links_the_first_and_keeps_its_constants():
@@ -702,24 +709,6 @@ def test_the_second_registration_links_the_first_and_keeps_its_constants():
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.SEED, core.MAX_TOPUP) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 20261203, 2)
     assert "—" not in v2
     __import__("table_evidence_pass_2")  # the evidence script parses and imports; it is run by hand on the result rows
-
-
-def _filler(slot, t0, t1, rnd=1):
-    return {"role": "filler", "slot": slot, "round": rnd, "run": "26.12", "t0": t0, "t1": t1, "valid": False}
-
-
-def test_the_filler_gap_gate_reads_the_gaps_of_round_one(tmp_path):
-    ctx = {"work": str(tmp_path), "run_name": "26.12"}
-    path = str(tmp_path / "rows.jsonl")
-    for k in range(30):   # 0.34 s fillers with 8 ms between them
-        core.append_row(path, _filler("A", k * 0.348, k * 0.348 + 0.34))
-    ok, m, n = driver.filler_gap_gate(ctx)
-    assert ok and n == 29 and m == pytest.approx(0.008, abs=1e-6)
-    for k in range(30):   # slot B: 53 ms between them, the first pass's median
-        core.append_row(path, _filler("B", k * 0.393, k * 0.393 + 0.34))
-    assert driver.filler_gap_gate(ctx)[0] is False   # the median of both slots is now 8 ms and 53 ms mixed: above the limit
-    core.append_row(path, _filler("B", 500.0, 500.3, rnd=2))
-    assert driver.filler_gap_gate(ctx, rnd=2) == (True, None, 0)   # too few gaps to judge
 
 
 def test_import_solo_checks_the_hash_and_copies_each_valid_solo_run_once(tmp_path):

@@ -10,7 +10,7 @@ import types
 
 import pytest
 
-from vector_lane import containers, engines, pair
+from vector_lane import containers, engines, queue_run
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -134,22 +134,17 @@ def test_sigterm_ends_a_cell_through_its_finally(tmp_path):
     assert p.wait(timeout=20) == 128 + signal.SIGTERM and marker.read_text() == "closed"
 
 
-def test_the_pair_driver_ends_a_repeat_through_its_whole_process_group(tmp_path, monkeypatch):
+def test_the_queue_driver_stops_a_run_through_its_whole_process_group(tmp_path):
     """`uv run` may not forward SIGTERM to the python below it: the driver signals the group, so a grandchild gets it too."""
-    monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
     child = tmp_path / "grandchild.pid"
     code = ("import os, subprocess, sys, time\n"
             f"g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\nopen({str(child)!r}, 'w').write(str(g.pid))\ntime.sleep(60)")
-
-    def argv_for(side, role):
-        if role == "repeat":
-            return [sys.executable, "-c", code]
-        return [sys.executable, "-c", "import time; time.sleep(%s)" % ("0.1" if side == "a" else "2")]
-
-    entry = {"round": 1, "pair": "r1p0", "standin": False, "a": {"cell": "x/d1", "slot": "A", "data": True}, "b": {"cell": "y/d2", "slot": "B", "data": True}}
-    recs = pair.run_pair(entry, argv_for, gate=lambda: (True, 50.0), taskset=False, poll_s=0.05, read_stat=lambda: "cpu0 1 0 0 1\n")
-    rep = [r for r in recs if r["role"] == "repeat"]
-    assert rep and rep[-1]["rc"] == -signal.SIGTERM
+    p = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+    for _ in range(100):
+        if child.exists() and child.read_text():
+            break
+        time.sleep(0.05)
+    assert queue_run.stop_group(p, 20) == -signal.SIGTERM
     gpid = int(child.read_text())
     for _ in range(100):
         if containers.pid_start(gpid) is None or open(f"/proc/{gpid}/stat").read().split(")")[-1].split()[0] == "Z":
@@ -157,7 +152,7 @@ def test_the_pair_driver_ends_a_repeat_through_its_whole_process_group(tmp_path,
         time.sleep(0.05)
     else:
         os.kill(gpid, signal.SIGKILL)
-        pytest.fail("the grandchild of the stopped repeat is still running")
+        pytest.fail("the grandchild of the stopped run is still running")
 
 
 def _local_image():

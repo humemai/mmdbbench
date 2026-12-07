@@ -53,23 +53,22 @@ uv run --no-project --with numpy --with arcadedb-jvm \
 
 ## The passes
 
-`plan` writes the schedule from a fixed seed: 3 solo repetitions per cell, one anchor run per cell, and 5 rounds of pairs in which every cell has one neighbour per round and no pair repeats. Each phase of `run-plan` is one command. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
+`plan` writes the schedule from a fixed seed: 3 solo repetitions per cell, and one anchor run per cell. The parallel pass is one shared queue (`experiments/shared_queue.py`): every cell is queued 6 times, 5 valid runs are needed, N equal pinned workers share one memory budget, and the order is a seeded shuffle chosen by a neighbour-balance score. Each phase of `run-plan` is one command. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
 
 ```bash
 cd experiments
 export PYTHONPATH=$PWD
 uv run --no-project python -m vector_lane plan --out /data/vector_lane/schedule.json
 uv run --no-project python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase solo --arcadedb 26.12.1
-uv run --no-project python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase anchors --arcadedb 26.12.1
-for r in 1 2 3 4 5; do
-  uv run --no-project python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase pairs --round $r --arcadedb 26.12.1
-done
+uv run --no-project python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase anchors --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 512 --arcadedb 26.12.1
+# the workers (number and cpus), the budget and the margin have no default; the values below only show the form
+uv run --no-project python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase queue --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 512 --peaks /data/vector_lane/peaks.json --arcadedb 26.12.1
 uv run --no-project python -m vector_lane verdict --out-dir /data/vector_lane/run
 ```
 
-The first solo repetition of a cell finds its operating point (the smallest breadth on the ladder that reaches 0.95) and stores it in `oppoints.json`; every other repetition of that cell, solo and parallel, runs at that breadth, so a verdict compares the same work. Parallel runs use two slots of six cpus each (0 to 5 and 6 to 11), each with 24 GiB; the solo runs use all twelve. `rows.jsonl` holds one row per repetition and `pairs.jsonl` holds the start and end of every launch, including the repeats of the cell that ended first. The columns follow [Result rows](results-schema.md), with the dataset, metric, breadth, recall, latency percentiles, throughput, ingest and index seconds, and the covariates of the run added.
+The first solo repetition of a cell finds its operating point (the smallest breadth on the ladder that reaches 0.95) and stores it in `oppoints.json`; every other repetition of that cell, solo and parallel, runs at that breadth, so a verdict compares the same work. Parallel runs use N equal pinned workers and one memory budget (a run starts when its measured solo peak plus the margin fits the free part; the cell keeps its solo settings); the solo runs use all twelve. `peaks.json` is `{cell: measured solo peak in MiB}`; a cell without a figure stays solo. `rows.jsonl` holds one row per repetition and `queue.jsonl` holds, for every run, its worker, its start and end, the runs that overlapped it and for how long, and the share of the run in which all workers were busy (a run below 90 percent is not data). The columns follow [Result rows](results-schema.md), with the dataset, metric, breadth, recall, latency percentiles, throughput, ingest and index seconds, and the covariates of the run added.
 
-The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `smoke`, `solo`, `topup1`, `topup2`, `anchors`, `pairs-r1` to `pairs-r5`, `verdict`; the top-ups repeat the solo runs that have no valid row, at most twice, PREREG section 7) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
+The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `smoke`, `solo`, `topup1`, `topup2`, `anchors`, `queue`, `verdict`; the top-ups repeat the solo runs that have no valid row, at most twice, PREREG section 7) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
 
 ## Reading the verdicts
 

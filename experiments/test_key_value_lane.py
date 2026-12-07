@@ -653,15 +653,10 @@ def _fake_rows(cells, anchors=6):
 
 def test_schedule_and_verdicts_over_key_value_cells(lanes):
     cells = kc.cell_list(["sqlite", "duckdb"], "s", (1, 8))
-    stats = [{"id": core.cell_id(c), "rss": float(i % 7), "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
+    stats = [{"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
-    rounds = {}
-    for u in sched["units"]:
-        if u["kind"] == "pair":
-            for s in "AB":
-                if u[s]["data"]:
-                    rounds.setdefault(u[s]["cell"], set()).add(u["round"])
+    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
     assert all(len(rounds[core.cell_id(c)]) == core.N_RUNS_OLTP for c in cells)
     v = analyze.verdicts(_fake_rows(cells), sched["classes"])
     assert set(v["aa"]["anchors"]) == {"all", kc.LANE} and len(v["cells"]) == len(cells)
@@ -797,14 +792,14 @@ def test_the_check_cell_is_solo_n3_and_not_in_the_parallel_pass(tmp_path, lanes,
     calls = []
     monkeypatch.setattr(driver, "solo_pass", lambda ctx, cells, reps=0, **kw: calls.append((list(cells), reps)))
     monkeypatch.setattr(driver, "static_rows", lambda *a, **k: None)
-    a = argparse.Namespace(backends="sqlite", only="", work=str(tmp_path), clients="1,8", solo_cpus="0", slot_a="0", slot_b="1", nice=None, run_name="t", allow_foreign=True,
-                           gate_wait_s=1, mem_gb=1, data_root=str(tmp_path), reps=20, rounds="")
+    a = argparse.Namespace(backends="sqlite", only="", work=str(tmp_path), clients="1,8", solo_cpus="0", workers=None, budget_gb=None, margin_mb=None, nice=None, run_name="t", allow_foreign=True,
+                           gate_wait_s=1, mem_gb=1, data_root=str(tmp_path), reps=20)
     json.dump({k: {"form": k, "outcome": "answered", "tried": []} for k in ke.KINDS}, open(tmp_path / "forms_sqlite.json", "w"))
     key_value_cli.cmd_solo(a)
     (main, n_main), (check, n_check) = calls
     assert n_main == 20 and n_check == 3 and not any(kc.is_check(c) for c, _ in main) and [core.cell_id(c) for c, _ in check] == ["sqlite/key_value/ycsb_small/A.1clients@strict"]
     seen = []
-    monkeypatch.setattr(driver, "parallel_pass", lambda ctx, sched, cs, rounds=None: seen.extend(cs))
+    monkeypatch.setattr(driver, "parallel_pass", lambda ctx, sched, cs: seen.extend(cs))
     json.dump({"units": []}, open(tmp_path / "schedule.json", "w"))
     key_value_cli.cmd_parallel(a)
     assert seen and not any(kc.is_check(c) for c in seen)

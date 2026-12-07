@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # One claim of the table-lane study, started by the host's Worker as `bash ./run_ab.sh` with OUT=<phase> in the environment (PREREG-pass-1.md).
 # Phases: check, load, qualify, solo, then plan, parallel, analyze (or `par`, the three in one claim). The second pass (PREREG-pass-2) adds reuse (import the
-# solo rows of the first pass, then the solo runs of TL_ONLY), and `parallel` takes TL_ROUNDS (A-B) to run part of the schedule. Run them in this order, one claim each; each reads what the earlier ones wrote under $TL_WORK.
+# solo rows of the first pass, then the solo runs of TL_ONLY), and the parallel pass is one shared queue. Run them in this order, one claim each; each reads what the earlier ones wrote under $TL_WORK.
 # Every write cell runs in the class `bounded`; `solo` also runs the check cell `read_modify_write@strict` (n=3), which the parallel phases leave out.
 # Environment: TL_DATA (the dbgen folder: data/, updates/, queries-validation/, answers/), TL_WORK (the study folder), TL_RUN (run name, YY.MM),
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), TL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB),
-# TL_ONLY (comma list of workloads for `solo`, e.g. q17), TL_SOLO_ROWS and TL_SOLO_SHA256 (reuse), TL_ROUNDS (parallel), TABLELANES_PG_IMAGE (default: the digest pinned in table_engines.py; `docker pull` it first).
+# TL_ONLY (comma list of workloads for `solo`, e.g. q17), TL_SOLO_ROWS and TL_SOLO_SHA256 (reuse), TABLELANES_PG_IMAGE (default: the digest pinned in table_engines.py; `docker pull` it first).
+# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771).
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -14,11 +15,10 @@ TL_DATA=${TL_DATA:?TL_DATA is the dbgen output folder}
 TL_WORK=${TL_WORK:?TL_WORK is the study folder}
 TL_RUN=${TL_RUN:?TL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
-A=${CPUS%%-*}; Z=${CPUS##*-}; MID=$(( (A + Z) / 2 ))
 BACKENDS=${TL_BACKENDS:-sqlite,duckdb,postgresql,arcadedb_embedded}
 cli() { uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TL_DATA" --work "$TL_WORK" --mem-gb "${TL_MEM_GB:-24}" --cpus "$CPUS")
-STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --run-name "$TL_RUN")
+STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TL_RUN")
 mkdir -p "$TL_WORK"
 case "$OUT" in
   check)   cli check-data "${COMMON[@]}"; cli prepare "${COMMON[@]}" ;;
@@ -28,7 +28,7 @@ case "$OUT" in
   reuse)   cli import-solo "${COMMON[@]}" --source "${TL_SOLO_ROWS:?TL_SOLO_ROWS is the rows file of the first pass}" --source-sha256 "${TL_SOLO_SHA256:?TL_SOLO_SHA256}"
            cli solo "${COMMON[@]}" "${STUDY[@]}" --only "${TL_ONLY:?TL_ONLY names the new cells}" ;;
   plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ;;
-  parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ${TL_ROUNDS:+--rounds "$TL_ROUNDS"} ;;
+  parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   par)     cli plan "${COMMON[@]}" "${STUDY[@]}"; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;

@@ -448,15 +448,10 @@ def _fake_rows(cells, anchors=6):
 
 def test_schedule_and_verdicts_over_time_series_cells(lanes):
     cells = tc.cell_list(["sqlite", "duckdb"], "s")
-    stats = [{"id": core.cell_id(c), "rss": float(i % 7), "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
+    stats = [{"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
-    rounds = {}
-    for u in sched["units"]:
-        if u["kind"] == "pair":
-            for s in "AB":
-                if u[s]["data"]:
-                    rounds.setdefault(u[s]["cell"], set()).add(u["round"])
+    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
     assert len(rounds) == len(cells) and all(len(r) == 5 for r in rounds.values())      # n=5 per side for every cell, loads included
     assert not any(core.is_oltp(core.cell_id(c)) for c in cells) and all(core.runs_per_side(core.cell_id(c)) == core.N_RUNS for c in cells)
     v = analyze.verdicts(_fake_rows(cells), sched["classes"])
@@ -534,7 +529,7 @@ def test_the_check_cell_is_solo_only_with_three_repetitions(root, tmp_path, lane
     seen = []
     monkeypatch.setattr(time_series_cli.driver, "static_rows", lambda ctx, cells: None)
     monkeypatch.setattr(time_series_cli.driver, "solo_pass", lambda ctx, cells, reps=None, **k: seen.append((reps, sorted({c["durability_class"] for c, ok in cells}))))
-    a = argparse.Namespace(work=str(tmp_path), backends="sqlite", only="", profile="smoke", reps=5, data_root=root, nice=None, solo_cpus="0", slot_a="0", slot_b="0", run_name="t",
+    a = argparse.Namespace(work=str(tmp_path), backends="sqlite", only="", profile="smoke", reps=5, data_root=root, nice=None, solo_cpus="0", workers=None, budget_gb=None, margin_mb=None, run_name="t",
                            allow_foreign=True, gate_wait_s=1, mem_gb=1)
     monkeypatch.setattr(time_series_cli, "study_cells", lambda a: [(c, {"form": "sql", "outcome": "answered"}) for c in tc.cell_list(["sqlite"], "devops_smoke")])
     time_series_cli.cmd_solo(a)

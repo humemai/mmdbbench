@@ -1,0 +1,39 @@
+# Reads the live page https://humem.ai/research/mmdbbench once a day and asks every link on it; checks every in-page anchor (humemai/mmdbbench#124).
+# The page is built from the site repository, so a broken link can appear with no change here: a site deploy, a moved docs page, a renamed file.
+# A link of humem.ai or docs.humem.ai that does not answer, any 404 or 410, an anchor with no target, or a template rendered as a link fails the run;
+# another site that turns a script away (403, 429, 5xx after three tries) is only reported. About 15 seconds. By hand, from `experiments/`:
+# `uv run --no-project python tools/check_live_page.py`.
+name: Live Page Links
+
+on:
+  schedule:
+    - cron: '41 5 * * *'
+  pull_request:
+    paths:
+      - 'experiments/tools/check_live_page.py'
+      - '.github/workflows/live-page-links.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  links:
+    name: links of the live page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Check the links and anchors
+        run: python experiments/tools/check_live_page.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"

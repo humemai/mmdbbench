@@ -119,12 +119,24 @@ def manifest_files(manifest, kinds):
 
 # ---------------------------------------------------------------------------------------------------------------------- network
 
+def rate_limit_wait(headers):
+    """Seconds to wait after an HTTP 429: the `Retry-After` of the host, or the `t=` (seconds until the window resets) of its `RateLimit` header,
+    as Hugging Face sends (`"resolvers";r=0;t=43`); 30 s when it says nothing; at most 300 s."""
+    ra = headers.get("Retry-After", "")
+    if ra.isdigit():
+        return min(300, int(ra) + 1)
+    m = re.search(r"\bt=(\d+)", headers.get("RateLimit", ""))
+    return min(300, int(m.group(1)) + 2) if m else 30
+
+
 def opener(url, method="GET", headers=None, tries=None, timeout=30):
     """Open a URL with a retry on a timeout, a reset, a 429 or a 5xx; any other HTTP error is the answer and is raised at once.
     The timeout is per socket operation, so a slow download is fine and a host that stops answering costs at most 4 x 30 s plus the waits."""
     last = None
     tries = tries or NET["tries"]
-    for attempt in range(tries):
+    limited = 0  # waits for a rate limit do not use up the tries: a limit that resets in 5 minutes is not a dead host
+    attempt = 0
+    while attempt < tries:
         req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, **(headers or {})})
         try:
             return urllib.request.urlopen(req, timeout=timeout)
@@ -132,9 +144,14 @@ def opener(url, method="GET", headers=None, tries=None, timeout=30):
             if e.code != 429 and e.code < 500:
                 raise
             last = e
+            if e.code == 429 and limited < 6:
+                limited += 1
+                time.sleep(rate_limit_wait(e.headers))
+                continue
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             last = e
         time.sleep(min(60, 3 * 2**attempt))
+        attempt += 1
     raise last
 
 

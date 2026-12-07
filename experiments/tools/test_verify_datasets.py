@@ -190,3 +190,27 @@ def test_a_name_that_does_not_resolve_always_fails(monkeypatch):
     err = V.urllib.error.URLError(V.socket.gaierror(-2, "Name or service not known"))
     rep.unreachable("ds/x.bin", "gone", err)
     assert [n for n, _ in rep.failures] == ["ds/x.bin"] and rep.warnings == []
+
+
+def test_a_rate_limit_is_waited_out_from_the_hosts_own_header():
+    assert V.rate_limit_wait({"Retry-After": "7"}) == 8
+    assert V.rate_limit_wait({"RateLimit": '"resolvers";r=0;t=43'}) == 45
+    assert V.rate_limit_wait({}) == 30
+    assert V.rate_limit_wait({"Retry-After": "99999"}) == 300
+
+
+def test_an_http_429_is_retried_after_the_wait(base, monkeypatch):
+    waits, calls = [], {"n": 0}
+    monkeypatch.setattr(V.time, "sleep", waits.append)
+    real = V.urllib.request.urlopen
+
+    def flaky(req, timeout=None):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise V.urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "3"}, None)
+        return real(req, timeout=timeout)
+
+    monkeypatch.setattr(V.urllib.request, "urlopen", flaky)
+    with V.opener(base + "/blob.txt") as r:
+        assert r.status == 200
+    assert calls["n"] == 3 and waits == [4, 4]

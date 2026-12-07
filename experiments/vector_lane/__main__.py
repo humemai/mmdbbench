@@ -7,6 +7,8 @@ import sys
 from . import cell as cellmod
 from . import containers, datasets, engines, pair, schedule, verdict
 
+import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPERIMENTS = os.path.dirname(HERE)
 ARM_DEPS = {
@@ -192,7 +194,7 @@ def main(argv=None):
     s = sub.add_parser("check-data"); s.add_argument("--data-root", required=True); s.set_defaults(f=cmd_check_data)
 
     def cellopts(s):
-        s.add_argument("--data-root", required=True); s.add_argument("--workdir", default="/tmp/vector_lane")
+        s.add_argument("--data-root", required=True); s.add_argument("--workdir", default=bench_common.workdir_path("vector_lane"))
         s.add_argument("--mem-gib", type=int, default=24); s.add_argument("--heap", default="16g")
     s = sub.add_parser("cell"); cellopts(s)
     s.add_argument("--arm", required=True, choices=sorted(engines.ENGINES)); s.add_argument("--dataset", required=True, choices=sorted(datasets.SPECS))

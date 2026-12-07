@@ -42,13 +42,13 @@ A `pgvector` cell starts one container with the label `vector_lane=1` and the pi
 cd experiments
 export PYTHONPATH=$PWD
 uv run --no-project --with numpy --with pyarrow --with duckdb==2.0.1 --with sqlite-vec --with h5py \
-  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir /tmp/vector_lane --out-dir /tmp/vector_lane-smoke --arms duckdb_vss sqlite_vec
+  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms duckdb_vss sqlite_vec
 uv run --no-project --with numpy --with 'psycopg[binary]' --with pgvector \
-  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir /tmp/vector_lane --out-dir /tmp/vector_lane-smoke --arms pgvector --mem-gib 6
+  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms pgvector --mem-gib 6
 uv run --no-project --with numpy --with arcadedb \
-  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir /tmp/vector_lane --out-dir /tmp/vector_lane-smoke --arms arcadedb_native --heap 4g
+  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms arcadedb_native --heap 4g
 uv run --no-project --with numpy --with arcadedb-jvm \
-  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir /tmp/vector_lane --out-dir /tmp/vector_lane-smoke --arms arcadedb_jvm --heap 4g
+  python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms arcadedb_jvm --heap 4g
 ```
 
 ## The passes

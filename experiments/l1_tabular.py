@@ -16,6 +16,8 @@ import statistics
 import sys
 import time
 
+import bench_common
+
 SCALE_ROWS = {"tiny": 50_000, "small": 2_000_000, "medium": 20_000_000,
               "large": 100_000_000}
 N_CUSTOMERS_FRAC = 0.05
@@ -238,7 +240,7 @@ class DuckDB(Base):
 
     def connect(self):
         import duckdb
-        self.con = duckdb.connect("/tmp/l1.duckdb")
+        self.con = duckdb.connect(bench_common.workdir_path("l1.duckdb"))
         self.version = duckdb.__version__
         # Fit the pool to the cpuset, which is the first of the four enumerated
         # fairness overrides (resource fitting), the same one that sets JVM heap
@@ -261,7 +263,7 @@ class DuckDB(Base):
 
     def reopen(self):
         import duckdb
-        self.con = duckdb.connect("/tmp/l1.duckdb")
+        self.con = duckdb.connect(bench_common.workdir_path("l1.duckdb"))
         # The thread pool is a connection property, so it has to be set again
         # or the reopened arm silently runs at DuckDB's host-derived default
         # (20 on mini) inside a 12-CPU cpuset. Same override, same reason as
@@ -315,7 +317,7 @@ class SQLite(Base):
     def connect(self):
         import sqlite3
         self._sqlite3 = sqlite3
-        self.con = sqlite3.connect("/tmp/l1.sqlite")
+        self.con = sqlite3.connect(bench_common.workdir_path("l1.sqlite"))
         sqlite_pragmas(self.con)
         self.version = f"sqlite {sqlite3.sqlite_version}"
 
@@ -323,7 +325,7 @@ class SQLite(Base):
         self.con.close()
 
     def reopen(self):
-        self.con = self._sqlite3.connect("/tmp/l1.sqlite")
+        self.con = self._sqlite3.connect(bench_common.workdir_path("l1.sqlite"))
         sqlite_pragmas(self.con)
 
     def exec(self, sql, params=None):
@@ -499,14 +501,12 @@ class ArcadeEmbedded(Base):
     insert_cols = COLS_SQL
 
     def index_readback(self):
-        import bench_common      # this retired lane imports nothing else from it
         return bench_common.arcadedb_index_readback(
             lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
 
     def connect(self):
         import _arcadedb_import
         arcadedb = _arcadedb_import.load()
-        import bench_common      # this retired lane imports nothing else from it
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
         # queryMaxHeapElementsAllowedPerOp: raised from the 500k default so a
@@ -516,7 +516,7 @@ class ArcadeEmbedded(Base):
         # this by heap, so it disappears at the final release re-pin. See
         # ArcadeData/arcadedb#5215.
         self.db = arcadedb.create_database(
-            "/tmp/l1_arcade",
+            bench_common.workdir_path("l1_arcade"),
             jvm_kwargs={"heap_size": heap,
                         "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"})
         self.version = arcadedb.__version__
@@ -541,10 +541,9 @@ class ArcadeEmbedded(Base):
         """
         import _arcadedb_import
         arcadedb = _arcadedb_import.load()
-        import bench_common      # this retired lane imports nothing else from it
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         self.db = arcadedb.open_database(
-            "/tmp/l1_arcade",
+            bench_common.workdir_path("l1_arcade"),
             jvm_kwargs={"heap_size": heap,
                         "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"})
         self._tx = False

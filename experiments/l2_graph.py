@@ -211,7 +211,7 @@ class ArcadeGraphEmbedded(Base):
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
         self.db = arcadedb.create_database(
-            "/tmp/l2_arcade",
+            bench_common.workdir_path("l2_arcade"),
             # txWalFlush passed explicitly at both classes (DECISIONS #90).
             jvm_kwargs={"heap_size": heap,
                         "jvm_args": bench_common.arcade_jvm_args()})
@@ -241,7 +241,7 @@ class ArcadeGraphEmbedded(Base):
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         self.db = arcadedb.open_database(
-            "/tmp/l2_arcade",
+            bench_common.workdir_path("l2_arcade"),
             jvm_kwargs={"heap_size": heap, "jvm_args": None})
 
     def build(self, n_persons):
@@ -1091,14 +1091,14 @@ class LadybugGraph(Base):
     name = "ladybug_graph"
 
     def _open_fitted(self, ladybug):
-        """Open /tmp/l2_ladybug with the thread pool and buffer pool fitted to the cell, and put what the ENGINE
+        """Open <BENCH_WORKDIR>/l2_ladybug with the thread pool and buffer pool fitted to the cell, and put what the ENGINE
         reports on the row (the thread count is read back, not assumed; the pool size is not readable through
         current_setting, so the value passed is recorded)."""
         threads, pool = _ladybug_fit()
         kw = {"max_num_threads": threads}
         if pool:
             kw["buffer_pool_size"] = pool
-        self.db = ladybug.Database("/tmp/l2_ladybug", **kw)
+        self.db = ladybug.Database(bench_common.workdir_path("l2_ladybug"), **kw)
         self.conn = ladybug.Connection(self.db)
         _r = self.conn.execute('CALL current_setting("threads") RETURN *')
         _got = _r.get_next()[0]
@@ -1120,7 +1120,7 @@ class LadybugGraph(Base):
     def build(self, n_persons):
         # CSV COPY — LadybugDB's native bulk path
         import csv as _csv
-        pcsv, kcsv = "/tmp/l2_persons.csv", "/tmp/l2_knows.csv"
+        pcsv, kcsv = bench_common.workdir_path("l2_persons.csv"), bench_common.workdir_path("l2_knows.csv")
         with open(pcsv, "w", newline="") as f:
             w = _csv.writer(f)  # proper quoting: LDBC names can carry commas/quotes
             for i, name, age, city in gen_persons(n_persons):
@@ -1187,7 +1187,7 @@ class LadybugGraph(Base):
         # node CSVs: Post and Comment both become Message
         def _copy_nodes(table, id_iters):
             nonlocal vcount
-            path = f"/tmp/l2_lady_{table}.csv"
+            path = bench_common.workdir_path(f"l2_lady_{table}.csv")
             with open(path, "w", newline="") as f:
                 w = _csv.writer(f)
                 for ids in id_iters:
@@ -1207,7 +1207,7 @@ class LadybugGraph(Base):
                 targets.append("Comment_replyOf_Post")  # the comment->post subset
             for rt in targets:
                 if rt not in rel_files:
-                    fh = open(f"/tmp/l2_lady_rel_{rt}.csv", "a", newline="")
+                    fh = open(bench_common.workdir_path(f"l2_lady_rel_{rt}.csv"), "a", newline="")
                     rel_files[rt] = (fh, _csv.writer(fh))
             writers = [rel_files[rt][1] for rt in targets]
             for s, d in gen():
@@ -1216,8 +1216,9 @@ class LadybugGraph(Base):
                     w.writerow([s, d])
         for rt, (fh, _w) in rel_files.items():
             fh.close()
-            self.conn.execute(f"COPY {rt} FROM '/tmp/l2_lady_rel_{rt}.csv'")
-            os.unlink(f"/tmp/l2_lady_rel_{rt}.csv")
+            rel_csv = bench_common.workdir_path(f"l2_lady_rel_{rt}.csv")
+            self.conn.execute(f"COPY {rt} FROM '{rel_csv}'")
+            os.unlink(rel_csv)
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     def post_build(self, workload):
@@ -1310,7 +1311,7 @@ class LadybugGraph(Base):
         # node CSVs: Post and Comment both become Message
         def _copy_nodes(table, id_iters):
             nonlocal vcount
-            path = f"/tmp/l2_lady_{table}.csv"
+            path = bench_common.workdir_path(f"l2_lady_{table}.csv")
             with open(path, "w", newline="") as f:
                 w = _csv.writer(f)
                 for ids in id_iters:
@@ -1333,15 +1334,16 @@ class LadybugGraph(Base):
             for rt in targets:
                 w = rel_files.get(rt)
                 if w is None:
-                    fh = open(f"/tmp/l2_lady_rel_{rt}.csv", "a", newline="")
+                    fh = open(bench_common.workdir_path(f"l2_lady_rel_{rt}.csv"), "a", newline="")
                     rel_files[rt] = (fh, _csv.writer(fh))
                     w = rel_files[rt]
                 for s, d in pairs:
                     w[1].writerow([s, d])
         for rt, (fh, _w) in rel_files.items():
             fh.close()
-            self.conn.execute(f"COPY {rt} FROM '/tmp/l2_lady_rel_{rt}.csv'")
-            os.unlink(f"/tmp/l2_lady_rel_{rt}.csv")
+            rel_csv = bench_common.workdir_path(f"l2_lady_rel_{rt}.csv")
+            self.conn.execute(f"COPY {rt} FROM '{rel_csv}'")
+            os.unlink(rel_csv)
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     # LSQB in LadybugDB's typed-rel-table Cypher (see the note above). Undirected
@@ -1448,7 +1450,7 @@ class DuckpgqGraph(Base):
     QUERY_LANGUAGE = "SQL/PGQ (GRAPH_TABLE ... MATCH)"
     name = "duckpgq_graph"
     durability = bench_common.DURABILITY_DUCKDB
-    DBPATH = "/tmp/l2_duckpgq.db"
+    DBPATH = bench_common.workdir_path("l2_duckpgq.db")
 
     # PGQ reads: {id} formatted in as a literal, like the lane's Cypher, so
     # every engine stays on the same query-plan surface. Every edge binds a
@@ -2051,7 +2053,7 @@ class SurrealGraph(Base):
     below runs the 3.2.4 server on RocksDB."""
     QUERY_LANGUAGE = "SurrealQL, embedded"
     name = "surrealdb_graph"
-    URL = "surrealkv:///tmp/l2_surrealkv"
+    URL = "surrealkv://" + bench_common.workdir_path("l2_surrealkv")
 
     def _open(self):
         # SURREAL_SYNC_DATA must be set before the datastore opens (#90).
@@ -2059,7 +2061,7 @@ class SurrealGraph(Base):
         surreal_common.apply_durability()
         import shutil
         from surrealdb import Surreal
-        shutil.rmtree("/tmp/l2_surrealkv", ignore_errors=True)
+        shutil.rmtree(bench_common.workdir_path("l2_surrealkv"), ignore_errors=True)
         self.db = Surreal(self.URL)
         self.db.use("bench", "bench")
         self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)

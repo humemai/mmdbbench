@@ -10,7 +10,7 @@ The results page names the run each figure belongs to (`26.12` for the `2026-11`
 - No Java installation: the `arcadedb-jvm` package bundles its own runtime, and the `arcadedb` package is a native build with no JVM at all.
 - Docker only for the engines that run as servers (the served ArcadeDB arm and most comparators), for the one served cell of this page ([`e2` against the release server image](#e2-served-arcadedb-as-a-server-from-the-release-image)), and for the two lanes that need a server container (`l6` and `e4`, see [their section](#l6-and-e4-the-lanes-that-need-a-server-container)). The other cells on this page run in one process and need no Docker.
 - Root, only to hold the CPU idle states as the published rows did (see [CPU idle states](#cpu-idle-states)). Without it a cell runs, at the idle states of your machine.
-- Memory and time as in the table below. The published rows ran inside the memory cap in its last column; a machine with less free memory than the peak column can fail with an out-of-memory error (the `sf1full` cell runs in less with a smaller heap, see its section). The database of a cell is built in `/tmp`: about 36 MB for `e2`, 706 MB for `tpch1`, 773 MB for the SIFT1M cell, 11 MB for `sf1`, 1.6 GiB for `sf1full`. Some Linux distributions mount `/tmp` in memory, so check `df -h /tmp` first.
+- Memory and time as in the table below. The published rows ran inside the memory cap in its last column; a machine with less free memory than the peak column can fail with an out-of-memory error (the `sf1full` cell runs in less with a smaller heap, see its section). The database of a cell is built in `/tmp`: about 36 MB for `e2`, 706 MB for `tpch1`, 773 MB for the SIFT1M cell, 11 MB for `sf1`, 1.6 GiB for `sf1full`. Some Linux distributions mount `/tmp` in memory: set `BENCH_WORKDIR` to a directory on disk (see the cleaning step below), or check `df -h /tmp` first.
 
 The table is generated from the published rows (`experiments/results/runs_paper.csv`, three repetitions per cell, `rc == 0`) by `tools/small_cell_cost.py` and is never typed; a test fails when it differs from the rows. The cell time is `build_s` plus `oltp_total_s` plus the elapsed time of the five analytics queries of `l1tpc`, a lower bound because the timed reads of the other lanes are not in it. The memory is the peak of the process the cell runs in, as the runner reads it from the container (`peak_mib_sum`, page cache included). These are the numbers of the benchmark host (12 performance cores, 61 GB of memory): a slower machine takes longer.
 
@@ -39,12 +39,13 @@ Every command below runs from `experiments/` inside the clone. The repository's 
 cd experiments
 ```
 
-A cell builds its database at a fixed path under `/tmp` and stops with `Database '/tmp/e2_arcade' already exists` when the path is left over from an earlier run. Remove the paths before you run a cell again:
+A cell builds its database at a fixed name under one directory, `BENCH_WORKDIR` (default `/tmp`; `export BENCH_WORKDIR=$HOME/bench-data/work` puts it on disk, and two cells that must run at once take two values). It stops with `Database '/tmp/e2_arcade' already exists` when the path is left over from an earlier run. Remove the paths before you run a cell again:
 
 <!-- runnable: clean -->
 ```bash
-rm -rf /tmp/e2_arcade /tmp/e2_duck.db /tmp/tpc_arcade /tmp/tpc_sqlite.db /tmp/l3d_arcade /tmp/l3d_sqlitevec.db /tmp/l2_arcade
-rm -rf /tmp/l3_arcade /tmp/l4_arcade /tmp/l4_duck.db
+W="${BENCH_WORKDIR:-/tmp}"
+rm -rf "$W"/e2_arcade "$W"/e2_duck.db "$W"/tpc_arcade "$W"/tpc_sqlite.db "$W"/l3d_arcade "$W"/l3d_sqlitevec.db "$W"/l2_arcade
+rm -rf "$W"/l3_arcade "$W"/l4_arcade "$W"/l4_duck.db
 ```
 
 The packages are named on the command line, `uv run --no-project --with <package>==<version>`: nothing is installed into your system and nothing is added to the repository. The versions are the ones the published images carry (`experiments/build_images.sh`): `numpy==2.5.3`, `pandas==3.0.6`, `pyarrow==25.0.1`, `duckdb==2.0.1`, and the ArcadeDB wheel of the published rows, `arcadedb-jvm==26.11.1` (the Java engine through JPype) or `arcadedb==26.11.1` (the native build). A test fails when a version on this page differs from `build_images.sh`. A cell writes its result row next to the script, to the file you give with `--out`; delete the rows when you are done.
@@ -338,7 +339,7 @@ The sparse table on the results page shows this row in its cold columns. Its war
 
 <!-- runnable: l3s-multipass -->
 ```bash
-rm -rf /tmp/l3_arcade
+rm -rf "${BENCH_WORKDIR:-/tmp}"/l3_arcade
 export BENCH_SPARSE_SOURCE=bigann
 export BENCH_SPARSE_DATA=$HOME/bench-data/bigann
 export ARCADEDB_HEAP=4g

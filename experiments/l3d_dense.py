@@ -570,7 +570,7 @@ class Base:
 
 class ArcadeEmbedded(Base):
     name = "arcadedb_dense_embedded"
-    DB_PATH = "/tmp/l3d_arcade"          # the database directory: connect() creates it, the schema.json read-back reads it after close
+    DB_PATH = bench_common.workdir_path("l3d_arcade")          # the database directory: connect() creates it, the schema.json read-back reads it after close
     HIERARCHY_INDEX = "Article[embedding]"
     # Extra METADATA entries that follow the quantization key (the PQ arm's subspaces and clusters)
     _quant_extra = ""
@@ -938,7 +938,7 @@ class Chroma(Base):
         self.col.modify(configuration={"hnsw": {"ef_search": int(value)}})
         self.client.close()
         SharedSystemClient.clear_system_cache()
-        self.client = chromadb.PersistentClient(path="/tmp/l3d_chroma")
+        self.client = chromadb.PersistentClient(path=bench_common.workdir_path("l3d_chroma"))
         self.col = self.client.get_collection("articles")
         got = self.col.configuration["hnsw"]["ef_search"]
         if int(got) != int(value):
@@ -957,7 +957,7 @@ class Chroma(Base):
     def connect(self):
         import chromadb
         self.version = lib_version(chromadb, "chromadb")
-        self.client = chromadb.PersistentClient(path="/tmp/l3d_chroma")
+        self.client = chromadb.PersistentClient(path=bench_common.workdir_path("l3d_chroma"))
         self.col = self.client.create_collection("articles", metadata={
             "hnsw:space": "l2", "hnsw:M": COMPARATOR_M,
             "hnsw:construction_ef": EF_CONSTRUCTION, "hnsw:search_ef": EF_SEARCH})
@@ -1019,7 +1019,7 @@ class LanceDB(Base):
     def connect(self):
         import lancedb
         self.version = lib_version(lancedb, "lancedb")
-        self.db = lancedb.connect("/tmp/l3d_lance")
+        self.db = lancedb.connect(bench_common.workdir_path("l3d_lance"))
 
     def build(self, vecs):
         import pyarrow as pa
@@ -1116,7 +1116,7 @@ class SqliteVec(Base):
         import sqlite3
         import sqlite_vec
         self.version = lib_version(sqlite_vec, "sqlite-vec")
-        self.cx = sqlite3.connect("/tmp/l3d_sqlitevec.db")
+        self.cx = sqlite3.connect(bench_common.workdir_path("l3d_sqlitevec.db"))
         # The same PRAGMAs as every SQLite arm (DECISIONS #70, #74 item 5).
         self.cx.execute("PRAGMA foreign_keys=ON")
         self.cx.execute("PRAGMA journal_mode=WAL")
@@ -1171,7 +1171,7 @@ class SqliteVecInt8(SqliteVec):
     """
     name = "sqlite_vec_dense_int8"
     quantization = "INT8"
-    _db_path = "/tmp/l3d_sqlitevec_int8.db"
+    _db_path = bench_common.workdir_path("l3d_sqlitevec_int8.db")
 
     def connect(self):
         import sqlite3
@@ -1227,7 +1227,7 @@ class DuckVSS(Base):
     def connect(self):
         import duckdb
         self.version = lib_version(duckdb, "duckdb")
-        self.cx = duckdb.connect("/tmp/l3d_duck.db")
+        self.cx = duckdb.connect(bench_common.workdir_path("l3d_duck.db"))
         # F6: DuckDB sizes its pool from the host (20 threads) under the 12-thread
         # cpuset; only sched_getaffinity sees the cpuset. Same fix as l1_tabular.
         self.cx.execute(f"PRAGMA threads={len(os.sched_getaffinity(0))}")
@@ -1645,12 +1645,12 @@ class SurrealDense(Base):
     twin runs the 3.2.4 server on RocksDB."""
     quantization = "fp32"
     name = "surrealdb_dense"
-    URL = "surrealkv:///tmp/l3d_surrealkv"
+    URL = "surrealkv://" + bench_common.workdir_path("l3d_surrealkv")
 
     def _open(self):
         import shutil
         from surrealdb import Surreal
-        shutil.rmtree("/tmp/l3d_surrealkv", ignore_errors=True)
+        shutil.rmtree(bench_common.workdir_path("l3d_surrealkv"), ignore_errors=True)
         self.db = Surreal(self.URL)
         self.db.use("bench", "bench")
         self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
@@ -2810,7 +2810,7 @@ class LadybugDense(Base):
     """
     quantization = "fp32"
     name = "ladybug_dense"
-    PATH = "/tmp/l3d_ladybug"
+    PATH = bench_common.workdir_path("l3d_ladybug")
 
     def connect(self):
         import ladybug
@@ -2977,7 +2977,7 @@ class ArcadeEmbeddedPQ(ArcadeEmbedded):
         # The index files the engine wrote (graph, vectors, PQ codebook), in bytes: what the PQ index costs on disk
         # beside the cell's disk_data_mb. A miss is a reason on the row, never a blank.
         try:
-            root = "/tmp/l3d_arcade"
+            root = bench_common.workdir_path("l3d_arcade")
             out["pq_index_bytes"] = sum(
                 os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(root) for f in fs
                 if any(t in f for t in ("lsmvecidx", "vecgraph", "vecpq")))

@@ -21,6 +21,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
     sys.path.insert(0, os.path.dirname(HERE))
+import bench_common  # noqa: E402
 import bounded_class as bc  # noqa: E402
 from . import containers  # noqa: E402
 
@@ -38,7 +39,7 @@ class CannotExpress(Exception):
 
 
 class Config:
-    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir="/tmp/vector_lane", heap="16g", run_id=None, durability=bc.DEFAULT_CLASS):
+    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir=bench_common.workdir_path("vector_lane"), heap="16g", run_id=None, durability=bc.DEFAULT_CLASS):
         self.durability = bc.check_class(durability)
         self.dim, self.metric, self.n_cpus, self.mem_gib = dim, metric, n_cpus, mem_gib
         self.cpuset, self.workdir, self.heap = cpuset, workdir, heap

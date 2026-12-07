@@ -16,7 +16,7 @@ import table_core as core  # noqa: E402
 
 
 def write(path, *lines):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
 

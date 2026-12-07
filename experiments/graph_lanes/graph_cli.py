@@ -311,7 +311,7 @@ def outcome_table(rows, backends):
 def installed(name):
     """Whether the engine can run here: its Python package, and docker for a served engine."""
     served = getattr(ENGINES.get(name), "klass", "") == "served"
-    pkg = {"duckdb": "duckdb", "neo4j": "neo4j", "memgraph": "neo4j"}.get(name)
+    pkg = {"duckdb": "duckdb", "duckdb_duckpgq": "duckdb", "neo4j": "neo4j", "memgraph": "neo4j", "arangodb": "arango", "ladybugdb": "ladybug"}.get(name)
     return (pkg is None or importlib.util.find_spec(pkg) is not None) and (not served or shutil.which("docker") is not None)
 
 

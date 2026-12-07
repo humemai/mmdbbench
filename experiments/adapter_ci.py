@@ -69,7 +69,7 @@ LANES = {
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
     "graph": {
         "dir": "graph_lanes", "cli": "graph_cli.py", "registry": "graph_engines",
-        "deps": ["duckdb==2.0.1", "neo4j==6.4.1"],
+        "deps": ["duckdb==2.0.1", "neo4j==6.4.1", "python-arango==8.3.8", "ladybug==0.23.1"],
     },
     # the lifecycle lane runs its own `smoke` command (every cell once per engine and class on the tiny `smoke` stand-in schedules, no timing is judged); a served engine is killed by
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
@@ -122,9 +122,9 @@ def registry(lane):
 
 
 def served_engines(lane):
-    """The engines of the lane's registry that are real (not a stub) and served, and the in-process reference engines that are there."""
+    """The engines of the lane's registry that are real (not a stub) and served (or in-process with their own job: `OWN_JOB`), and the in-process reference engines that are there."""
     engines = registry(lane)
-    return [k for k, v in engines.items() if getattr(v, "klass", None) == "served"], [k for k in REFERENCE if k in engines]
+    return [k for k, v in engines.items() if getattr(v, "klass", None) == "served" or getattr(v, "OWN_JOB", False)], [k for k in REFERENCE if k in engines]
 
 
 def services_of(lane, backend):

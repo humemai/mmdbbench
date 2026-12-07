@@ -205,10 +205,12 @@ def _stub(name, klass, reason=None, cannot=None):
     return type("Stub_" + name, (StubEngine,), attrs)
 
 
+import graph_engine_arangodb as arango  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
+import graph_engine_embedded as embedded  # noqa: E402
 
-ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB, *bolt.CLASSES)}
+ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB, *bolt.CLASSES, *arango.CLASSES, *embedded.CLASSES)}
 STUBS = {n: _stub(n, k) for n, k in (
-    ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("duckdb_duckpgq", "in-process"), ("ladybugdb", "in-process"),
+    ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"),
     ("mongodb", "served"), ("postgresql_age", "served"), ("surrealdb_embedded", "in-process"),
     ("surrealdb_server", "served"))}

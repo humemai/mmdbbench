@@ -23,6 +23,7 @@ ARM_DEPS = {
     "redis": ["numpy", "redis==8.2.0"],
     "mongodb": ["numpy", "pymongo==4.20.2"],
     "arangodb": ["numpy", "python-arango==8.3.8"],
+    "ladybugdb": ["numpy", "pyarrow", "ladybug==0.23.1"],
 }
 
 

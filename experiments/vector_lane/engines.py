@@ -11,6 +11,8 @@ default), and stamped on the row by `row_fields()` with the loss window of 6.6 a
 engine's bulk path and takes no class of its own: it runs in the setting the engine was opened in.
 """
 import math
+import glob
+import hashlib
 import os
 import subprocess
 import sys
@@ -59,6 +61,7 @@ class Engine:
     breadth_note = ""
     engine_backend = None
     container_image = None
+    CANNOT = {}              # metric -> the reason this engine's documented interface cannot express it, where the default sentence is not enough
     DESIGN_ROW = None        # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: no row there
     COPY_KIND = None         # how a built store is copied for a measure run (store.py): "file", "directory", or None = it cannot be (the cell stays one claim)
     COPY_NOTE = "no copy of the built state is defined for this engine: its cells build and measure in one claim"
@@ -74,7 +77,7 @@ class Engine:
     @classmethod
     def check_metric(cls, metric):
         if metric not in cls.metrics:
-            raise CannotExpress(f"{cls.arm} offers no {metric} distance in its documented interface")
+            raise CannotExpress(cls.CANNOT.get(metric) or f"{cls.arm} offers no {metric} distance in its documented interface")
 
     def open(self, existing=False):
         """Start the engine on a new store (`existing` False: the data is loaded next) or on a built store that is already at `cfg.path` (`existing` True: nothing is loaded)."""
@@ -854,6 +857,89 @@ class ArangoDB(ServedEngine):
             cl.close()
 
 
+class LadybugDB(Engine):
+    """LadybugDB 0.23.1, embedded, with the official `vector` extension: a node table with a `FLOAT[dim]` column loaded by `COPY` from an Arrow table, then
+    `CREATE_VECTOR_INDEX` (a two-layer HNSW), queried with `QUERY_VECTOR_INDEX`, `efs` as the search breadth.
+
+    Degree. At the engine's defaults (`mu` 30, `ml` 60, `efc` 200) the recall of the 10,000-vector, 1536-dimension stand-in stops under the lane's floor of 0.95 and does
+    not move when `efs` goes from 10 to 1000 (0.84 to 0.95 over runs, the build is multi-threaded); `mu` 60 and `ml` 120 gave 0.981 and `efc` 500 alone gave 0.941 (probe on
+    the stand-in, 2026-12-07). The class therefore sets `mu` and `ml` to twice their defaults, and says so on the row (`ladybug_mu`, `ladybug_ml`). Whether the registered
+    pass keeps this is a decision of its own: the dense lane's rule of the degree in the engine's own units (FAIRNESS) is a second candidate.
+
+    Metrics. The extension page lists `cosine`, `l2`, `l2sq` and `dotproduct` and defines none of them. `l2` and `cosine` rank as their names say (checked on 2,000 random
+    vectors against numpy: the same ten neighbours). `dotproduct` does not rank by similarity: its distance is the dot product itself, so the nearest neighbours
+    are the vectors with the lowest dot product (the top 10 had no vector of the true top 10, on unit-length vectors too). The lane asks for the inner product, so
+    `ip` is declared as not expressible, with that reason, and no transform of the query is made to get it.
+
+    Durability (design 6.6): LadybugDB syncs at every commit and has no setting that loosens it (FAIRNESS F10), so it is flagged `stricter` and its one cell runs at its
+    only setting. What the row reads back is what the running engine reports: its checkpoint settings and the thread count.
+    """
+    arm = "ladybugdb"
+    metrics = frozenset({"l2", "cosine"})
+    breadth_kind = "efs"
+    DESIGN_ROW = "ladybugdb"
+    CANNOT = {"ip": "the vector extension lists a `dotproduct` metric and does not define it; on 0.23.1 its distance is the dot product itself, so the nearest are the lowest "
+                    "dot products (measured, 0 of the top 10 by similarity), and no query transform is applied to get an inner product"}
+    METRIC = {"l2": "l2", "cosine": "cosine"}
+    TABLE, INDEX = "Article", "art"
+    MU, ML = 60, 120
+
+    def open(self):
+        import ladybug
+        self.version = f"ladybug {ladybug.__version__} + vector"
+        os.makedirs(self.cfg.workdir, exist_ok=True)
+        self.db = ladybug.Database(os.path.join(self.cfg.workdir, f"ladybug-{self.cfg.run_id}"), max_num_threads=self.cfg.n_cpus, buffer_pool_size=int(self.cfg.mem_gib * 0.8) << 30)
+        self.cx = ladybug.Connection(self.db)
+        self.cx.execute("INSTALL vector")
+        self.cx.execute("LOAD vector")
+        found = glob.glob(os.path.expanduser("~/.lbdb/extension/*/*/vector/libvector.lbug_extension"))
+        if len(found) == 1:
+            with open(found[0], "rb") as fh:
+                self.extra["ladybug_vector_extension_sha256"] = hashlib.sha256(fh.read()).hexdigest()
+        self.verify_durability()
+
+    def setting(self, name):
+        r = self.cx.execute(f"CALL current_setting('{name}') RETURN *")
+        return r.get_next()[0]
+
+    def durability_readback(self):
+        return {"fsync": "at commit, not configurable", "auto_checkpoint": self.setting("auto_checkpoint"), "checkpoint_threshold": self.setting("checkpoint_threshold"),
+                "threads": self.setting("threads"), "via": "CALL current_setting(...)", "note": "no setting loosens the commit: the one cell runs at the only setting"}
+
+    def load(self, base):
+        import pyarrow as pa
+        d = self.cfg.dim
+        self.cx.execute(f"CREATE NODE TABLE {self.TABLE}(vid INT64, embedding FLOAT[{d}], PRIMARY KEY(vid))")
+        t0 = time.perf_counter()
+        for s, block in chunks(base):
+            tbl = pa.table({"vid": pa.array(range(s, s + len(block)), type=pa.int64()),
+                            "embedding": pa.FixedSizeListArray.from_arrays(pa.array(block.reshape(-1), type=pa.float32()), d)})
+            self.cx.execute(f"COPY {self.TABLE} FROM tbl")      # the engine finds the Arrow table by this name
+            del tbl
+        self.ingest_s = time.perf_counter() - t0
+
+    def build_index(self):
+        t0 = time.perf_counter()
+        self.cx.execute(f"CALL CREATE_VECTOR_INDEX('{self.TABLE}', '{self.INDEX}', 'embedding', metric := '{self.METRIC[self.cfg.metric]}', mu := {self.MU}, ml := {self.ML})")
+        self.index_s = time.perf_counter() - t0
+        self.extra.update({"ladybug_mu": self.MU, "ladybug_ml": self.ML})
+
+    def set_breadth(self, value):
+        self.ef = int(value)
+
+    def search(self, q, k):
+        r = self.cx.execute(f"CALL QUERY_VECTOR_INDEX('{self.TABLE}', '{self.INDEX}', $q, $k, efs := {max(int(k), self.ef)}) RETURN node.vid ORDER BY distance",
+                            {"q": q.tolist(), "k": int(k)})
+        out = []
+        while r.has_next():
+            out.append(int(r.get_next()[0]))
+        return out
+
+    def close(self):
+        self.cx.close()
+        self.db.close()
+
+
 class Tiervec(Engine):
     """Extension point. tiervec reads the same data manifest (tiervec#321, #338); no installable release is read here.
 
@@ -867,11 +953,11 @@ class Tiervec(Engine):
         raise NotInstalled("tiervec has no installable release in this harness yet (extension point)")
 
 
-ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Redis, MongoDB, ArangoDB, Tiervec)}
+ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Redis, MongoDB, ArangoDB, LadybugDB, Tiervec)}
 SCHEDULED = ("arcadedb_native", "arcadedb_jvm", "duckdb_vss", "sqlite_vec", "pgvector")
 # Adapters that exist and are checked by the adapter smoke, and are NOT in the preregistered schedule: the schedule is frozen by PREREG-vector-lane.md and a new arm
 # joins it only by a registration of its own. `cell --arm` runs them.
-UNSCHEDULED = ("qdrant", "redis", "mongodb", "arangodb")
+UNSCHEDULED = ("qdrant", "redis", "mongodb", "arangodb", "ladybugdb")
 
 
 def support_table():

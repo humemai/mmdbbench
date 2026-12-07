@@ -1,0 +1,272 @@
+"""SurrealDB (served) in the table lanes (TPC-H, humemai/mmdbbench#328). A multi-model engine in a container of the pinned image, one container per run on a copy of the loaded volume,
+the vendor's Python SDK `surrealdb` over the WebSocket RPC (`surreal_common.served_client`, the connection every served SurrealDB arm of the repository opens).
+Registered in `table_engines.py` (`ENGINES`; import `table_engines`, not this file).
+
+The engine does not take SQL: the 22 queries are SurrealQL (`table_surreal_queries.py`, one form `surrealql`, outcome `rewrite` in the lane's vocabulary) and the OLTP statements are SurrealQL
+statements through the seven operations of `table_native.py`. SurrealQL has no `JOIN`: a query reaches a related row by record id (`type::record('orders', l_orderkey)`), by a subquery
+on an indexed column, or by `IN` over a `LET` set. A query that has no such form is `cannot express` and carries the vendor page; the module of the queries says which.
+
+  image       the pinned `surrealdb/surrealdb@sha256:516880cf...` (v3.2.6), the digest of every served SurrealDB arm of the repository (the document lanes' `IMAGE`).
+  tables      one table per TPC-H table in the database `tpch`, one record per row with the table's column names as fields. The record id is the primary key (the key of the table, or the
+              array of the two columns of `partsupp` and `lineitem`), so a lookup by key is a record fetch. Dates are ISO text and decimals floats, as in the other native classes.
+  indexes     the lane's one list (`table_tpch.INDEXES`) as `DEFINE INDEX`, the unique ones `UNIQUE`, built after the load with `CONCURRENTLY` and polled until `ready`.
+  load        `INSERT INTO t $docs RETURN NONE`, 1,000 records per statement; a statement the server rejects as a transient transaction conflict is sent again (at most 8 attempts), row counts checked.
+  durability  class `bounded`: the RocksDB path option `sync=1s` (a flush of the write-ahead log every 1 s); the check cell at `strict`: `sync=every` (the sync of every commit, the engine's own default).
+              Both are options of the storage path of `surreal start`, set explicitly, and read back from the startup log (`Sync mode:`, `Background write-ahead-log flushing: ... interval=`).
+  transactions each statement is atomic on its own; the statements of `read_modify_write` run one by one, as in the MongoDB and ArangoDB classes, so `has_txn` is False and `begin` and `commit`
+              do nothing.
+"""
+import json
+import os
+import re
+import subprocess
+import time
+import uuid
+
+import table_engines as tl
+import table_surreal_queries as sq
+import table_mongo_queries as mq
+import table_native as nat
+import table_tpch as tpch
+
+SURREAL_IMAGE = os.environ.get("TABLELANES_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")
+NS, DBNAME = "bench", "tpch"
+BATCH = 1000
+NONROOT = "65532:65532"      # the user the image runs as; a new volume is owned by root
+CONFLICT_MARKS = ("transaction conflict", "try again")      # the server's words for a write that lost the optimistic check of the RocksDB layer: the statement rolled back and may be sent again
+CONFLICT_TRIES = 8
+INDEX_WAIT_S = 4 * 3600
+INDEX_POLL_S = 2.0
+PK = {"region": ("r_regionkey",), "nation": ("n_nationkey",), "supplier": ("s_suppkey",), "customer": ("c_custkey",), "part": ("p_partkey",),
+      "partsupp": ("ps_partkey", "ps_suppkey"), "orders": ("o_orderkey",), "lineitem": ("l_orderkey", "l_linenumber")}
+
+
+def record_key(table, doc):
+    """The record id of a row: its primary key (one column: the value; two: the array of both)."""
+    k = [doc[c] for c in PK[table]]
+    return k[0] if len(k) == 1 else k
+
+
+def is_transient_conflict(exc):
+    t = f"{type(exc).__name__}: {exc}".lower()
+    return all(m in t for m in CONFLICT_MARKS)
+
+
+class SurrealEngine(nat.NativeMixin, tl.Engine):
+    name = "surrealdb"
+    klass = "served"
+    has_txn = False
+    FORM = "surrealql"
+    DESIGN_ROW = "surrealdb_served"
+    SYNC_OPTION = {tl.CLASS_BOUNDED: "1s", tl.CLASS_STRICT: "every"}
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
+                      tl.CLASS_STRICT: {"sync_mode": "every transaction commit"}}
+    run_stats_cgroup = tl.PostgresEngine.run_stats      # the container's cgroup counters (reads `self.cname`)
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.db = None
+        self.retries = 0
+
+    def index_plan(self):
+        return [f"DEFINE INDEX {tpch.index_name(t, c, u)} ON {t} FIELDS {', '.join(c)}{' UNIQUE' if u else ''}" for t, c, u in tpch.INDEXES]
+
+    # ------------------------------------------------------------ the container
+    def _log(self):
+        r = tl._sh("docker", "logs", self.cname, check=False)
+        return (r.stdout or "") + (r.stderr or "")
+
+    def _prepare_volume(self, vol):
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, NONROOT, "/d")
+
+    def _start(self, volume):
+        cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
+        path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", SURREAL_IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
+        self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
+        with tl.term_deferred():
+            r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
+        import surreal_common
+        deadline = time.time() + 180
+        while True:
+            try:
+                self.cx = surreal_common.served_client(url=f"ws://127.0.0.1:{port}/rpc", ns=NS, db=DBNAME)
+                break
+            except Exception:
+                state = tl._sh("docker", "inspect", "-f", "{{.State.Running}}", cname, check=False).stdout.strip()
+                if state != "true" or time.time() > deadline:
+                    raise RuntimeError("surrealdb did not start: " + self._log()[-400:])
+                time.sleep(0.5)
+        self.db = self.cx
+        self.port = port
+
+    def _retry(self, sql, vars=None):
+        """One statement of the load. A conflict the server marks as retryable rolled the whole statement back, so sending it again cannot store a row twice."""
+        for attempt in range(1, CONFLICT_TRIES + 1):
+            try:
+                return self.cx.query(sql, vars)
+            except Exception as e:  # noqa: BLE001
+                if not is_transient_conflict(e) or attempt == CONFLICT_TRIES:
+                    raise
+                self.retries += 1
+                time.sleep(0.5 * attempt)
+
+    def _define_index(self, name, table, cols, unique):
+        self._retry(f"DEFINE INDEX {name} ON {table} FIELDS {', '.join(cols)}{' UNIQUE' if unique else ''} CONCURRENTLY")
+        deadline = time.time() + INDEX_WAIT_S
+        while True:
+            info = self._retry(f"INFO FOR INDEX {name} ON {table}")
+            last = info["building"] if isinstance(info, dict) else info
+            st = last["status"] if isinstance(last, dict) else last
+            if st == "ready":
+                return
+            if st == "error" or time.time() > deadline:
+                raise SystemExit(f"index {name} is {st} ({last})")
+            time.sleep(INDEX_POLL_S)
+
+    # ------------------------------------------------------------ load and open
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        vol = f"tl_sdb_golden_{uuid.uuid4().hex[:8]}"
+        self._prepare_volume(vol)
+        t0 = time.time()
+        ok = False
+        counts = {}
+        try:
+            self._start(vol)
+            self.retries = 0
+            version = str(self.cx.version()).replace("surrealdb-", "")
+            for t in tpch.LOAD_ORDER:
+                names = [c for c, _ in tpch.TABLES[t]]
+                batch, n = [], 0
+                for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                    d = dict(zip(names, row))
+                    d["id"] = record_key(t, d)
+                    batch.append(d)
+                    n += 1
+                    if len(batch) >= BATCH:
+                        self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
+                        batch = []
+                if batch:
+                    self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
+                counts[t] = n
+                got = self._retry(f"SELECT count() AS n FROM {t} GROUP ALL")
+                stored = int(got[0]["n"]) if got else 0
+                want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
+                if stored != want:
+                    raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
+            t_ix = time.time()
+            for t, cols, uniq in tpch.INDEXES:
+                self._define_index(tpch.index_name(t, cols, uniq), t, cols, uniq)
+            index_s = time.time() - t_ix
+            self.cx.close()
+            self.cx = self.db = None
+            tl._sh("docker", "stop", "-t", "120", self.cname)
+            tl._sh("docker", "rm", "-f", self.cname)
+            self.cname = None
+            ok = True
+        finally:       # a failed load must not leave its container or its volume behind
+            if not ok:
+                self.cx = self.db = None
+                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", None) or "none", check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
+        return {"build_s": time.time() - t0, "index_s": index_s, "rows": counts, "volume": vol, "indexes": self.index_plan(), "server_version": version, "load_conflict_retries": self.retries,
+                "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement over the WebSocket RPC, record id = primary key; indexes after the load (`DEFINE INDEX ... CONCURRENTLY`, "
+                               f"polled until `ready`); RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`)"}
+
+    def open(self, store, run_dir, writable):
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        self.run_vol = f"tl_sdb_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            tl.PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+
+    def close(self):
+        try:
+            if self.cx:
+                try:
+                    self.cx.close()
+                except Exception:
+                    pass
+        finally:
+            self.cx = self.db = None
+            if getattr(self, "cname", None):
+                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            if getattr(self, "run_vol", None):
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+
+    def run_stats(self):
+        out = self.run_stats_cgroup()
+        import surreal_common
+        surreal_common.stamp_reconnects(out, self)
+        return out
+
+    def version(self):
+        return "surrealdb " + str(self.cx.version()).replace("surrealdb-", "") + " image " + SURREAL_IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        """Read back from the startup log of the running server, never assumed."""
+        log = self._log()
+        out = {}
+        m = re.search(r"Sync mode: ([^\r\n]+)", log)
+        out["sync_mode"] = m.group(1).strip() if m else None
+        m = re.search(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
+        out["wal_flush_interval_ms"] = int(m.group(1)) if m else None
+        for key, pat in (("memory_limit_bytes", r"total memory limit: (\d+)"), ("block_cache_bytes", r"Memory manager: block cache size: (\d+)")):
+            m = re.search(pat, log)
+            out[key] = int(m.group(1)) if m else None
+        out["container_memory_gb"] = self.mem_gb
+        return out
+
+    def is_syntax_error(self, exc):
+        t = f"{type(exc).__name__}: {exc}"
+        return isinstance(exc, nat.CannotExpress) or "Parse error" in t or "Invalid function/constant path" in t
+
+    # ------------------------------------------------------------ the 22 queries
+    def run_query(self, n, stmts):
+        nat.check_params(n, stmts, mq.QUERIES[n][4])
+        _, _, cols, scalar, _ = mq.QUERIES[n]
+        res = self.cx.query(sq.SURREALQL[n])
+        return nat.to_rows(res or [], cols, scalar)
+
+    # ------------------------------------------------------------ the OLTP statements
+    def op_insert(self, table, docs):
+        batch = [{**d, "id": record_key(table, d)} for d in docs]
+        self.cx.query(f"INSERT INTO {table} $docs RETURN NONE", {"docs": batch})
+
+    def op_get(self, table, keycol, key, col):
+        names = [c for c, _ in tpch.TABLES[table]]
+        rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k", {"k": key})
+        return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
+
+    def op_inc(self, table, col, delta, keycol, key):
+        self.cx.query(f"UPDATE {table} SET {col} = {col} + $d WHERE {keycol} = $k RETURN NONE", {"d": delta, "k": key})
+
+    def op_delete(self, table, keycol, key):
+        self.cx.query(f"DELETE {table} WHERE {keycol} = $k RETURN NONE", {"k": key})
+
+    def op_count_in(self, table, col, keys):
+        r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys GROUP ALL", {"keys": keys})
+        return int(r[0]["n"]) if r else 0
+
+    def op_aggregates(self, table, cols):
+        agg = ", ".join(f"{'count()' if c == '*' else f'math::sum({c})'} AS a{i}" for i, c in enumerate(cols))
+        r = self.cx.query(f"SELECT {agg} FROM {table} GROUP ALL")
+        d = r[0] if r else {}
+        return [d.get(f"a{i}") or 0 for i in range(len(cols))]
+
+    def begin(self):
+        pass        # no multi-statement transaction on the single statements of the lane (see the module text)
+
+    def commit(self):
+        pass

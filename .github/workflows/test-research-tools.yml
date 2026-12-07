@@ -1,0 +1,68 @@
+# Runs the scoring and gating scripts published under research/tools/ with their own tests: the A/B scorer (ab.py), the noise sampler
+# profile reader, the pin check and the timed-idle check. The tests are plain scripts that print PASS lines and exit non-zero on a
+# failure, so each runs as `python -I test_X.py`. No Docker, no engine and no benchmark host. About 30 seconds.
+# It also runs by hand (workflow_dispatch) for a check outside a pull request.
+name: Test Research Tools
+
+on:
+  pull_request:
+    paths:
+      - 'research/tools/**'
+      - '.github/workflows/test-research-tools.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'research/tools/**'
+      - '.github/workflows/test-research-tools.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: research/tools tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Setup UV package manager
+        run: |
+          # The uv version is pinned in the install URL, with a retry.
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          uv --version
+
+      # compile() catches scope errors that a bare parse misses; bash -n parses the shell scripts.
+      - name: Every script parses
+        working-directory: research/tools
+        run: |
+          for f in *.py; do
+            uv run --no-project python -I -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$f"
+          done
+          for f in *.sh; do bash -n "$f"; done
+
+      - name: Run the tests
+        working-directory: research/tools
+        run: |
+          status=0
+          for t in test_*.py; do
+            echo "== $t"
+            uv run --no-project --with pytest python -I "$t" || status=1
+          done
+          exit "$status"

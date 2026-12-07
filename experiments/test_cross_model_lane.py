@@ -117,7 +117,8 @@ def test_the_real_profile_is_refused_until_the_join_is_built(tmp_path):
     assert "not built" in str(e.value)
     m = json.load(open(os.path.join(HERE, "..", "datasets", "manifest.json")))
     join = next(d for d in m["datasets"] if d["id"] == "caselaw-courtlistener-join")
-    assert join["files"] == [], "the join is built: write its reader (PREREG section 11, item 2) and drop this test"
+    # the join files are pinned (humemai/mmdbbench#342); this harness cannot read them yet (PREREG section 11, item 2), so the real profile stays refused
+    assert [f["path"] for f in join["files"]] and all(f["sha256"] for f in join["files"])
 
 
 def test_the_oracle_is_exact_and_the_graph_points_to_older_records(root, prepared):

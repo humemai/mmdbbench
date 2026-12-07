@@ -36,4 +36,5 @@ jobs:
           python-version: "3.12"
 
       - name: Check the links and anchors
+        shell: bash   # `bash -eo pipefail`: the default `bash -e` would let `| tee` hide a failing check
         run: python experiments/tools/check_live_page.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"

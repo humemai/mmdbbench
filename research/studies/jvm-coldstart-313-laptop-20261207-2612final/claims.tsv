@@ -1,0 +1,7 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# no cell_class (a plain study, as the reopen kits)
+# lane: any of compare1 to compare4
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+jvm-coldstart-313-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#313	laptop	compare2		2		0.3	rehearsal of the JVM cold-start study on the final wheels, never a result
+jvm-coldstart-313-laptop-20261207-2612final	main-n1	ArcadeData/arcadedb-python#313	laptop	compare2		2	jvm-coldstart-313-laptop-20261207-2612final@smoke	1.5 (the dev2-era rerun with 48 rounds took 1.4 h)	cold first query, 10th and 20th query, idle memory, import and open time: 26.11.1 against 26.12.1 (archive), the archive alone (-Xshare:off)
+jvm-coldstart-313-laptop-20261207-2612final	main-n2	ArcadeData/arcadedb-python#313	laptop	compare2		2		0 to 4	only after main-n1 ended with exit 7

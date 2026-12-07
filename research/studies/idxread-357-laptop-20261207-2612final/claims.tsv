@@ -1,0 +1,7 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# the kit hash of this study is cat config.env run_ab.sh study.py cell.py (run_ab.sh computes it): there is no SHA256SUMS, so fill_all.sh only edits IDX_MAIN_VERSION
+# lane: any of compare1 to compare4
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+idxread-357-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#357	laptop	compare1		3		0.1	rehearsal on the newest released wheels (IDX_SMOKE_VERSION), never a result
+idxread-357-laptop-20261207-2612final	main	ArcadeData/arcadedb-python#357	laptop	compare1		3	idxread-357-laptop-20261207-2612final@smoke	0.6 (dev2: 0.5 h per run, main and main-r2)	read side of the index recommendation on the 26.12.1 wheels, 500,000 rows, 7 rounds
+idxread-357-laptop-20261207-2612final	main-r2	ArcadeData/arcadedb-python#357	laptop	compare1		3		0.6	the one unchanged rerun the PREREG allows, only if main left a JVM control INVALID (dev2 did)

@@ -1,0 +1,9 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# the dev2b run (main-n1 + main-n2, compare3) took 17.7 h wall with turbo off; claim memory_gb 5.5 is what dev2b declared on compare3
+# lane: any of compare1 to compare4; the A/A control of each unit runs beside the same neighbour
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+vector-wheels-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#359	laptop	compare3	compute	5.5		0.8	rehearsal of the vector study on the final wheels, never a result
+vector-wheels-laptop-20261207-2612final	main-n1	ArcadeData/arcadedb-python#359	laptop	compare3	compute	5.5	vector-wheels-laptop-20261207-2612final@smoke	11 (the 11 h time limit)	vector build and search, 100k units (vec128, vec768, vec1536), run 1
+vector-wheels-laptop-20261207-2612final	main-n2	ArcadeData/arcadedb-python#359	laptop	compare3	compute	5.5		0 to 11	only after main-n1 ended with exit 7
+vector-wheels-laptop-20261207-2612final	big-n1	ArcadeData/arcadedb-python#359	laptop	compare3	compute	5.5	vector-wheels-laptop-20261207-2612final@smoke	up to 11	vector 1M x 128 unit run 1; vec128m is the unit to watch for memory (peak_rss_mib in analysis.txt); queue it only after main-n1 and n2 are done or on another lane
+vector-wheels-laptop-20261207-2612final	big-n2	ArcadeData/arcadedb-python#359	laptop	compare3	compute	5.5		0 to 11	only after big-n1 ended with exit 7

@@ -1,0 +1,6 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# queue_add study=<this folder> out=smoke then out=main (README 'Run'); the kit does not read the lane class beyond compare*|timed|solo
+# lane: any compare lane
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+bulk-update-delete-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#360	laptop	compare2		4		0.3	rehearsal on the final wheels, never a result
+bulk-update-delete-laptop-20261207-2612final	main	ArcadeData/arcadedb-python#360	laptop	compare2		4	bulk-update-delete-laptop-20261207-2612final@smoke	2.1 (the dev2 run, 18:31 to 20:36 on 2026-12-04)	bulk UPDATE and DELETE shapes, both wheels

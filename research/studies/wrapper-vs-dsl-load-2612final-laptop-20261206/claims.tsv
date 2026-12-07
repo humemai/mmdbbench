@@ -1,0 +1,17 @@
+# queue_add_many claims for this kit (nothing is queued by this file). Queue after the pins are filled; the rules (PREREG.md) are posted on the issue before the first timed run (the label main).
+# after the release: 1) uv run --no-project --python 3.12 python -I fill.py pypi 26.12.1 (writes every pin and SHA256SUMS); this folder is pinned to 26.12.1.dev2, the final release is a new kit
+# 2) dry run: fill.py standin <native.whl> <jvm.whl> <env>, then KIT_DRYRUN=1 KIT_OUT_ROOT=<disk dir> KIT_STANDIN_ENV=<env> OUT=smoke bash ./run_ab.sh
+# 3) fill.py prereg <file>, post that text on the issue; 4) queue_add_many
+# lane compare2 needs a named class (compute, the class of the two-lane qualification): it carries only idxread-357 beside; claim memory_gb 4 is the cap of a laptop compare lane (the runs use a 3 GB heap and peaked at 0.7 to 1.3 GB RSS in a local full-size check)
+# hours are ESTIMATES. Label main-n2 is queued as soon as main-n1 ended with exit 7 (partial).
+# 2026-12-05 AMENDED SCORER (humem-ops#767, PR #768): the first kit (sha a1195eee68a6...) ran smoke and main-n1 with the strict OTHER-BENCH rule: main-n1 was NOT-READ-FULLY (16 of 20 blocks 0 clean pairs, the sibling lane's load dropped the pairs). Their outputs smoke/ and main/ stay as they are and are not rescored.
+# This kit has the new ab.py (kit sha dda1d67225e3...): the rehearsal of the old kit is void (its PASS files hold the old kit sha), so the labels are smoke2 (new rehearsal) and main-r2-n1 (the declared rerun, its own folder main-r2/, run_ab.sh allows it because main/verdict.json has rerun_allowed true). Claim ids are <study>@smoke2 and <study>@main-r2-n1, neither collides with an existing out dir.
+# the new sampler (tools/laptop_noise.py, other_bench_sibling_* fields) must be running before smoke2 starts: laptop-noise.service is restarted by the owner. These claims come after the last laptop lane-layout claim (lane-layout-20261205@sys, humem-ops#765) because the layout tests need both compare lanes drained.
+# history, the first kit (already run, do not queue again):
+# wrapper-vs-dsl-load-2612dev2-laptop-20261205	smoke	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4		0.3	rehearsal of the load study, never a result
+# wrapper-vs-dsl-load-2612dev2-laptop-20261205	main-n1	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4	wrapper-vs-dsl-load-2612dev2-laptop-20261205@smoke	4.3 (cap 8.2)	insert_many and graph_batch against SQL and Cypher loads, run 1
+# wrapper-vs-dsl-load-2612dev2-laptop-20261205	main-n2	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4		0 to 11	only after main-n1 ended with exit 7
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+wrapper-vs-dsl-load-2612dev2-laptop-20261205	smoke2	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4	lane-layout-20261205@sys	0.3	rehearsal of the kit with the sibling lane scorer, never a result
+wrapper-vs-dsl-load-2612dev2-laptop-20261205	main-r2-n1	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4	wrapper-vs-dsl-load-2612dev2-laptop-20261205@smoke2	4.3 (cap 8.2)	declared rerun with the sibling lane scorer, run 1
+wrapper-vs-dsl-load-2612dev2-laptop-20261205	main-r2-n2	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4		0 to 11	only after main-r2-n1 ended with exit 7

@@ -241,3 +241,24 @@ def test_redis_class_is_the_append_only_file_flags_and_is_read_back(tmp_path, kl
 def test_redis_score_orders_dates_as_the_text_does():
     sc = le.RedisLife.score
     assert sc("2001-02-03") == 20010203 and sc("1999-12-31") < sc("2000-01-01")
+
+
+# ---------------------------------------------------------------- the MongoDB class
+
+def test_mongodb_is_a_served_class_at_the_pin_of_the_document_lanes():
+    cls = le.ENGINES["mongodb"]
+    assert cls.served and "mongodb" not in le.STUBS and cls.IMAGE == le.MONGO_IMAGE
+    doc = open(os.path.join(HERE, "document_lanes", "document_engine_mongodb.py"), encoding="utf-8").read()
+    assert le.MONGO_IMAGE.split("@")[-1] in doc and "latest" not in le.MONGO_IMAGE
+    assert le.classes_of("mongodb") == ("bounded", "strict") and le.WINDOWS["mongodb"] == ("time", 100)
+
+
+@pytest.mark.parametrize("klass,j", [("bounded", False), ("strict", True)])
+def test_mongodb_class_is_a_write_concern_and_a_journal_interval_that_are_read_back(klass, j):
+    cls = le.ENGINES["mongodb"]
+    spec = cls.container(klass, 3)
+    args = spec["args"]
+    assert args[0] == "mongod" and args[args.index("--replSet") + 1] == "rs0" and args[args.index("--journalCommitInterval") + 1] == "100"
+    assert cls.expected_settings(klass) == {"write_concern_w": 1, "write_concern_j": j, "journalCommitInterval": 100}
+    assert spec["mount"] == "/data/db" and spec["extra"] == ["--tmpfs", "/data/configdb"]
+    assert le.BOUNDED_BY_KEY["mongodb"]["setting"].startswith("write concern {w: 1, j: false}")

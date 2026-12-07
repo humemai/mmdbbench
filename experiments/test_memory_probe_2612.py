@@ -21,6 +21,7 @@ _PH = "(?:" + "|".join(mp.PHASES) + ")"
 _V12_FIELD = re.compile(
     rf"^(?:mem_{_PH}_(?:peak_kind|peak_unavailable_reason|peak_upper_mib|peak_sampled_mib|peak_owned_sampled_mib|peak_anon_sampled_mib"
     rf"|peak_shmem_sampled_mib|peak_file_sampled_mib|peak_samples|peak_server_mib|peak_client_mib)"
+    rf"|mem_{_PH}_(?:owned|anon)_after_gc_mib|jvm_{_PH}_gc_ms"
     rf"|disk_{_PH}_(?:settled|settle_s|note)|phase_{_PH}_probe_s|mem_probe_peak_reset_error|mem_probe_grant)$")
 
 
@@ -73,6 +74,53 @@ def test_2611_row_schema_is_pinned():
     row = mp.fields_from(rec, [], 0.0, False)
     assert row["mem_probe_peak_kind"] == "sampled-0.25s" and "mem_load_peak_mib" not in row
     assert not [k for k in row if _is_v12_field(k)]
+
+
+def _default_rows(tmp_path):
+    """The rows of one served JVM cell and one embedded cell under the default instrument, the volatile keys left out (the probe's own
+    timings, and the driver process's own smaps)."""
+    import json
+    from test_memory_probe import G1_21
+    cli, srv = _cgroup(tmp_path, "cli"), _cgroup(tmp_path, "srv", "anon 2097152\nfile 0\nshmem 0\n")
+
+    def fake_exec(cid, argv, timeout=60):
+        if argv[0] == "sh" and "readlink" in argv[2]:
+            return 0, "7 /opt/java/bin\n"
+        if argv[0] == "sh":
+            return 0, "2048\n"
+        if argv[-1] == "GC.run":
+            return 0, "ok"
+        if argv[-1] == "GC.heap_info":
+            return 0, G1_21
+        return 1, "off"
+
+    out = {}
+    host = mp.HostProbe("r2", str(tmp_path / "raw"), exec_fn=fake_exec)
+    host.docker_args()
+    (tmp_path / "srv" / "io.stat").write_text("8:0 rbytes=1048576 wbytes=0\n")
+    host.start([("server", FakeSampler("s")), ("client", FakeSampler("c"))], lambda cid: {"s": srv, "c": cli}[cid],
+               lambda cid: {"disk_mb": {"s": 130.0, "c": 5.0}[cid]})
+    (tmp_path / "srv" / "io.stat").write_text("8:0 rbytes=3145728 wbytes=5242880\n")
+    out["served_jvm"] = _drive(host, ["build-done", "post-build-done", "warmup-done", "close-start"],
+                               row={"server_disk_baseline_mb": 30.0, "server_disk_mb": 100.0})
+    cg = _cgroup(tmp_path, "cli2")
+    host = mp.HostProbe("r1", str(tmp_path / "raw2"))
+    host.docker_args()
+    host.start([("client", FakeSampler("c", [(0, 100), (0.25, 7340032)]))], lambda cid: cg)
+    out["embedded"] = _drive(host, ["build-start", "build-done", "post-build-done", "warmup-done", "queries-done", "close-start"])
+    for r in out.values():
+        for k in [k for k in r if k in ("phase_probe_s", "mem_probe_gc_s") or k.startswith("proc_")]:
+            r.pop(k)
+    return json.loads(json.dumps(out, sort_keys=True))
+
+
+def test_2611_rows_are_byte_identical_to_the_ones_before_2612_existed(tmp_path):
+    """The default instrument writes the rows it wrote before 2026-12 was added (#103, #104): the fixture is what the probe on `main` at
+    3d99bacb wrote for the same two cells, field for field and value for value."""
+    import json
+    assert bench_common.INSTRUMENT == "2026-11"
+    golden = json.loads(open(os.path.join(HERE, "fixtures", "memory_probe_2611_rows.json")).read())
+    assert _default_rows(tmp_path) == golden
 
 
 def test_2611_runs_no_2612_machinery(tmp_path, monkeypatch):
@@ -140,6 +188,8 @@ def v12(monkeypatch):
     monkeypatch.setattr(bench_common, "INSTRUMENT", "2026-12")
     monkeypatch.delenv("BENCH_DISK_SETTLE_S", raising=False)
     monkeypatch.delenv("BENCH_DISK_SETTLE_TRIES", raising=False)
+    monkeypatch.delenv(mp.V12_GC_ENV, raising=False)
+    monkeypatch.setattr(mp.LaneProbe, "_pre_stat", lambda self: {})      # the test process is not in the cell's container: no host cgroup
     assert mp.v12()
 
 
@@ -341,3 +391,91 @@ def test_a_refused_grant_keeps_the_cumulative_rise_fallback(v12, helper, tmp_pat
     host.start([("client", FakeSampler(CID))], lambda cid: cg)
     row = _drive(host, ["build-done"])
     assert row["mem_probe_grant"].startswith("refused: rc=66") and row["mem_load_peak_kind"] in ("kernel-reset", "kernel-cumulative-rise")
+
+
+# ---------------------------------------------------------------------------
+# 2026-12, #103 item 2 and #104 gap 3: a JVM working set at every phase, and the composed stack's JVM is found
+
+def test_2611_forces_a_gc_only_where_it_always_did():
+    assert mp.v12() is False
+    assert [p for p in mp.PHASES if mp.forces_gc(p)] == ["queries", "idle"]
+    src = open(os.path.join(HERE, "memory_probe.py")).read()
+    assert src.count("def _find_jvm(self, cid):") == 1 and 'readlink "$p/exe"' in src         # the 2026-11 search is the line it was
+
+
+def test_2612_forces_a_gc_at_every_phase_unless_switched_off(v12, monkeypatch):
+    assert [p for p in mp.PHASES if mp.forces_gc(p)] == list(mp.PHASES)
+    monkeypatch.setenv(mp.V12_GC_ENV, "0")
+    assert [p for p in mp.PHASES if mp.forces_gc(p)] == ["queries", "idle"]
+    assert not mp.forces_gc("not-a-phase")
+
+
+G1 = ("garbage-first heap   total reserved 1048576K, committed 262144K, used 12400K [0x1, 0x2)\n"
+      " region size 1024K, 3 young (3072K), 1 survivors (1024K)\n")
+
+
+def _served_jvm_probe(tmp_path, find_out):
+    srv = _cgroup(tmp_path, "srv", "anon 2097152\nfile 0\nshmem 0\n")
+    cli = _cgroup(tmp_path, "cli")
+    calls = []
+
+    def fake_exec(cid, argv, timeout=60):
+        calls.append(argv)
+        if argv[0] == "sh" and "/cmdline" in argv[2]:
+            return 0, find_out
+        if argv[0] == "sh" and "readlink" in argv[2]:
+            return 0, ""                                   # root cannot read another user's /proc/<pid>/exe
+        if argv[0] == "sh":
+            return 0, "0\n"
+        if argv[-1] == "GC.run":
+            # the kernel's reading drops once the collection ran: the post-GC reading is what the container holds after it
+            (tmp_path / "srv" / "memory.stat").write_text("anon 1048576\nfile 0\nshmem 0\n")
+            return 0, "ok"
+        if argv[-1] == "GC.heap_info":
+            return 0, G1
+        return 1, "no NMT"
+
+    host = mp.HostProbe("r31", str(tmp_path / "raw"), exec_fn=fake_exec)
+    host.docker_args()
+    host.start([("server", FakeSampler("s")), ("client", FakeSampler("c"))], lambda cid: {"s": srv, "c": cli}[cid],
+               lambda cid: {"disk_mb": 1.0})
+    return host, calls
+
+
+def test_2612_the_composed_stacks_jvm_is_found_through_cmdline_and_every_phase_has_a_working_set(v12, tmp_path):
+    host, calls = _served_jvm_probe(tmp_path, "70 /opt/java/openjdk/bin\n")
+    row = _drive(host, ["build-done", "post-build-done", "close-start"])
+    assert [a for a in calls if a[-1] == "GC.run"] == [["/opt/java/openjdk/bin/jcmd", "70", "GC.run"]] * 4        # load, index, queries, idle
+    assert not [a for a in calls if a[0] == "sh" and "readlink" in a[2]]
+    assert row["jvm_forced_gc_phases"] == "load,index_build,queries,idle"
+    assert row["jvm_load_used_after_gc_mib"] == 12.1 and row["jvm_load_committed_mib"] == 256.0 and row["jvm_probe_source"] == "jcmd"
+    assert "jvm_load_gc_ms" in row and "jvm_index_build_gc_ms" in row
+    # the headline of a phase 2026-11 reads without a GC is read before the collection: server 2 MiB + client 1.5 MiB owned
+    assert row["mem_load_owned_mib"] == 3.5 and row["mem_load_server_owned_mib"] == 2.0
+    # the kernel's reading after the collection is beside it: server 1 MiB + client 1.5 MiB
+    assert row["mem_load_owned_after_gc_mib"] == 2.5 and row["mem_load_anon_after_gc_mib"] == 2.0
+    assert row["mem_index_build_owned_mib"] == 2.5          # the server's page was already freed by then
+    assert row["mem_queries_owned_after_gc_mib"] == row["mem_queries_owned_mib"]     # queries and idle are read after a GC in 2026-11 as well
+
+
+def test_2612_no_java_process_is_no_jvm_fields(v12, tmp_path):
+    host, calls = _served_jvm_probe(tmp_path, "")
+    row = _drive(host, ["build-done"])
+    assert not [k for k in row if k.startswith("jvm_")] and not [a for a in calls if a[-1] == "GC.run"]
+    assert "mem_load_owned_after_gc_mib" in row             # the kernel's reading after the (no-op) collection, still written
+
+
+def test_2612_an_embedded_engine_keeps_the_headline_read_before_the_lane_collected(v12, tmp_path, monkeypatch):
+    cg = _cgroup(tmp_path, "cli")
+    host = mp.HostProbe("r32", str(tmp_path / "raw"))
+    host.docker_args()
+    host.start([("client", FakeSampler("c"))], lambda cid: cg)
+    lane = mp.LaneProbe(host.dir)
+    lane.idle_s = 0.0
+    monkeypatch.setattr(lane, "_pre_stat", lambda: {"anon": 5 << 20, "shmem": 1 << 20, "file": 0})
+    monkeypatch.setattr(lane, "_jvm", lambda force: {"used": 3 << 20, "committed": 9 << 20, "forced": force, "source": "jpype", "gc_ms": 4.0})
+    lane.on_mark("build-done")
+    row = host.finish()
+    assert row["mem_load_owned_mib"] == 6.0 and row["mem_load_anon_mib"] == 5.0
+    assert row["mem_load_owned_after_gc_mib"] == 1.5 and row["mem_load_anon_after_gc_mib"] == 1.0
+    assert row["jvm_load_used_after_gc_mib"] == 3.0 and row["jvm_load_gc_ms"] == 4.0 and row["jvm_forced_gc_phases"] == "load"

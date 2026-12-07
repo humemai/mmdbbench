@@ -251,7 +251,7 @@ mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --se
 
 - Size: large.
 - Used for: time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (ten times the small size).
-- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, the same build as `tsbs-devops-s100` (go 1.23.4); only `--scale` changes. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (about 25 minutes on a runner); to use it, pipe it into the loader of each engine.
+- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, the same build as `tsbs-devops-s100` (go 1.23.4); only `--scale` changes. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine.
 - Licence: MIT (TSBS code); the generated data is synthetic.
 - chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123), period and interval as the small size, so the query shapes are those of the small size at ten times the series. The same three cratedb query types fail as at 100 hosts, so 42 query files exist.
 

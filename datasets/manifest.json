@@ -1230,7 +1230,7 @@
    "name": "TSBS devops, 1,000 hosts (time series lane, large size)",
    "size": "large",
    "use": "time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (ten times the small size)",
-   "how": "generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, the same build as `tsbs-devops-s100` (go 1.23.4); only `--scale` changes. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (about 25 minutes on a runner); to use it, pipe it into the loader of each engine",
+   "how": "generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, the same build as `tsbs-devops-s100` (go 1.23.4); only `--scale` changes. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (7 minutes 48 seconds on a runner); to use it, pipe it into the loader of each engine",
    "generate": [
     "cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e",
     "go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries",

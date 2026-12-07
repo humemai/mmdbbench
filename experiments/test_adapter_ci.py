@@ -24,7 +24,9 @@ def test_full_matrix_has_the_served_adapters_of_both_lanes():
 
 def test_stub_engines_get_no_job():
     n = names(ci.build_matrix()[0])
-    assert "key_value/mongodb" not in n and "document/couchbase" not in n
+    ci.registry("key_value")
+    stubs = sys.modules["key_value_engines"].STUBS            # whatever is still a stub in the lane's kit
+    assert not {f"key_value/{x}" for x in stubs} & n and "document/couchbase" not in n
 
 
 def test_redis_job_starts_the_pinned_digest_never_latest():

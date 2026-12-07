@@ -1193,6 +1193,234 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
         return {**self.durability_fields(), **tl.PostgresEngine.run_stats(self), "ingest_path": self.INGEST_PATH}
 
 
+# ---------------------------------------------------------------- MongoDB (a container; the collection `usertable`, the key as `_id`)
+
+MONGO_IMAGE = os.environ.get("KV_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d")       # mongo:9.0.8, the pin of COMPARATORS.md (the document lanes' pin)
+MONGO_DB = "kvbench"
+MONGO_JOURNAL_MS = 100
+MONGO_WRITE_CONCERN = {"bounded": {"w": 1, "j": False}, "strict": {"w": 1, "j": True}}
+
+
+def mongo_session(port, durability=kd.DEFAULT_CLASS):
+    """One client of MongoDB (pymongo), in the process that calls it. The collection handle carries the write concern of the class, and the client reads it back from the handle,
+    so a client that did not get the class of its cell raises."""
+    import pymongo
+    from pymongo import WriteConcern
+    cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{int(port)}/?directConnection=true", serverSelectionTimeoutMS=60000)
+    want = MONGO_WRITE_CONCERN[kd.require_class(durability)]
+    coll = cl[MONGO_DB].get_collection(data.TABLE, write_concern=WriteConcern(**want))
+    if coll.write_concern.document != want:
+        raise RuntimeError(f"a MongoDB client asked for write concern {want} for class {durability} and read back {coll.write_concern.document}")
+    return MongoSession(cl, coll)
+
+
+class MongoSession:
+    """One client of MongoDB: one document per record, `_id` is the key (the `_id` index is the ordered index of the range read; strings compare by bytes without a collation)."""
+    PAGE = 5000
+
+    def __init__(self, cl, coll):
+        self.cl, self.coll = cl, coll
+
+    def read(self, key):
+        return self.coll.find_one({"_id": key}, {"_id": 0})
+
+    def update(self, key, fields):
+        r = self.coll.update_one({"_id": key}, {"$set": dict(fields)})
+        if r.matched_count != 1:
+            raise RuntimeError(f"update of {key}: {r.matched_count} records matched")
+
+    def insert(self, key, fields):
+        self.coll.insert_one({"_id": key, **fields})
+
+    def scan(self, start, n):
+        return [(d["_id"], {f: d[f] for f in data.FIELDS}) for d in self.coll.find({"_id": {"$gte": start}}).sort("_id", 1).limit(int(n))]
+
+    def rmw(self, key, field, text):
+        rec = self.read(key)
+        self.update(key, {field: text})
+        return rec
+
+    def all_rows(self):
+        last = None
+        while True:
+            q = {} if last is None else {"_id": {"$gt": last}}
+            docs = list(self.coll.find(q).sort("_id", 1).limit(self.PAGE))
+            for d in docs:
+                yield d["_id"], {f: d[f] for f in data.FIELDS}
+            if len(docs) < self.PAGE:
+                return
+            last = docs[-1]["_id"]
+
+    def close(self):
+        self.cl.close()
+
+
+class KVMongoDB(KVMixin, tl.Engine):
+    """MongoDB 9.0.8 in a container (`MONGO_IMAGE`, pinned by digest), a standalone `mongod` (a key-value lane needs no transaction, so no replica set and no oplog write), the collection `usertable`
+    with the key as `_id` and the ten fields as string fields, pymongo, one client per process. Load: `mongoimport`, the documented bulk loader of the pinned image. The class is
+    the write concern of the collection handle (`{w: 1, j: false}` for `bounded`, `{w: 1, j: true}` for `strict`) with the journal interval fixed at 100 ms at the start of the
+    server (design 6.6); both are read back, the write concern from the handle of the engine's client and of every session, the interval from `getParameter`. One container per run on
+    a clone of the loaded volume."""
+    name = "mongodb"
+    klass = "served"
+    IMAGE = MONGO_IMAGE
+    MULTI_PROCESS_WRITERS = True
+    INGEST_PATH = "`mongoimport` (database tools of the pinned image) streaming JSON lines into one collection, `_id` is the key, write concern {w: 1, j: false}"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.cname = self.run_vol = self.port = self.cl = self.coll = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        if importlib.util.find_spec("pymongo") is None:
+            return "the pymongo package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return [f"{data.KEY_COLUMN} is `_id`, the collection's own unique index (no second index)"]
+
+    def cache_gb(self):
+        """The WiredTiger cache of the cell: the vendor's default proportion of the budget (50 percent of the memory minus 1 GB, at least 0.25 GB)."""
+        return max(0.25, round(0.5 * (self.mem_gb - 1), 3))
+
+    def _start(self, volume):
+        import uuid
+        cname = f"kv-mongo-{uuid.uuid4().hex[:10]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", self.IMAGE, "mongod", "--bind_ip_all", "--nounixsocket",
+                "--wiredTigerCacheSizeGB", str(self.cache_gb()), "--journalCommitInterval", str(MONGO_JOURNAL_MS)]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.cname = cname
+        self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
+        import pymongo
+        cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000)
+        deadline = time.time() + 180
+        while True:
+            try:
+                cl.admin.command("ping")
+                return cl
+            except pymongo.errors.PyMongoError:
+                if time.time() > deadline:
+                    raise RuntimeError("mongod did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                time.sleep(0.5)
+
+    def load(self, data_dir, store):
+        import uuid
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        vol = f"kv_mongo_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0, ok = time.time(), False
+        cl = self._start(vol)
+        try:
+            tool = tl._sh("docker", "exec", self.cname, "mongoimport", "--version").stdout.splitlines()[0].strip()
+            log = open(os.path.join(store, "mongoimport.log"), "wb")
+            p = subprocess.Popen(["docker", "exec", "-i", self.cname, "mongoimport", "--db", MONGO_DB, "--collection", data.TABLE, "--numInsertionWorkers", "1",
+                                  "--writeConcern", "{w: 1, j: false}"], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+            n = 0
+            for _, k, v in data.iter_records(spec["recordcount"]):
+                p.stdin.write((json.dumps({"_id": k, **dict(zip(data.FIELDS, v))}) + "\n").encode())
+                n += 1
+            p.stdin.close()
+            rc = p.wait()
+            log.close()
+            if rc:
+                raise SystemExit(f"mongoimport failed (exit {rc}), see {os.path.join(store, 'mongoimport.log')}")
+            stored = cl[MONGO_DB][data.TABLE].count_documents({})
+            if stored != n:
+                raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
+            s = MongoSession(cl, cl[MONGO_DB][data.TABLE])
+            dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
+            version = cl.server_info()["version"]
+            cl.close()
+            tl._sh("docker", "stop", "-t", "300", self.cname)
+            tl._sh("docker", "rm", "-f", "-v", self.cname)
+            self.cname = None
+            ok = True
+        finally:
+            if not ok:
+                if self.cname:
+                    tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": f"{self.INGEST_PATH} ({tool})",
+                "server_version": version, "load_durability": {"requested": self.durability, "write_concern": "{w: 1, j: false} of mongoimport at both classes (the load is untimed)"},
+                "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    def open(self, store, run_dir, writable):
+        import uuid
+        with open(os.path.join(store, "store.json")) as fh:
+            vol = json.load(fh)["volume"]
+        self.run_vol = f"kv_mongo_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self.cl = self._start(self.run_vol)
+        self.coll = self.session().coll
+        self.cx = self.coll
+        self.writable = writable
+
+    def close(self):
+        try:
+            if self.cl is not None:
+                self.cl.close()
+        finally:
+            self.cl = self.coll = self.cx = None
+            if self.cname:
+                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                self.cname = None
+            if self.run_vol:
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+                self.run_vol = None
+
+    def version(self):
+        return "mongodb " + self.cl.server_info()["version"] + " image " + self.IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        """Asked from the running server and from the collection handle that the engine's own client uses, never assumed."""
+        wc = MONGO_WRITE_CONCERN[self.durability]
+        got = self.coll.write_concern.document
+        ss = self.cl.admin.command("serverStatus")
+        return {"write_concern_w": got.get("w"), "write_concern_j": got.get("j"),
+                "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+                "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2 ** 30, 3), "storage_engine": ss["storageEngine"]["name"],
+                "replica_set": self.cl.admin.command("hello").get("setName"), "write_concern_asked": wc}
+
+    def expected_settings(self):
+        wc = MONGO_WRITE_CONCERN[self.durability]
+        return {"write_concern_w": wc["w"], "write_concern_j": wc["j"], "journalCommitInterval": MONGO_JOURNAL_MS, "wiredTigerCacheSizeGB": self.cache_gb()}
+
+    def client_spec(self):
+        return mongo_session, {"port": self.port, "durability": self.durability}
+
+    def session(self):
+        return mongo_session(self.port, self.durability)
+
+    def count(self):
+        s = self.session()
+        try:
+            return int(s.coll.count_documents({}))
+        finally:
+            s.close()
+
+    run_stats_cgroup = tl.PostgresEngine.run_stats
+
+    def run_stats(self):
+        return {**self.durability_fields(), **self.run_stats_cgroup(), "ingest_path": self.INGEST_PATH}
+
+    def is_syntax_error(self, exc):
+        return getattr(exc, "code", None) in (2, 9, 168, 40324)        # BadValue, FailedToParse, InvalidPipelineOperator, an unrecognized pipeline stage
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1215,5 +1443,5 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres)}
-STUBS = {n: _stub(n, k) for n, k in (("mongodb", "served"), ("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"))}
+ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres, KVMongoDB)}
+STUBS = {n: _stub(n, k) for n, k in (("surrealdb", "served"), ("arangodb", "served"), ("cratedb", "served"))}

@@ -1,0 +1,215 @@
+# Rehearsal of the vector crash kit (humemai/mmdbbench#107, experiments/vector_crash/README.md), weekly and on dispatch.
+#
+# THIS IS A REHEARSAL, NEVER A REGISTERED RESULT. The registered study runs on the benchmark host after the 26.12.1 engine pin is declared in the README. What this
+# job does is prove that the kit still compiles and runs on a clean machine with both JDKs (Temurin 21 and 25), against the engine jars of the pin in `env.sh`:
+#   fetch_jars.sh + prep.sh   fetch the jars from the arcadedb-jvm wheel, check the engine jar sha256 against the pin, compile src/*.java with each JDK's javac,
+#                             seed the templates (study A at 5,000 rows; study B at 1,000 rows only)
+#   OUT=smoke run_ab.sh       the dry run on both JDKs (2 valid kills per kill point, 6 controls, one 15 s heavy cell, one 15 s many-small cell) and score.py on its output
+#   repro/run.sh              the Java repro of the `null_rows` of the heavy concurrent cell (one thread, no timing, see repro/NullRowRepro.java)
+# The job summary says it is a rehearsal and prints the scorer output in code blocks. Every verdict in it is INCOMPLETE by design (2 valid kills, not 20); nothing in
+# it is a result row, and nothing is written to `experiments/results/`.
+#
+# Pull requests: only when `experiments/vector_crash/**` or this file changes, and then only `fetch_jars.sh`, `prep.sh` (compile and seed) and the compile of the repro, no dry run.
+# Schedule and dispatch: the whole rehearsal. About 11 minutes (10 min 38 s measured on a GitHub-hosted ubuntu-24.04 runner; the pull-request tier takes about 35 s). A prep failure or a dry-run stage failure fails the job; a verdict of the scorer does not.
+# The engine jars are of `ENGINE_VERSION` in `env.sh`; a dispatch can set `engine_version`, `engine_jar_sha` and `engine_build` for a rehearsal of another release (they are the
+# three values of the pin and change together). By hand, from `experiments/vector_crash/`:
+#   export JDKBASE=$HOME/jdks   # holds jdk21/ and jdk25/
+#   OUT=smoke bash run_ab.sh && bash repro/run.sh 25 21
+name: Vector Crash Rehearsal
+
+on:
+  schedule:
+    - cron: '41 5 * * 3'
+  pull_request:
+    paths:
+      - 'experiments/vector_crash/**'
+      - '.github/workflows/vector-crash-rehearsal.yml'
+  workflow_dispatch:
+    inputs:
+      engine_version:
+        description: 'Engine release to rehearse against (default: ENGINE_VERSION of experiments/vector_crash/env.sh)'
+        required: false
+        default: ''
+      engine_jar_sha:
+        description: 'sha256 of arcadedb-engine-<version>.jar (needed with engine_version)'
+        required: false
+        default: ''
+      engine_build:
+        description: 'Build stamp prefix of that engine in SELECT version() (needed with engine_version)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the run of the older one; a scheduled run and a run by hand have a group of their own and are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rehearsal:
+    name: kit rehearsal (JDK 21 and 25)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments/vector_crash
+    env:
+      # the smallest registered scale: study B templates at 1,000 rows (the dry run uses only that one), study A at its registered 5,000 rows
+      B_SIZES: '1000'
+      LIGHT_SIZES: '1000'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Temurin 21
+        id: jdk21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Temurin 25
+        id: jdk25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Setup UV package manager
+        run: |
+          # The uv version is pinned in the install URL, with a retry.
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          uv --version
+
+      - name: Lay out the JDK trees the kit expects (jdk21/ and jdk25/)
+        env:
+          JDK21: ${{ steps.jdk21.outputs.path }}
+          JDK25: ${{ steps.jdk25.outputs.path }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/jdks"
+          ln -s "$JDK21" "$RUNNER_TEMP/jdks/jdk21"
+          ln -s "$JDK25" "$RUNNER_TEMP/jdks/jdk25"
+          {
+            echo "JDKBASE=$RUNNER_TEMP/jdks"
+            echo "BASE=$RUNNER_TEMP/vcc"
+          } >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/jdks/jdk21/bin/javac" -version
+          "$RUNNER_TEMP/jdks/jdk25/bin/javac" -version
+
+      - name: Take another engine pin when dispatched with one
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.engine_version != '' }}
+        env:
+          ENGINE_VERSION_IN: ${{ inputs.engine_version }}
+          ENGINE_JAR_SHA_IN: ${{ inputs.engine_jar_sha }}
+          ENGINE_BUILD_IN: ${{ inputs.engine_build }}
+        run: |
+          set -euo pipefail
+          [[ "$ENGINE_VERSION_IN" =~ ^[0-9][0-9A-Za-z.]*$ ]] || { echo "engine_version is not a version" >&2; exit 1; }
+          [[ "$ENGINE_JAR_SHA_IN" =~ ^[0-9a-f]{64}$ ]] || { echo "engine_jar_sha must be 64 hex" >&2; exit 1; }
+          [[ "$ENGINE_BUILD_IN" =~ ^[0-9a-f]+$ ]] || { echo "engine_build must be hex" >&2; exit 1; }
+          {
+            echo "ENGINE_VERSION=$ENGINE_VERSION_IN"
+            echo "ENGINE_JAR_SHA=$ENGINE_JAR_SHA_IN"
+            echo "ENGINE_BUILD=$ENGINE_BUILD_IN"
+          } >> "$GITHUB_ENV"
+
+      - name: Fetch the engine jars and compile the kit (prep.sh)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          set -euo pipefail
+          for f in env.sh fetch_jars.sh prep.sh run_all.sh run_ab.sh repro/run.sh; do bash -n "$f"; done
+          (. ./env.sh; bash fetch_jars.sh "$ENGINE_VERSION" "$JARS")
+          bash prep.sh 2>&1 | tee "$RUNNER_TEMP/prep.log"
+
+      - name: Compile the repro
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          set -euo pipefail
+          . ./env.sh
+          for v in 21 25; do
+            "$(jdkdir "$v")/bin/javac" --add-modules jdk.incubator.vector -cp "$(cp_of)" -d "$RUNNER_TEMP/repro-classes$v" repro/NullRowRepro.java 2>&1 | { grep -v -e '^Note:' -e incubating -e '^warning' -e '^[0-9]* warning' || true; }
+            test -e "$RUNNER_TEMP/repro-classes$v/NullRowRepro.class"
+          done
+
+      # Everything below is the rehearsal proper: not on pull requests.
+      - name: Rehearsal of the kit (OUT=smoke run_ab.sh)
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          set -o pipefail
+          # prep.sh ran in the step above: its marker and templates are in $BASE, so run_ab.sh's own prep is a second, short pass over a seeded base
+          OUT=smoke bash run_ab.sh 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+
+      - name: Run the null_rows repro (repro/run.sh)
+        if: ${{ github.event_name != 'pull_request' }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          set -o pipefail
+          bash repro/run.sh 25 21 2>&1 | tee "$RUNNER_TEMP/repro.log"
+          # a repro that stops reproducing is news (an engine fix), not a failure of the kit: a notice, not an exit code
+          grep -h '^REPRO' "$RUNNER_TEMP/repro.log" | while read -r line; do echo "::notice title=null_rows repro::$line"; done
+
+      - name: Job summary
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          # Every line of scorer output carries the prefix, so that a line copied out of the summary still says what it is.
+          tag() { sed 's/^/REHEARSAL, NOT A RESULT | /'; }
+          {
+            echo "# REHEARSAL of the vector crash kit: not a result"
+            echo
+            echo "This is a rehearsal of the kit on a clean runner (GitHub-hosted, shared, 4 cpus). It is never a registered result: the registered study runs on the benchmark host after the engine pin is declared in the README. The dry run has 2 valid kills per kill point and 15 s cells, so the verdicts below are INCOMPLETE or meaningless by design, and no figure below is data. Every line of scorer output is prefixed with \`REHEARSAL, NOT A RESULT\`. Nothing here is written to the results folder."
+            echo
+            echo "Engine pin of this run: \`$(. ./env.sh; echo "$ENGINE_VERSION")\` (build \`$(. ./env.sh; echo "$ENGINE_BUILD")\`)."
+            echo
+            echo "## What ran"
+            echo
+            echo '```'
+            grep -h -E '^(INFO|PREP DONE|smoke:|score\.py|fetch_jars)' "$RUNNER_TEMP/prep.log" "$RUNNER_TEMP/smoke.log" 2>/dev/null || true
+            echo '```'
+            for s in a b; do
+              echo
+              echo "## score.py $s on the dry-run output (a plumbing check of the judge)"
+              echo
+              uv run --no-project --quiet python -I -B score.py "$s" "$BASE/out/smoke" > "$RUNNER_TEMP/score-$s.txt" 2>&1 || true
+              echo '```'
+              grep -E '^(==|STUDY)' "$RUNNER_TEMP/score-$s.txt" | tag || true
+              echo '```'
+              echo
+              echo "<details><summary>Full scorer output of study $s (the dry run, with its descriptive lines: not data)</summary>"
+              echo
+              echo '```'
+              tag < "$RUNNER_TEMP/score-$s.txt"
+              echo '```'
+              echo
+              echo "</details>"
+            done
+            echo
+            echo "## null_rows repro (repro/NullRowRepro.java, one thread, no timing)"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/repro.log" 2>/dev/null || echo "the repro did not run"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the rehearsal output
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vector-crash-rehearsal-NOT-A-RESULT
+          path: |
+            ${{ runner.temp }}/vcc/out
+            ${{ runner.temp }}/vcc/markers
+            ${{ runner.temp }}/vcc/prep.txt
+          retention-days: 14
+          if-no-files-found: warn

@@ -114,4 +114,10 @@ Files: `src/ConcStudy` (modes seed, cell, many), `src/Common`, `run_all.sh`.
 
 ## Smoke
 
-(Filled in by the pull request that ran it.)
+The smoke is a rehearsal of the harness on 26.11.1, never a result: `OUT=smoke bash run_ab.sh` compiles with both JDKs, seeds the templates, runs the dry run on both JDKs (2 valid kills per kill point, 6 controls, one 15 s heavy cell, one 15 s many-small cell) and the scorer on its output. Every verdict of it is INCOMPLETE or meaningless by design.
+
+It also runs in CI: `.github/workflows/vector-crash-rehearsal.yml`, weekly and on dispatch, on a clean runner with Temurin 21 and 25 (`fetch_jars.sh`, `prep.sh`, `OUT=smoke run_ab.sh`, then the repro below). The job summary says it is a rehearsal and prefixes every scorer line with `REHEARSAL, NOT A RESULT`. On a pull request that touches this folder, only the fetch, the compile and the template seeding run.
+
+### Repro of `null_rows` (A3)
+
+`repro/NullRowRepro.java` (run with `bash repro/run.sh 25 21`) is a single-thread Java program on the engine API, with no timing and no sleep, so its output is the same on every run of one engine and JDK. It shows how a row of `SELECT id FROM (SELECT expand(vectorNeighbors(...)))` comes back with no `id`: the engine makes a row of the answer without reading its record, and reads the record on the first property asked of the row (the engine's comment above `deferredRecordReads` in `SQLFunctionVectorNeighbors` says so). A delete that is committed between the search and that read leaves a row with no properties. The kit's writers delete one of their older own rows every tenth insert while the readers search, which is that order. The cases are: no delete (0 empty rows), a delete before the search (0, the row is skipped), a delete of a row in the answer between the search and the read (1), a delete of a row that is not in the answer (0), and the kit's own statement with the last row of its answer deleted after the first row was fetched (1). Whether such a row is an engine fault or its documented trade-off is a question for the maintainers, and the rule A3 (any `null_rows` is a FAIL) is not changed by this file: a rule change after a run is a new study.

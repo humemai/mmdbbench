@@ -329,7 +329,7 @@ def qualify_op(eng, op, params, grader, classify, open_writable=None):
                     ok, note = False, "the read of the paper is not the corpus's"
             tried.append({"form": method, "status": "ok" if ok else "wrong", "note": note})
             if ok:
-                return {"form": eng.KIND[op], "method": method, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
+                return {"form": getattr(eng, "KIND_OF", {}).get(method, eng.KIND[op]), "method": method, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
             kinds.add("wrong")
             last = note
         except NotImplementedError as ex:

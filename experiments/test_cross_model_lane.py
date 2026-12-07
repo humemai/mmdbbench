@@ -267,8 +267,8 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 def test_the_lane_is_registered_in_the_adapter_smoke():
     assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("reference", "sqlite,duckdb")]
-    assert "@sha256:" in jobs[0]["pull_image"] and "latest" not in jobs[0]["pull_image"]
+    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("reference", "sqlite,duckdb")]
+    assert all("@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:2])
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}
     steps, _ = ci.lane_steps("cross_model", "w", "0-1", 2)
@@ -306,3 +306,11 @@ def test_postgres_statements_have_one_parameter_per_placeholder_in_the_order_of_
 def test_the_postgres_image_is_the_vector_lanes_digest_and_is_stated_in_comparators():
     assert ce.PGVECTOR_IMAGE.split("@")[-1] in open(os.path.join(HERE, "COMPARATORS.md")).read()
     assert f'PG_IMAGE = "{ce.PGVECTOR_IMAGE}"' in open(os.path.join(HERE, "vector_lane", "engines.py")).read()
+
+
+def test_the_arangodb_class_keeps_the_record_and_its_vector_in_one_document_and_names_its_forms():
+    assert ce.CmArango.MODELS == {"vector": "built in", "graph": "built in", "record": "document"}
+    assert ce.CmArango.FORMS["CM07"] == ["cm07", "cm07_update_only"] and ce.CmArango.KIND_OF["cm07_update_only"] == "glue"
+    assert ce.CmArango.IMAGE.split("@")[-1] in open(os.path.join(HERE, "COMPARATORS.md")).read()
+    for m in ("cm01", "cm02", "cm03", "cm04", "cm06", "cm07", "cm07_update_only", "cm08", "cm09", "state_of", "totals", "state_digests", "trial_atomicity", "load", "open"):
+        assert callable(getattr(ce.CmArango, m)), m

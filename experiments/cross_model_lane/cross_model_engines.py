@@ -40,6 +40,7 @@ for p_ in (HERE, TL, DL, os.path.dirname(HERE)):
 import cross_model_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
+from document_engine_surrealdb import IMAGE as SURREAL_IMAGE, DocSurreal  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -739,6 +740,224 @@ class CmArango(DocArango):
         return getattr(exc, "error_code", None) in SYNTAX_ERRORS
 
 
+class CmSurreal(DocSurreal):
+    """SurrealDB served (the image of the document lanes, by digest), the vendor's Python SDK over the WebSocket RPC. The corpus in its own best form: a table `records` (the case id
+    is the record id and also the field `cid`, the vector is the field `embedding` of the same record, so the record and its vector are one write) and the relation table `cites`
+    (`RELATE records:a->cites->records:b`, the engine's graph edge). The vector step is the documented HNSW index (`DEFINE INDEX ... HNSW DIMENSION d DIST COSINE`, defined before
+    the load as the engine's own order and awaited until it has caught up, `surreal_common.await_hnsw_settled`) searched with the KNN operator `<|10,40|>`; cosine and the inner product
+    rank unit vectors alike. The filtered cell is the exact form (a `WHERE`, then a sort by `vector::similarity::cosine`). The hop is a graph path (`->cites->records`). Writes run in
+    `BEGIN ... COMMIT` of one query; CM07 first tries the whole operation, the vector search included, in the transaction and, when the server refuses that, the update alone (`glue`).
+    The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at `strict`), set explicitly and read back from the startup log. One container per run on a clone of the
+    loaded volume."""
+    name = "surrealdb_server"
+    TABLE = "records"
+    MODELS = {"vector": "built in", "graph": "built in", "record": "document"}
+    KIND = {**READ_KIND, **TXN_KIND}
+    KIND_OF = {"cm07_update_only": "glue"}
+    FORMS = {"CM07": ["cm07", "cm07_update_only"]}
+    BULK_PATH = "`INSERT INTO records $docs RETURN NONE` and `INSERT RELATION INTO cites $edges` over the WebSocket RPC, batches of 1,000; the HNSW index is defined before the load (the engine's own order) and awaited"
+    EF = 40
+    FIELDS = "cid, title, year, court, cites"
+    dim = 0
+
+    def index_plan(self):
+        return ["records: record id = the case id, also the field `cid`", "records: DEFINE INDEX ix_year ON records FIELDS year (the CM02 filter)", "cites: relation table (in, out), the edge index is the engine's own",
+                "records.embedding: DEFINE INDEX ix_emb ... HNSW DIMENSION d DIST COSINE TYPE F32 (the engine's defaults for M and EFC), defined before the load and awaited until it has caught up"]
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        if importlib.util.find_spec("surrealdb") is None:
+            return "the surrealdb package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", SURREAL_IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {SURREAL_IMAGE} is not present (docker pull it)"
+
+    IMAGE = SURREAL_IMAGE
+
+    def _rid(self, key):
+        from surrealdb import RecordID
+        return RecordID("records", int(key))
+
+    def raw(self, sql, vars=None):
+        """The result of each statement of a multi-statement query, in order. A statement that failed raises (a transaction that failed is rolled back by the server)."""
+        out = self.cx.query_raw(sql, vars)
+        res = out.get("result", out) if isinstance(out, dict) else out
+        if isinstance(out, dict) and out.get("error"):
+            raise RuntimeError(str(out["error"]))
+        rows = []
+        for st in res:
+            if isinstance(st, dict) and st.get("status") not in (None, "OK"):
+                rows.append(st)
+            else:
+                rows.append(st.get("result") if isinstance(st, dict) else st)
+        bad = [r for r in rows if isinstance(r, dict) and r.get("status") == "ERR"]
+        if bad:       # the statements after the failing one of a transaction all say "not executed due to a failed transaction": the cause is the other message
+            causes = [str(r.get("result")) for r in bad if "failed transaction" not in str(r.get("result"))]
+            raise RuntimeError((causes or [str(bad[0].get("result"))])[0][:300])
+        return rows
+
+    def load(self, data_dir, store):
+        import surreal_common
+        os.makedirs(store, exist_ok=True)
+        rec, edges, vec = CmBase.load_rows(self, data_dir)
+        self.dim = len(vec[0][1])
+        self.load_conflict_retries = 0
+        vol = f"cm_sdb_golden_{uuid.uuid4().hex[:8]}"
+        self._prepare_volume(vol)
+        t0 = time.time()
+        ok = False
+        try:
+            self._start(vol)
+            self._retry_conflict(f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32")
+            self._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
+            vmap = {i: v for i, v in vec}
+            docs = [{"id": r[0], "cid": r[0], "title": r[1], "year": r[2], "court": r[3], "cites": r[4], "views": r[5], "valid": r[6], "embedding": [float(x) for x in vmap[r[0]]]} for r in rec]
+            for i in range(0, len(docs), LOAD_BATCH):
+                self._retry_conflict("INSERT INTO records $docs RETURN NONE", {"docs": docs[i:i + LOAD_BATCH]})
+            es = [{"in": self._rid(a), "out": self._rid(b)} for a, b in edges]
+            for i in range(0, len(es), LOAD_BATCH):
+                self._retry_conflict("INSERT RELATION INTO cites $edges RETURN NONE", {"edges": es[i:i + LOAD_BATCH]})
+            t_load = time.time() - t0
+            t1 = time.time()
+            self._define_index("ix_year", "year")
+            settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
+            index_s = time.time() - t1
+            rows = self.counts()
+            tl._sh("docker", "stop", "-t", "120", self.cname)
+            tl._sh("docker", "rm", "-f", self.cname)
+            self.cname = None
+            ok = True
+        finally:
+            if not ok:
+                if getattr(self, "cname", None):
+                    tl._sh("docker", "rm", "-f", self.cname, check=False)
+                    self.cname = None
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        du = tl._sh("docker", "run", "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
+        return {"build_s": time.time() - t0, "load_s": t_load, "index_s": index_s, "rows": rows, "volume": vol, "store_bytes": int(du[0]) if du else None, "indexes": self.index_plan(),
+                "hnsw_settle": settle, "load_conflict_retries": self.load_conflict_retries, "bulk_path": self.BULK_PATH}
+
+    # -- reads
+    def _top(self):
+        return f"SELECT {self.FIELDS}, vector::distance::knn() AS d FROM records WHERE embedding <|10,{self.EF}|> $q ORDER BY d"
+
+    def cm01(self, b):
+        rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]})]
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02(self, b):
+        res = self.cx.query(f"SELECT {self.FIELDS}, vector::similarity::cosine(embedding, $q) AS s FROM records WHERE year >= $y0 AND year <= $y1 ORDER BY s DESC, cid ASC LIMIT 10",
+                            {"q": [float(x) for x in b["q"]], "y0": b["year"][0], "y1": b["year"][1]})
+        rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res]
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm03(self, b):
+        res = self.cx.query("SELECT cid, ->cites->records.{cid, title, year, court, cites} AS hop FROM records WHERE embedding <|10," + str(self.EF) + "|> $q", {"q": [float(x) for x in b["q"]]})
+        return {"seeds": sorted(r["cid"] for r in res), "rows": sorted([r["cid"], h["cid"], h["title"], h["year"], h["court"], h["cites"]] for r in res for h in r["hop"])}
+
+    def cm04(self, b):
+        res = self.cx.query(f"""RETURN {{
+LET $top = (SELECT VALUE id FROM records WHERE embedding <|10,{self.EF}|> $q);
+LET $reach = array::distinct(array::flatten((SELECT VALUE array::concat(->cites->records, ->cites->records->cites->records) FROM $top)));
+RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, court, cites FROM $reach WHERE year >= $ym AND id NOT IN $top ORDER BY cites DESC, cid ASC LIMIT 10) }};
+}};""", {"q": [float(x) for x in b["q"]], "ym": b["year_min"]})
+        return {"seeds": res["seeds"], "rows": [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res["rows"]]}
+
+    # -- transactions (one BEGIN ... COMMIT per query)
+    def cm06(self, b):
+        r = self.raw("BEGIN; SELECT cid, title, year, court, cites, views, valid FROM $rid; SELECT VALUE out.cid FROM cites WHERE in = $rid; UPDATE $rid SET views += 1, valid = 1 RETURN NONE; COMMIT;",
+                     {"rid": self._rid(b["id"])})
+        paper = [r[1][0][k] for k in ("cid", "title", "year", "court", "cites", "views", "valid")]
+        return {"paper": paper, "refs": sorted(r[2])}
+
+    def cm07(self, b):
+        r = self.raw(f"""BEGIN;
+LET $top = (SELECT VALUE id FROM records WHERE embedding <|10,{self.EF}|> $q);
+LET $touched = array::distinct(array::concat($top, (SELECT VALUE out FROM cites WHERE in IN $top)));
+UPDATE $touched SET views += 1 RETURN NONE;
+RETURN (SELECT VALUE cid FROM $top);
+COMMIT;""", {"q": [float(x) for x in b["q"]]})
+        return {"seeds": r[4]}
+
+    def cm07_update_only(self, b):
+        seeds = [r["cid"] for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]})]
+        ids = [self._rid(i) for i in seeds]
+        hop = self.cx.query("SELECT VALUE out.cid FROM cites WHERE in IN $ids", {"ids": ids})
+        touched = [self._rid(i) for i in sorted(set(seeds) | set(hop))]
+        self.raw("BEGIN; UPDATE $touched SET views += 1 RETURN NONE; COMMIT;", {"touched": touched})
+        return {"seeds": seeds}
+
+    def cm08(self, b):
+        doc = {"cid": b["id"], "title": b["record"][0], "year": b["record"][1], "court": b["record"][2], "cites": b["record"][3], "views": b["record"][4], "valid": b["record"][5],
+               "embedding": [float(x) for x in b["vector"]]}
+        self.raw("BEGIN; CREATE $rid CONTENT $doc RETURN NONE; INSERT RELATION INTO cites $edges RETURN NONE; COMMIT;",
+                 {"rid": self._rid(b["id"]), "doc": doc, "edges": [{"in": self._rid(b["id"]), "out": self._rid(r)} for r in b["refs"]]})
+        return {}
+
+    def cm09(self, b):
+        self.raw("BEGIN; DELETE cites WHERE in = $rid OR out = $rid RETURN NONE; DELETE $rid RETURN NONE; COMMIT;", {"rid": self._rid(b["id"])})
+        return {}
+
+    # -- state
+    def state_of(self, ids):
+        out = {}
+        for i in ids:
+            rid = self._rid(i)
+            d = self.cx.query("SELECT title, year, court, cites, views, valid, embedding != NONE AS vec FROM $rid", {"rid": rid})
+            d = d[0] if d else None
+            out[str(i)] = {"rec": [d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]] if d else None,
+                           "out": sorted(self.cx.query("SELECT VALUE out.cid FROM cites WHERE in = $rid", {"rid": rid})),
+                           "in": sorted(self.cx.query("SELECT VALUE in.cid FROM cites WHERE out = $rid", {"rid": rid})),
+                           "vec": bool(d and d["vec"])}
+        return out
+
+    def totals(self):
+        r = self.cx.query("SELECT count() AS n, math::sum(views) AS v, math::sum(valid) AS a FROM records GROUP ALL")
+        r = r[0] if r else {"n": 0, "v": 0, "a": 0}
+        e = self.cx.query("SELECT count() AS n FROM cites GROUP ALL")
+        m = self.cx.query("SELECT count() AS n FROM records WHERE embedding != NONE GROUP ALL")
+        return {"records": int(r["n"]), "edges": int(e[0]["n"]) if e else 0, "vectors": int(m[0]["n"]) if m else 0, "views_sum": int(r["v"] or 0), "valid_sum": int(r["a"] or 0)}
+
+    def state_digests(self):
+        out = {}
+        for m, q in (("records", "SELECT VALUE [cid, title, year, court, cites, views, valid] FROM records"), ("edges", "SELECT VALUE [in.cid, out.cid] FROM cites"),
+                     ("vectors", "SELECT VALUE cid FROM records WHERE embedding != NONE")):
+            d = data.Digest()
+            for r in self.cx.query(q):
+                d.add(r)
+            out[m] = d.to_json()
+        return out
+
+    def counts(self):
+        t = self.totals()
+        return {"records": t["records"], "edges": t["edges"], "vectors": t["vectors"]}
+
+    def trial_atomicity(self, n, id0, dim):
+        """CM10. The vector is a field of the record, so the two are one write: the failure (`THROW`) is injected after that one write inside the transaction, which the server then
+        rolls back; the state is read after. A control commits one whole write."""
+        torn = 0
+        for t_ in range(n):
+            i = id0 + t_
+            doc = {"cid": i, "title": "trial", "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1, "embedding": [0.0] * dim}
+            try:
+                self.raw("BEGIN; CREATE $rid CONTENT $doc RETURN NONE; THROW 'failure between the record write and the vector write'; COMMIT;", {"rid": self._rid(i), "doc": doc})
+            except Exception as e:      # noqa: BLE001
+                if "failure between" not in str(e):
+                    raise
+            torn += 1 if self.state_of([i])[str(i)]["rec"] is not None else 0
+        c = id0 + n
+        self.raw("BEGIN; CREATE $rid CONTENT $doc RETURN NONE; COMMIT;", {"rid": self._rid(c), "doc": {"cid": c, "title": "control", "year": 2000, "court": "scotus", "cites": 0, "views": 0,
+                                                                                                         "valid": 1, "embedding": [0.0] * dim}})
+        st = self.state_of([c])[str(c)]
+        if st["rec"] is None or not st["vec"]:
+            raise RuntimeError("the control write of the atomicity trial is not visible: the trial proves nothing")
+        return torn
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -759,8 +978,8 @@ def _stub(name, klass, design_row):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "DESIGN_ROW": design_row})
 
 
-ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango)}
+ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal)}
 STUBS = {n: _stub(n, k, None) for n, k in (
-    ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"), ("mongodb", "served"), ("neo4j", "served"),
+    ("surrealdb_embedded", "in-process"), ("mongodb", "served"), ("neo4j", "served"),
     ("memgraph", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("ladybugdb", "in-process"),
     ("composed_qdrant_neo4j_sqlite", "composed"), ("composed_sqlite_lance_ladybug", "composed"))}

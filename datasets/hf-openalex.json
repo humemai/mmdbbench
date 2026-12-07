@@ -1,0 +1,23 @@
+{
+  "repo": "humemai/mmdbbench-openalex",
+  "sha256sums_sha256": "5fe8490f5eaa668815f1916b3520a2331afff12bd87ac7b65072a1fe6a618379",
+  "sha256sums_lines": 1912,
+  "folders": {
+    "small": {
+      "files": 10,
+      "bytes": 1507901338
+    },
+    "large": {
+      "files": 1898,
+      "bytes": 6207486322
+    },
+    "ids": {
+      "files": 4,
+      "bytes": 104227353
+    }
+  },
+  "id_list_lines": {
+    "ids/ids_small.txt.gz": 1000000,
+    "ids/ids_large.txt.gz": 4197423
+  }
+}

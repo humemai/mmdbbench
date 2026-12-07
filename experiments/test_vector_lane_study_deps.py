@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from vector_lane import __main__ as vmain
+from vector_lane import engines
 
 PKG = Path(__file__).resolve().parent / "vector_lane"
 SCRIPT = PKG / "study" / "run_ab.sh"
@@ -56,7 +57,7 @@ def test_no_phase_runs_vector_lane_without_dependencies():
 
 def test_smoke_deps_match_arm_deps():
     text = SCRIPT.read_text(encoding="utf-8")
-    for arm, deps in vmain.ARM_DEPS.items():
+    for arm, deps in ((a, vmain.ARM_DEPS[a]) for a in engines.SCHEDULED):      # the arms of the study; the unscheduled ones are run by the adapter smoke
         m = re.search(rf"^\s*{arm}\) deps=\((.*)\) ;;$", text, re.M)
         assert m, f"smoke loop has no deps line for {arm}"
         want = {re.split(r"[=<>\[{]", d)[0] for d in deps}

@@ -27,6 +27,7 @@ from . import containers  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"  # 0.8.7-pg18
 DUCKDB_VERSION = "2.0.1"
+QDRANT_IMAGE = "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"  # v1.20.2
 CHUNK = 10_000
 
 
@@ -417,6 +418,123 @@ class PgVector(Engine):
                 containers.remove(self.name)
 
 
+def start_container(cfg, image, ports, args=(), command=()):
+    """`docker run` for a served engine of this lane, labelled so that `containers.sweep_dead_owners` removes it when its owner is gone. Returns the container
+    name and {container port: host port} (published on 127.0.0.1 only). The memory cap and the cpuset are the cell's, the one resource-fitting rule of the lane."""
+    name = f"vector_lane-{cfg.run_id}"
+    a = ["docker", "run", "-d", "--rm", "--name", name, "--memory", f"{cfg.mem_gib}g"]
+    if cfg.cpuset:
+        a += ["--cpuset-cpus", cfg.cpuset]
+    for p in ports:
+        a += ["-p", f"127.0.0.1::{p}"]
+    a += containers.owner_labels()
+    if os.environ.get("HUMEMOPS_JOB"):
+        a += ["--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}"]
+    subprocess.run([*a, *args, image, *command], check=True, capture_output=True, text=True)
+    mapped = {}
+    for p in ports:
+        out = subprocess.run(["docker", "port", name, f"{p}/tcp"], check=True, capture_output=True, text=True).stdout
+        mapped[p] = int(out.splitlines()[0].split(":")[-1])
+    return name, mapped
+
+
+def wait_until(fn, what, seconds=120):
+    """Call `fn` until it returns without raising; the last error is the error of the wait."""
+    end = time.time() + seconds
+    while True:
+        try:
+            return fn()
+        except Exception as e:      # noqa: BLE001  the server is still starting
+            if time.time() > end:
+                raise RuntimeError(f"{what} not ready after {seconds} s: {type(e).__name__}: {e}") from e
+            time.sleep(1.0)
+
+
+class ServedEngine(Engine):
+    """An engine that runs in a container started by the cell: the container is removed on close, and by the sweep when the cell is killed."""
+    name = None
+
+    def image_id(self):
+        return subprocess.run(["docker", "inspect", "--format", "{{.Image}}", self.name], capture_output=True, text=True).stdout.strip()
+
+    def close(self):
+        try:
+            self.close_client()
+        finally:
+            if self.name:
+                containers.remove(self.name)
+
+    def close_client(self):
+        pass
+
+
+class Qdrant(ServedEngine):
+    """Qdrant v1.20.2 in a container pinned by digest, one collection, the HNSW index at the engine's defaults (no `m` or `ef_construct` set), over gRPC.
+
+    gRPC is the transport the vendor recommends and the dense lane already uses (DECISIONS #169). Qdrant has no setting that loosens the commit (design 6.6, flagged
+    `stricter`): the one cell runs at the only setting, every upsert waits for its acknowledgement (`wait=True`), and the WAL and flush settings are read back
+    from the collection onto the row. A collection that stays under the optimizer's `indexing_threshold` is searched without an HNSW graph, so a very small
+    collection answers exactly; the smoke is sized above the threshold.
+    """
+    arm = "qdrant"
+    metrics = frozenset({"ip", "l2", "cosine"})
+    breadth_kind = "hnsw_ef"
+    container_image = QDRANT_IMAGE
+    DESIGN_ROW = "qdrant"
+    DISTANCE = {"ip": "Dot", "l2": "Euclid", "cosine": "Cosine"}
+    COLLECTION = "articles"
+    UPSERT = 1000
+
+    def open(self):
+        from qdrant_client import QdrantClient
+        self.name, ports = start_container(self.cfg, QDRANT_IMAGE, [6333, 6334])
+        self.cl = QdrantClient(host="127.0.0.1", port=ports[6333], grpc_port=ports[6334], prefer_grpc=True, timeout=600)
+        wait_until(self.cl.get_collections, "qdrant")
+        self.version = f"qdrant v{self.cl.info().version}"
+        self.extra["image_id"] = self.image_id()
+        self.extra["qdrant_transport"] = "grpc"
+
+    def durability_readback(self):
+        c = self.cl.get_collection(self.COLLECTION).config
+        return {"upsert_wait": True, "wal_config": c.wal_config.model_dump() if c.wal_config else None,
+                "flush_interval_sec": c.optimizer_config.flush_interval_sec, "via": "GET /collections/c (config.wal_config, config.optimizer_config)",
+                "note": "no setting loosens the commit: the one cell runs at the only setting"}
+
+    def load(self, base):
+        from qdrant_client import models as qm
+        self.cl.create_collection(self.COLLECTION, vectors_config=qm.VectorParams(size=self.cfg.dim, distance=getattr(qm.Distance, self.DISTANCE[self.cfg.metric].upper())))
+        t0 = time.perf_counter()
+        for s, block in chunks(base, self.UPSERT):
+            self.cl.upsert(self.COLLECTION, points=qm.Batch(ids=list(range(s, s + len(block))), vectors=block.tolist()), wait=True)
+        self.ingest_s = time.perf_counter() - t0
+        self.verify_durability()
+
+    def build_index(self):
+        from qdrant_client import models as qm
+        t0 = time.perf_counter()
+        wait_until(lambda: self._green(qm), "qdrant collection status green", seconds=3600)
+        self.index_s = time.perf_counter() - t0
+
+    def _green(self, qm):
+        c = self.cl.get_collection(self.COLLECTION)
+        if c.status != qm.CollectionStatus.GREEN:
+            raise RuntimeError(f"status {c.status}")
+        return c
+
+    def set_breadth(self, value):
+        self.ef = int(value)
+
+    def search(self, q, k):
+        from qdrant_client import models as qm
+        res = self.cl.query_points(self.COLLECTION, query=q.tolist(), limit=k, search_params=qm.SearchParams(hnsw_ef=self.ef))
+        return [int(p.id) for p in res.points]
+
+    def close_client(self):
+        cl = getattr(self, "cl", None)
+        if cl is not None:
+            cl.close()
+
+
 class Tiervec(Engine):
     """Extension point. tiervec reads the same data manifest (tiervec#321, #338); no installable release is read here.
 
@@ -430,8 +548,11 @@ class Tiervec(Engine):
         raise NotInstalled("tiervec has no installable release in this harness yet (extension point)")
 
 
-ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Tiervec)}
+ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Tiervec)}
 SCHEDULED = ("arcadedb_native", "arcadedb_jvm", "duckdb_vss", "sqlite_vec", "pgvector")
+# Adapters that exist and are checked by the adapter smoke, and are NOT in the preregistered schedule: the schedule is frozen by PREREG-vector-lane.md and a new arm
+# joins it only by a registration of its own. `cell --arm` runs them.
+UNSCHEDULED = ("qdrant",)
 
 
 def support_table():

@@ -40,7 +40,7 @@ OLTP means many small operations measured as latency and throughput. OLAP means 
 
 The benchmark code is in [`experiments/`](experiments/): the runner, the engine adapters, the landing and page generators, the gates and the pins. It was copied in steps from
 [humemai/arcadedb-embedded-python](https://github.com/humemai/arcadedb-embedded-python), which is now archived, and [experiments/PROVENANCE.md](experiments/PROVENANCE.md) names the origin commit of every copy. The benchmark lives in this repository, and new work and new issues go here. The frozen artifact of the SciPy 2026 paper on the Python bindings, `benchmarks/python-bindings`, stays in the archived repository, which remains the citation target of that paper. The Python bindings of ArcadeDB are developed in [ArcadeData/arcadedb-python](https://github.com/ArcadeData/arcadedb-python) (`uv add arcadedb`). The results are published on the project page above.
-Small self-contained studies that run today live under `experiments/`, starting with the [SQL acceptance corpus](experiments/sql-corpus/README.md).
+Small self-contained studies that run today live under `experiments/`, starting with the [SQL acceptance corpus](experiments/sql-corpus/README.md) and the [vector index crash and concurrency study](experiments/vector_crash/README.md).
 The results page keeps the 26.12 run exactly as measured, with the `2026-11` instrument described in [docs/methodology.md](docs/methodology.md). Runs are named `YY.MM`, each run says whether it compares with earlier ones, and a run adds rows and never overwrites old ones. The next run is a redesign: its lanes, datasets, queries, and how runs are named are in [docs/next-design.md](docs/next-design.md), which changes nothing in the 26.12 run.
 
 ## Citing MMDBBench

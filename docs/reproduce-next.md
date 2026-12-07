@@ -96,11 +96,11 @@ uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --wa
 
 The run constant C_RUN belongs to the driver and must satisfy the specification's distance from C_LOAD. The large size (100 warehouses, `tpcc-large`) is generated the same way with `--warehouses 100` (about 16 minutes on one core, 7.2 GB, 49,991,310 rows); its hashes are pinned and its twelve conditions hold (`check --warehouses 100`, 3 minutes); the weekly job `tpcc` regenerates both sizes on a runner (about 1 and 9 minutes).
 
-## Caselaw, CourtListener, COLD Cases and Semantic Scholar
+## Caselaw, CourtListener and COLD Cases
 
-The cross-model lane builds its graph from files that are all public. `caselaw-aux` holds the attributes, filters and published filtered answers of the Caselaw set (Big-ANN host, no checksum of its own, ours recorded), `courtlistener` the citation map of 2026-09-30, and `cold-cases` the 32 parquet parts of `harvard-lil/cold-cases` at one pinned revision (the SHA-256 is the Hugging Face LFS object id; the weekly workflow checks their URLs and sizes and does not read the 32 GB). `caselaw-courtlistener-join` records the join measured on the full data (the share of cases with an opinion id, the unique case-to-case edges and the density by prefix); it is a derived set with no files of its own.
+The cross-model lane builds its graph from files that are all public. `caselaw-aux` holds the attributes, filters and published filtered answers of the Caselaw set (Big-ANN host, no checksum of its own, ours recorded), `courtlistener` the citation map of 2026-09-30, and `cold-cases` the 32 parquet parts of `harvard-lil/cold-cases` at one pinned revision (the SHA-256 is the Hugging Face LFS object id; the weekly workflow checks their URLs and sizes and does not read the 32 GB). `caselaw-courtlistener-join` is the derived set: the edge files of the first 1,000,000 cases, the first 3,000,000 and all of them, with the share of cases that have an opinion id, the unique case-to-case edges and the density by prefix.
 
-`semantic-scholar-sample` is the public keyless sample of the Semantic Scholar Academic Graph (26 files, ODC-By 1.0). The full data is behind the partner credential: the release listing answers without it (release 2026-12-01, 11 datasets), the file URLs answer HTTP 401. The earlier HTTP 429 was not seen on the listing; with the credential, retry the Datasets API with a pause after any 429.
+Semantic Scholar Open Data is not used by the lane (its file URLs need a partner key), so it is not in the manifest. The join is built by `experiments/tools/build_caselaw_join.py` (the command is in the table row of each edge file); the weekly job `join` of Verify Datasets rebuilds the three edge files from the public inputs in about 5 minutes and compares bytes and SHA-256.
 
 The Cohere Wikipedia licence line: the embeddings card of `Cohere/wikipedia-22-12-en-embeddings` said apache-2.0 on the Internet Archive capture of 2025-09-05, which I read directly; the live card is gone (401 anonymous, 404 when logged in). The big-ann host states no licence for its copy of the vectors, so the licence of that copy stays the open question of tiervec#321. The text of the Cohere corpus is not available under its published name (see the list below).
 
@@ -487,42 +487,6 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 | `courtlistener/citation-map-2026-09-30.csv.bz2` | [URL](https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data/citation-map-2026-09-30.csv.bz2) | 533,110,848 | `a992c9272fc9b5b8629189e78a6106e1d20d76c2cbfde4c30dbd610b2fc8deab` |
 | `courtlistener/schema-2026-09-30.sql` | [URL](https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data/schema-2026-09-30.sql) | 555,339 | `c43db7879ecb64a79089db5a12467c4f218b195064e787b943878be947aa061f` |
 
-#### Semantic Scholar Datasets, public sample files (cross-model lane)
-
-- Size: large.
-- Used for: the schema and the licence text of the datasets of the Semantic Scholar Academic Graph (papers, citations, abstracts, embeddings); the full data is behind an API key.
-- How: download the keyless samples listed in samples/MANIFEST.txt.
-- Licence: see the README of each dataset in the sample (ODC-By 1.0 for the Academic Graph data, with the attribution the README gives).
-
-| file | where | bytes | sha256 |
-|---|---|---|---|
-| `semantic-scholar-sample/samples/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/README.txt) | 1,445 | `df8286283c379dcff6a7df7c2c02f0866d95da4e0a8e43e8bef0bd63977b97fd` |
-| `semantic-scholar-sample/samples/s2ag.py` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2ag.py) | 2,121 | `d6f0b8355b8be53a2b061b061c8367fcfc1ceae01fe90f4f4d1b6cb3cfed3d70` |
-| `semantic-scholar-sample/samples/abstracts/abstracts-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/abstracts-sample.jsonl.gz) | 14,594 | `3661cc68552a1e9b4e503d4a1517ac306bea73a35a26da052353415732290073` |
-| `semantic-scholar-sample/samples/abstracts/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/README.txt) | 1,818 | `7299eaa76a705078e922bee118d07a8c15200b03a73337ba36bcb9581e2dba5e` |
-| `semantic-scholar-sample/samples/authors/authors-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/authors-sample.jsonl.gz) | 3,673 | `8e118b88c1182c07ab21a6b9c681d919ae249f00b82a88daa1468c5fe2d56f9b` |
-| `semantic-scholar-sample/samples/authors/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/README.txt) | 1,832 | `e34f75efb2587b97c471a13c41a87f12e3d3ec0ad21c0d87374be2ea7e86b13f` |
-| `semantic-scholar-sample/samples/citations/citations-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/citations-sample.jsonl.gz) | 13,125 | `01e074a4656f463b8e5ed7bef8e2b453313a1e15406122f4a844e39ab8197269` |
-| `semantic-scholar-sample/samples/citations/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/README.txt) | 2,347 | `dd20566054bc6371bf3843734eed6f0a0168f29c81fa9548e8b73bcdfb290d61` |
-| `semantic-scholar-sample/samples/citations_oa/citations_oa-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/citations_oa-sample.jsonl.gz) | 7,836 | `ad4773cac958a65cb7ec0cb318231c8d8abeb49ae4e115fee01c76962716f535` |
-| `semantic-scholar-sample/samples/citations_oa/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/README.txt) | 2,422 | `feb70a2942688e99411c007b47d0f162ad1da815c298063b1c4a5ecb79f1e12d` |
-| `semantic-scholar-sample/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz) | 207,524 | `8c674515efb5463ef601e26bddd36658c30172b9c62428744bd0074100a0c902` |
-| `semantic-scholar-sample/samples/embeddings-specter_v1/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/README.txt) | 997 | `40c3bd52436b26d1e2565aadfcffde9111aea2e7211a13b11f94f76e0c3f59d0` |
-| `semantic-scholar-sample/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz) | 7,648 | `08336a46456ef3fd61c66fcd0275858130527e9ab8905eebbb3a7bdd9fc46f14` |
-| `semantic-scholar-sample/samples/embeddings-specter_v2/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/README.txt) | 1,082 | `038337412191f7fa32884be0f61de1433661dbbc40e4f38f083403e5a831702e` |
-| `semantic-scholar-sample/samples/paper-ids/paper-ids-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/paper-ids-sample.jsonl.gz) | 140 | `eb0f9a30233068059fccd459f70e85fd1a964339042cad7d06f80f76c82c092c` |
-| `semantic-scholar-sample/samples/paper-ids/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/README.txt) | 2,154 | `59c267c311741778751ea01537ed150884e26752919aefc6ed3c0833375a798d` |
-| `semantic-scholar-sample/samples/papers/papers-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/papers-sample.jsonl.gz) | 23,420 | `8f6e34c959bc5d071c48e7e93c8d92c8b47850422faefc8b2bfcc3d8b7a87bd1` |
-| `semantic-scholar-sample/samples/papers/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/README.txt) | 1,854 | `601e75935fc3a8a89114d2e9f6f14c5fc10da538796fb2cd4112148201737ce7` |
-| `semantic-scholar-sample/samples/publication-venues/publication-venues-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/publication-venues-sample.jsonl.gz) | 9,101 | `b8d242c18543e1ff000bb91608819fd22081d485a29f7be7513b801a9e15c1cd` |
-| `semantic-scholar-sample/samples/publication-venues/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/README.txt) | 2,370 | `efaa9c459d4cea55bfdccddba76ae79a7787bba7dc840d9778718e09f6078b2c` |
-| `semantic-scholar-sample/samples/s2orc/s2orc-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/s2orc-sample.jsonl.gz) | 182,121 | `b8b5983f52d6000de0e55556d28f4227f41603e274ae1257aa714fbc4aa04e7a` |
-| `semantic-scholar-sample/samples/s2orc/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/README.txt) | 1,601 | `d7f83907e52413e99c932e406b6a810dae47851ec996581f2bfc1651863f679f` |
-| `semantic-scholar-sample/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz) | 313,451 | `b33a0ae577dd7032fe2e5bb462acdf44f06e6c29872a223ceb66842791a6ab75` |
-| `semantic-scholar-sample/samples/s2orc_v2/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/README.txt) | 2,562 | `59254d915e8c04ddb02d3a2f6d870935ce761cea260c5cbc3179fc911a19878c` |
-| `semantic-scholar-sample/samples/tldrs/tldrs-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/tldrs-sample.jsonl.gz) | 10,747 | `8d8f0f6d16bd434817b469194415c6836e5f9582ae0b6b103b5a40d2d8d44fa3` |
-| `semantic-scholar-sample/samples/tldrs/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/README.txt) | 781 | `160ee2b91de2dd63db01028061fc52805007a85fb0b91b5e84d07e414d3d47b6` |
-
 #### COLD Cases (harvard-lil/cold-cases), the case and opinion ids for the Caselaw join
 
 - Size: large.
@@ -569,13 +533,16 @@ DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
 #### Caselaw cases joined to the CourtListener citation map (cross-model lane graph)
 
 - Size: large.
-- Used for: cross-model lane: nodes are the Caselaw cases (the vector lane's order, so 1,000,000 and 3,000,000 are its small and medium prefixes), edges are the citation-map edges with both ends in the set; which set the lane uses is open point 18 of docs/next-design.md.
-- How: a derived set, built from `caselaw-aux` (case ids in base order), `cold-cases` (case id to opinion ids) and `courtlistener` (the citation map); measured on the full data on 2026-12-04, the figures below are quoted from the probe result as posted on #342, not typed here.
+- Used for: cross-model lane: nodes are the Caselaw cases in the vector lane's order (the first 1,000,000 are the small size, the first 3,000,000 the large size), edges are the citation-map edges with both ends in the prefix; decided on 2026-12-07 (open point 18 of docs/next-design.md).
+- How: a derived set, built by `experiments/tools/build_caselaw_join.py` from `caselaw-aux` (case ids in base order), `cold-cases` (case id to opinion ids) and `courtlistener` (the citation map); each edge file is little-endian uint32 pairs (citing row, cited row) sorted by citing row then cited row; the weekly job `join` of Verify Datasets rebuilds the files on a runner (about 5 minutes) and compares them with this entry.
 - Licence: CC0 1.0 (COLD Cases text), CDLA-Permissive-2.0 (Caselaw embeddings), CourtListener bulk data free of known copyright restrictions (CC Public Domain Mark).
-- The Caselaw vectors and the CourtListener citation map join well, so the cross-model dataset can be built from them. I measured it on the full data; an earlier run that used only 10 of the 32 COLD id parts is void. Of the 7,414,023 Caselaw rows, 7,405,493 (99.88%) have an opinion id through the COLD cases (9,033,784 COLD opinion rows, 7,691,561 of them in the Caselaw set). No opinion id is shared by two cases and there are no duplicate case ids. The citation map has 78,404,647 edges; 22,594,560 have both ends in the Caselaw set, and 22,214,919 remain as unique case-to-case edges once 49,818 self loops and repeated pairs are removed. Graph density by prefix of the Caselaw order (prefix, case-to-case edges, nodes with an edge, nodes with an outgoing edge, median out-degree): first 1,000,000 406,285 36.2% 25.8% 1; first 3,000,000 3,644,433 54.1% 44.8% 2; all 7,414,023 22,214,919 64.5% 57.5% 4.
+- Of the 7,414,023 Caselaw rows, 7,405,493 (99.9%) have an opinion id through the COLD cases (9,033,784 COLD opinion rows, 7,691,561 of them in the Caselaw set); no opinion id is shared by two cases and there are no duplicate case ids. The citation map has 78,404,647 edges; 22,594,560 have both ends in the Caselaw set, and 22,214,919 remain as unique case-to-case edges once 49,818 self loops and repeated pairs are removed. Prefixes (prefix, case-to-case edges, nodes with an edge, nodes with an outgoing edge, median out-degree of those): first 1,000,000: 406,285, 36.2%, 25.8%, 1; first 3,000,000: 3,644,433, 54.1%, 44.8%, 2; first 7,414,023: 22,214,919, 64.5%, 57.5%, 4. The first measurement (2026-12-04, a probe script) and the rebuild by this script agree on every count..
 
 | file | where | bytes | sha256 |
 |---|---|---|---|
+| `caselaw-courtlistener-join/edges_1000000.u32` | generated | 3,250,280 | `659b2cd183d522744efc79580a4430de53feeb4a3e25413a73f05c49eef431e7` |
+| `caselaw-courtlistener-join/edges_3000000.u32` | generated | 29,155,464 | `ca61bb50883ff2715b116d737d4843dbe7558046934ecf91b4384dab15b56b9c` |
+| `caselaw-courtlistener-join/edges_7414023.u32` | generated | 177,719,352 | `c5c5386aabd7f3188770c77a90d4bc4fd0db33392fecb8b451cb94aaa28d1908` |
 
 The files of the small size listed above add up to 25.71 GB (25,707,621,799 bytes), the TPC-H kit zip excluded.
 
@@ -617,7 +584,6 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 - **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
 - **Cohere Wikipedia text (text search lane, unscored)**: not downloadable: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings answers HTTP 401 anonymously and 404 when logged in (checked 2026-12-04), so the row alignment with the published vectors cannot be checked and the design drops that check; the only Cohere Wikipedia dataset left in the organisation is CohereLabs/wikipedia-2023-11-embed-multilingual-v3, a different release that has not been shown to align with the vectors.
-- **Semantic Scholar Open Data (cross-model lane)**: the public part is pinned (`semantic-scholar-sample`, 26 sample files); the release listing answers without credentials (release 2026-12-01, 11 datasets) but the file URLs of every dataset answer HTTP 401 without the partner credential, so the full data is not fetched here and the lane stays on the Caselaw vectors with the CourtListener citation map (`caselaw-courtlistener-join`); with the credential the Datasets API is to be retried with a pause after any HTTP 429.
 
 <!-- datasets-table:end -->
 
@@ -788,4 +754,4 @@ $CM solo --data-root $ROOT --work $W --run-name YY.MM
 
 ## What this page does not cover
 
-The datasets under "Not in the manifest yet" are not claimed here. The cross-model lane stays on the Caselaw vectors with the CourtListener citation map until a request to the Semantic Scholar Datasets API succeeds. A later run may adopt a newer version of a dataset; the manifest of that run says so and the earlier figures keep their version ([The next design, section 5](next-design.md#5-runs)).
+The datasets under "Not in the manifest yet" are not claimed here. The cross-model lane uses the Caselaw vectors with the CourtListener citation map. A later run may adopt a newer version of a dataset; the manifest of that run says so and the earlier figures keep their version ([The next design, section 5](next-design.md#5-runs)).

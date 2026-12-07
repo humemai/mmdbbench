@@ -1962,35 +1962,6 @@ get_courtlistener() {
   fetch "https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data/schema-2026-09-30.sql" "courtlistener/schema-2026-09-30.sql"
 }
 
-get_semantic_scholar_sample() {
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/README.txt" "semantic-scholar-sample/samples/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2ag.py" "semantic-scholar-sample/samples/s2ag.py"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/abstracts-sample.jsonl.gz" "semantic-scholar-sample/samples/abstracts/abstracts-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/README.txt" "semantic-scholar-sample/samples/abstracts/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/authors-sample.jsonl.gz" "semantic-scholar-sample/samples/authors/authors-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/README.txt" "semantic-scholar-sample/samples/authors/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/citations-sample.jsonl.gz" "semantic-scholar-sample/samples/citations/citations-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/README.txt" "semantic-scholar-sample/samples/citations/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/citations_oa-sample.jsonl.gz" "semantic-scholar-sample/samples/citations_oa/citations_oa-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/README.txt" "semantic-scholar-sample/samples/citations_oa/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz" "semantic-scholar-sample/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/README.txt" "semantic-scholar-sample/samples/embeddings-specter_v1/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz" "semantic-scholar-sample/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/README.txt" "semantic-scholar-sample/samples/embeddings-specter_v2/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/paper-ids-sample.jsonl.gz" "semantic-scholar-sample/samples/paper-ids/paper-ids-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/README.txt" "semantic-scholar-sample/samples/paper-ids/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/papers-sample.jsonl.gz" "semantic-scholar-sample/samples/papers/papers-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/README.txt" "semantic-scholar-sample/samples/papers/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/publication-venues-sample.jsonl.gz" "semantic-scholar-sample/samples/publication-venues/publication-venues-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/README.txt" "semantic-scholar-sample/samples/publication-venues/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/s2orc-sample.jsonl.gz" "semantic-scholar-sample/samples/s2orc/s2orc-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/README.txt" "semantic-scholar-sample/samples/s2orc/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz" "semantic-scholar-sample/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/README.txt" "semantic-scholar-sample/samples/s2orc_v2/README.txt"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/tldrs-sample.jsonl.gz" "semantic-scholar-sample/samples/tldrs/tldrs-sample.jsonl.gz"
-  fetch "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/README.txt" "semantic-scholar-sample/samples/tldrs/README.txt"
-}
-
 get_cold_cases() {
   fetch "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00000-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet" "cold-cases/part-00000-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet"
   fetch "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00001-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet" "cold-cases/part-00001-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet"
@@ -2026,7 +1997,7 @@ get_cold_cases() {
   fetch "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00031-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet" "cold-cases/part-00031-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet"
 }
 
-ids="openalex-works-large beir-hotpotqa ldbc-snb-sf10 lsqb-sf10 caselaw-aux courtlistener semantic-scholar-sample cold-cases"
+ids="openalex-works-large beir-hotpotqa ldbc-snb-sf10 lsqb-sf10 caselaw-aux courtlistener cold-cases"
 if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi
 if [ "$1" = "all" ]; then set -- $ids; fi
 for id in "$@"; do

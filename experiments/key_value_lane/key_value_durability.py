@@ -22,6 +22,7 @@ DESIGN_ROWS = {
     'postgresql': ('PostgreSQL (all variants)', 'synchronous_commit=off, fsync=on', '600 ms (3 x wal_writer_delay of 200 ms, read back)', 'yes', 'none'),
     'mongodb': ('MongoDB', 'write concern {w: 1, j: false}, storage.journal.commitIntervalMs 100', '100 ms (journal synced every commitIntervalMs, also at 128 kB of buffered records and at a new journal file)', 'yes', 'none'),
     'surrealdb': ('SurrealDB served', 'RocksDB path option sync=1s (a duration; never is the counted variant)', '1 s (documented: periodic background flush at the given interval); the duration form is not counted in the audit', 'yes', 'none'),
+    'arangodb': ('ArangoDB', 'waitForSync=false (collection), rocksdb.sync-interval at its default', '100 ms (rocksdb.sync-interval, read back)', 'yes', 'none'),
     'redis': ('Redis', 'appendonly yes, appendfsync everysec', "1 s (documented: 'you may lose 1 second of data')", 'yes', 'none'),
     'arcadedb': ('ArcadeDB (embedded and served)', 'arcadedb.txWalFlush=0, set explicitly at process start (ARCADEDB_JVM_ARGS for arcadedb-jvm, ARCADEDB_NATIVE_ISOLATE_ARGS for arcadedb, JAVA_OPTS for the server); the engine sets 1 in production server mode when it is not set', 'OS writeback, no time bound (the settings page lists no flush interval)', 'no', 'none'),
 }
@@ -45,6 +46,9 @@ SPECS = {
     "surrealdb": {"design": "surrealdb", "bounded": ("RocksDB path option sync=1s (surreal start rocksdb:...?sync=1s); read back from the startup log",
                                                      {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}),
                   "strict": ("RocksDB path option sync=every (surreal start rocksdb:...?sync=every); read back from the startup log", {"sync_mode": "every transaction commit"})},
+    "arangodb": {"design": "arangodb", "bounded": ("collection property waitForSync=false, rocksdb.sync-interval at its default of 100 ms; read back from the collection and from /_admin/options",
+                                                   {"waitForSync": False, "rocksdb.sync-interval": 100}),
+                 "strict": ("collection property waitForSync=true, rocksdb.sync-interval 100 ms; read back from the collection and from /_admin/options", {"waitForSync": True, "rocksdb.sync-interval": 100})},
     "humemdb": {"design": None, "bounded": ('humemdb.connect(path, durability="relaxed"); read back PRAGMA journal_mode and synchronous', {"journal_mode": "WAL", "synchronous": "NORMAL"}),
                 "strict": ('humemdb.connect(path, durability="strict") (the library default); read back PRAGMA journal_mode and synchronous', {"journal_mode": "WAL", "synchronous": "FULL"}),
                 "window": "as SQLite in WAL mode with synchronous=NORMAL (HumemDB 0.2.0 sets it for `relaxed`); not read by the durability audit, so not verified", "fits_1s": "not verified"},

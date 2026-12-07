@@ -1682,6 +1682,275 @@ class KVSurrealDB(KVMixin, tl.Engine):
         return "Parse error" in t or "Invalid function/constant path" in t
 
 
+# ---------------------------------------------------------------- ArangoDB (a container; the collection `usertable`, the key is `_key`)
+
+ARANGO_IMAGE = os.environ.get("KV_ARANGODB_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899")       # 3.12.14, the document lanes' pin
+ARANGO_PASSWORD = "dbbenchpass"                                        # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
+ARANGO_DB = "kvbench"
+ARANGO_SYNC = {"bounded": False, "strict": True}                        # `waitForSync` of the collection (design 6.6)
+ARANGO_SYNC_INTERVAL_MS = 100                                           # `rocksdb.sync-interval`, the server default, read back and not set
+
+
+def arango_cpu_count(spec):
+    """Number of cpus in a cpuset string such as `12-15` or `0,2-3`."""
+    n = 0
+    for part in spec.split(","):
+        lo, _, hi = part.partition("-")
+        n += int(hi or lo) - int(lo) + 1
+    return n
+
+
+def arango_session(port, durability=kd.DEFAULT_CLASS):
+    """One client of ArangoDB (python-arango, an HTTP client), in the process that calls it. The class is the `waitForSync` property of the collection; the client reads it back from the
+    server, so a client whose collection does not have the class of its cell raises."""
+    from arango import ArangoClient
+    client = ArangoClient(hosts=f"http://127.0.0.1:{int(port)}", request_timeout=None)
+    db = client.db(ARANGO_DB, username="root", password=ARANGO_PASSWORD, verify=True)
+    col = db.collection(data.TABLE)
+    want = ARANGO_SYNC[kd.require_class(durability)]
+    got = bool(col.properties().get("sync"))
+    if got != want:
+        client.close()
+        raise RuntimeError(f"an ArangoDB client asked for waitForSync={want} for class {durability} and read back {got}")
+    return ArangoSession(client, db, col)
+
+
+class ArangoSession:
+    """One client of ArangoDB: one document per record, `_key` is the key (the primary index is the ordered index of the range read; the engine's own `_key`, `_id` and `_rev` are not returned).
+    `scan` is an AQL range on `_key` with a sort and a limit, which the optimizer serves from the primary index (the plan is checked by `plan_of_scan`)."""
+    PAGE = 5000
+    SCAN_AQL = f"FOR d IN {data.TABLE} FILTER d._key >= @start SORT d._key LIMIT @n RETURN d"
+
+    def __init__(self, client, db, col):
+        self.client, self.db, self.col = client, db, col
+
+    @staticmethod
+    def fields_of(d):
+        return {f: d[f] for f in data.FIELDS}
+
+    def read(self, key):
+        d = self.col.get(key)
+        return None if d is None else self.fields_of(d)
+
+    def update(self, key, fields):
+        self.col.update({"_key": key, **dict(fields)}, silent=True)
+
+    def insert(self, key, fields):
+        self.col.insert({"_key": key, **{f: fields[f] for f in data.FIELDS}}, silent=True)
+
+    def scan(self, start, n):
+        return [(d["_key"], self.fields_of(d)) for d in self.db.aql.execute(self.SCAN_AQL, bind_vars={"start": start, "n": int(n)})]
+
+    def scan_index(self, start, n):
+        """The second form: the same range with the index named in the query as a hint (`OPTIONS {indexHint: "primary"}`)."""
+        q = f"FOR d IN {data.TABLE} OPTIONS {{indexHint: 'primary', forceIndexHint: true}} FILTER d._key >= @start SORT d._key LIMIT @n RETURN d"
+        return [(d["_key"], self.fields_of(d)) for d in self.db.aql.execute(q, bind_vars={"start": start, "n": int(n)})]
+
+    def plan_of_scan(self):
+        """The nodes of the optimizer's plan of the range read: the index it uses and whether it scans the collection."""
+        plan = self.db.aql.explain(self.SCAN_AQL, bind_vars={"start": "user0", "n": 10})
+        plan = plan[0] if isinstance(plan, list) else plan
+        nodes = plan["nodes"]
+        return {"indexes": [i["type"] for n in nodes if n["type"] == "IndexNode" for i in n["indexes"]], "scan": any(n["type"] == "EnumerateCollectionNode" for n in nodes),
+                "sort": any(n["type"] == "SortNode" for n in nodes)}
+
+    def rmw(self, key, field, text):
+        rec = self.read(key)
+        self.update(key, {field: text})
+        return rec
+
+    def all_rows(self):
+        last = ""
+        while True:
+            docs = list(self.db.aql.execute(self.SCAN_AQL.replace(">=", ">"), bind_vars={"start": last, "n": self.PAGE}))
+            for d in docs:
+                yield d["_key"], self.fields_of(d)
+            if len(docs) < self.PAGE:
+                return
+            last = docs[-1]["_key"]
+
+    def count(self):
+        return int(self.col.count())
+
+    def close(self):
+        try:
+            self.client.close()
+        except Exception:
+            pass
+
+
+class KVArangoDB(KVMixin, tl.Engine):
+    """ArangoDB 3.12.14 in a container (`ARANGO_IMAGE`, pinned by digest, the document lanes' pin), the collection `usertable` with the key as `_key` and the ten fields as string attributes,
+    python-arango (an HTTP client), one client per process. Load: the server's import endpoint (`POST /_api/import`, the one `arangoimport` uses) through `import_bulk`, batches of 5,000 records,
+    `waitForSync=false`, no index but the primary one. The class is the `waitForSync` property of the collection (`false` for `bounded`, `true` for `strict`) with `rocksdb.sync-interval` at its default
+    of 100 ms; the property is read back from the server by the engine and by every client, the interval from `/_admin/options`. One container per run on a clone of the loaded volume, the memory
+    budget of the cell given to the server through its documented override variable (as the document lanes do)."""
+    name = "arangodb"
+    klass = "served"
+    IMAGE = ARANGO_IMAGE
+    FORMS = {"scan": ["scan", "scan_index"]}
+    MULTI_PROCESS_WRITERS = True
+    LOAD_BATCH = 5000
+    INGEST_PATH = f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, batches of {LOAD_BATCH}, `waitForSync=false`, no index but the primary one"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.cname = self.run_vol = self.port = self.client = self.db = self.col = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        if importlib.util.find_spec("arango") is None:
+            return "the python-arango package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return [f"{data.TABLE}: the key is `_key`, the primary index (automatic, ordered in RocksDB; the range read uses it, no second index)"]
+
+    def _start(self, volume):
+        import uuid
+        from arango import ArangoClient
+        cname = f"kv-arango-{uuid.uuid4().hex[:10]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "-e", f"ARANGO_ROOT_PASSWORD={ARANGO_PASSWORD}", "-e", f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024 ** 3}",
+                "-e", f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={arango_cpu_count(self.cpus)}", "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529",
+                self.IMAGE, "arangod", "--server.options-api", "admin"]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.cname = cname
+        self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split("\n")[0].split(":")[-1].strip())
+        self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
+        deadline = time.time() + 180
+        while True:
+            try:
+                self.sysdb = self.client.db("_system", username="root", password=ARANGO_PASSWORD, verify=True)
+                return self.sysdb
+            except Exception:
+                if time.time() > deadline:
+                    raise RuntimeError("arangodb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                time.sleep(0.5)
+
+    def _connect(self):
+        self.db = self.client.db(ARANGO_DB, username="root", password=ARANGO_PASSWORD, verify=True)
+        self.col = self.db.collection(data.TABLE)
+        self.cx = self.db
+
+    def _stop(self):
+        tl._sh("docker", "stop", "-t", "120", self.cname)
+        tl._sh("docker", "rm", "-f", "-v", self.cname)
+        self.cname = None
+
+    def load(self, data_dir, store):
+        import uuid
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        vol = f"kv_arango_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0, ok = time.time(), False
+        try:
+            self._start(vol)
+            self.sysdb.create_database(ARANGO_DB)
+            self._connect()
+            col = self.db.create_collection(data.TABLE, sync=ARANGO_SYNC[kd.DEFAULT_CLASS])
+            n, batch = 0, []
+            for _, k, v in data.iter_records(spec["recordcount"]):
+                batch.append({"_key": k, **dict(zip(data.FIELDS, v))})
+                n += 1
+                if len(batch) >= self.LOAD_BATCH:
+                    self._import(col, batch)
+                    batch = []
+            if batch:
+                self._import(col, batch)
+            stored = int(col.count())
+            if stored != n:
+                raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, the load lost records")
+            s = ArangoSession(self.client, self.db, col)
+            dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
+            version = self.db.version()
+            self._stop()
+            ok = True
+        finally:
+            if not ok:
+                if self.cname:
+                    tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                    self.cname = None
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH, "server_version": version,
+                "load_durability": {"requested": self.durability, "waitForSync": ARANGO_SYNC[kd.DEFAULT_CLASS], "note": "the load is untimed and runs at waitForSync=false at both classes"},
+                "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    @staticmethod
+    def _import(col, batch):
+        r = col.import_bulk(batch, halt_on_error=True, details=False, sync=False)
+        if r.get("errors") or r.get("created") != len(batch):
+            raise SystemExit(f"the import of {len(batch)} records answered {r}")
+
+    def open(self, store, run_dir, writable):
+        import uuid
+        with open(os.path.join(store, "store.json")) as fh:
+            vol = json.load(fh)["volume"]
+        self.run_vol = f"kv_arango_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        self._connect()
+        self.col.configure(sync=ARANGO_SYNC[self.durability])          # the class of the run, set explicitly on the collection and read back in `settings`
+        self.writable = writable
+
+    def close(self):
+        try:
+            if self.client is not None:
+                self.client.close()
+        finally:
+            self.client = self.db = self.col = self.cx = None
+            if self.cname:
+                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+                self.cname = None
+            if self.run_vol:
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+                self.run_vol = None
+
+    def version(self):
+        return f"arangodb {self.db.version()} image {self.IMAGE.split('@')[-1][:19]}"
+
+    def settings(self):
+        """Asked from the collection and from the server's option page, never assumed."""
+        import requests
+        r = requests.get(f"http://127.0.0.1:{self.port}/_admin/options", auth=("root", ARANGO_PASSWORD), timeout=30)
+        r.raise_for_status()
+        o = r.json()
+        o = o.get("options", o)
+        return {"waitForSync": bool(self.col.properties().get("sync")), "rocksdb.sync-interval": o.get("rocksdb.sync-interval")}
+
+    def expected_settings(self):
+        return {"waitForSync": ARANGO_SYNC[self.durability], "rocksdb.sync-interval": ARANGO_SYNC_INTERVAL_MS}
+
+    def client_spec(self):
+        return arango_session, {"port": self.port, "durability": self.durability}
+
+    def session(self):
+        return arango_session(self.port, self.durability)
+
+    def count(self):
+        return int(self.col.count())
+
+    run_stats_cgroup = tl.PostgresEngine.run_stats
+
+    def run_stats(self):
+        return {**self.durability_fields(), **self.run_stats_cgroup(), "ingest_path": self.INGEST_PATH}
+
+    def is_syntax_error(self, exc):
+        return getattr(exc, "error_code", None) in (1501, 1540, 1541, 1542)        # AQL syntax error, unknown function or function arity
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1704,5 +1973,5 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres, KVMongoDB, KVSurrealDB)}
-STUBS = {n: _stub(n, k) for n, k in (("arangodb", "served"), ("cratedb", "served"))}
+ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres, KVMongoDB, KVSurrealDB, KVArangoDB)}
+STUBS = {n: _stub(n, k) for n, k in (("cratedb", "served"),)}

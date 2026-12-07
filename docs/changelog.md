@@ -5,6 +5,7 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 ## Next run (design only)
 
 Cross-model durability, 2026-12-08 ([#335](https://github.com/humemai/mmdbbench/issues/335)): CM06 to CM09 run in the `bounded` class and CM06 runs once more at `strict` as the lane's check cell; the sentence of design 3.10 that said `strict` for all four is corrected to match 3.0. The reason is in [Decisions](decisions.md).
+Vector lane registration, 2026-12-08 ([#331](https://github.com/humemai/mmdbbench/issues/331)): Qdrant, Redis, MongoDB, ArangoDB and LadybugDB join the schedule of the vector lane (28 small cells), LadybugDB runs at `mu` 60 and `ml` 120 written on its rows, and its inner-product cell is `cannot express`. No row of these arms exists yet.
 
 Build and measure apart, 2026-12-07 ([#326](https://github.com/humemai/mmdbbench/issues/326)): in the vector lane the load and the index build can run as their own `bulk` claim (`OUT=build`), and the timed claims copy the built store, check it against two recorded SHA-256 (the logical state and the stored bytes) and measure; the row records the build time apart from the timed figures. Engines with no store copy (pgvector, served) stay one claim. Registered in section 10 of `PREREG-vector-lane.md`; the other lane kits take the same pattern later.
 

@@ -204,7 +204,8 @@ def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
         cls = engines.ENGINES[arm]
         assert cls.COPY_KIND in ("file", "directory", None) and cls.COPY_NOTE
     assert {a: engines.ENGINES[a].COPY_KIND for a in engines.SCHEDULED} == {
-        "arcadedb_native": "directory", "arcadedb_jvm": "directory", "duckdb_vss": "file", "sqlite_vec": "file", "pgvector": None}
+        "arcadedb_native": "directory", "arcadedb_jvm": "directory", "duckdb_vss": "file", "sqlite_vec": "file", "pgvector": None,
+        "qdrant": None, "redis": None, "mongodb": None, "arangodb": None, "ladybugdb": None}
     assert "volume" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
 
 

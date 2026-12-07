@@ -863,8 +863,8 @@ class LadybugDB(Engine):
 
     Degree. At the engine's defaults (`mu` 30, `ml` 60, `efc` 200) the recall of the 10,000-vector, 1536-dimension stand-in stops under the lane's floor of 0.95 and does
     not move when `efs` goes from 10 to 1000 (0.84 to 0.95 over runs, the build is multi-threaded); `mu` 60 and `ml` 120 gave 0.981 and `efc` 500 alone gave 0.941 (probe on
-    the stand-in, 2026-12-07). The class therefore sets `mu` and `ml` to twice their defaults, and says so on the row (`ladybug_mu`, `ladybug_ml`). Whether the registered
-    pass keeps this is a decision of its own: the dense lane's rule of the degree in the engine's own units (FAIRNESS) is a second candidate.
+    the stand-in, 2026-12-07). The class therefore sets `mu` and `ml` to twice their defaults, and says so on the row (`ladybug_mu`, `ladybug_ml`). The registration
+    (PREREG section 11) keeps this degree: the dense lane's rule counts in another engine's units and is not used.
 
     Metrics. The extension page lists `cosine`, `l2`, `l2sq` and `dotproduct` and defines none of them. `l2` and `cosine` rank as their names say (checked on 2,000 random
     vectors against numpy: the same ten neighbours). `dotproduct` does not rank by similarity: its distance is the dot product itself, so the nearest neighbours
@@ -954,10 +954,8 @@ class Tiervec(Engine):
 
 
 ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Redis, MongoDB, ArangoDB, LadybugDB, Tiervec)}
-SCHEDULED = ("arcadedb_native", "arcadedb_jvm", "duckdb_vss", "sqlite_vec", "pgvector")
-# Adapters that exist and are checked by the adapter smoke, and are NOT in the preregistered schedule: the schedule is frozen by PREREG-vector-lane.md and a new arm
-# joins it only by a registration of its own. `cell --arm` runs them.
-UNSCHEDULED = ("qdrant", "redis", "mongodb", "arangodb", "ladybugdb")
+# The arms of the registration (PREREG-vector-lane.md, sections 4 and 11). A new arm joins by a dated amendment of the registration.
+SCHEDULED = ("arcadedb_native", "arcadedb_jvm", "duckdb_vss", "sqlite_vec", "pgvector", "qdrant", "redis", "mongodb", "arangodb", "ladybugdb")
 
 
 def support_table():

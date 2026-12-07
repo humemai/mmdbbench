@@ -27,8 +27,7 @@ def test_sqlite_vec_cannot_express_inner_product_and_tiervec_is_an_extension_poi
     with pytest.raises(engines.NotInstalled):
         engines.Tiervec(engines.Config(8, "l2", 1)).open()
     assert "tiervec" not in engines.SCHEDULED and set(engines.SCHEDULED) <= set(engines.ENGINES)
-    assert set(engines.SCHEDULED) | set(engines.UNSCHEDULED) == set(cli.ARM_DEPS) and not set(engines.SCHEDULED) & set(engines.UNSCHEDULED)
-    assert set(engines.UNSCHEDULED) <= set(engines.ENGINES)
+    assert set(engines.SCHEDULED) == set(cli.ARM_DEPS) and len(engines.SCHEDULED) == 10
 
 
 def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
@@ -232,9 +231,10 @@ def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
 
 def test_every_scheduled_arm_names_its_row_in_design_6_6():
     assert {a: engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} == {"arcadedb_native": "arcadedb", "arcadedb_jvm": "arcadedb", "duckdb_vss": "duckdb",
-                                                                           "sqlite_vec": "sqlite", "pgvector": "postgresql"}
+                                                                           "sqlite_vec": "sqlite", "pgvector": "postgresql", "qdrant": "qdrant", "redis": "redis",
+                                                                           "mongodb": "mongodb", "arangodb": "arangodb", "ladybugdb": "ladybugdb"}
     assert all(engines.ENGINES[a].DESIGN_ROW in bc.ROWS for a in engines.SCHEDULED) and engines.Tiervec.DESIGN_ROW is None
-    assert bc.flag_of(engines.DuckVSS.DESIGN_ROW) == "stricter" and all(bc.flag_of(engines.ENGINES[a].DESIGN_ROW) is None for a in engines.SCHEDULED if a != "duckdb_vss")
+    assert bc.flag_of(engines.DuckVSS.DESIGN_ROW) == "stricter" and {a for a in engines.SCHEDULED if bc.flag_of(engines.ENGINES[a].DESIGN_ROW) == "stricter"} == {"duckdb_vss", "qdrant", "ladybugdb"}
 
 
 def _fake_sqlite_vec(monkeypatch):
@@ -342,7 +342,7 @@ def test_qdrant_is_pinned_by_digest_flagged_stricter_and_reads_its_settings_back
     with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
         text = f.read()
     assert f"`{engines.QDRANT_IMAGE.split('sha256:')[1][:12]}" in text or engines.QDRANT_IMAGE.split("sha256:")[1][:8] in text
-    assert "qdrant" not in engines.SCHEDULED and "qdrant" in engines.UNSCHEDULED
+    assert "qdrant" in engines.SCHEDULED
     assert engines.Qdrant.DESIGN_ROW == "qdrant" and bc.flag_of("qdrant") == "stricter" and not bc.has_check_cell("qdrant")
     assert {m: engines.Qdrant.DISTANCE[m] for m in ("ip", "l2", "cosine")} == {"ip": "Dot", "l2": "Euclid", "cosine": "Cosine"}
     e = engines.Qdrant(engines.Config(8, "l2", 1, durability="strict"))
@@ -361,7 +361,7 @@ def test_make_smoke_data_writes_the_parts_that_smoke_reads(tmp_path):
 def test_redis_is_the_pinned_digest_and_passes_the_class_on_the_command_line_and_reads_it_back():
     with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
         assert engines.REDIS_IMAGE.split("sha256:")[1][:8] in f.read()
-    assert engines.REDIS_IMAGE.startswith("redis@sha256:") and "redis" in engines.UNSCHEDULED and "redis" not in engines.SCHEDULED
+    assert engines.REDIS_IMAGE.startswith("redis@sha256:") and "redis" in engines.SCHEDULED
     for cls, fsync in (("bounded", "everysec"), ("strict", "always")):
         e = engines.Redis(engines.Config(8, "l2", 1, durability=cls))
         assert e.command() == ["redis-server", "--appendonly", "yes", "--appendfsync", fsync]
@@ -378,7 +378,7 @@ def test_mongodb_sets_the_journal_interval_and_the_write_concern_of_the_class_an
     with open(os.path.join(HERE, "Dockerfile.mongosearch"), encoding="utf-8") as f:
         text = f.read()
     assert "FROM mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d" in text and "mongodb-community-search@sha256:" in text
-    assert "mongodb" in engines.UNSCHEDULED and "mongodb" not in engines.SCHEDULED
+    assert "mongodb" in engines.SCHEDULED
 
 
 def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class():
@@ -386,13 +386,13 @@ def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class
         assert engines.ARANGO_IMAGE.split("sha256:")[1][:8] in f.read()
     assert {m: engines.ArangoDB.FORMS[m][:2] for m in ("ip", "l2", "cosine")} == {"ip": ("innerProduct", "APPROX_NEAR_INNER_PRODUCT"), "l2": ("l2", "APPROX_NEAR_L2"),
                                                                                   "cosine": ("cosine", "APPROX_NEAR_COSINE")}
-    assert engines.ArangoDB.metrics == {"ip", "l2", "cosine"} and "arangodb" in engines.UNSCHEDULED and "arangodb" not in engines.SCHEDULED
+    assert engines.ArangoDB.metrics == {"ip", "l2", "cosine"} and "arangodb" in engines.SCHEDULED
     assert [engines.ArangoDB(engines.Config(8, "l2", 1, durability=c)).expected_readback() for c in ("bounded", "strict")] == [{"waitForSync": False}, {"waitForSync": True}]
     assert engines.find_key({"a": {"rocksdb.sync-interval": 100}}, "sync-interval") == 100 and engines.find_key({"a": 1}, "x") is None
 
 
 def test_ladybugdb_declares_the_inner_product_as_not_expressible_with_a_reason_and_reads_its_settings_back():
-    assert engines.LadybugDB.metrics == frozenset({"l2", "cosine"}) and "ladybugdb" in engines.UNSCHEDULED and "ladybugdb" not in engines.SCHEDULED
+    assert engines.LadybugDB.metrics == frozenset({"l2", "cosine"}) and "ladybugdb" in engines.SCHEDULED
     with pytest.raises(engines.CannotExpress, match="dotproduct"):
         engines.LadybugDB.check_metric("ip")
     engines.LadybugDB.check_metric("l2")

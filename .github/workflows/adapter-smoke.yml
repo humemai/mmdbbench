@@ -129,6 +129,13 @@ jobs:
           sleep 3
           docker ps --filter name=adapter-service
 
+      # The key-value ArcadeDB server adapter reports the engine unavailable when its pinned image is not on the host; the job pulls the digest first.
+      - name: Pull the pinned image
+        if: ${{ matrix.pull_image != '' }}
+        env:
+          IMAGE: ${{ matrix.pull_image }}
+        run: docker pull "$IMAGE"
+
       - name: Load, run and check every cell
         env:
           LANE: ${{ matrix.lane }}

@@ -89,3 +89,9 @@ def test_matrix_json_is_valid(capsys):
     assert ci.cmd_matrix(A) == 0
     out = json.loads(capsys.readouterr().out)
     assert len(out["include"]) == 1 and out["include"][0]["name"] == "postgresql"
+
+
+def test_the_key_value_arcadedb_server_image_is_pulled_by_digest():
+    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "key_value" and j["name"] == "arcadedb_server")
+    assert "@sha256:" in job["pull_image"]
+    assert all(j["pull_image"] == "" for j in ci.build_matrix()[0] if j["name"] == "reference")

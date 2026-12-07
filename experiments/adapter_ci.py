@@ -48,12 +48,15 @@ def lane_paths(lane):
     return [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}.py"]
 
 
-def served_engines(lane):
-    """The engines of the lane's registry that are real (not a stub) and served, and whether the in-process reference engines are there."""
+def registry(lane):
     cfg = LANES[lane]
     sys.path[:0] = [os.path.join(HERE, cfg["dir"]), os.path.join(HERE, "table_lanes")]
-    mod = __import__(cfg["registry"])
-    engines = dict(mod.ENGINES)
+    return dict(__import__(cfg["registry"]).ENGINES)
+
+
+def served_engines(lane):
+    """The engines of the lane's registry that are real (not a stub) and served, and the in-process reference engines that are there."""
+    engines = registry(lane)
     return [k for k, v in engines.items() if getattr(v, "klass", None) == "served"], [k for k in REFERENCE if k in engines]
 
 
@@ -84,7 +87,9 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
             if only_backends and name not in only_backends:
                 continue
             svc = services_of(lane, name)
-            jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0),
+            # an adapter whose `unavailable_reason` wants the image present (the key-value ArcadeDB server) does not pull it: the job does
+            pull = getattr(registry(lane).get(name), "IMAGE", "") if name != "reference" else ""
+            jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0), "pull_image": pull,
                          "expected_red": f"{lane}/{name}" in expected_red()})
     return jobs, skipped
 

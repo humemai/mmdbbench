@@ -277,6 +277,7 @@ def insert_ops(cls, ds):
 
 
 def visible(eng, docs):
+    eng.settle()      # outside the clock: an engine with a refresh interval makes its acknowledged writes searchable (T09 polls instead)
     return [d["id"] for d in docs if eng.count_hits({"op": "and", "terms": [d["marker"]]}) != 1]
 
 

@@ -1,6 +1,6 @@
 # Run it yourself
 
-Every published number can be repeated on your own hardware. The benchmark runs each engine with published settings and pinned versions and writes one result row per measurement; the tables on the results page are generated from those rows. This page shows how to run one cell for one engine on a clean checkout, from the smallest cell of a lane to the filtered 3-hop read of the graph lane (`hop3f`). Nothing here needs a private file, a private image or the benchmark host. The commands in the blocks marked as runnable are checked twice: a test fails when a block names a script, backend, scale or variable that no longer exists, and a weekly workflow ([`reproduce-smoke.yml`](https://github.com/humemai/mmdbbench/blob/main/.github/workflows/reproduce-smoke.yml)) runs the first cell from this page on a clean runner and fails when its commands fail.
+Every published number can be repeated on your own hardware. The benchmark runs each engine with published settings and pinned versions and writes one result row per measurement; the tables on the results page are generated from those rows. This page shows how to run one cell for one engine on a clean checkout, from the smallest cell of a lane to the filtered 3-hop read of the graph lane (`hop3f`). Nothing here needs a private file, a private image or the benchmark host. The commands in the blocks marked as runnable are checked twice: a test fails when a block names a script, backend, scale or variable that no longer exists, and a workflow ([`reproduce-smoke.yml`](https://github.com/humemai/mmdbbench/blob/main/.github/workflows/reproduce-smoke.yml)) runs the `e2` cell of this page every day and every other cell of the lanes below it every week, each on a clean runner, and fails when a command of the page fails. A cell that has a comparison with the published rows also fails when one of its answer digests is `DIFFERENT`.
 
 The results page names the run each figure belongs to (`26.12` for the `2026-11` instrument); compare with the rows of one run only. A reproduction is comparable when it keeps the memory cap, the durability class and the corpus the same, and compares engines on the same machine. Absolute times on different hardware differ; the order of engines and the size of the gaps are what a reproduction should be compared on. The rest of the protocol is in [Methodology](methodology.md) and in [`experiments/PROTOCOL.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md).
 
@@ -8,7 +8,7 @@ The results page names the run each figure belongs to (`26.12` for the `2026-11`
 
 - A Linux machine on x86-64 with `git`, `curl` and [`uv`](https://docs.astral.sh/uv/). `uv` fetches Python 3.12 (the repository pins it in `.python-version`) and every package, so you install nothing else. The graph cell also needs `zstd`, because the LDBC data is a `.tar.zst` file, and the time-series cell needs [Go](https://go.dev/dl/) to build the TSBS data generator. The `arcadedb-jvm` wheels for macOS arm64 and Linux arm64 exist too, but the benchmark was only run on Linux x86-64.
 - No Java installation: the `arcadedb-jvm` package bundles its own runtime, and the `arcadedb` package is a native build with no JVM at all.
-- Docker only for the engines that run as servers (the served ArcadeDB arm and most comparators) and for the two lanes that need a server container (`l6` and `e4`, see [their section](#l6-and-e4-the-lanes-that-need-a-server-container)). The cells on this page run in one process and need no Docker.
+- Docker only for the engines that run as servers (the served ArcadeDB arm and most comparators), for the one served cell of this page ([`e2` against the release server image](#e2-served-arcadedb-as-a-server-from-the-release-image)), and for the two lanes that need a server container (`l6` and `e4`, see [their section](#l6-and-e4-the-lanes-that-need-a-server-container)). The other cells on this page run in one process and need no Docker.
 - Root, only to hold the CPU idle states as the published rows did (see [CPU idle states](#cpu-idle-states)). Without it a cell runs, at the idle states of your machine.
 - Memory and time as in the table below. The published rows ran inside the memory cap in its last column; a machine with less free memory than the peak column can fail with an out-of-memory error (the `sf1full` cell runs in less with a smaller heap, see its section). The database of a cell is built in `/tmp`: about 36 MB for `e2`, 706 MB for `tpch1`, 773 MB for the SIFT1M cell, 11 MB for `sf1`, 1.6 GiB for `sf1full`. Some Linux distributions mount `/tmp` in memory, so check `df -h /tmp` first.
 
@@ -54,6 +54,7 @@ The packages are named on the command line, `uv run --no-project --with <package
 | lane | what it measures | data | the cell |
 |---|---|---|---|
 | `e2` | one vector search, one graph hop and one record update in one transaction | none, generated | [e2](#e2-the-smallest-cell-about-10-seconds) |
+| `e2` | the same cell against the ArcadeDB server, over HTTP | none, generated; the release server image, about 300 MB | [e2 served](#e2-served-arcadedb-as-a-server-from-the-release-image) |
 | `l1tpc` | TPC-H SF1 analytics and a New-Order-style transaction mix on documents | generated with DuckDB, 214 MB | [tpch1](#l1tpc-tpc-h-sf1) |
 | `table_olap`, `table_oltp` | the table lanes of the next run: TPC-H Q1 to Q22 and seven write cells on SQLite, DuckDB, PostgreSQL and ArcadeDB, solo and in the two-slot parallel layout with a verdict per cell | the official TPC-H 3.0.1 `dbgen` at SF1, about 1.1 GB | [table_lanes](#table_lanes-the-table-lanes-small-size-solo-and-parallel) |
 | `l3d` | dense vector search on SIFT1M at a matched HNSW operating point | ann-benchmarks download, 525 MB | [small](#l3d-dense-vectors-sift1m) |
@@ -97,6 +98,49 @@ uv run --no-project --with duckdb==2.0.1 --with numpy==2.5.3 --with pyarrow==25.
 ```
 
 `--workload atomicity` runs the failure-injection variant of the same lane. The other backends of the lane (`surrealdb_e2`, `ladybug_e2` and the servers) are in `BACKENDS` of `e2_hybrid.py` and pinned in [`COMPARATORS.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/COMPARATORS.md); the server arms need Docker and their pinned images.
+
+### e2 served: ArcadeDB as a server, from the release image
+
+The cell above ran ArcadeDB inside the process. The same cell also runs against the ArcadeDB server over HTTP (`arcadedb_e2_server`), and for that you need Docker and nothing else of the benchmark host: the server is the release image of the same version as the wheel, pulled from Docker Hub by digest, and the client is the benchmark's own minimal HTTP client (`BENCH_ARCADEDB_HTTP_CLIENT=lean`, the client of the published served rows). The server gets the settings the runner gives the served arm for this cell: a 6 GB heap (half of the 12 GB cap of `e2`, as in the embedded block above), G1 as the garbage collector (the image's default ZGC is cleared, because the embedded engine runs G1), and the query limit `queryMaxHeapElementsAllowedPerOp`.
+
+<!-- runnable: e2-served-start -->
+```bash
+export BENCH_SERVER_IMAGE=arcadedata/arcadedb:26.11.1@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+docker run -d --name arcadedb-served -p 127.0.0.1:2480:2480 \
+  -e ARCADEDB_OPTS_MEMORY=-Xmx6g -e ARCADEDB_OPTS_GC= \
+  -e JAVA_OPTS="-Darcadedb.server.rootPassword=dbbenchpass -Darcadedb.server.defaultDatabases=bench[root] -Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000" \
+  "$BENCH_SERVER_IMAGE"
+timeout 120 sh -c 'until curl -sf http://127.0.0.1:2480/api/v1/ready; do sleep 1; done'
+```
+
+<!-- runnable: e2-served-arcadedb -->
+```bash
+export BENCH_SERVER_HOST=127.0.0.1 BENCH_SERVER_PORT=2480
+export BENCH_ARCADEDB_HTTP_CLIENT=lean   # the benchmark's own HTTP client; the default is the vendor's driver, which needs more packages
+export BENCH_DURABILITY=relaxed          # the engine default: no flush at commit; the server needs no flag for it
+uv run --no-project --with numpy==2.5.3 \
+  python e2_hybrid.py --backend arcadedb_e2_server --workload hybrid --scale e2 --out e2_served_arcadedb.json
+```
+
+The cell takes under a minute. The row says which engine answered (`engine_version` holds the build the server reports), but not that this server differs from the one of the published rows. Mark the row, so that it is never taken for a published one, then compare, then stop the container:
+
+<!-- runnable: e2-served-mark -->
+```bash
+uv run --no-project python -c 'import json, os, sys; p = sys.argv[1]; r = json.load(open(p)); r.update(matched_pair=False, server_source="release image", server_image=os.environ["BENCH_SERVER_IMAGE"]); json.dump(r, open(p, "w"), indent=1)' e2_served_arcadedb.json
+```
+
+<!-- runnable: e2-served-compare -->
+```bash
+uv run --no-project --with pandas==3.0.6 python tools/compare_published.py e2_served_arcadedb.json \
+  --lane e2 --backend arcadedb_e2_server --scale e2 --workload hybrid
+```
+
+<!-- runnable: e2-served-stop -->
+```bash
+docker rm -f arcadedb-served
+```
+
+The row has `matched_pair: false` because it is not a row of the published served pair: the published rows ran in a container that `runner.py` starts with a split of the cores and the memory between the server and the client container, from an image that `build_matched_pair.sh` assembled, which needs a checkout of the Python bindings. The release image holds the same engine commit as the wheel, so the answer digests of the comparison are `same`; the timings are not comparable with the published rows, and the comparison only shows how far this machine is from the benchmark host. The server image and its digest move with the engine version: a test fails until the tag in this block is the version of the wheel in the other blocks.
 
 ### l1tpc: TPC-H SF1
 
@@ -438,7 +482,7 @@ Neither lane has published rows: the 26.11.1 pass did not measure them, and thei
 ## The same cell on another build or engine
 
 - **Embedded, native build.** Replace `--with arcadedb-jvm==26.11.1` by `--with arcadedb==26.11.1` in any command above. The native package has no JVM: it reads `-Xmx` and the system properties from `ARCADEDB_NATIVE_ISOLATE_ARGS`, and the harness turns `ARCADEDB_HEAP` and the durability flag into that for you. The row says `engine_backend: native`.
-- **Served ArcadeDB and the comparators that run as servers.** They run through `runner.py`, which starts the server in a container pinned by image digest, gives the server and the client container one cpuset and a split memory cap, and writes the row to `experiments/results/runs.jsonl`. All 18 images the runner pins by digest can be pulled by anyone (checked 2026-11-25). The runner needs Docker and the benchmark images that `build_images.sh` builds. For ArcadeDB it also needs a server image of the same engine commit as the wheel (`ARCADEDB_WHEEL` and `ARCADEDB_SERVER_IMAGE`, set together): the published 26.11.1 server rows ran from such a build, whose recipe `build_matched_pair.sh` needs a checkout of the Python bindings, which is not in this repository. Without it the runner uses the stock 26.8.1 server image, and the rows say so. Set `BENCH_CPU_DMA_LATENCY_US=10` for every runner command: the runner holds the CPU idle states at that target for each timed cell, and when the variable is unset it holds 0, which is another setting than the published rows (the row records it in `cpu_dma_latency_us`). There is no one-command path for a served cell yet; the work is tracked in the issue list of this repository and the steps are in [`experiments/CAMPAIGN.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/CAMPAIGN.md).
+- **Served ArcadeDB and the comparators that run as servers.** They run through `runner.py`, which starts the server in a container pinned by image digest, gives the server and the client container one cpuset and a split memory cap, and writes the row to `experiments/results/runs.jsonl`. All 18 images the runner pins by digest can be pulled by anyone (checked 2026-11-25). The runner needs Docker and the benchmark images that `build_images.sh` builds. For ArcadeDB it also needs a server image of the same engine commit as the wheel (`ARCADEDB_WHEEL` and `ARCADEDB_SERVER_IMAGE`, set together): the published 26.11.1 server rows ran from such a build, whose recipe `build_matched_pair.sh` needs a checkout of the Python bindings, which is not in this repository. Without it the runner uses the stock 26.8.1 server image, and the rows say so. Set `BENCH_CPU_DMA_LATENCY_US=10` for every runner command: the runner holds the CPU idle states at that target for each timed cell, and when the variable is unset it holds 0, which is another setting than the published rows (the row records it in `cpu_dma_latency_us`). For one served cell on public images, with no checkout of the bindings, see [e2 served](#e2-served-arcadedb-as-a-server-from-the-release-image): it runs `e2` from `e2_hybrid.py` against the release server image, and marks the row as not the published pair. The other served cells go through `runner.py`; their steps are in [`experiments/CAMPAIGN.md`](https://github.com/humemai/mmdbbench/blob/main/experiments/CAMPAIGN.md).
 - **Other embedded comparators** (`duckdb`, `sqlite`, `ladybug_graph`, `surrealdb_*`) name their package in `experiments/build_images.sh` (the `PKGS` table) and take the same command line with `--with <package>==<version>` in place of the ArcadeDB wheel.
 
 ## Environment variables
@@ -535,7 +579,7 @@ The four bytes are 10 as a 32-bit integer, the value the runner writes.
 The cells above run on a laptop with 16 GB of memory. These do not:
 
 - The large sizes (`tpch10`, the `sf10` graph, the ten-million-vector dense cells, the 8.84-million sparse corpus, the 1,000-host time series) need 24 to 48 GB of memory in one cap and hours of run time. Their rows on the results page come from the benchmark host.
-- The served ArcadeDB arms and the comparators that run as servers need Docker, the images that `build_images.sh` builds, and for ArcadeDB a server image built from the engine commit of the wheel; that build needs a checkout of the Python bindings, which is not in this repository.
+- The served ArcadeDB arms and the comparators that run as servers, as the published rows ran them, need Docker, the images that `build_images.sh` builds, and for ArcadeDB a server image built from the engine commit of the wheel; that build needs a checkout of the Python bindings, which is not in this repository. The one served cell of [e2 served](#e2-served-arcadedb-as-a-server-from-the-release-image) is the exception: it runs from the release image.
 - Published numbers come from one host at a time with the cores pinned and no other load. The helper in `experiments/host/` installs a root-owned file and only matters for the memory peaks per phase, which the row marks as absent when it is not installed.
 
 ## Known issue: the native server at 10 million vectors

@@ -167,6 +167,39 @@ def test_the_engine_version_is_one_the_published_rows_carry():
         assert v in versions, f"the guide installs ArcadeDB {v}; the published rows carry {sorted(versions)}"
 
 
+def test_the_served_cell_runs_the_release_image_of_the_wheel_version():
+    """The served cell of the guide (humemai/mmdbbench#179) starts `arcadedata/arcadedb:<version>@sha256:<digest>`: the release server image of
+    the version of the wheel the other blocks install, pinned by digest. A landing that moves the wheel moves the image in the same pull
+    request, and a floating tag cannot be written here."""
+    wheels = set()
+    for _name, _cwd, toks in COMMANDS:
+        for i, t in enumerate(toks):
+            if t == "--with" and i + 1 < len(toks):
+                m = re.match(r"^arcadedb(?:-jvm)?==(.+)$", toks[i + 1])
+                if m:
+                    wheels.add(m.group(1))
+    images = set()
+    for name, _lang, code in BLOCKS:
+        if name == "e2-served-start":
+            images |= set(re.findall(r"BENCH_SERVER_IMAGE=(\S+)", code))
+    assert len(images) == 1, f"the block e2-served-start must export BENCH_SERVER_IMAGE once: {images}"
+    (image,) = images
+    m = re.fullmatch(r"arcadedata/arcadedb:([0-9][\w.]*)@sha256:[0-9a-f]{64}", image)
+    assert m, f"the served image must be a release tag pinned by digest, got {image}"
+    assert wheels == {m.group(1)}, f"the guide installs ArcadeDB {sorted(wheels)} and starts the server image {m.group(1)}"
+
+
+def test_the_served_cell_names_its_server_and_marks_its_row():
+    """The row of the served cell says it is not a row of the published matched pair, and the block that stops the container exists
+    (the workflow stops it even when the cell fails)."""
+    by = {n: c for n, _, c in BLOCKS}
+    for want in ("e2-served-start", "e2-served-arcadedb", "e2-served-mark", "e2-served-compare", "e2-served-stop"):
+        assert want in by, f"the served cell needs the block '{want}'"
+    assert "matched_pair=False" in by["e2-served-mark"]
+    assert "--backend arcadedb_e2_server" in by["e2-served-arcadedb"].replace("\\\n", " ")
+    assert "docker rm -f arcadedb-served" in by["e2-served-stop"]
+
+
 def test_the_cost_table_is_the_one_the_rows_give():
     """#121: the time and memory per small cell are generated from runs_paper.csv by tools/small_cell_cost.py, never typed."""
     pytest.importorskip("pandas")

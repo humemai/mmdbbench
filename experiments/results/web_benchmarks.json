@@ -264,7 +264,7 @@
   "tables": [
     {
       "id": "l3d",
-      "title": "Dense vector search",
+      "title": "Dense vector search TODO",
       "dataset": "DEEP-10M (deep-image-96-angular) and SIFT-1M",
       "conditions": [
         "ingest s and index s are two timers where the engine has the boundary: inserting the vectors, then building the index. Qdrant (fp32), Redis (fp32), and sqlite-vec (fp32) record one timer only, because the index is built while ingesting or the adapter times no boundary, so their ingest s and index s are blank. ingest+index total s is one timer around both, and ingest+index vectors/s divides the vector count by it.",
@@ -14756,7 +14756,7 @@
           "n_docs": null,
           "deployment": "server",
           "image": null,
-          "version_name": "cratedb 6.4.6",
+          "version_name": "cratedb 6.4.7",
           "host": null,
           "metrics": {
             "no wait ms": {

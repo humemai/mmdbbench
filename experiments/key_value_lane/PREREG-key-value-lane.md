@@ -127,3 +127,5 @@ Every engine loads by one path, the engine's documented bulk-load path, timed on
 ## 12. Not claimed
 
 No figure here is a row of a run until its own registration says so. Nothing about sizes above the small size, and nothing about production caches: YCSB has no key locality and no delete, and its mixes are designed (evidence designed) (design 3.9). A PASS says that the baseline figure was recovered within the bound beside a neighbour in this layout. Cache state: a fresh process per run; the page cache is not dropped.
+
+- An injected fault: the client mode is PLACEHOLDER.

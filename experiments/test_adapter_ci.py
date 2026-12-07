@@ -109,4 +109,4 @@ def test_table_lane_steps_make_the_stand_in_first_and_read_its_manifest():
     steps, common = ci.lane_steps("table", "/w", "0-3", 3)
     assert steps[0][0] == "standin-data" and [s[0] for s in steps] == ["standin-data", "check-data", "prepare"]
     assert common[common.index("--manifest") + 1] == "/w/data/inputs.json"
-    assert ci.engine_steps("table", "postgresql") == ["load", "qualify"]
+    assert ci.engine_steps("table", "postgresql") == [("load", []), ("qualify", [])]

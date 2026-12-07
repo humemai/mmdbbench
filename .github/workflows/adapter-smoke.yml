@@ -144,6 +144,14 @@ jobs:
           FILE: ${{ matrix.build_file }}
         run: docker build -t "$IMAGE" -f "$FILE" experiments
 
+      # The vector lane's JVM build of ArcadeDB (`arcadedb-jvm`) starts the Java engine through JPype.
+      - name: Set up Java
+        if: ${{ matrix.java != '' }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+
       - name: Load, run and check every cell
         env:
           LANE: ${{ matrix.lane }}

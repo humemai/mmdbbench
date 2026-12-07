@@ -119,10 +119,10 @@ def test_the_vector_lane_list_matches_the_kit():
     from vector_lane import __main__ as vm
     from vector_lane import engines as ve
     listed = {a for arms in ci.VECTOR_JOBS.values() for a in arms}
-    assert listed <= set(ve.ENGINES) and set(ve.SCHEDULED) - listed <= {"arcadedb_native", "arcadedb_jvm"}
+    assert listed <= set(ve.ENGINES) and set(ve.SCHEDULED) <= listed
     assert listed == set(ci.VECTOR_ARMS)
     for arm in listed:
-        assert ci.VECTOR_ARMS[arm]["deps"] == vm.ARM_DEPS[arm], arm
+        assert ci.VECTOR_ARMS[arm]["deps"] == [d.format(spec=ci.ARCADEDB_SPEC) for d in vm.ARM_DEPS[arm]], arm
         image = getattr(ve.ENGINES[arm], "container_image", None)
         built = ci.VECTOR_ARMS[arm].get("build")
         assert (built[0] if built else ci.VECTOR_ARMS[arm]["image"]) == (image or ""), arm
@@ -160,3 +160,10 @@ def test_the_mongodb_job_builds_its_image_from_the_repository_dockerfile_and_pul
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "vector" and j["name"] == "mongodb")
     assert job["pull_image"] == "" and job["build_image"] == "dbbench:mongo-search" and job["build_file"].endswith("Dockerfile.mongosearch")
     assert all(j["build_image"] == "" for j in ci.build_matrix()[0] if j["name"] != "mongodb")
+
+
+def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java():
+    jobs = {j["name"]: j for j in ci.build_matrix()[0] if j["lane"] == "vector"}
+    assert jobs["arcadedb_native"]["backends"] == "arcadedb_native" and jobs["arcadedb_jvm"]["backends"] == "arcadedb_jvm"
+    assert jobs["arcadedb_jvm"]["java"] == "21" and all(j["java"] == "" for n, j in jobs.items() if n != "arcadedb_jvm")
+    assert "arcadedb==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_native"]["deps"] and "arcadedb-jvm==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_jvm"]["deps"]

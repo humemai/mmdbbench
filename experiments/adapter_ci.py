@@ -44,6 +44,10 @@ LANES = {
         "dir": "table_lanes", "cli": "table_cli.py", "registry": "table_engines",
         "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9"],
     },
+    "text_search": {
+        "dir": "text_search_lane", "cli": "text_search_cli.py", "registry": "text_search_engines",
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9"],
+    },
 }
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = ["experiments/table_lanes/table_*.py", "experiments/bounded_class.py", "experiments/adapter_ci.py", ".github/workflows/adapter-smoke.yml"]
@@ -144,28 +148,45 @@ def lane_steps(lane, work, cpus, mem_gb):
     if lane == "table":
         common += ["--manifest", os.path.join(data, "inputs.json")]
         return [["standin-data", "--data-root", data], ["check-data", *common], ["prepare", *common]], common
+    if lane == "text_search":
+        smoke = ["--profile", "smoke"]
+        return [["make-inputs", "--data-root", data, "--synthetic", *smoke], ["check-data", *common, *smoke], ["prepare", *common, *smoke]], common + smoke
     raise SystemExit(f"no steps for lane {lane}")
 
 
 def engine_steps(lane, backend):
+    """(step, extra arguments) in order. The text lane loads and qualifies each engine in both configurations on both datasets and reads the class settings back once."""
     if lane == "document":
-        return ["load", "qualify", "capabilities"]
+        return [(st, []) for st in ("load", "qualify", "capabilities")]
     if lane == "table":
-        return ["load", "qualify"]
-    return ["load", "integrity", "qualify"]
+        return [(st, []) for st in ("load", "qualify")]
+    if lane == "text_search":
+        out = []
+        for cfg in ("aligned", "vendor"):
+            for ds in ("nq", "cohere"):
+                out += [(st, ["--config", cfg, "--dataset", ds]) for st in (("load", "qualify", "capabilities") if ds == "nq" else ("load", "qualify"))]
+        return out + [("readback", ["--config", "aligned", "--dataset", "nq"])]
+    return [(st, []) for st in ("load", "integrity", "qualify")]
 
 
-def read_forms(study, backend):
+def read_json_files(study, prefix):
+    """The files `<prefix>.json` and `<prefix>.<suffix>.json` of the study folder, merged. A suffix after the engine name (the text lane's `forms_<engine>.<config>.<dataset>.json`)
+    goes onto the keys, so that two configurations of one cell stay two entries."""
     out = {}
     for fn in sorted(os.listdir(study)) if os.path.isdir(study) else []:
-        if fn.startswith(f"forms_{backend}") and fn.endswith(".json"):
-            out.update(json.load(open(os.path.join(study, fn))))
+        if fn.startswith(prefix + ".") and fn.endswith(".json"):
+            tail = fn[len(prefix):-len(".json")].lstrip(".")
+            for k, v in json.load(open(os.path.join(study, fn))).items():
+                out[f"{k} [{tail}]" if tail else k] = v
     return out
 
 
+def read_forms(study, backend):
+    return read_json_files(study, f"forms_{backend}")
+
+
 def read_caps(study, backend):
-    p = os.path.join(study, f"capabilities_{backend}.json")
-    return json.load(open(p)) if os.path.exists(p) else {}
+    return read_json_files(study, f"capabilities_{backend}")
 
 
 def judge(forms, caps):
@@ -218,16 +239,16 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
         if "duckdb" in backends:
             backends = ["duckdb"] + [b for b in backends if b != "duckdb"]
         else:
-            for st in engine_steps(lane, "duckdb"):
-                if uv(deps, script, [st, *common, "--backend", "duckdb"]):
+            for st, extra in engine_steps(lane, "duckdb"):
+                if uv(deps, script, [st, *common, "--backend", "duckdb", *extra]):
                     failures.append(f"reference step {st} failed")
                     break
     if not failures:
         for b in backends:
             t_b = time.time()
             problems, forms, caps = [], {}, {}
-            for st in engine_steps(lane, b):
-                rc = uv(deps, script, [st, *common, "--backend", b])
+            for st, extra in engine_steps(lane, b):
+                rc = uv(deps, script, [st, *common, "--backend", b, *extra])
                 if rc:
                     problems.append(f"step {st} exited {rc}")
                     if st == "load":

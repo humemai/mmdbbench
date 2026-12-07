@@ -8,6 +8,7 @@
   load         load one engine once into a store by its documented bulk path, in a configuration, and check the count and digest of the loaded state against the oracle's
   qualify      untimed: pick each class's form per engine and configuration and check its answer (writes forms_<engine>.<config>.<dataset>.json)
   capabilities untimed: BM25 parameter control, analyzer choice, an engine's own fusion (works or cannot)
+  readback     untimed: the engine opened at `bounded` and at `strict` on a loaded store, each setting read back from the running engine (any engine, served ones too)
   durability   untimed: at each class (`bounded`, and `strict` for an engine that has a setting that loosens the commit) the setting read back from the running engine, and the count of
                `fsync` and `fdatasync` calls against commits in a short pass of single-document inserts under `strace` (writes durability_<engine>.json); `not run` where no tracer runs
   solo / plan / parallel / analyze   the passes of the table lanes, unchanged (table_driver, table_core, table_analyze), over these cells
@@ -262,6 +263,31 @@ def cmd_durability(a):
     return 1 if bad_any else 0
 
 
+def cmd_readback(a):
+    """Untimed: the engine opened at each class on a loaded store, the setting asked of it compared with the setting read back from the running engine (design 3.0, 6.6).
+    Works for a served engine too, which `durability` cannot count under a client-side tracer. Writes durability_readback_<engine>.json; exit 1 when a class differs."""
+    why = ENGINES[a.backend].unavailable_reason()
+    if why:
+        print(f"{a.backend}: skipped, {why}")
+        return 0
+    out, bad_any = {}, False
+    for cls in bc.CLASSES:
+        run_dir = p(a.work, "run", f"readback-{a.backend}-{cls}")
+        eng = make_engine(a.backend, a, cls)
+        eng.open(store_of(a.work, a.dataset, a.backend, a.config), run_dir, True)
+        try:
+            ok, bad = eng.settings_ok()
+            fields = eng.durability_fields()
+        finally:
+            eng.close()
+            shutil.rmtree(run_dir, ignore_errors=True)
+        out[cls] = {"settings_ok": ok, "differs": bad, "row_fields": fields}
+        bad_any = bad_any or not ok
+        print(a.backend, cls, "settings read back", "ok" if ok else f"DIFFER {bad}", fields.get("durability_readback"))
+    json.dump(out, open(p(a.work, f"durability_readback_{a.backend}.json"), "w"), indent=1, default=str)
+    return 1 if bad_any else 0
+
+
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
     cls, config = tc.split_workload(cell["workload"])
@@ -481,6 +507,7 @@ def parser():
     s = sub.add_parser("qualify"); common(s); target(s); s.set_defaults(f=cmd_qualify)
     s = sub.add_parser("capabilities"); common(s); target(s); s.set_defaults(f=cmd_capabilities)
     s = sub.add_parser("durability"); common(s); target(s); s.add_argument("--commits", type=int, default=300); s.set_defaults(f=cmd_durability)
+    s = sub.add_parser("readback"); common(s); target(s); s.set_defaults(f=cmd_readback)
     s = sub.add_parser("run-one"); common(s)
     s.add_argument("--cell-json", required=True); s.add_argument("--claim-cpus", required=True); s.add_argument("--run-dir", required=True); s.set_defaults(f=cmd_run_one)
     s = sub.add_parser("solo"); common(s, True); s.add_argument("--reps", type=int, default=core.N_RUNS); s.set_defaults(f=cmd_solo)

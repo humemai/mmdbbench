@@ -37,7 +37,7 @@ LANES = {
     },
     "key_value": {
         "dir": "key_value_lane", "cli": "key_value_cli.py", "registry": "key_value_engines",
-        "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests"],
+        "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests", "psycopg[binary]==3.3.9"],
     },
 }
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file

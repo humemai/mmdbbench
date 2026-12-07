@@ -356,7 +356,7 @@ Decisions 1 and 6 were made on 2026-11-30. Each of the others has a recommendati
 | # | Decision | Recommendation |
 |---|---|---|
 | 1 | the threshold of S4 and S5 | **decided 2026-11-30:** two of five |
-| 2 | the data of the cross-model queries | the corpus of the cross-model lane, [Semantic Scholar Open Data once its Datasets API serves a download, until then Caselaw with the CourtListener citation map](next-design.md#310-cross-model-lane) |
+| 2 | the data of the cross-model queries | the corpus of the cross-model lane, [the Caselaw vectors with the CourtListener citation map](next-design.md#310-cross-model-lane) |
 | 3 | the TPC-C implementation | **decided 2026-12-05:** our own seeded generator and driver, written from the specification, with the twelve consistency conditions as the integrity check and a published seed and per-file SHA-256 ([TPC-C](#relational-transactions-tpc-c-5110)) |
 | 4 | the sizes marked *proposed* (TPC-C, YCSB, TSBS, BEIR split) | as drafted; fix them in the review |
 | 5 | the reference implementations where a suite names none | PostgreSQL and DuckDB |

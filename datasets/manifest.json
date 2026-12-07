@@ -18042,250 +18042,6 @@
    ]
   },
   {
-   "id": "semantic-scholar-sample",
-   "name": "Semantic Scholar Datasets, public sample files (cross-model lane)",
-   "size": "large",
-   "use": "the schema and the licence text of the datasets of the Semantic Scholar Academic Graph (papers, citations, abstracts, embeddings); the full data is behind an API key",
-   "how": "download the keyless samples listed in samples/MANIFEST.txt",
-   "licence": "see the README of each dataset in the sample (ODC-By 1.0 for the Academic Graph data, with the attribution the README gives)",
-   "files": [
-    {
-     "path": "semantic-scholar-sample/samples/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/README.txt",
-     "bytes": 1445,
-     "sha256": "df8286283c379dcff6a7df7c2c02f0866d95da4e0a8e43e8bef0bd63977b97fd",
-     "md5": "d6c575be1cf00221257477e2c72b5906",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/s2ag.py",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2ag.py",
-     "bytes": 2121,
-     "sha256": "d6f0b8355b8be53a2b061b061c8367fcfc1ceae01fe90f4f4d1b6cb3cfed3d70",
-     "md5": "7849d068636d1d071e8aca668e401eb0",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/abstracts/abstracts-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/abstracts-sample.jsonl.gz",
-     "bytes": 14594,
-     "sha256": "3661cc68552a1e9b4e503d4a1517ac306bea73a35a26da052353415732290073",
-     "md5": "336942fb6233b3af57098a55d1f00ce5",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/abstracts/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/README.txt",
-     "bytes": 1818,
-     "sha256": "7299eaa76a705078e922bee118d07a8c15200b03a73337ba36bcb9581e2dba5e",
-     "md5": "9df1d113e94aa7bdb78dc31e30cb5886",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/authors/authors-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/authors-sample.jsonl.gz",
-     "bytes": 3673,
-     "sha256": "8e118b88c1182c07ab21a6b9c681d919ae249f00b82a88daa1468c5fe2d56f9b",
-     "md5": "3280d1a92aeff7afe332cce1c62a5f14",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/authors/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/README.txt",
-     "bytes": 1832,
-     "sha256": "e34f75efb2587b97c471a13c41a87f12e3d3ec0ad21c0d87374be2ea7e86b13f",
-     "md5": "2d46959d041b2e2cb18cf140f60527ec",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/citations/citations-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/citations-sample.jsonl.gz",
-     "bytes": 13125,
-     "sha256": "01e074a4656f463b8e5ed7bef8e2b453313a1e15406122f4a844e39ab8197269",
-     "md5": "283fbdd7d66289d957a560ea99d20935",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/citations/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/README.txt",
-     "bytes": 2347,
-     "sha256": "dd20566054bc6371bf3843734eed6f0a0168f29c81fa9548e8b73bcdfb290d61",
-     "md5": "eb02f1a0e0e559602380c7670db6facf",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/citations_oa/citations_oa-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/citations_oa-sample.jsonl.gz",
-     "bytes": 7836,
-     "sha256": "ad4773cac958a65cb7ec0cb318231c8d8abeb49ae4e115fee01c76962716f535",
-     "md5": "3b5d689f4674b0ccfddf88f18e8ed1a2",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/citations_oa/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/README.txt",
-     "bytes": 2422,
-     "sha256": "feb70a2942688e99411c007b47d0f162ad1da815c298063b1c4a5ecb79f1e12d",
-     "md5": "23db5b7b1163908ad2e33ac819050252",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz",
-     "bytes": 207524,
-     "sha256": "8c674515efb5463ef601e26bddd36658c30172b9c62428744bd0074100a0c902",
-     "md5": "4e9b8da52721d174320eeb2bc6498d4f",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/embeddings-specter_v1/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/README.txt",
-     "bytes": 997,
-     "sha256": "40c3bd52436b26d1e2565aadfcffde9111aea2e7211a13b11f94f76e0c3f59d0",
-     "md5": "c987ffd4d9b6a92433dd5c098753212c",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz",
-     "bytes": 7648,
-     "sha256": "08336a46456ef3fd61c66fcd0275858130527e9ab8905eebbb3a7bdd9fc46f14",
-     "md5": "261f8b72bf74510e286d3beb9638a553",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/embeddings-specter_v2/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/README.txt",
-     "bytes": 1082,
-     "sha256": "038337412191f7fa32884be0f61de1433661dbbc40e4f38f083403e5a831702e",
-     "md5": "3e7766d567106d02c7dbc7e5c66c9017",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/paper-ids/paper-ids-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/paper-ids-sample.jsonl.gz",
-     "bytes": 140,
-     "sha256": "eb0f9a30233068059fccd459f70e85fd1a964339042cad7d06f80f76c82c092c",
-     "md5": "39df191fa11894628560c50084c94f40",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/paper-ids/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/README.txt",
-     "bytes": 2154,
-     "sha256": "59c267c311741778751ea01537ed150884e26752919aefc6ed3c0833375a798d",
-     "md5": "dde18f0365cedfb9d029414d9a948a81",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/papers/papers-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/papers-sample.jsonl.gz",
-     "bytes": 23420,
-     "sha256": "8f6e34c959bc5d071c48e7e93c8d92c8b47850422faefc8b2bfcc3d8b7a87bd1",
-     "md5": "9a4613c18c8297e8fdf600faca039768",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/papers/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/README.txt",
-     "bytes": 1854,
-     "sha256": "601e75935fc3a8a89114d2e9f6f14c5fc10da538796fb2cd4112148201737ce7",
-     "md5": "5cafdcecdb95bce18b4a78549a431e01",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/publication-venues/publication-venues-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/publication-venues-sample.jsonl.gz",
-     "bytes": 9101,
-     "sha256": "b8d242c18543e1ff000bb91608819fd22081d485a29f7be7513b801a9e15c1cd",
-     "md5": "494d93bdf401eb3e0d71ffabe28239f8",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/publication-venues/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/README.txt",
-     "bytes": 2370,
-     "sha256": "efaa9c459d4cea55bfdccddba76ae79a7787bba7dc840d9778718e09f6078b2c",
-     "md5": "6af0d59da50dbe12964117b67a3a1a49",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/s2orc/s2orc-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/s2orc-sample.jsonl.gz",
-     "bytes": 182121,
-     "sha256": "b8b5983f52d6000de0e55556d28f4227f41603e274ae1257aa714fbc4aa04e7a",
-     "md5": "09284d81b3da5bb6d064cae34d14e7e1",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/s2orc/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/README.txt",
-     "bytes": 1601,
-     "sha256": "d7f83907e52413e99c932e406b6a810dae47851ec996581f2bfc1651863f679f",
-     "md5": "4d512e0370a69238341f1047f78d31b1",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz",
-     "bytes": 313451,
-     "sha256": "b33a0ae577dd7032fe2e5bb462acdf44f06e6c29872a223ceb66842791a6ab75",
-     "md5": "efa7b0aab4f29ce84c7e7b9be358bcf2",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/s2orc_v2/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/README.txt",
-     "bytes": 2562,
-     "sha256": "59254d915e8c04ddb02d3a2f6d870935ce761cea260c5cbc3179fc911a19878c",
-     "md5": "c68ab1f502293bf086e834a1ef9e48d3",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/tldrs/tldrs-sample.jsonl.gz",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/tldrs-sample.jsonl.gz",
-     "bytes": 10747,
-     "sha256": "8d8f0f6d16bd434817b469194415c6836e5f9582ae0b6b103b5a40d2d8d44fa3",
-     "md5": "78e9b9571c27079b0462fc437f5c5d91",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    },
-    {
-     "path": "semantic-scholar-sample/samples/tldrs/README.txt",
-     "kind": "download",
-     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/README.txt",
-     "bytes": 781,
-     "sha256": "160ee2b91de2dd63db01028061fc52805007a85fb0b91b5e84d07e414d3d47b6",
-     "md5": "eee16fb30c9fc1a23f14d42f5a5fc4d7",
-     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
-    }
-   ]
-  },
-  {
    "id": "cold-cases",
    "name": "COLD Cases (harvard-lil/cold-cases), the case and opinion ids for the Caselaw join",
    "size": "large",
@@ -18557,11 +18313,49 @@
    "id": "caselaw-courtlistener-join",
    "name": "Caselaw cases joined to the CourtListener citation map (cross-model lane graph)",
    "size": "large",
-   "use": "cross-model lane: nodes are the Caselaw cases (the vector lane's order, so 1,000,000 and 3,000,000 are its small and medium prefixes), edges are the citation-map edges with both ends in the set; which set the lane uses is open point 18 of docs/next-design.md",
-   "how": "a derived set, built from `caselaw-aux` (case ids in base order), `cold-cases` (case id to opinion ids) and `courtlistener` (the citation map); measured on the full data on 2026-12-04, the figures below are quoted from the probe result as posted on #342, not typed here",
+   "use": "cross-model lane: nodes are the Caselaw cases in the vector lane's order (the first 1,000,000 are the small size, the first 3,000,000 the large size), edges are the citation-map edges with both ends in the prefix; decided on 2026-12-07 (open point 18 of docs/next-design.md)",
+   "how": "a derived set, built by `experiments/tools/build_caselaw_join.py` from `caselaw-aux` (case ids in base order), `cold-cases` (case id to opinion ids) and `courtlistener` (the citation map); each edge file is little-endian uint32 pairs (citing row, cited row) sorted by citing row then cited row; the weekly job `join` of Verify Datasets rebuilds the files on a runner (about 5 minutes) and compares them with this entry",
    "licence": "CC0 1.0 (COLD Cases text), CDLA-Permissive-2.0 (Caselaw embeddings), CourtListener bulk data free of known copyright restrictions (CC Public Domain Mark)",
-   "note": "The Caselaw vectors and the CourtListener citation map join well, so the cross-model dataset can be built from them. I measured it on the full data; an earlier run that used only 10 of the 32 COLD id parts is void. Of the 7,414,023 Caselaw rows, 7,405,493 (99.88%) have an opinion id through the COLD cases (9,033,784 COLD opinion rows, 7,691,561 of them in the Caselaw set). No opinion id is shared by two cases and there are no duplicate case ids. The citation map has 78,404,647 edges; 22,594,560 have both ends in the Caselaw set, and 22,214,919 remain as unique case-to-case edges once 49,818 self loops and repeated pairs are removed. Graph density by prefix of the Caselaw order (prefix, case-to-case edges, nodes with an edge, nodes with an outgoing edge, median out-degree): first 1,000,000 406,285 36.2% 25.8% 1; first 3,000,000 3,644,433 54.1% 44.8% 2; all 7,414,023 22,214,919 64.5% 57.5% 4",
-   "files": []
+   "note": "Of the 7,414,023 Caselaw rows, 7,405,493 (99.9%) have an opinion id through the COLD cases (9,033,784 COLD opinion rows, 7,691,561 of them in the Caselaw set); no opinion id is shared by two cases and there are no duplicate case ids. The citation map has 78,404,647 edges; 22,594,560 have both ends in the Caselaw set, and 22,214,919 remain as unique case-to-case edges once 49,818 self loops and repeated pairs are removed. Prefixes (prefix, case-to-case edges, nodes with an edge, nodes with an outgoing edge, median out-degree of those): first 1,000,000: 406,285, 36.2%, 25.8%, 1; first 3,000,000: 3,644,433, 54.1%, 44.8%, 2; first 7,414,023: 22,214,919, 64.5%, 57.5%, 4. The first measurement (2026-12-04, a probe script) and the rebuild by this script agree on every count.",
+   "files": [
+    {
+     "path": "caselaw-courtlistener-join/edges_1000000.u32",
+     "kind": "generated",
+     "command": "uv run --no-project --with pyarrow --with numpy python -I experiments/tools/build_caselaw_join.py --metadata caselaw_base_metadata.jsonl --citations citation-map-2026-09-30.csv.bz2 --out DIR",
+     "bytes": 3250280,
+     "sha256": "659b2cd183d522744efc79580a4430de53feeb4a3e25413a73f05c49eef431e7",
+     "rows": 406285
+    },
+    {
+     "path": "caselaw-courtlistener-join/edges_3000000.u32",
+     "kind": "generated",
+     "command": "uv run --no-project --with pyarrow --with numpy python -I experiments/tools/build_caselaw_join.py --metadata caselaw_base_metadata.jsonl --citations citation-map-2026-09-30.csv.bz2 --out DIR",
+     "bytes": 29155464,
+     "sha256": "ca61bb50883ff2715b116d737d4843dbe7558046934ecf91b4384dab15b56b9c",
+     "rows": 3644433
+    },
+    {
+     "path": "caselaw-courtlistener-join/edges_7414023.u32",
+     "kind": "generated",
+     "command": "uv run --no-project --with pyarrow --with numpy python -I experiments/tools/build_caselaw_join.py --metadata caselaw_base_metadata.jsonl --citations citation-map-2026-09-30.csv.bz2 --out DIR",
+     "bytes": 177719352,
+     "sha256": "c5c5386aabd7f3188770c77a90d4bc4fd0db33392fecb8b451cb94aaa28d1908",
+     "rows": 22214919
+    }
+   ],
+   "counts": {
+    "caselaw_rows": 7414023,
+    "duplicate_case_ids": 0,
+    "cold_opinion_rows": 9033784,
+    "cold_opinion_rows_in_caselaw_set": 7691561,
+    "caselaw_rows_with_opinion_id": 7405493,
+    "opinion_ids_shared_by_two_cases": 0,
+    "citation_map_edges": 78404647,
+    "edges_with_both_ends_in_caselaw_set": 22594560,
+    "self_loop_case_edges": 49818,
+    "case_to_case_unique_edges": 22214919,
+    "doc_id_not_line_number": 0
+   }
   }
  ],
  "pending": [
@@ -18574,11 +18368,6 @@
    "id": "cohere-wikipedia-text",
    "name": "Cohere Wikipedia text (text search lane, unscored)",
    "state": "not downloadable: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings answers HTTP 401 anonymously and 404 when logged in (checked 2026-12-04), so the row alignment with the published vectors cannot be checked and the design drops that check; the only Cohere Wikipedia dataset left in the organisation is CohereLabs/wikipedia-2023-11-embed-multilingual-v3, a different release that has not been shown to align with the vectors"
-  },
-  {
-   "id": "semantic-scholar",
-   "name": "Semantic Scholar Open Data (cross-model lane)",
-   "state": "the public part is pinned (`semantic-scholar-sample`, 26 sample files); the release listing answers without credentials (release 2026-12-01, 11 datasets) but the file URLs of every dataset answer HTTP 401 without the partner credential, so the full data is not fetched here and the lane stays on the Caselaw vectors with the CourtListener citation map (`caselaw-courtlistener-join`); with the credential the Datasets API is to be retried with a pause after any HTTP 429"
   }
  ]
 }

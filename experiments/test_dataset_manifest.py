@@ -86,10 +86,13 @@ def test_the_guide_has_no_pip_install_and_no_em_dash():
     assert "\u2014" not in text
 
 
-def test_the_semantic_scholar_access_is_stated_without_a_credential():
-    pend = {p["id"]: p["state"] for p in MANIFEST["pending"]}
-    assert "401" in pend["semantic-scholar"] and "429" in pend["semantic-scholar"]
-    assert not re.search(r"[0-9A-Za-z]{32,}", pend["semantic-scholar"])
+def test_semantic_scholar_is_not_in_the_manifest_and_the_join_is_pinned_by_its_files():
+    assert not [d["id"] for d in MANIFEST["datasets"] if "semantic" in d["id"]] and not [p for p in MANIFEST["pending"] if "semantic" in p["id"]]
+    join = [d for d in MANIFEST["datasets"] if d["id"] == "caselaw-courtlistener-join"][0]
+    assert sorted(f["path"].split("/")[-1] for f in join["files"]) == ["edges_1000000.u32", "edges_3000000.u32", "edges_7414023.u32"]
+    for f in join["files"]:
+        assert f["bytes"] == 8 * f["rows"], f["path"]  # two uint32 per edge
+    assert join["counts"]["caselaw_rows"] == 7414023 and "build_caselaw_join.py" in join["files"][0]["command"]
 
 
 LARGE = [d for d in MANIFEST["datasets"] if d.get("size") == "large"]

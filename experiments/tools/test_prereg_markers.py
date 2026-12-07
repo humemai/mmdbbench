@@ -60,5 +60,4 @@ def test_the_committed_baseline_matches_the_committed_files():
     done = subprocess.run([sys.executable, "-I", str(HERE / "prereg_markers.py")], capture_output=True, text=True)
     assert done.returncode == 0, done.stdout[-800:]
     got = P.count()
-    assert got["key_value_lane/PREREG-key-value-lane.md"]["PLACEHOLDER"] == 3        # the figures of #343 on 2026-12-06
-    assert got["text_search_lane/PREREG-text-search-lane.md"] == {"PLACEHOLDER": 13, "UNVERIFIED": 2}
+    assert all(c == {"PLACEHOLDER": 0, "UNVERIFIED": 0} for c in got.values()), got        # the freeze of #343 (2026-12-07): 27 and 2 before it

@@ -30,7 +30,7 @@ class FileEngine(engines.Engine):
     def open(self, existing=False):
         self.version = "fake-file 1"
         self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"fake-{self.cfg.run_id}.db")
-        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)) or ".", exist_ok=True)
         self.cx = sqlite3.connect(self.path)
         if existing:
             self.base = np.stack([np.frombuffer(b, dtype="<f4") for (b,) in self.cx.execute("SELECT v FROM t ORDER BY id")])

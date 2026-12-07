@@ -790,6 +790,152 @@ class RedisLife(ServedLife):
                 self.cx = None
 
 
+# the image of the document lanes (experiments/COMPARATORS.md: MongoDB 9.0.8, by digest)
+MONGO_IMAGE = os.environ.get("LIFELANE_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d")
+
+
+class MongoLife(ServedLife):
+    """MongoDB in a container as a single-node replica set (a multi-document transaction needs one, and one write transaction here is one: the record, its index entries and the
+    ledger move commit together). `bounded` is write concern `{w: 1, j: false}` with `--journalCommitInterval 100` (the window of 6.6 is 100 ms), `strict` is `{w: 1, j: true}`;
+    the write concern of the commit is that of the collection handle and the interval is read back from the server (`getParameter`). One collection `cases` with indexes on the court and
+    the date (the `_id` index is the key), one `ledger`. The vector part is `does not apply` here (`mongot`, which the vector lane builds, is not in this class yet)."""
+    name = "mongodb"
+    key = "mongodb"
+    IMAGE = MONGO_IMAGE
+    DBNAME = "lifelane"
+    cl = None
+    JOURNAL_MS = 100
+    vector_note = "the mongot search process of the vector lane is not in this class yet"
+    FORMS = {"update": "update_one with $set of the version and the attributes, in a transaction", "expire": "delete_many on the date index, in a transaction",
+             "maintain": "compact with force:true (WiredTiger rewrites the collection and its indexes; the server asks for force on a primary)", "checkpoint": "fsync (a checkpoint of the data files)"}
+    ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
+    CLASS_SETTINGS = {"bounded": {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": JOURNAL_MS},
+                      "strict": {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": JOURNAL_MS}}
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        require_class(durability)
+        cache = max(0.25, round(0.5 * ((mem_gb or 2) - 1), 3))      # the vendor's default proportion of the budget, as in the document lanes
+        return {"image": cls.IMAGE, "port": 27017, "mount": "/data/db", "env": {}, "host_user": True, "extra": ["--tmpfs", "/data/configdb"],
+                "args": ["mongod", "--replSet", "rs0", "--bind_ip_all", "--nounixsocket", "--wiredTigerCacheSizeGB", str(cache), "--journalCommitInterval", str(cls.JOURNAL_MS),
+                         "--oplogSize", "128"]}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return dict(cls.CLASS_SETTINGS[require_class(durability)])
+
+    def _connect(self, initiate):
+        """A client against the primary: the replica set is initiated at the first start only, and the client is made a second time once the node is primary, because the first one
+        carries no session timeout and a transaction would be refused (the lesson of the document lanes' class)."""
+        import pymongo
+        host, port = self.endpoint()
+        uri = f"mongodb://{host}:{port}/?directConnection=true"
+        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=3000)
+        try:
+            if initiate:
+                try:
+                    cl.admin.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": "localhost:27017"}]})
+                except pymongo.errors.OperationFailure as e:
+                    if e.code != 23:            # AlreadyInitialized
+                        raise
+            if not cl.admin.command("hello").get("isWritablePrimary"):
+                raise RuntimeError("not primary yet")
+        finally:
+            cl.close()
+        cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=60000)
+        cl.admin.command("ping")
+        if cl.topology_description.logical_session_timeout_minutes is None:
+            cl.close()
+            raise RuntimeError("no session timeout yet")
+        return cl
+
+    def open(self, create=False):
+        from pymongo import WriteConcern
+        self.cl = self.wait_connect(lambda: self._connect(create))
+        self.db = self.cl[self.DBNAME]
+        self.wc = WriteConcern(w=1, j=(self.durability == "strict"))
+        self.coll = self.db.get_collection("cases", write_concern=self.wc)
+        self.led = self.db.get_collection("ledger", write_concern=self.wc)
+        if create:
+            self.coll.create_index("court_full_name", name="ix_court")
+            self.coll.create_index("date_filed", name="ix_date")
+            self.led.replace_one({"_id": "a"}, {"_id": "a", "v": data.LEDGER_BASE}, upsert=True)
+            self.led.replace_one({"_id": "b"}, {"_id": "b", "v": data.LEDGER_TOTAL - data.LEDGER_BASE}, upsert=True)
+            self.cl.admin.command("fsync")      # the setup is the life's, not an operation of it: a `bounded` kill must not lose the indexes or the ledger
+        else:
+            self.coll.estimated_document_count()       # the first answer needs the journal replayed
+        return {"version": "mongodb " + self.cl.server_info()["version"] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+
+    def settings(self):
+        """Asked from the collection handle that the writes use and from the running server, never assumed."""
+        wc = self.coll.write_concern.document
+        return {"write_concern_w": wc.get("w"), "write_concern_j": wc.get("j"),
+                "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"]}
+
+    def _doc(self, r):
+        return {"_id": r[0], "ver": r[1], **dict(zip(self.ATTRS, r[2:6]))}
+
+    def _row(self, d):
+        return (d["_id"], d["ver"], *(d[a] for a in self.ATTRS), None)
+
+    def apply(self, op, payload):
+        k = op["k"]
+        if k == "maintain":
+            self.db.command("compact", "cases", force=True)      # the server refuses it on a primary without `force`, and this one is the only node
+            return
+        if k == "checkpoint":
+            self.cl.admin.command("fsync")
+            return
+        with self.cl.start_session() as s:
+            with s.start_transaction(write_concern=self.wc):
+                if k == "insert":
+                    self.coll.insert_many([self._doc(r) for r in payload], ordered=True, session=s)
+                elif k == "update":
+                    r = payload
+                    self.coll.update_one({"_id": r[0]}, {"$set": {"ver": r[1], **dict(zip(self.ATTRS, r[2:6]))}}, session=s)
+                elif k == "delete":
+                    self.coll.delete_one({"_id": op["id"]}, session=s)
+                elif k == "expire":
+                    self.coll.delete_many({"date_filed": {"$lt": op["cutoff"]}}, session=s)
+                self.led.update_one({"_id": "a"}, {"$inc": {"v": 1}}, session=s)
+                self.led.update_one({"_id": "b"}, {"$inc": {"v": -1}}, session=s)
+
+    def rows(self):
+        for d in self.coll.find({}).sort("_id", 1):
+            yield self._row(d)
+
+    def count(self):
+        return self.coll.count_documents({})
+
+    def ledger(self):
+        d = {x["_id"]: x["v"] for x in self.led.find({})}
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        d = self.coll.find_one({"_id": i})
+        return self._row(d) if d else None
+
+    def count_by_court(self, name):
+        return self.coll.count_documents({"court_full_name": name})
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the MongoDB class of this lane has no vector part yet")
+
+    def integrity(self):
+        """The native check (INV7): `validate` with `full` on the collection, which checks the data files and every index against each other."""
+        r = self.db.command("validate", "cases", full=True)
+        ok = bool(r.get("valid"))
+        return {"status": "ok" if ok else "fail", "form": "validate cases (full: the records and every index checked against each other)",
+                "detail": None if ok else {"errors": [str(e)[:200] for e in r.get("errors", [])][:3], "warnings": [str(e)[:200] for e in r.get("warnings", [])][:3]}}
+
+    def close(self):
+        if self.cl is not None:
+            try:
+                self.cl.close()
+            finally:
+                self.cl = None
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -808,10 +954,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "mongodb", "neo4j", "surrealdb_embedded",
+STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "neo4j", "surrealdb_embedded",
                                   "surrealdb_served", "qdrant")}
 
 

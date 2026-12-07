@@ -44,4 +44,4 @@ A rerun of the ArcadeDB chains on a later release keeps the instrument and names
 
 `build_c25_wheel.sh` and `verify_pair_c25.sh` need `BINDINGS_REPO`, the checkout that holds `bindings/python`, because the engine bindings are not in this repository. `CAMPAIGN.md`, the runbook of the host, is in this directory, so the four tests that read it run.
 
-The first study that lives here, [sql-corpus](sql-corpus/README.md), is independent of the harness.
+The first study that lives here, [sql-corpus](sql-corpus/README.md), is independent of the harness. So is [vector_crash](vector_crash/README.md), two correctness studies of the vector index (`kill -9` at controlled points, and concurrent writers and readers during a rebuild; humemai/mmdbbench#107), published with their rules before any run.

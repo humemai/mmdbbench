@@ -16253,6 +16253,94 @@
     }
    ],
    "size": "large"
+  },
+  {
+   "id": "ldbc-snb-sf10",
+   "name": "LDBC SNB SF10 (graph lanes)",
+   "size": "large",
+   "use": "graph lanes, large size: Interactive v1 SF10 data and updates, the factor tables and the BI SF10 data. The substitution parameters (bi-parameters-sf1-to-sf30000.zip), the BI MD5 lists and validation_params-interactive-v1.0.0-sf0.1-to-sf10 are the files of `ldbc-snb-sf1` and cover SF10 as well",
+   "how": "download",
+   "licence": "LDBC Data set license (2022/03/15): no use of the words LDBC benchmark for results; see licence/ldbc-data-set-license.txt; LDBC terms; ours",
+   "note": "pinned by file name and checksum, not by the scale-factor name; the MD5 of each file is the SURF record's where the host gives one (checked equal to our MD5) and ours otherwise",
+   "files": [
+    {
+     "path": "ldbc-snb-sf10/social_network-sf10-CsvCompositeMergeForeign-LongDateFormatter.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf10-CsvCompositeMergeForeign-LongDateFormatter.tar.zst",
+     "bytes": 2332154858,
+     "sha256": "628620958a769f24d33e8c31d2f83e6ecda7ba4ebe40ec6a023beed0470b862f",
+     "version": "social_network-sf10-CsvCompositeMergeForeign-LongDateFormatter",
+     "md5": "91122b565e4f11f4d0ff8426d4d99e51"
+    },
+    {
+     "path": "ldbc-snb-sf10/interactive-updates-sf10.tar.zst",
+     "kind": "download",
+     "url": "https://repository.surf.nl/api/records/dv8ar-apd97/files/interactive-updates-sf10.tar.zst/content",
+     "bytes": 274917462,
+     "sha256": "0e6e4db64f8f574405b3a63ce84859116959802dac36a580c0b3e30c169a616e",
+     "version": "interactive-updates-sf10",
+     "host_md5": "eba74b2c0924fc008b2716752703dd22",
+     "md5": "eba74b2c0924fc008b2716752703dd22"
+    },
+    {
+     "path": "ldbc-snb-sf10/snb-sf10-factors.tar.zst",
+     "kind": "download",
+     "url": "https://repository.surf.nl/api/records/bxcrd-mv733/files/snb-sf10-factors.tar.zst/content",
+     "bytes": 42414026,
+     "sha256": "49456d2c4003b930d65ed723db422e60460cb0e71b44ce11f3503b019f161157",
+     "version": "snb-sf10-factors",
+     "host_md5": "b36012421fb9b1db0934f42b866ede14",
+     "md5": "b36012421fb9b1db0934f42b866ede14"
+    },
+    {
+     "path": "ldbc-snb-sf10/bi-sf10-composite-merged-fk.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf10-composite-merged-fk.tar.zst",
+     "bytes": 2217411313,
+     "sha256": "47764a835e8485bbafca9531f5d52d49ea64878367ec241830e2385b1b6b4429",
+     "version": "bi-sf10-composite-merged-fk",
+     "md5": "6fbef222930e9bd877830ec1e0d90fcb"
+    },
+    {
+     "path": "ldbc-snb-sf10/bi-sf10-composite-projected-fk.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf10-composite-projected-fk.tar.zst",
+     "bytes": 3179281460,
+     "sha256": "64c59d11e751001a0c750dad9e0b023155615403a295598f0fec46cd2a2fc776",
+     "version": "bi-sf10-composite-projected-fk",
+     "md5": "09555df0ace2118328eb7918b1cd32aa"
+    }
+   ]
+  },
+  {
+   "id": "lsqb-sf10",
+   "name": "LSQB SF10 (graph OLAP lane, subgraph matching)",
+   "size": "large",
+   "use": "graph OLAP lane, large size: the nine LSQB queries at SF10; the expected answers are in expected-output/expected-output.csv of ldbc/lsqb",
+   "how": "download; the queries and the expected output are in the git repository ldbc/lsqb",
+   "source_repo": "https://github.com/ldbc/lsqb at commit 3e455f6255cb",
+   "licence": "Apache-2.0 (code); data: LDBC Data set license (SURF record 0g90h-rvh36 lists it); Apache-2.0; ours",
+   "note": "`experiments/tools/check_lsqb.py` loads the merged-fk form into DuckDB, counts the rows of every table and compares the nine answers with expected-output.csv",
+   "files": [
+    {
+     "path": "lsqb-sf10/social-network-sf10-merged-fk.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/lsqb/social-network-sf10-merged-fk.tar.zst",
+     "bytes": 432215473,
+     "sha256": "4f258746e0df49074edc6e79f41e6e2dbb3eef602714e2004c86b523553321bd",
+     "version": "SF10, merged-fk",
+     "md5": "b9efee3927d75e37e65aea6ef779f748"
+    },
+    {
+     "path": "lsqb-sf10/social-network-sf10-projected-fk.tar.zst",
+     "kind": "download",
+     "url": "https://datasets.ldbcouncil.org/lsqb/social-network-sf10-projected-fk.tar.zst",
+     "bytes": 638144703,
+     "sha256": "7c63f024be0b0aa5fd890881347ccb10134e947deb6d48e5405ad0bcd0ea8a77",
+     "version": "SF10, projected-fk",
+     "md5": "ebf5928aa6766771db05dd3db5b5d73f"
+    }
+   ]
   }
  ],
  "pending": [

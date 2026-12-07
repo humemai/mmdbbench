@@ -234,11 +234,44 @@ jobs:
       - name: MD5 of the BEIR README, SHA-256, members, counts, test queries
         run: uv run --no-project python -I experiments/tools/check_beir.py --nq "$RUNNER_TEMP/beir/nq.zip" --hotpotqa "$RUNNER_TEMP/beir/hotpotqa.zip"
 
+  lsqb:
+    name: LSQB SF${{ matrix.sf }} answers against expected-output.csv
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sf: ['1', '10']
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download the merged-fk archive and the pinned LSQB checkout
+        run: |
+          set -euo pipefail
+          url="$(uv run --no-project python -I -c "import json,sys; d=[x for x in json.load(open('datasets/manifest.json'))['datasets'] if x['id']=='lsqb-sf${{ matrix.sf }}'][0]; print([f['url'] for f in d['files'] if 'merged-fk' in f['path']][0])")"
+          commit="$(uv run --no-project python -I -c "import json,re; d=[x for x in json.load(open('datasets/manifest.json'))['datasets'] if x['id']=='lsqb-sf1'][0]; print(re.search(r'commit ([0-9a-f]{12})', d['source_repo']).group(1))")"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/lsqb.tar.zst" "$url"
+          git clone --quiet https://github.com/ldbc/lsqb.git "$RUNNER_TEMP/lsqb"
+          git -C "$RUNNER_TEMP/lsqb" checkout --quiet "$commit"
+          sha256sum "$RUNNER_TEMP/lsqb.tar.zst"
+
+      - name: Load into DuckDB, count the rows, run q1 to q9
+        run: uv run --no-project --with duckdb==2.0.1 python -I experiments/tools/check_lsqb.py --archive "$RUNNER_TEMP/lsqb.tar.zst" --lsqb "$RUNNER_TEMP/lsqb" --sf ${{ matrix.sf }}
+
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.
   report-failure:
     name: open or comment on the failure issue
-    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw, beir]
+    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw, lsqb, beir]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

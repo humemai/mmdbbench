@@ -4,6 +4,8 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
+Build and measure apart, 2026-12-07 ([#326](https://github.com/humemai/mmdbbench/issues/326)): in the vector lane the load and the index build can run as their own `bulk` claim (`OUT=build`), and the timed claims copy the built store, check it against two recorded SHA-256 (the logical state and the stored bytes) and measure; the row records the build time apart from the timed figures. Engines with no store copy (pgvector, served) stay one claim. Registered in section 10 of `PREREG-vector-lane.md`; the other lane kits take the same pattern later.
+
 OpenAlex on Hugging Face, 2026-12-05 ([#337](https://github.com/humemai/mmdbbench/issues/337)): both sizes of the document dataset (small 1,000,000 works, large 4,197,423 works, release 2026-10-14) are published, CC0, as the public dataset [humemai/mmdbbench-openalex](https://huggingface.co/datasets/humemai/mmdbbench-openalex) with the id lists and a `SHA256SUMS` file; the upload was verified file by file against the checksums.
 
 Data decisions, 2026-12-05: the TPC-C data comes from our own seeded generator, written from the specification (ours, not TPC-certified, not BenchBase), with the twelve consistency conditions as the integrity check and a published seed and per-file SHA-256; the TPC-C driver is ours in `experiments/table_lanes`. Graph OLTP runs LDBC SNB Interactive v1 with its published substitution parameters and update streams (IC1 to IC14, IS1 to IS7, INS1 to INS8, no deletes); BI and LSQB are unchanged. The reasons are in [Decisions](decisions.md).

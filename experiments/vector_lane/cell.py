@@ -1,11 +1,17 @@
-"""One repetition of one cell: load, build, operating point, timed pass, recall; returns one row (PREREG-vector-lane.md sections 2, 3 and 8)."""
+"""One repetition of one cell: load, build, operating point, timed pass, recall; returns one row (PREREG-vector-lane.md sections 2, 3 and 8).
+
+Two ways to run it: monolithic (`run_cell` with no `store_root`: load and build inside the run) or as a measure run on a built store (`store_root`: `build_cell` made
+the store in an earlier claim, see store.py, #326). The timed pass, the recall and the operating point are the same code in both."""
 import dataclasses
+import hashlib
 import json
 import os
 import random
+import shutil
 import time
+import uuid
 
-from . import containers, covariates, datasets, scoring
+from . import containers, covariates, datasets, scoring, store
 from .engines import bc
 from .engines import ENGINES, CannotExpress, Config, NotInstalled
 from .schedule import SEED
@@ -70,8 +76,52 @@ def run_search_pass(engine, queries, k=scoring.K):
     return ids, secs
 
 
+def answers_sha256(ids):
+    """SHA-256 of the answers of a pass: the returned ids of every query, in query order. Equal in a monolithic run and a measure run on a copy of the same build."""
+    return hashlib.sha256(json.dumps([[int(x) for x in r] for r in ids], separators=(",", ":")).encode()).hexdigest()
+
+
+def build_cell(arm, ds_id, store_root, data_root, workdir, cpus, mem_gib=24, heap="16g", smoke_base=None, smoke_query=None, n_base=None, n_queries=None,
+               verify_sha=False, durability=bc.DEFAULT_CLASS):
+    """The build phase of one cell (a `bulk` claim): load, build the index, close, and write the store with its `store.json`. Returns the record, or
+    {"skipped": reason} for an engine that has no store copy (its cell stays one claim). Raises when a built store is already there: a store is never rebuilt in place."""
+    spec = datasets.SPECS[ds_id]
+    eng_cls = ENGINES[arm]
+    eng_cls.check_metric(spec.engine_metric)
+    if eng_cls.COPY_KIND is None:
+        return {"arm": arm, "dataset": ds_id, "skipped": eng_cls.COPY_NOTE}
+    sdir = store.store_dir(store_root, arm, ds_id)
+    if store.read_meta(sdir) is not None:
+        raise FileExistsError(f"{sdir} holds a built store ({store.META}); a store is not rebuilt in place, remove the folder to build it again")
+    shutil.rmtree(sdir, ignore_errors=True)          # a folder with no record is the leftover of a build that did not finish
+    ds = datasets.load_dataset(ds_id, data_root, n_base=n_base, n_queries=n_queries, smoke_base_file=smoke_base, smoke_query_file=smoke_query, verify_sha=verify_sha)
+    path = os.path.join(sdir, store.DB)
+    cfg = Config(spec.dim, spec.engine_metric, len(cpus) if cpus else (os.cpu_count() or 1), mem_gib=mem_gib,
+                 cpuset=",".join(map(str, sorted(cpus))) if cpus else None, workdir=workdir, heap=heap, durability=durability, path=path)
+    engine = eng_cls(cfg)
+    t0 = time.perf_counter()
+    try:
+        engine.open()
+        engine.load(ds.base)
+        engine.build_index()
+        n_stored = engine.row_count()
+        fields = {k: v for k, v in engine.row_fields().items() if k in ("engine_version", "engine_backend", "durability_class_engine", "durability_readback")}
+    finally:
+        engine.close()
+    build_s = time.perf_counter() - t0
+    if n_stored != ds.n_base:
+        raise RuntimeError(f"{arm}/{ds_id}: the engine reads back {n_stored} vectors, the data has {ds.n_base}")
+    meta = {"format": store.STORE_FORMAT, "arm": arm, "dataset": ds_id, "n": int(ds.base.shape[0]), "dim": spec.dim, "metric": spec.engine_metric,
+            "logical_sha256": store.logical_sha256(ds.base, spec.engine_metric), "store_sha256": store.tree_sha256(path), "copy_kind": eng_cls.COPY_KIND,
+            "copy_note": eng_cls.COPY_NOTE, "ingest_s": engine.ingest_s, "index_s": engine.index_s, "build_s": build_s, "built_at": time.time(),
+            "smoke": bool(smoke_base or n_base), "mem_gib": mem_gib, "heap": heap, **fields}
+    store.write_meta(sdir, meta)
+    return meta
+
+
 def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="16g", calibrate=False,
-             oppoints_path=None, smoke_base=None, smoke_query=None, n_base=None, n_queries=None, verify_sha=False, extra=None, durability=bc.DEFAULT_CLASS):
+             oppoints_path=None, smoke_base=None, smoke_query=None, n_base=None, n_queries=None, verify_sha=False, extra=None, durability=bc.DEFAULT_CLASS,
+             store_root=None):
     extra = dict(extra or {})
     if smoke_base or n_base:
         extra["smoke"] = True
@@ -85,6 +135,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
     containers.sweep_dead_owners()          # a container that an owner that is gone left behind holds memory the cell may need
     sampler = covariates.Sampler().start()
     engine = None
+    run_id = uuid.uuid4().hex[:8]
     try:
         eng_cls = ENGINES[arm]
         eng_cls.check_metric(spec.engine_metric)
@@ -96,13 +147,34 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
             ds = dataclasses.replace(ds, queries=ds.queries[idx], gt_ids=ds.gt_ids[idx], gt_scores=ds.gt_scores[idx])
         row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
         cfg = Config(spec.dim, spec.engine_metric, len(cpus) if cpus else (os.cpu_count() or 1), mem_gib=mem_gib,
-                     cpuset=",".join(map(str, sorted(cpus))) if cpus else None, workdir=workdir, heap=heap, durability=durability)
-        engine = eng_cls(cfg)
-        engine.open()
-        engine.load(ds.base)
-        engine.build_index()
-        row.update({"ingest_s": engine.ingest_s, "index_s": engine.index_s, "breadth_kind": engine.breadth_kind,
-                    "breadth_note": engine.breadth_note or None})
+                     cpuset=",".join(map(str, sorted(cpus))) if cpus else None, workdir=workdir, heap=heap, durability=durability, run_id=run_id)
+        if store_root is None:
+            row["store_phase"] = "single"            # load and build inside this claim
+            engine = eng_cls(cfg)
+            engine.open()
+            engine.load(ds.base)
+            engine.build_index()
+            row.update({"ingest_s": engine.ingest_s, "index_s": engine.index_s})
+        else:
+            row["store_phase"] = "measure"           # the build was an earlier claim (store.py): its times are recorded, not measured here
+            if eng_cls.COPY_KIND is None:
+                raise store.StoreError(f"{arm} has no store copy, so its cell is one claim: {eng_cls.COPY_NOTE}")
+            sdir = store.store_dir(store_root, arm, ds_id)
+            meta = store.check_store(sdir, arm, ds_id, ds.base, spec.engine_metric, eng_cls)
+            copy_dir = os.path.join(workdir, f"measure-{run_id}")
+            cfg.path = os.path.join(copy_dir, store.DB)
+            row["store_copy_s"] = store.copy_store(os.path.join(sdir, store.DB), cfg.path)
+            if store.tree_sha256(cfg.path) != meta["store_sha256"]:
+                raise store.StoreError(f"{sdir}: the copy differs from the recorded SHA-256 of the stored bytes")
+            engine = eng_cls(cfg)
+            engine.open(existing=True)
+            if engine.row_count() != meta["n"]:
+                raise store.StoreError(f"{sdir}: the engine reads back {engine.row_count()} vectors from the copy, the build stored {meta['n']}")
+            engine.ingest_s, engine.index_s = meta["ingest_s"], meta["index_s"]
+            row.update({"ingest_s": meta["ingest_s"], "index_s": meta["index_s"], "build_s": meta["build_s"], "store_sha256": meta["store_sha256"],
+                        "store_logical_sha256": meta["logical_sha256"], "store_copy_kind": meta["copy_kind"], "store_built_at": meta["built_at"],
+                        "store_engine_version": meta.get("engine_version")})
+        row.update({"breadth_kind": engine.breadth_kind, "breadth_note": engine.breadth_note or None})
         if engine.breadth_kind is None:
             point = {"outcome": "reached", "breadth": None, "recall": None, "tried": []}
         elif calibrate:
@@ -128,6 +200,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
         ids, secs = run_search_pass(engine, ds.queries)
         wall = time.perf_counter() - t0
         rec, _ = scoring.recall_by_score(spec.score_metric, ds.base, ds.queries, ids, ds.gt_scores, spec.tol)
+        row["answers_sha256"] = answers_sha256(ids)
         row.update(scoring.latency_summary(secs))
         row["qps"] = len(ds.queries) / wall
         row["recall10"] = rec
@@ -136,6 +209,8 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
         row.update(engine.row_fields())
     except CannotExpress as e:
         row.update({"outcome": "cannot express", "error": None, "reason": str(e)})
+    except store.StoreError as e:
+        row.update({"outcome": "error", "error": f"StoreError: {e}"})
     except NotInstalled as e:
         row.update({"outcome": "error", "error": f"not installed: {e}"})
     except Exception as e:  # a failure is a result
@@ -146,6 +221,8 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
                 engine.close()
             except Exception as e:
                 row["close_error"] = f"{type(e).__name__}: {e}"
+        if store_root is not None:
+            shutil.rmtree(os.path.join(workdir, f"measure-{run_id}"), ignore_errors=True)       # the copy of the store is this run's own
         containers.sweep_dead_owners()      # also what this cell's own close missed, once its process is the only owner left to judge
         row["ended_at"] = time.time()
         row.update(sampler.stop())

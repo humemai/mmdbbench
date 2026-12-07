@@ -12,6 +12,7 @@
   run-one      (internal) one run in this process, prints one ROW line
   durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
   smoke-data   tiny-scale data from the official dbgen, for smoke.sh (never a study input)
+  standin-data the same from DuckDB's own dbgen, where the official tool cannot be fetched (CI), with a check against DuckDB's expected answers (never a study input)
 
 Run with the engines' packages in one environment, for example
   uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' python table_lanes/table_cli.py ...
@@ -31,6 +32,7 @@ import table_cells as cells  # noqa: E402
 import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 import table_engines as engines  # noqa: E402
+import table_standin as standin  # noqa: E402
 import table_tpch as tpch  # noqa: E402
 
 BACKENDS = list(engines.ENGINES)
@@ -298,6 +300,13 @@ def cmd_smoke_data(a):
     return 0
 
 
+def cmd_standin_data(a):
+    """The smoke data of `smoke-data` without the official tools: see table_standin.py. Never a study input."""
+    man = standin.build(a.data_root, a.sf)
+    print("stand-in data written", {r.split("/")[1]: v["bytes"] for r, v in list(man["files"].items())[:3]})
+    return 0
+
+
 def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -334,6 +343,7 @@ def parser():
     s = sub.add_parser("smoke-data"); common(s, True)
     s.add_argument("--dbgen-dir", required=True, help="the built dbgen folder of the TPC-H kit (smoke data only)")
     s.add_argument("--sf", default="0.01"); s.set_defaults(f=cmd_smoke_data)
+    s = sub.add_parser("standin-data"); s.add_argument("--data-root", required=True); s.add_argument("--sf", default=standin.SF); s.set_defaults(f=cmd_standin_data)
     return ap
 
 

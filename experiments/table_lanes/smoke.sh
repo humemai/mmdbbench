@@ -7,7 +7,7 @@ CPUS=${CPUS:-12-15}; BACKENDS=${BACKENDS:-sqlite,duckdb,postgresql,arcadedb_embe
 A=${CPUS%%-*}; Z=${CPUS##*-}; MID=$(( (A + Z) / 2 ))
 HERE=$(cd "$(dirname "$0")" && pwd)
 PKGS=(--with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]')
-cli() { nice -n 19 taskset -c "$CPUS" uv run ${UV_FLAGS:-} --no-project "${PKGS[@]}" python -I "$HERE/cli.py" "$@"; }
+cli() { nice -n 19 taskset -c "$CPUS" uv run ${UV_FLAGS:-} --no-project "${PKGS[@]}" python -I "$HERE/table_cli.py" "$@"; }
 DATA=$W/tpch-smoke
 COMMON=(--data-root "$DATA" --work "$W/study" --manifest "$DATA/inputs.json" --mem-gb "$MEM_GB" --cpus "$CPUS")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --nice 19 --allow-foreign --gate-wait-s 1 --run-name smoke)

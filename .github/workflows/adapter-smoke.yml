@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       lanes:
-        description: 'Comma list of lanes (document, key_value); empty is every lane'
+        description: 'Comma list of lanes (document, key_value, table); empty is every lane'
         required: false
         default: ''
       backends:

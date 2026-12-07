@@ -39,6 +39,11 @@ LANES = {
         "dir": "key_value_lane", "cli": "key_value_cli.py", "registry": "key_value_engines",
         "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests"],
     },
+    # the data is the stand-in of table_standin.py (DuckDB's own dbgen, answers checked against DuckDB's expected ones): the official dbgen and qgen cannot be fetched
+    "table": {
+        "dir": "table_lanes", "cli": "table_cli.py", "registry": "table_engines",
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9"],
+    },
 }
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = ["experiments/table_lanes/table_*.py", "experiments/bounded_class.py", "experiments/adapter_ci.py", ".github/workflows/adapter-smoke.yml"]
@@ -136,12 +141,17 @@ def lane_steps(lane, work, cpus, mem_gb):
         return [["make-synth", "--data-root", data], ["check-data", *common, "--profile", "smoke"], ["prepare", *common, "--profile", "smoke"]], common + ["--profile", "smoke"]
     if lane == "key_value":
         return [["make-inputs", "--data-root", data, "--profile", "smoke"], ["check-data", *common], ["prepare", *common]], common
+    if lane == "table":
+        common += ["--manifest", os.path.join(data, "inputs.json")]
+        return [["standin-data", "--data-root", data], ["check-data", *common], ["prepare", *common]], common
     raise SystemExit(f"no steps for lane {lane}")
 
 
 def engine_steps(lane, backend):
     if lane == "document":
         return ["load", "qualify", "capabilities"]
+    if lane == "table":
+        return ["load", "qualify"]
     return ["load", "integrity", "qualify"]
 
 
@@ -203,6 +213,15 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
         if uv(deps, script, st):
             failures.append(f"step {st[0]} failed")
             break
+    if not failures and lane == "table":
+        # the answers of the stand-in data are DuckDB's (the lane's own rule, smoke.sh: DuckDB first): it is qualified first, and it is the reference of the others
+        if "duckdb" in backends:
+            backends = ["duckdb"] + [b for b in backends if b != "duckdb"]
+        else:
+            for st in engine_steps(lane, "duckdb"):
+                if uv(deps, script, [st, *common, "--backend", "duckdb"]):
+                    failures.append(f"reference step {st} failed")
+                    break
     if not failures:
         for b in backends:
             t_b = time.time()

@@ -511,7 +511,7 @@ def parser():
     s = sub.add_parser("parallel"); common(s, True); s.set_defaults(f=cmd_parallel)
     s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
     s = sub.add_parser("smoke"); s.add_argument("--work", required=True); s.add_argument("--backends", default=",".join(BACKENDS))
-    s.add_argument("--configs", default=""); s.add_argument("--cpus", default="0-5"); s.add_argument("--slot-a", default="0-2"); s.add_argument("--slot-b", default="3-5")
+    s.add_argument("--configs", default=""); s.add_argument("--cpus", default="0-5"); s.add_argument("--workers", default=None); s.add_argument("--budget-gb", type=float, default=None); s.add_argument("--margin-mb", type=int, default=None)
     s.add_argument("--mem-gb", type=int, default=2); s.add_argument("--n-docs", type=int, default=200)
     s.add_argument("--only", default="", help="comma list of classes to keep"); s.add_argument("--parallel", action="store_true"); s.set_defaults(f=cmd_smoke)
     return ap

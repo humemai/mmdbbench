@@ -793,7 +793,7 @@ def test_the_check_cell_is_solo_n3_and_not_in_the_parallel_pass(tmp_path, lanes,
     monkeypatch.setattr(driver, "solo_pass", lambda ctx, cells, reps=0, **kw: calls.append((list(cells), reps)))
     monkeypatch.setattr(driver, "static_rows", lambda *a, **k: None)
     a = argparse.Namespace(backends="sqlite", only="", work=str(tmp_path), clients="1,8", solo_cpus="0", workers=None, budget_gb=None, margin_mb=None, nice=None, run_name="t", allow_foreign=True,
-                           gate_wait_s=1, mem_gb=1, data_root=str(tmp_path), reps=20, rounds="")
+                           gate_wait_s=1, mem_gb=1, data_root=str(tmp_path), reps=20)
     json.dump({k: {"form": k, "outcome": "answered", "tried": []} for k in ke.KINDS}, open(tmp_path / "forms_sqlite.json", "w"))
     key_value_cli.cmd_solo(a)
     (main, n_main), (check, n_check) = calls

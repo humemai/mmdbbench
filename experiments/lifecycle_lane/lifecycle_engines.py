@@ -9,6 +9,8 @@ SIGKILL of the process that holds it. One class is one engine: records, the two 
   integrity()          the engine's native check (INV7), else a full scan that counts rows and index entries
 
 Engines that run here: sqlite (the stock `sqlite3`; records and attributes, the vector part is `does not apply` without sqlite-vec) and duckdb (when installed).
+A served engine (postgresql) is a `ServedLife`: the harness starts its container (`lifecycle_served.py`), the worker holds the client, and the fault is `docker kill --signal KILL`
+of the container followed by `docker start` of the same container on the same bind-mounted data directory.
 `DOUBLES` are test doubles with deliberate faults, named `double-*`: they exist so that the tests can show that the oracle catches a lost acknowledged write, a gap, a torn
 operation and a return of a deleted id. A double is never a roster engine and its rows say `engine_kind: test double`.
 Engines of the roster that have no class here are stubs: their cells are rows with outcome `not run` and the reason, never a missing row.
@@ -147,6 +149,8 @@ class LifeEngine:
     """Base of the engines that run in the worker. `path` is the data directory (one directory on the same disk for every engine, never tmpfs in a study)."""
     name = ""
     key = ""
+    klass = "in-process"        # `served`: the engine runs in a container that the harness kills (ServedLife); the worker holds the client only
+    served = False
     double = False
     has_vector = False
     vector_note = "does not apply"
@@ -358,6 +362,176 @@ class DuckDBLife(SQLiteLife):
         return {"status": "ok" if n == d else "fail", "form": "scan: count(*) against count(DISTINCT id) (no native integrity check)", "detail": None if n == d else {"rows": n, "ids": d}}
 
 
+# ---------------------------------------------------------------- served engines (a container that the harness kills)
+
+ENDPOINT_ENV = "LIFELANE_ENDPOINT"      # `host:port` of the container's published port, set by the harness for the worker that holds the client (lifecycle_served.py)
+
+
+class ServedLife(LifeEngine):
+    """Base of the engines that run in a container. The harness owns the container (it starts it, kills it with SIGKILL and starts it again); the class declares it in
+    `container` and its worker connects to `LIFELANE_ENDPOINT`, waiting for the server, so the same `open` serves the first start and every restart."""
+    klass = "served"
+    served = True
+    IMAGE = ""
+    CONNECT_WAIT_S = 240      # the server may replay its log after a kill: the first answer waits for it, and the wait is the recovery time of the row
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        """The container of one life: image, port inside it, where the data directory is mounted, environment, arguments after the image, `host_user`."""
+        raise NotImplementedError
+
+    @classmethod
+    def unavailable_reason(cls):
+        import shutil
+        import subprocess
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def endpoint(self):
+        host, _, port = os.environ[ENDPOINT_ENV].rpartition(":")
+        return host, int(port)
+
+    def wait_connect(self, connect):
+        """`connect()` until it returns a connection or the wait is over; the last error is in the message."""
+        deadline, err = time.monotonic() + self.CONNECT_WAIT_S, None
+        while time.monotonic() < deadline:
+            try:
+                return connect()
+            except Exception as e:      # a server that is starting or recovering refuses or resets: that is the wait
+                err = e
+                time.sleep(0.3)
+        raise RuntimeError(f"{self.name} did not accept a connection in {self.CONNECT_WAIT_S} s: {type(err).__name__}: {str(err)[:200]}")
+
+
+# the image of the table lanes (experiments/COMPARATORS.md pins it by digest; `LIFELANE_PG_IMAGE` overrides it for a test)
+PG_IMAGE = os.environ.get("LIFELANE_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328")
+
+
+class PostgresLife(ServedLife):
+    """PostgreSQL in a container. `bounded` is `synchronous_commit=off` with `fsync=on` and the writer delay of 200 ms (the window of 6.6 is 3 x 200 ms), `strict` is
+    `synchronous_commit=on`; both are server flags at the start of the container, so a restart after a kill keeps them, and both are read back with SHOW. One write
+    transaction = one PostgreSQL transaction. The image has no pgvector, so the vector part is `does not apply`."""
+    name = "postgresql"
+    key = "postgresql"
+    IMAGE = PG_IMAGE
+    DBNAME = "postgres"
+    vector_note = "PostgreSQL image without pgvector"
+    FORMS = {"update": "native UPDATE in place (MVCC: a new tuple version)", "expire": "DELETE WHERE date_filed < cutoff", "maintain": "VACUUM FULL cases (rewrites the table and its indexes)",
+             "checkpoint": "CHECKPOINT"}
+    COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
+    CLASS_SETTINGS = {"bounded": {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"}, "strict": {"synchronous_commit": "on", "fsync": "on"}}
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        flags = []
+        for k, v in cls.CLASS_SETTINGS[require_class(durability)].items():
+            flags += ["-c", f"{k}={v}"]
+        return {"image": cls.IMAGE, "port": 5432, "mount": "/var/lib/postgresql", "env": {"POSTGRES_PASSWORD": "bench"}, "args": ["postgres", *flags], "host_user": True,
+                "extra": ["--shm-size", "1g"]}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return dict(cls.CLASS_SETTINGS[require_class(durability)])
+
+    def _connect(self):
+        import psycopg
+        host, port = self.endpoint()
+        return psycopg.connect(host=host, port=port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True, connect_timeout=3)
+
+    def open(self, create=False):
+        self.cx = self.wait_connect(self._connect)
+        if create:
+            cx = self.cx
+            cx.execute("CREATE EXTENSION IF NOT EXISTS amcheck")
+            cx.execute("CREATE TABLE IF NOT EXISTS cases (id BIGINT PRIMARY KEY, ver BIGINT NOT NULL, court_full_name TEXT, court_jurisdiction TEXT, court_type TEXT, date_filed TEXT)")
+            cx.execute("CREATE INDEX IF NOT EXISTS ix_court ON cases(court_full_name)")
+            cx.execute("CREATE INDEX IF NOT EXISTS ix_date ON cases(date_filed)")
+            cx.execute("CREATE TABLE IF NOT EXISTS ledger (k TEXT PRIMARY KEY, v BIGINT NOT NULL)")
+            if not cx.execute("SELECT count(*) FROM ledger").fetchone()[0]:
+                cx.execute("INSERT INTO ledger VALUES ('a', %s), ('b', %s)", (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE))
+            cx.execute("CHECKPOINT")      # the schema is the setup of the life, not an operation of it: at `bounded` a kill within the writer delay would lose the DDL
+        else:
+            self.cx.execute("SELECT count(*) FROM cases").fetchone()      # the first answer needs the schema and the log replayed
+        return {"version": "postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+
+    def settings(self):
+        return {k: self.cx.execute(f"SHOW {k}").fetchone()[0] for k in ("synchronous_commit", "fsync", "wal_writer_delay")}
+
+    def apply(self, op, payload):
+        k, cx = op["k"], self.cx
+        if k == "maintain":
+            cx.execute("VACUUM FULL cases")
+            return
+        if k == "checkpoint":
+            cx.execute("CHECKPOINT")
+            return
+        with cx.transaction():
+            if k == "insert":
+                with cx.cursor() as cur:
+                    cur.executemany("INSERT INTO cases VALUES (%s, %s, %s, %s, %s, %s)", [r[:6] for r in payload])
+            elif k == "update":
+                r = payload
+                cx.execute("UPDATE cases SET ver = %s, court_full_name = %s, court_jurisdiction = %s, court_type = %s, date_filed = %s WHERE id = %s", (*r[1:6], r[0]))
+            elif k == "delete":
+                cx.execute("DELETE FROM cases WHERE id = %s", (op["id"],))
+            elif k == "expire":
+                cx.execute("DELETE FROM cases WHERE date_filed < %s", (op["cutoff"],))
+            cx.execute("UPDATE ledger SET v = v + 1 WHERE k = 'a'")
+            cx.execute("UPDATE ledger SET v = v - 1 WHERE k = 'b'")
+
+    def rows(self):
+        for r in self.cx.execute(f"SELECT {self.COLS} FROM cases ORDER BY id").fetchall():
+            yield (*r, None)
+
+    def count(self):
+        return self.cx.execute("SELECT count(*) FROM cases").fetchone()[0]
+
+    def ledger(self):
+        d = dict(self.cx.execute("SELECT k, v FROM ledger").fetchall())
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self.cx.execute(f"SELECT {self.COLS} FROM cases WHERE id = %s", (i,)).fetchone()
+        return (*r, None) if r else None
+
+    def count_by_court(self, name):
+        return self.cx.execute("SELECT count(*) FROM cases WHERE court_full_name = %s", (name,)).fetchone()[0]
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the PostgreSQL image of this lane has no pgvector")
+
+    def integrity(self):
+        """The native check (INV7): amcheck's `bt_index_check` on every btree index of the two tables, then the row count by the heap and by each index."""
+        cx = self.cx
+        try:
+            idx = [r[0] for r in cx.execute("SELECT c.oid::regclass::text FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid JOIN pg_class t ON t.oid = i.indrelid "
+                                            "WHERE t.relname IN ('cases', 'ledger') ORDER BY 1").fetchall()]
+            for ix in idx:
+                cx.execute("SELECT bt_index_check(%s::regclass)", (ix,)).fetchall()
+        except Exception as e:
+            return {"status": "fail", "form": "amcheck bt_index_check on every index, then the row count by the heap and by each index", "detail": {"amcheck": f"{type(e).__name__}: {e}"[:300]}}
+        counts = {}
+        for label, off in (("heap", ("enable_indexscan", "enable_bitmapscan", "enable_indexonlyscan")), ("ix_court", ("enable_seqscan", "enable_bitmapscan")), ("ix_date", ("enable_seqscan", "enable_bitmapscan"))):
+            col = "date_filed" if label == "ix_date" else "court_full_name"
+            for g in off:
+                cx.execute(f"SET {g} = off")
+            counts[label] = cx.execute(f"SELECT count(*) FROM cases WHERE {col} >= ''").fetchone()[0]
+            cx.execute("RESET ALL")
+        n = self.count()
+        ok = all(v == n for v in counts.values())
+        return {"status": "ok" if ok else "fail", "form": "amcheck bt_index_check on every index, then the row count by the heap and by each index",
+                "detail": None if ok else {"rows": n, "counts": counts}}
+
+    def close(self):
+        if self.cx is not None:
+            try:
+                self.cx.close()
+            finally:
+                self.cx = None
+
+
 # ---------------------------------------------------------------- test doubles (never roster engines)
 
 class BufferedDouble(SQLiteLife):
@@ -453,10 +627,28 @@ class TornDouble(SQLiteLife):
         super().apply(op, payload)
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife)}
-DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble)}
+class ServedDouble(SQLiteLife):
+    """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
+    and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
+    name = "double-served"
+    key = "double-served"
+    double = True
+    klass = "served"
+    served = True
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        return {"image": "fake/served-double:1", "port": 5555, "mount": "/data", "env": {"DOUBLE": "1"}, "args": ["serve"], "host_user": False}
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None
+
+
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife)}
+DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "mongodb", "neo4j", "postgresql", "redis", "surrealdb_embedded",
+STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "mongodb", "neo4j", "redis", "surrealdb_embedded",
                                   "surrealdb_served", "qdrant")}
 
 

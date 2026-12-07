@@ -21,6 +21,7 @@ import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as engines  # noqa: E402
 import lifecycle_kill as kill  # noqa: E402
 import lifecycle_oracle as oracle  # noqa: E402
+import lifecycle_served as served_mod  # noqa: E402
 import table_cells as tcells  # noqa: E402
 import table_engines as tl  # noqa: E402
 
@@ -125,7 +126,8 @@ def resident_fraction(path):
 # ---------------------------------------------------------------- the parent-side handle (the interface of the table lanes' engines)
 
 class LifeHandle(tl.Engine):
-    """The harness side of an engine that runs in a worker process. `open` starts the worker and creates the schema; the settings come back from it."""
+    """The harness side of an engine that runs in a worker process. `open` starts the worker and creates the schema; the settings come back from it. For a served engine it
+    also owns the container (data directory `store`, bind-mounted): the worker holds the client, `stop` and `spawn` stop and start the container for a clean restart."""
     klass = "in-process"
 
     def __init__(self, name, cpus="0-5", mem_gb=6, durability=engines.DEFAULT_CLASS, seed=data.SEED, dim=16, nice=None):
@@ -134,9 +136,18 @@ class LifeHandle(tl.Engine):
         self.name, self.seed, self.dim, self.nice = name, seed, dim, nice
         self.worker, self.info, self.store, self.root = None, {}, None, None
         self.cls = engines.engine_class(name)
+        self.box = None
+        self.klass = self.cls.klass
 
     def spawn(self, create):
-        w = kill.WorkerProc(self.name, self.store, self.durability, self.seed, self.dim, nice=self.nice, taskset=None, stderr_path=os.path.join(self.root, "worker.err"))
+        env = None
+        if self.cls.served:
+            if self.box is None:
+                self.box = served_mod.ServedContainer(self.name, self.cls.container(self.durability, self.mem_gb), self.store, self.cpus, self.mem_gb)
+            if not self.box.running():
+                self.box.restart() if self.box.created else self.box.start()
+            env = {served_mod.ENDPOINT_ENV: self.box.endpoint}
+        w = kill.WorkerProc(self.name, self.store, self.durability, self.seed, self.dim, env=env, nice=self.nice, taskset=None, stderr_path=os.path.join(self.root, "worker.err"))
         rep = w.call({"cmd": "open", "create": create}, 300)
         if not rep.get("ok"):
             w.kill9()
@@ -149,10 +160,21 @@ class LifeHandle(tl.Engine):
         os.makedirs(run_dir, exist_ok=True)
         self.spawn(True)
 
+    def stop(self):
+        """A clean stop: the worker's close, then for a served engine the container's stop. Returns the seconds it took."""
+        t = time.perf_counter()
+        self.worker.stop()
+        if self.box is not None:
+            self.box.stop()
+        return time.perf_counter() - t
+
     def close(self):
         if self.worker is not None and self.worker.alive():
             self.worker.stop()
         self.worker = None
+        if self.box is not None:
+            self.box.remove()
+            self.box = None
 
     def version(self):
         return self.info["version"]
@@ -228,9 +250,9 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
     answer and at idle."""
     w = h.worker
     before = w.call({"cmd": "answer", "ids": ids}, 600)
-    out = {"mem_before": mem_of(w)}
+    out = {"mem_before": mem_of(w), "mem_of": "the client process (the server's memory is not read yet)" if h.cls.served else "the engine process"}
     for mode in ("warm", "cold"):
-        stop_s = h.worker.stop()
+        stop_s = h.stop()
         out.setdefault("stop_s", stop_s)
         verified = frac = None
         if mode == "cold":
@@ -331,10 +353,11 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
         else:
             sched = data.read_schedule(sched_dir, "kill")
             model = data.Model(sched)
-            eng.worker.stop()
+            eng.close()
             shutil.rmtree(eng.store, ignore_errors=True)
             pts, short = kill.plan_kills(sched, cfg.kills, seed)
-            life = kill.run_life(sched, key, klass, os.path.join(run_dir, "life"), pts, seed=seed, dim=sched.params.dim, log=log, model=model, expect=eng.expected_settings())
+            life = kill.run_life(sched, key, klass, os.path.join(run_dir, "life"), pts, seed=seed, dim=sched.params.dim, log=log, model=model, expect=eng.expected_settings(),
+                                 cpus=eng.cpus, mem_gb=eng.mem_gb)
             ks = life["kills"]
             row.update({"kills": [dict(k, **base) for k in ks], "kills_planned": cfg.kills, "kills_done": len(ks), "short_windows": short, "completed": life["completed"],
                         "final": life.get("final"), "summary": kill.summary(ks, klass) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})

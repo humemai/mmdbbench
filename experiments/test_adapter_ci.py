@@ -167,3 +167,26 @@ def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java
     assert jobs["arcadedb_native"]["backends"] == "arcadedb_native" and jobs["arcadedb_jvm"]["backends"] == "arcadedb_jvm"
     assert jobs["arcadedb_jvm"]["java"] == "21" and all(j["java"] == "" for n, j in jobs.items() if n != "arcadedb_jvm")
     assert "arcadedb==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_native"]["deps"] and "arcadedb-jvm==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_jvm"]["deps"]
+
+def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_reference_engines():
+    jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "lifecycle"]
+    assert {j["name"] for j in jobs} == {"postgresql", "reference"}
+    assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
+    assert "@sha256:" in next(j for j in jobs if j["name"] == "postgresql")["pull_image"]
+    assert "lifecycle" in {j["lane"] for j in ci.build_matrix(["experiments/lifecycle_lane/lifecycle_served.py"])[0]}
+
+
+def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
+    def row(b, w, k, **kw):
+        return {"backend": b, "workload": w, "durability_class": k, "outcome": "answered", "settings_ok": True, "completed": True, "kills_done": 10, "failures": [], **kw}
+    both = lambda b: ("bounded", "strict")
+    ok = [row("postgresql", "growth", "bounded"), row("postgresql", "kill", "bounded"), row("postgresql", "kill", "strict")]
+    assert ci.judge_lifecycle(ok, ["postgresql"], both) == ([], [])
+    assert len(ci.judge_lifecycle(ok[:2], ["postgresql"], both)[0]) == 1                                   # the strict check cell has no row
+    assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", outcome="wrong")], ["postgresql"], both)[0]) == 1
+    assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", failures=["INV2"])], ["postgresql"], both)[0]) == 1
+    assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", completed=False)], ["postgresql"], both)[0]) == 1
+    assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", settings_ok=False)], ["postgresql"], both)[0]) == 1
+    assert ci.judge_lifecycle([], ["postgresql"], both)[0][0] == "no cell was run (no rows)"
+    only_bounded = lambda b: ("bounded",)
+    assert ci.judge_lifecycle([row("duckdb", "growth", "bounded"), row("duckdb", "kill", "bounded")], ["duckdb"], only_bounded) == ([], [])

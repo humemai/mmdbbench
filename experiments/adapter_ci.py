@@ -12,6 +12,9 @@ container with `docker run`. The one exception is Redis, which the key-value ada
 `EXPECTED_RED` (an environment variable of the workflow, a comma list of `lane/engine`) names the jobs that are known to fail. A listed job that fails ends
 green with a warning; a listed job that passes ends red, so the entry is removed in the same change. The list can only shrink.
 
+The lifecycle lane is the one lane that runs its own `smoke` command instead of the load, qualify and capabilities steps: every cell once per engine and class on the tiny
+schedules, the served engine killed with `docker kill --signal KILL` of its container and started again, and the recovery checked against the oracle (nothing is timed or judged by time).
+
 Run it the way the workflow does:  uv run --no-project python -I experiments/adapter_ci.py run --lane document --backend postgresql
 """
 import argparse
@@ -67,6 +70,12 @@ LANES = {
     "graph": {
         "dir": "graph_lanes", "cli": "graph_cli.py", "registry": "graph_engines",
         "deps": ["duckdb==2.0.1", "neo4j==6.4.1"],
+    },
+    # the lifecycle lane runs its own `smoke` command (every cell once per engine and class on the tiny `smoke` stand-in schedules, no timing is judged); a served engine is killed by
+    # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
+    "lifecycle": {
+        "dir": "lifecycle_lane", "cli": "lifecycle_cli.py", "registry": "lifecycle_engines",
+        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9"],
     },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
@@ -388,9 +397,82 @@ def finish(lane, backends, summary, failures, expected):
     return 0
 
 
+LIFECYCLE_RUN_ID = f"adapter-ci-{os.getpid()}"
+
+
+def remove_lifecycle_containers():
+    """The containers of this run that the lifecycle harness labelled (`mmdb.lifecycle.run`): normally the harness removes its own, this is for a job that ended abnormally."""
+    ids = subprocess.run(["docker", "ps", "-aq", "--filter", f"label=mmdb.lifecycle.run={LIFECYCLE_RUN_ID}"], capture_output=True, text=True).stdout.split()
+    if ids:
+        subprocess.run(["docker", "rm", "-f", "-v", *ids], capture_output=True)
+
+
+def judge_lifecycle(rows, backends, classes_of):
+    """(problems, declared) of the smoke rows of the lifecycle lane. A cell passes when it ended `answered` (the whole schedule applied and the state equal to the model; for the
+    kill workload every kill recovered with no invariant failed and the life completed) with the settings of its class read back. `classes_of(engine)` is the registry's list of the
+    classes the kill workload runs at. Nothing is timed here: the figures of a smoke row are never judged."""
+    problems, declared = [], []
+    if not rows:
+        problems.append("no cell was run (no rows)")
+    by = {(r.get("backend"), r.get("workload"), r.get("durability_class")): r for r in rows}
+    for b in backends:
+        want = [("growth", "bounded")] + [("kill", k) for k in classes_of(b)]
+        for w, k in want:
+            cell = f"{b}/{w}@{k}"
+            r = by.get((b, w, k))
+            if r is None:
+                problems.append(f"{cell}: no row")
+                continue
+            if r.get("outcome") == DECLARED:
+                declared.append((cell, (r.get("error") or "")[:160]))
+                continue
+            if r.get("outcome") != "answered":
+                problems.append(f"{cell}: {r.get('outcome')}: {(r.get('error') or r.get('summary') or '')[:240]}")
+                continue
+            if r.get("settings_ok") is not True:
+                problems.append(f"{cell}: the settings read back differ from the class: {r.get('settings')}")
+            if w == "kill" and not (r.get("completed") and r.get("kills_done")):
+                problems.append(f"{cell}: the life did not complete ({r.get('kills_done')} kills)")
+            if w == "kill" and r.get("failures"):
+                problems.append(f"{cell}: invariants failed: {r.get('failures')}")
+    return problems, declared
+
+
+def run_lifecycle_job(backends, work, expected, cpus, mem_gb):
+    cfg = LANES["lifecycle"]
+    script = os.path.join(HERE, cfg["dir"], cfg["cli"])
+    out = os.path.join(work, "lifecycle")
+    os.makedirs(work, exist_ok=True)
+    registry("lifecycle")
+    classes_of = sys.modules["lifecycle_engines"].classes_of
+    t0 = time.time()
+    failures, summary, problems, declared, rows = [], [], [], [], []
+    try:
+        rc = uv(cfg["deps"], script, ["smoke", "--work", out, "--backends", ",".join(backends), "--cpus", cpus, "--mem-gb", str(max(mem_gb, 2))], {"LIFELANE_RUN_ID": LIFECYCLE_RUN_ID})
+    finally:
+        remove_lifecycle_containers()
+    path = os.path.join(out, "study", "rows.jsonl")
+    rows = [json.loads(x) for x in open(path) if x.strip()] if os.path.exists(path) else []
+    if rc:
+        problems.append(f"smoke exited {rc}")
+    more, declared = judge_lifecycle(rows, backends, classes_of)
+    problems += more
+    first = {}
+    for r in rows:
+        first.setdefault((r["backend"], r["workload"], r["durability_class"]), r)
+    lines = [f"| {b} | {w} | {k} | {r.get('outcome')} | {(r.get('summary') or '')[:120]} |" for (b, w, k), r in sorted(first.items())]
+    text = [f"### lifecycle / {','.join(backends)}: {'red' if problems else 'green'} ({time.time() - t0:.0f} s)", "", "| engine | cell | class | outcome | what the kills showed |", "|---|---|---|---|---|", *lines, ""]
+    text += [f"- `{c}` cannot express: {why}" for c, why in declared] + [f"- PROBLEM {x}" for x in problems]
+    summary.append("\n".join(text) + "\n")
+    failures += problems
+    return finish("lifecycle", backends, summary, failures, expected)
+
+
 def run_job(lane, backends, work, expected, cpus, mem_gb):
     if lane == "vector":
         return run_vector_job(backends, work, expected, cpus, mem_gb)
+    if lane == "lifecycle":
+        return run_lifecycle_job(backends, work, expected, cpus, mem_gb)
     cfg = LANES[lane]
     script = os.path.join(HERE, cfg["dir"], cfg["cli"])
     deps = cfg["deps"]

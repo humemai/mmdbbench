@@ -76,7 +76,11 @@ get_openalex_works() {
   fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/SHA256SUMS" "openalex-works/SHA256SUMS"
 }
 
-ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m openalex-works"
+get_beir_nq() {
+  fetch "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/nq.zip" "beir-nq/nq.zip"
+}
+
+ids="wiki-cohere-768 caselaw-1536 ldbc-snb-sf1 lsqb-sf1 ycsb-1m openalex-works beir-nq"
 if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi
 if [ "$1" = "all" ]; then set -- $ids; fi
 for id in "$@"; do

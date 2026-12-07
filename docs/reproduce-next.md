@@ -55,6 +55,18 @@ uv run --no-project python -I experiments/tools/check_openalex_published.py draw
 
 `stats` also compares every file with `SHA256SUMS` and the works and JSON bytes with the pin. `draw` runs the harness's own `draw_params` (profile `small`, seed 20261203) on the published files and stops when a drawn binding is outside its rule. Both run weekly in the workflow `Verify Datasets`.
 
+## BEIR: the two zips
+
+The text lane uses the BEIR zips unmodified: `beir-nq` (small, scored) and `beir-hotpotqa` (large, scored). The corpus is never cut. The MD5 of each zip is the one of the BEIR README (`d4d3d2e48787a744b6f6e691ff534307` and `f412724f78b0d91183a0e86805e16114`); both equal the MD5 we computed on the downloaded files, so the design's values are now verified. Our SHA-256 of each zip, and the size, line count and SHA-256 of every member, are in the manifest. To check a download:
+
+```bash
+bash datasets/fetch-small.sh beir-nq          # BEIR NQ, 498,307,926 bytes
+bash datasets/fetch-large.sh beir-hotpotqa    # BEIR HotpotQA, 654,025,350 bytes
+uv run --no-project python -I experiments/tools/check_beir.py --nq mmdb-data/beir-nq/nq.zip --hotpotqa mmdb-data/beir-hotpotqa/hotpotqa.zip
+```
+
+`check_beir.py` compares the zip MD5 with the README, the SHA-256 with the manifest, every member (size, lines, SHA-256), the number of test queries in `qrels/test.tsv` (3,452 and 7,405, the numbers of the BEIR README), and that every judged query and passage exists in `queries.jsonl` and `corpus.jsonl`. The weekly workflow `Verify Datasets` runs it.
+
 ## Prefix files
 
 The two base files of the vector lane are very large (107 GB and 45 GB), and the small size uses the first 1,000,000 rows of each. The script fetches them with an HTTP range request (`curl -r 0-3072000007 URL` for Wikipedia, `curl -r 0-6144000007 URL` for Caselaw; the ranges are in the table). The bytes are kept exactly as the host serves them. The 8-byte header still holds the row count of the whole file, so a program that trusts the header reads past the end; use the row count in the table. Their SHA-256 is ours.
@@ -239,7 +251,33 @@ mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --se
 |---|---|---|---|
 | 1898 `large` files, one hash each in `datasets/large.sha256` | [URL](https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/large)/ (one per file) | 6,207,486,322 | see the manifest |
 
-The files of the small size listed above add up to 24.50 GB (24,495,110,454 bytes), the TPC-H kit zip excluded.
+#### BEIR NQ (text search lane, small, scored)
+
+- Size: small.
+- Used for: text search lane, small size: the published corpus (2,681,468 passages), the 3,452 test queries and the test qrels, no subset.
+- How: download the zip from the BEIR host (TU Darmstadt) and check the md5 of the BEIR README and our SHA-256; the zip is used unmodified, the corpus is never cut.
+- Licence: CC BY-SA 3.0 (as the BEIR paper reports it; the original owner is the Natural Questions dataset).
+- Queries and expected output: https://github.com/beir-cellar/beir (README table of datasets, with the md5 of every zip).
+- the members of the zip, their line counts and SHA-256 are pinned in the `members` of the file; `experiments/tools/check_beir.py` checks them, the test queries (3,452 and 7,405) and that every judged query and passage exists.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `beir-nq/nq.zip` | [URL](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/nq.zip) | 498,307,926 | `2553bf7bfbab47b1436ca00a34bce57320e18e611fd00999a2a3a1b4714be752` |
+
+#### BEIR HotpotQA (text search lane, large, scored)
+
+- Size: large.
+- Used for: text search lane, large size: the published corpus (5,233,329 passages), the queries and the qrels (the test split has 7,405 queries), no subset.
+- How: download the zip from the BEIR host (TU Darmstadt) and check the md5 of the BEIR README and our SHA-256; the zip is used unmodified, the corpus is never cut.
+- Licence: CC BY-SA 4.0 (as the BEIR paper reports it; the original owner is HotpotQA).
+- Queries and expected output: https://github.com/beir-cellar/beir (README table of datasets, with the md5 of every zip).
+- the members of the zip, their line counts and SHA-256 are pinned in the `members` of the file; `experiments/tools/check_beir.py` checks them, the test queries (3,452 and 7,405) and that every judged query and passage exists.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `beir-hotpotqa/hotpotqa.zip` | [URL](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/hotpotqa.zip) | 654,025,350 | `c62459dbc91d31329584507b1fa564b3b1abcee58800967113054ee0f5a15c62` |
+
+The files of the small size listed above add up to 24.99 GB (24,993,418,380 bytes), the TPC-H kit zip excluded.
 
 #### Vector files: counts, dimensions and the host checksum
 
@@ -279,7 +317,6 @@ Every query and base vector file was read completely. A row is non-finite when i
 
 - **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
 - **TPC-C data (table lanes)**: generated by our own seeded generator, written from the TPC-C specification (ours, not TPC-certified, not BenchBase); the seed and the SHA-256 of every file are listed here per file once the data is generated, and the load constant C_LOAD is recorded with them; nothing is generated yet.
-- **BEIR NQ (text search lane)**: the published BEIR zip; not downloaded and not in the manifest yet.
 - **Cohere Wikipedia text (text search lane, unscored)**: not downloaded and not in the manifest yet.
 - **Semantic Scholar Open Data (cross-model lane)**: not downloaded. Access to the API was granted on 2026-12-02 and the Graph API works, but the Datasets API returned HTTP 429 so far, so the lane stays on the Caselaw vectors with the CourtListener citation map until a Datasets request succeeds.
 

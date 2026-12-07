@@ -6,7 +6,7 @@
 # 107 GB and 45 GB files are not read), the host MD5 and the 8-byte header of every vector file, the files up to 100 MB hashed in full (322 MB), and the
 # Hugging Face dataset humemai/mmdbbench-openalex against datasets/hf-openalex.json (SHA256SUMS, the Hub's own hash of every file, the id lists).
 # Weekly and by hand (a dispatch takes `jobs`, a comma-separated list such as `snb,lsqb`, to run only those; Monday 05:17 UTC; about 3 minutes in the measured run, the jobs run in parallel): the files from 100 MB up hashed in full (2.2 GB, and the two vector prefixes, 9.2 GB, by byte range), every file of the Hugging Face dataset downloaded and
-# hashed (7.7 GB) with the works counted, and the TSBS data file and 42 query files regenerated with the pinned commit and hashed.
+# hashed (7.7 GB) with the works counted, and the TSBS data file and 42 query files regenerated with the pinned commit and hashed, at 100 hosts (10 GB) and at 1,000 hosts (the large size, about 100 GB streamed and never stored).
 # Also weekly and by hand: the published OpenAlex files are measured (experiments/tools/check_openalex_published.py): works, JSON bytes and bytes per work against the pin, the values per
 # binding that reach 20 works, and the harness's own draw (draw_params) on the small and the large size, which stops when a drawn binding matches fewer than 20 works (humemai/mmdbbench#337).
 # Not covered: TPC-H. Its tool is behind a registration form with a single-use link and may not be re-hosted, so a runner cannot fetch it.
@@ -129,10 +129,15 @@ jobs:
         run: $VERIFY hf --hash all
 
   tsbs:
-    name: TSBS regenerated with the pinned commit
+    name: TSBS regenerated with the pinned commit, ${{ matrix.id }}
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tsbs,'))) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # 100 hosts (10 GB, 78 s) and 1,000 hosts (the large size, about 100 GB), each hashed as it streams
+        id: [tsbs-devops-s100, tsbs-devops-s1000]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,8 +167,8 @@ jobs:
           go build ./cmd/tsbs_generate_queries
           ls -la tsbs_generate_data tsbs_generate_queries
 
-      - name: Regenerate and compare (the 10 GB data file is hashed as it streams, never stored)
-        run: $VERIFY tsbs --bin "$RUNNER_TEMP/tsbs" --commit-dir "$RUNNER_TEMP/tsbs"
+      - name: Regenerate and compare (the data file is hashed as it streams, never stored)
+        run: $VERIFY tsbs --id ${{ matrix.id }} --bin "$RUNNER_TEMP/tsbs" --commit-dir "$RUNNER_TEMP/tsbs"
 
   openalex-stats:
     name: OpenAlex published files, bytes per work and value spaces

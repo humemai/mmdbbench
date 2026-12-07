@@ -247,6 +247,27 @@ go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
 mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=100 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s100/data/devops_influx_s100.lp
 ```
 
+#### TSBS devops, 1,000 hosts (time series lane, large size)
+
+- Size: large.
+- Used for: time series lane, large size: three days at a 10 second interval for 1,000 hosts, 233,280,000 points (ten times the small size).
+- How: generated with timescale/tsbs commit 8323e59c74027b108f4ad5ec5d3e498b0101a02e, the same build as `tsbs-devops-s100` (go 1.23.4); only `--scale` changes. The data file is 100.4 GB: it is generated as a stream, hashed and never stored, as the weekly job does (about 25 minutes on a runner); to use it, pipe it into the loader of each engine.
+- Licence: MIT (TSBS code); the generated data is synthetic.
+- chosen on 2026-12-07 (open point 6 of docs/next-design.md): 1,000 hosts, bounded by memory like every large size; same seed (123), period and interval as the small size, so the query shapes are those of the small size at ten times the series. The same three cratedb query types fail as at 100 hosts, so 42 query files exist.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `tsbs-devops-s1000/data/devops_influx_s1000.lp` | generated | 100,401,559,280 | `3c5dc119380f39172ae39f3565d2bdffb68cc771e16be1d6f7bcaadd008de392` |
+| 42 `queries` files, one hash each in `datasets/large.sha256` | generated | 24,486,567 | see the manifest |
+
+Commands, run from the directory that holds `mmdb-data`:
+
+```bash
+cd mmdb-data && git clone https://github.com/timescale/tsbs.git && cd tsbs && git checkout 8323e59c74027b108f4ad5ec5d3e498b0101a02e
+go build ./cmd/tsbs_generate_data && go build ./cmd/tsbs_generate_queries
+mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --seed=123 --scale=1000 --timestamp-start=2026-01-01T00:00:00Z --timestamp-end=2026-01-04T00:00:00Z --log-interval=10s --format=influx > ../tsbs-devops-s1000/data/devops_influx_s1000.lp
+```
+
 #### OpenAlex works, seeded subset, small size (document lanes)
 
 - Size: small.

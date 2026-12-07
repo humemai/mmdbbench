@@ -10,7 +10,6 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plan  # noqa: E402
-import report  # noqa: E402
 import prep_data  # noqa: E402
 
 NQ = 200
@@ -65,6 +64,10 @@ def test_shifted_replica_is_an_invalid_aa(tmp_path):
 
 
 def test_a_difference_of_exactly_the_limit_is_valid():
+    import importlib.util   # not `import report`: other experiments tests put their own report.py on sys.path
+    spec = importlib.util.spec_from_file_location("quant_screen_report", os.path.join(HERE, "report.py"))
+    report = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(report)
     # real case of the first CI run: the mean of 1,000 per-query differences is -0.005 in exact arithmetic, -0.0050000000000000044 in floats
     assert not report.over_limit(0.0050000000000000044)
     assert not report.over_limit(0.005)

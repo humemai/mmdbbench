@@ -170,3 +170,23 @@ def test_a_generated_file_is_hashed_as_it_streams_and_a_change_fails(tmp_path):
     failing.chmod(0o755)
     rep = run(lambda r, f: V.check_generated(r, f, str(tmp_path)), {**f, "command": "bad"})
     assert "exited 3" in rep.failures[0][1]
+
+
+def test_a_host_that_does_not_answer_fails_a_run_and_only_warns_in_the_pull_request_mode(monkeypatch):
+    monkeypatch.setattr(V.time, "sleep", lambda s: None)
+    f = {"path": "ds/x.bin", "kind": "download", "url": "http://127.0.0.1:9/x.bin", "bytes": 5, "sha256": "0" * 64}
+    for check in (V.check_url, V.check_hash):
+        monkeypatch.setitem(V.NET, "warn", False)
+        rep = run(check, f)
+        assert [n for n, _ in rep.failures] == ["ds/x.bin"] and rep.warnings == []
+        monkeypatch.setitem(V.NET, "warn", True)
+        rep = run(check, f)
+        assert rep.failures == [] and [n for n, _ in rep.warnings] == ["ds/x.bin"]
+
+
+def test_a_name_that_does_not_resolve_always_fails(monkeypatch):
+    monkeypatch.setitem(V.NET, "warn", True)
+    rep = V.Report()
+    err = V.urllib.error.URLError(V.socket.gaierror(-2, "Name or service not known"))
+    rep.unreachable("ds/x.bin", "gone", err)
+    assert [n for n, _ in rep.failures] == ["ds/x.bin"] and rep.warnings == []

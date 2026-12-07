@@ -89,7 +89,7 @@ def test_the_kernel_kill_is_unchanged(cells):
 def test_a_timeout_is_still_a_timeout_whatever_the_log_says(cells):
     (cells.raw / "x.clientlog").write_text("java.lang.OutOfMemoryError")
     secs = _only(cells([_row(rc=124, error="timeout_after_7200s", client_log="x.clientlog")]))
-    assert E._outcome_kind(secs) == ("censored", ">2h")
+    assert E._outcome_kind(secs) == ("censored", ">2 h")
 
 
 def test_a_clean_row_clears_the_cell(cells):

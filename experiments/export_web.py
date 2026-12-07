@@ -6442,15 +6442,32 @@ def _outcome_kind(secs):
 
 
 def _cap_label(secs):
-    """`>2h` from 7200. The cap is a property of the TIER and identical for
+    """`>2 h` from 7200, `>30 min` from 1800. The cap is a property of the TIER and identical for
     every engine on it, which is what makes the bound comparable along a row;
-    it ranges from 15 minutes to 48 hours, so it is derived and never typed."""
+    it ranges from 15 minutes to 48 hours, so it is derived and never typed.
+    The unit is written the way the design system writes one: a space before the symbol, and `min` for minutes (`m` is the metre; #197)."""
     if not secs:
         return ">cap"
     secs = int(secs)
     if secs % 3600 == 0:
-        return f">{secs // 3600}h"
-    return f">{secs // 60}m"
+        return f">{secs // 3600} h"
+    return f">{secs // 60} min"
+
+
+def _budget_label(secs):
+    """The exact time budget of a cell, in one form: `2.035 h`, `30 min`, `300 s` (#197). It is never rounded: it is the bound that censored a cell.
+    Whole hours and fractions of an hour above one hour are hours, whole minutes below one hour are minutes, anything else is seconds."""
+    if secs and secs >= 3600:
+        return f"{secs / 3600:g} h"
+    if secs and secs % 60 == 0:
+        return f"{int(secs) // 60} min"
+    return f"{secs:g} s" if secs else "its"
+
+
+def _cap_mark_key(mark):
+    """Sort key of a cap mark (`>2 h`, `>30 min`): hours before minutes, then by size, as the legend lists them."""
+    value, unit = re.fullmatch(r">(\d+) (h|min)", mark).groups()
+    return (unit == "min", int(value))
 
 
 # The legend is BUILT FROM THE MARKS PRESENT and refuses one it cannot
@@ -6496,7 +6513,7 @@ def _mark_legend(marks):
     # twice; the marks differ because the TIERS do, which is the thing worth
     # saying, and the cap is identical for every engine at a tier.
     caps = sorted((m for m in marks if m.startswith(">")),
-                  key=lambda m: (m.endswith("m"), int(m[1:-1])))
+                  key=_cap_mark_key)
     if caps:
         joined = (" and ".join(f"`{c}`" for c in caps) if len(caps) < 3
                   else ", ".join(f"`{c}`" for c in caps[:-1]) + f", and `{caps[-1]}`")
@@ -7204,7 +7221,7 @@ def _censored_notes(table_id):
                         f"no result was recorded.")
                 pins = [scale_label(lane, scale), scale_label(lane, secs.at)]
             else:
-                budget = f"{secs / 3600:g} hour" if secs else "its"
+                budget = _budget_label(secs)
                 _phase = _CENSORED_PHASE.get((lane, str(scale), _qbackend, w))
                 _in = f" It was still in {_phase} when the budget ran out." if _phase else ""
                 tail = (f" at {scale_label(lane, scale)}: {_cell} exceeded "

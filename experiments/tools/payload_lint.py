@@ -15,8 +15,12 @@ ERRORS
                 of one table with two deployments
   pending       a table id both printed and listed as pending, or a pending table with no sentence
 
-WARNINGS (the exporter writes these forms today; #197 changes them after the 26.12.1 landing, then the rule becomes an error: STRICT below)
-  budget-form   a time budget not written `2.035 h`, `30 min`, `300 s`: `2.035 hour`, `>30m`, `>2h`
+STRICT RULES (an error on a payload the exporter wrote; a warning on a restated payload, see below)
+  budget-form   a time budget not written `2.035 h`, `30 min`, `300 s`: `2.035 hour`, `>30m`, `>2h`. The exporter writes the new forms since #197.
+
+A RESTATED payload (it has a `restated` field: restate_web_page.py applied the exporter's later statements to the payload of the last landing) predates
+#197 and carries the old forms in its rows' marks and sentences; they are warnings there, because no row or cell is rewritten by a restate. The first full
+export (the 26.12.1 landing) writes the payload without `restated` and the rule is an error from then on. `--strict` makes every warning fail.
 
     uv run --no-project python tools/payload_lint.py [PAYLOAD.json] [--strict] [--markdown]
 """
@@ -28,7 +32,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT = HERE.parent / "results" / "web_benchmarks.json"
-STRICT = frozenset()      # rule names that fail the run even without --strict; add "budget-form" when #197 lands
+STRICT = frozenset({"budget-form"})      # rule names that fail the run even without --strict, unless the payload is a restated one (LEGACY_OK)
+
+LEGACY_OK = frozenset({"budget-form"})   # strict rules that stay warnings on a payload with a `restated` field: it predates the rule
 
 PLACEHOLDER = re.compile(r"\b(TODO|TBD|FIXME|undefined|NaN|null|None)\b|\{[A-Za-z_][A-Za-z0-9_]*\}|<[A-Za-z_][A-Za-z0-9_-]*>")
 PATH_LISTS = ("source_paths", "source_urls", "source_path", "source_url")        # name a `<pin>` directory on purpose
@@ -137,9 +143,11 @@ def main(argv=None) -> int:
         print("FAIL the payload has no tables: a lint of nothing is not a pass")
         return 1
     found = lint(payload)
-    errors = [f for f in found if f[0] == "error" or f[1] in STRICT or args.strict]
+    legacy = "restated" in payload
+    errors = [f for f in found if f[0] == "error" or (f[1] in STRICT and not (legacy and f[1] in LEGACY_OK)) or args.strict]
     warns = [f for f in found if f not in errors]
-    print(f"{args.payload}: {len(payload['tables'])} tables, {len(found)} findings ({len(errors)} failing, {len(warns)} warnings)")
+    print(f"{args.payload}: {len(payload['tables'])} tables, {len(found)} findings ({len(errors)} failing, {len(warns)} warnings)"
+          + (", a restated payload: the rules of the exporter's later forms are warnings" if legacy else ""))
     rules = sorted({f[1] for f in found})
     for rule in rules:
         mine = [f for f in found if f[1] == rule]

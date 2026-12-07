@@ -301,7 +301,10 @@ def outcome_table(rows, backends):
 
 
 def installed(name):
-    return {"duckdb": importlib.util.find_spec("duckdb") is not None}.get(name, True)
+    """Whether the engine can run here: its Python package, and docker for a served engine."""
+    served = getattr(ENGINES.get(name), "klass", "") == "served"
+    pkg = {"duckdb": "duckdb", "neo4j": "neo4j", "memgraph": "neo4j"}.get(name)
+    return (pkg is None or importlib.util.find_spec(pkg) is not None) and (not served or shutil.which("docker") is not None)
 
 
 def cmd_smoke(a):

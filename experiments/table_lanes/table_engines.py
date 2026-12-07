@@ -41,6 +41,7 @@ RULES = {
     "postgresql": ["interval-precision"],
     "sqlite": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],
     "arcadedb_embedded": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
+    "cratedb": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
 }
 
 
@@ -673,4 +674,6 @@ class ArcadeEngine(Engine):
         return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
 
 
-ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine)}
+from table_engine_cratedb import CrateEngine  # noqa: E402  (after the base classes: the module imports this one)
+
+ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine)}

@@ -17,7 +17,7 @@ def test_full_matrix_has_the_served_adapters_of_every_lane():
     jobs, skipped = ci.build_matrix()
     n = names(jobs)
     for want in ("document/postgresql", "document/arangodb", "document/mongodb", "document/elasticsearch", "document/cratedb", "document/surrealdb",
-                 "key_value/redis", "key_value/arcadedb_server", "document/reference", "key_value/reference", "table/postgresql", "table/reference", "time_series/reference"):
+                 "key_value/redis", "key_value/arcadedb_server", "document/reference", "key_value/reference", "table/postgresql", "table/cratedb", "table/reference", "time_series/reference"):
         assert want in n, want
     assert skipped == []
 
@@ -101,7 +101,7 @@ def test_the_key_value_arcadedb_server_image_is_pulled_by_digest():
 
 def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_engines():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "table"]
-    assert {j["name"] for j in jobs} == {"postgresql", "reference"}
+    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "reference"}
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
     # the table lane's own files bring it into a pull request's matrix
     assert "table" in {j["lane"] for j in ci.build_matrix(["experiments/table_lanes/table_standin.py"])[0]}
@@ -111,7 +111,7 @@ def test_table_lane_steps_make_the_stand_in_first_and_read_its_manifest():
     steps, common = ci.lane_steps("table", "/w", "0-3", 3)
     assert steps[0][0] == "standin-data" and [s[0] for s in steps] == ["standin-data", "check-data", "prepare"]
     assert common[common.index("--manifest") + 1] == "/w/data/inputs.json"
-    assert ci.engine_steps("table", "postgresql") == [("load", []), ("qualify", [])]
+    assert ci.engine_steps("table", "postgresql") == [("load", []), ("qualify", []), ("readback", [])]
 
 
 def test_the_vector_lane_list_matches_the_kit():

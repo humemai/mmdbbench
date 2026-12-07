@@ -761,7 +761,7 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
 # ---------------------------------------------------------------- durability: the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
-DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)"}
+DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB"}
 
 
 def _design_rows(header_word):
@@ -811,7 +811,7 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         assert cls.has_check_cell() == (bc.flag_of(cls.DESIGN_ROW) is None), name
     for token in ("synchronous=NORMAL", "synchronous_commit=off", "txWalFlush=0"):
         assert any(token in row[1] for row in settings.values()), token
-    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True}
+    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True}
 
 
 def test_a_write_row_says_the_class_the_setting_as_read_back_the_window_and_the_flag(sqlite_engine):
@@ -1032,3 +1032,15 @@ def test_an_engine_class_that_declares_no_durability_puts_no_durability_fields_o
     cell = {"backend": "quiet", "lane": "x", "scale": "s", "workload": "w", "durability_class": "strict"}
     cells.run_envelope(cell, Quiet(durability="strict"), str(tmp_path), str(tmp_path / "r"), "0", lambda row, hard: got.append(row), True, lambda row, on_cap: None)
     assert got[0]["settings_ok"] is True and "durability_setting" not in got[0] and "durability_flag" not in got[0] and got[0]["durability_class"] == "strict"
+
+
+def test_cratedb_class_is_registered_served_and_reads_the_class_back_from_the_engine():
+    c = engines.ENGINES["cratedb"]
+    assert c.klass == "served" and not c.has_txn and c.has_check_cell()
+    assert c.CLASS_SETTINGS[engines.CLASS_STRICT] == {"translog.durability": "REQUEST"}
+    assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}
+    e = c(cpus="0-3", mem_gb=4, durability=engines.CLASS_STRICT)
+    e.layout = {"shards": 4}
+    assert e.expected_settings() == {"translog.durability": "REQUEST", "tables": 8, "shards": [4], "replicas": ["0"]}
+    assert e.forms()[-1].endswith("fold-literal-arith") and "@sha256:" in __import__("table_engine_cratedb").CRATE_IMAGE
+    assert e.is_syntax_error(Exception("ParsingException[line 1:16: missing 'AS' at '(']")) and not e.is_syntax_error(Exception("timeout"))

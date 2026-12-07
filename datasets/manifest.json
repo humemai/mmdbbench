@@ -8,7 +8,7 @@
    "name": "Cohere Wikipedia 22-12, 768 dimensions (vector lane)",
    "use": "vector lane, small size: the first 1,000,000 base rows, the 5,000 published queries and the published answers wikipedia-1M",
    "how": "download; the base file is a byte-range prefix of a 107 GB file",
-   "licence": "Embeddings: apache-2.0 reported second hand (HF card answered 401, not read first-hand); big-ann states no licence; source text Wikipedia CC BY-SA 4.0 and GFDL. Unconfirmed (tiervec#321).",
+   "licence": "Embeddings: apache-2.0, read first-hand on the Internet Archive capture of 2025-09-05 of the card of Cohere/wikipedia-22-12-en-embeddings (the live card now answers 401 or 404); the big-ann host states no licence for its copy, so whether the big-ann files carry the same licence is the open question of tiervec#321; source text Wikipedia CC BY-SA 4.0 and GFDL",
    "files": [
     {
      "path": "wiki-cohere-768/wikipedia_query.bin",
@@ -16498,6 +16498,701 @@
      "rows": 3000244
     }
    ]
+  },
+  {
+   "id": "caselaw-aux",
+   "name": "Caselaw auxiliary files: attributes, filters, filtered answers (vector and lifecycle lanes)",
+   "size": "large",
+   "use": "vector lane filtered arms and lifecycle lane: the metadata of the 7,414,023 base vectors (case id, date, court), the query filters and the published filtered answers, and the low/medium/high match-rate sets",
+   "how": "download from the Big-ANN host (the host sends no checksum; the SHA-256 and MD5 are ours)",
+   "licence": "Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md",
+   "files": [
+    {
+     "path": "caselaw-aux/caselaw_base_metadata.jsonl",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_base_metadata.jsonl",
+     "bytes": 1301991216,
+     "sha256": "8d5972e2afb6667c6a0c9fd5666dcc9d3a94ca21674e2bf2d6fdbcbdf1b8a866",
+     "md5": "c3381acb8fdcf579c71aab8563d9f7f9",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/caselaw_query_metadata.jsonl",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_metadata.jsonl",
+     "bytes": 15595530,
+     "sha256": "a04e37f272ed56663ff4dc63eccdf261990db09eeacfd3e86dc970a6f69a15e9",
+     "md5": "a2667cd34c9ef2241fa9f140ff2e6b61",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/caselaw_query_filters.jsonl",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_filters.jsonl",
+     "bytes": 11849200,
+     "sha256": "8b0cf2d50d55b79fe4d2f33d5c4e39a9884ad1995c84a1fdc05a06ed1aa37b7a",
+     "md5": "f11e6be7cad485e0440b5d6ce4a62c29",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/caselaw_gt_filtered.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_filtered.bin",
+     "bytes": 36162440,
+     "sha256": "99983f291114fe8581371b6d8ad0bfdfa357f04056dc5c1554c4111ac7bf25e8",
+     "md5": "cd9b943df4849d7df37604bb9dcf44d2",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/caselaw_gt_filtered_1M.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_filtered_1M.bin",
+     "bytes": 35569584,
+     "sha256": "af190e2e61604e7253ea7dd92f60c0f861bd3832d976a609abe286ee0cd04d21",
+     "md5": "623da4fa0fa62b6c8579a72925b7b8ef",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/caselaw_gt_filtered_100K.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_filtered_100K.bin",
+     "bytes": 31435280,
+     "sha256": "f2e1e26db7ffe07ea6be1fc04e37f6ab443ec8364a51fc6869a4f0a5fc338263",
+     "md5": "7e6945de51fb3bdf339918beffce2e8e",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/low/query.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/low/query.bin",
+     "bytes": 61440008,
+     "sha256": "b307e8c9a1864bdf6177f9c05a40fbb335a5d903841b351d3daca4863dea62fc",
+     "md5": "ad0c0d1fe4243b22f69c8d69081eba40",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/low/GT.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/low/GT.bin",
+     "bytes": 4040008,
+     "sha256": "9113ce6f69e8f660997f5bfe439c164d23d8e84c7d00e01316332e553aa8a21a",
+     "md5": "1e0782b792aa60c80371bf7702e68eb2",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/low/query_filters.jsonl",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/low/query_filters.jsonl",
+     "bytes": 1389711,
+     "sha256": "384d4c8c73b89849a644af26e1a70b8059886be2f1479a2ec0878ebb52f66167",
+     "md5": "16e3722cababb68d747c15ca92486d3e",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/medium/query.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/medium/query.bin",
+     "bytes": 61440008,
+     "sha256": "517bd271ddcc4fb7d20ab47d933d1cedeb0789f1ca9860a4117531595443aaae",
+     "md5": "e9b7b4fdd8f3c800573fcb0d018f347e",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/medium/GT.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/medium/GT.bin",
+     "bytes": 4040008,
+     "sha256": "8dc03cb9539ef0d41d3bf1a675af7b223465f493aa546961c445640815189aa0",
+     "md5": "0bb38501949eadbb50e3a2785a3ee29a",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/medium/query_filters.jsonl",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/medium/query_filters.jsonl",
+     "bytes": 1161827,
+     "sha256": "04d679fb480122f12e5f9a184c8916a2eb186c218b87abe1de759e5b0414fec2",
+     "md5": "ed115eeb28298dd1079e1ccfe3f2e4c1",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/high/query.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/high/query.bin",
+     "bytes": 61440008,
+     "sha256": "6b979c4ad2dc45eb7fd5e0046264b23e1d661dcc8ac4245761941cc88282bb34",
+     "md5": "4c8bd7c8565ddc08042d730aac66d25b",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/high/GT.bin",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/high/GT.bin",
+     "bytes": 4040008,
+     "sha256": "2b472fbe0f91b5e43ffcbf2fcc51097d082cdc37d60db8d6d712134184461c59",
+     "md5": "5438189d662a3d5562a7110c395be914",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    },
+    {
+     "path": "caselaw-aux/high/query_filters.jsonl",
+     "kind": "download",
+     "url": "https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/high/query_filters.jsonl",
+     "bytes": 826984,
+     "sha256": "222a4589978ad0a2054a5f455e176070fea9c305407aebcc227d8676290f84df",
+     "md5": "01c2da33d61b6298e3a96beccdec56c5",
+     "what": "Caselaw auxiliary file of the Big-ANN release (attributes, filters or published filtered answers)"
+    }
+   ]
+  },
+  {
+   "id": "courtlistener",
+   "name": "CourtListener citation map, 2026-09-30 (cross-model lane edges)",
+   "size": "large",
+   "use": "cross-model lane: the edges of the Caselaw graph (joined to Caselaw cases through the COLD opinion ids)",
+   "how": "download from the CourtListener bulk-data bucket",
+   "licence": "CourtListener bulk data: free of known copyright restrictions (CC Public Domain Mark), as the bucket README states",
+   "files": [
+    {
+     "path": "courtlistener/citation-map-2026-09-30.csv.bz2",
+     "kind": "download",
+     "url": "https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data/citation-map-2026-09-30.csv.bz2",
+     "bytes": 533110848,
+     "sha256": "a992c9272fc9b5b8629189e78a6106e1d20d76c2cbfde4c30dbd610b2fc8deab",
+     "md5": "85624871bc38e9d39b8d47c6f2af616c",
+     "what": "CourtListener citation map: opinion cites opinion, 78,404,647 edges"
+    },
+    {
+     "path": "courtlistener/schema-2026-09-30.sql",
+     "kind": "download",
+     "url": "https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data/schema-2026-09-30.sql",
+     "bytes": 555339,
+     "sha256": "c43db7879ecb64a79089db5a12467c4f218b195064e787b943878be947aa061f",
+     "md5": "2490469f496949d8d3e32e85fefd5408",
+     "what": "schema of the CourtListener bulk data of the same date"
+    }
+   ]
+  },
+  {
+   "id": "semantic-scholar-sample",
+   "name": "Semantic Scholar Datasets, public sample files (cross-model lane)",
+   "size": "large",
+   "use": "the schema and the licence text of the datasets of the Semantic Scholar Academic Graph (papers, citations, abstracts, embeddings); the full data is behind an API key",
+   "how": "download the keyless samples listed in samples/MANIFEST.txt",
+   "licence": "see the README of each dataset in the sample (ODC-By 1.0 for the Academic Graph data, with the attribution the README gives)",
+   "files": [
+    {
+     "path": "semantic-scholar-sample/samples/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/README.txt",
+     "bytes": 1445,
+     "sha256": "df8286283c379dcff6a7df7c2c02f0866d95da4e0a8e43e8bef0bd63977b97fd",
+     "md5": "d6c575be1cf00221257477e2c72b5906",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/s2ag.py",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2ag.py",
+     "bytes": 2121,
+     "sha256": "d6f0b8355b8be53a2b061b061c8367fcfc1ceae01fe90f4f4d1b6cb3cfed3d70",
+     "md5": "7849d068636d1d071e8aca668e401eb0",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/abstracts/abstracts-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/abstracts-sample.jsonl.gz",
+     "bytes": 14594,
+     "sha256": "3661cc68552a1e9b4e503d4a1517ac306bea73a35a26da052353415732290073",
+     "md5": "336942fb6233b3af57098a55d1f00ce5",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/abstracts/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/README.txt",
+     "bytes": 1818,
+     "sha256": "7299eaa76a705078e922bee118d07a8c15200b03a73337ba36bcb9581e2dba5e",
+     "md5": "9df1d113e94aa7bdb78dc31e30cb5886",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/authors/authors-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/authors-sample.jsonl.gz",
+     "bytes": 3673,
+     "sha256": "8e118b88c1182c07ab21a6b9c681d919ae249f00b82a88daa1468c5fe2d56f9b",
+     "md5": "3280d1a92aeff7afe332cce1c62a5f14",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/authors/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/README.txt",
+     "bytes": 1832,
+     "sha256": "e34f75efb2587b97c471a13c41a87f12e3d3ec0ad21c0d87374be2ea7e86b13f",
+     "md5": "2d46959d041b2e2cb18cf140f60527ec",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/citations/citations-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/citations-sample.jsonl.gz",
+     "bytes": 13125,
+     "sha256": "01e074a4656f463b8e5ed7bef8e2b453313a1e15406122f4a844e39ab8197269",
+     "md5": "283fbdd7d66289d957a560ea99d20935",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/citations/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/README.txt",
+     "bytes": 2347,
+     "sha256": "dd20566054bc6371bf3843734eed6f0a0168f29c81fa9548e8b73bcdfb290d61",
+     "md5": "eb02f1a0e0e559602380c7670db6facf",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/citations_oa/citations_oa-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/citations_oa-sample.jsonl.gz",
+     "bytes": 7836,
+     "sha256": "ad4773cac958a65cb7ec0cb318231c8d8abeb49ae4e115fee01c76962716f535",
+     "md5": "3b5d689f4674b0ccfddf88f18e8ed1a2",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/citations_oa/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/README.txt",
+     "bytes": 2422,
+     "sha256": "feb70a2942688e99411c007b47d0f162ad1da815c298063b1c4a5ecb79f1e12d",
+     "md5": "23db5b7b1163908ad2e33ac819050252",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz",
+     "bytes": 207524,
+     "sha256": "8c674515efb5463ef601e26bddd36658c30172b9c62428744bd0074100a0c902",
+     "md5": "4e9b8da52721d174320eeb2bc6498d4f",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/embeddings-specter_v1/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/README.txt",
+     "bytes": 997,
+     "sha256": "40c3bd52436b26d1e2565aadfcffde9111aea2e7211a13b11f94f76e0c3f59d0",
+     "md5": "c987ffd4d9b6a92433dd5c098753212c",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz",
+     "bytes": 7648,
+     "sha256": "08336a46456ef3fd61c66fcd0275858130527e9ab8905eebbb3a7bdd9fc46f14",
+     "md5": "261f8b72bf74510e286d3beb9638a553",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/embeddings-specter_v2/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/README.txt",
+     "bytes": 1082,
+     "sha256": "038337412191f7fa32884be0f61de1433661dbbc40e4f38f083403e5a831702e",
+     "md5": "3e7766d567106d02c7dbc7e5c66c9017",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/paper-ids/paper-ids-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/paper-ids-sample.jsonl.gz",
+     "bytes": 140,
+     "sha256": "eb0f9a30233068059fccd459f70e85fd1a964339042cad7d06f80f76c82c092c",
+     "md5": "39df191fa11894628560c50084c94f40",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/paper-ids/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/README.txt",
+     "bytes": 2154,
+     "sha256": "59c267c311741778751ea01537ed150884e26752919aefc6ed3c0833375a798d",
+     "md5": "dde18f0365cedfb9d029414d9a948a81",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/papers/papers-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/papers-sample.jsonl.gz",
+     "bytes": 23420,
+     "sha256": "8f6e34c959bc5d071c48e7e93c8d92c8b47850422faefc8b2bfcc3d8b7a87bd1",
+     "md5": "9a4613c18c8297e8fdf600faca039768",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/papers/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/README.txt",
+     "bytes": 1854,
+     "sha256": "601e75935fc3a8a89114d2e9f6f14c5fc10da538796fb2cd4112148201737ce7",
+     "md5": "5cafdcecdb95bce18b4a78549a431e01",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/publication-venues/publication-venues-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/publication-venues-sample.jsonl.gz",
+     "bytes": 9101,
+     "sha256": "b8d242c18543e1ff000bb91608819fd22081d485a29f7be7513b801a9e15c1cd",
+     "md5": "494d93bdf401eb3e0d71ffabe28239f8",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/publication-venues/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/README.txt",
+     "bytes": 2370,
+     "sha256": "efaa9c459d4cea55bfdccddba76ae79a7787bba7dc840d9778718e09f6078b2c",
+     "md5": "6af0d59da50dbe12964117b67a3a1a49",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/s2orc/s2orc-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/s2orc-sample.jsonl.gz",
+     "bytes": 182121,
+     "sha256": "b8b5983f52d6000de0e55556d28f4227f41603e274ae1257aa714fbc4aa04e7a",
+     "md5": "09284d81b3da5bb6d064cae34d14e7e1",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/s2orc/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/README.txt",
+     "bytes": 1601,
+     "sha256": "d7f83907e52413e99c932e406b6a810dae47851ec996581f2bfc1651863f679f",
+     "md5": "4d512e0370a69238341f1047f78d31b1",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz",
+     "bytes": 313451,
+     "sha256": "b33a0ae577dd7032fe2e5bb462acdf44f06e6c29872a223ceb66842791a6ab75",
+     "md5": "efa7b0aab4f29ce84c7e7b9be358bcf2",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/s2orc_v2/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/README.txt",
+     "bytes": 2562,
+     "sha256": "59254d915e8c04ddb02d3a2f6d870935ce761cea260c5cbc3179fc911a19878c",
+     "md5": "c68ab1f502293bf086e834a1ef9e48d3",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/tldrs/tldrs-sample.jsonl.gz",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/tldrs-sample.jsonl.gz",
+     "bytes": 10747,
+     "sha256": "8d8f0f6d16bd434817b469194415c6836e5f9582ae0b6b103b5a40d2d8d44fa3",
+     "md5": "78e9b9571c27079b0462fc437f5c5d91",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    },
+    {
+     "path": "semantic-scholar-sample/samples/tldrs/README.txt",
+     "kind": "download",
+     "url": "https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/README.txt",
+     "bytes": 781,
+     "sha256": "160ee2b91de2dd63db01028061fc52805007a85fb0b91b5e84d07e414d3d47b6",
+     "md5": "eee16fb30c9fc1a23f14d42f5a5fc4d7",
+     "what": "public keyless sample file of the Semantic Scholar Academic Graph Datasets"
+    }
+   ]
+  },
+  {
+   "id": "cold-cases",
+   "name": "COLD Cases (harvard-lil/cold-cases), the case and opinion ids for the Caselaw join",
+   "size": "large",
+   "checked_by": "lfs",
+   "use": "cross-model lane: `id` is the Caselaw case id and `opinions[].opinion_id` the id the CourtListener citation map uses; read as two columns by range request, the 32 parts need not be downloaded in full",
+   "how": "download from Hugging Face at the pinned revision; the weekly workflow checks the URLs and sizes only (the SHA-256 is the Hub's LFS object id, 32 GB are not read)",
+   "licence": "CC0 1.0 (COLD Cases)",
+   "revision": "5d8d0d8457ef63b6463af9737da21d3badd924ad",
+   "files": [
+    {
+     "path": "cold-cases/part-00000-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00000-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 1125488657,
+     "sha256": "88eb6cd6e2803e153da19cbc40a498ee8e30c7adca24c7e2e75b5ffc747deb37",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00001-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00001-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 1125803952,
+     "sha256": "0f0fff84d185d59933aaf23cb663fe7e7463d2d853d0a54a769e5f50091eb8a2",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00002-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00002-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 1129606303,
+     "sha256": "d5d8302cd93a4aed0550806671bacfb1f848111db9a519d84695558e3b401c52",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00003-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00003-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 1130548311,
+     "sha256": "df31d5a5deed0a505662245eb325c9b15c4f8d39afb840decd1a0bf19c65f153",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00004-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00004-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 1132097632,
+     "sha256": "32cf20293f04b3aef906a019850630841e0256a2d2038e216bfee4c538881ee9",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00005-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00005-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 1124458585,
+     "sha256": "f131b0ea7fcbf02507ab22bbf141daffb9b80eab3958505284b3fd953028c604",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00006-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00006-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 1119835193,
+     "sha256": "4123bd9f5612d47825f03eebf354ae292eee4be65ffb012a9d971c4cd6e4f631",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00007-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00007-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 1121832985,
+     "sha256": "c2bb4ac1773d33696372178242e4dd93f860afc68706d868fbdd0b2373026e36",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00008-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00008-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 964775595,
+     "sha256": "9021100126f2efac8c6ad3d771763040548870f5b94a396f314a09345bd45d33",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00009-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00009-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 967790636,
+     "sha256": "13514a3923d668e21d1446e4f517ab1b7384edb45c45f95aa863513e63e44f84",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00010-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00010-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 963419315,
+     "sha256": "eb6fc18bb1d64418a029df1ea66b427f3875024750dae6f5862bcb69755f8f6d",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00011-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00011-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 967554406,
+     "sha256": "4a8f7bf2e889df1e524725301c64cb33eb9f837bba659d3832295b5ae080c922",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00012-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00012-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 969101221,
+     "sha256": "6820236cdf6a23ca8ceef1082eb811a7f076341ce723ba3cef6780d553ec67d8",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00013-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00013-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 961862406,
+     "sha256": "b49583697115bf6ebd10fcea88ac1d89c183fc118bf08424aa20cd2577805fa1",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00014-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00014-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 963408328,
+     "sha256": "b66a85107702281f13e6af4521475951fe8dd33a87d5137d8d0f7f370bdc7e8b",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00015-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00015-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 963438980,
+     "sha256": "c033c43b6a73674778c340d82c7825168bc7675c45af32d188b4482db691a1bf",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00016-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00016-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 970799419,
+     "sha256": "a6f03856513d687313751e70815d52f0025fe4422931bafd8f491c514c90c339",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00017-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00017-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 963164258,
+     "sha256": "4ea9c2070410a01e439ec1cbc144638b8fb8a6ed13d8b40e6d167daf09825838",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00018-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00018-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 964507358,
+     "sha256": "f8f5c6ae0532df3c9ac01e8b7394978c0e417f8e5fbc536fef29a9948769c050",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00019-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00019-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 970806881,
+     "sha256": "ee647dc28a7b8ecaff8ddac10f71b5e7b2777b09283a5120347e84b0fb23b508",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00020-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00020-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 963380629,
+     "sha256": "aa9265cb12936937119bfcd898a675a63a6c2da8f2b644d7810a8439e9b11362",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00021-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00021-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 968184753,
+     "sha256": "84556bbc5ce08869f0f0cc3ece58451a5ee0f1e9f19886b514f1b26a246ba4db",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00022-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00022-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 966601054,
+     "sha256": "4b21cf6be48dfcdea4ad8caa3c2751be67ee77dbb39462e918d441ab2c35bbb2",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00023-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00023-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 962926423,
+     "sha256": "e5567928e983c57ac7b4a171355be92b742889f7ecabd7f82144410001e66873",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00024-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00024-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 970549065,
+     "sha256": "1be4d08b811030746d0854215cff3cb1fd25b643e05d2848f7ec7efb99acf2b7",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00025-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00025-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 967149962,
+     "sha256": "62dad2d39530a2d99d7781b144dc52d0d2b193aced4c7ab9912fe770e6fae7ac",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00026-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00026-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 969452866,
+     "sha256": "8f2c6d29ae1329e3c45971ff9124e81809e7b24e76a5790f630eac4d7f34688f",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00027-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00027-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 970688477,
+     "sha256": "b2f1cc31c7deb8199636fb2a8b69777370a26109938615bbe3f9fec75e5493ca",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00028-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00028-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 967240627,
+     "sha256": "d85eae7998fc60aaea4a3f6c9cd277444fa0564541cfa29a15043e3233e9f853",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00029-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00029-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 965958212,
+     "sha256": "eb467f938fb28059bee13d4f20601ef6350575a087f221e5640d70e6eeb6485f",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00030-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00030-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 959035282,
+     "sha256": "f69470bb88733f2ecfafe0c7a3f4b14eb5bc828155c339310d04c9765bdb5070",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    },
+    {
+     "path": "cold-cases/part-00031-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "kind": "download",
+     "url": "https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00031-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet",
+     "bytes": 973498950,
+     "sha256": "5cd301cffc4783ee7ebd446d92482c90fcb28d94b9a85f8d5b33c60982434e30",
+     "what": "parquet part of the COLD Cases dataset; the SHA-256 is the Hugging Face LFS object id of the pinned revision"
+    }
+   ]
+  },
+  {
+   "id": "caselaw-courtlistener-join",
+   "name": "Caselaw cases joined to the CourtListener citation map (cross-model lane graph)",
+   "size": "large",
+   "use": "cross-model lane: nodes are the Caselaw cases (the vector lane's order, so 1,000,000 and 3,000,000 are its small and medium prefixes), edges are the citation-map edges with both ends in the set; which set the lane uses is open point 18 of docs/next-design.md",
+   "how": "a derived set, built from `caselaw-aux` (case ids in base order), `cold-cases` (case id to opinion ids) and `courtlistener` (the citation map); measured on the full data on 2026-12-04, the figures below are quoted from the probe result as posted on #342, not typed here",
+   "licence": "CC0 1.0 (COLD Cases text), CDLA-Permissive-2.0 (Caselaw embeddings), CourtListener bulk data free of known copyright restrictions (CC Public Domain Mark)",
+   "note": "The Caselaw vectors and the CourtListener citation map join well, so the cross-model dataset can be built from them. I measured it on the full data; an earlier run that used only 10 of the 32 COLD id parts is void. Of the 7,414,023 Caselaw rows, 7,405,493 (99.88%) have an opinion id through the COLD cases (9,033,784 COLD opinion rows, 7,691,561 of them in the Caselaw set). No opinion id is shared by two cases and there are no duplicate case ids. The citation map has 78,404,647 edges; 22,594,560 have both ends in the Caselaw set, and 22,214,919 remain as unique case-to-case edges once 49,818 self loops and repeated pairs are removed. Graph density by prefix of the Caselaw order (prefix, case-to-case edges, nodes with an edge, nodes with an outgoing edge, median out-degree): first 1,000,000 406,285 36.2% 25.8% 1; first 3,000,000 3,644,433 54.1% 44.8% 2; all 7,414,023 22,214,919 64.5% 57.5% 4",
+   "files": []
   }
  ],
  "pending": [
@@ -16509,12 +17204,12 @@
   {
    "id": "cohere-wikipedia-text",
    "name": "Cohere Wikipedia text (text search lane, unscored)",
-   "state": "not downloaded and not in the manifest yet"
+   "state": "not downloadable: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings answers HTTP 401 anonymously and 404 when logged in (checked 2026-12-04), so the row alignment with the published vectors cannot be checked and the design drops that check; the only Cohere Wikipedia dataset left in the organisation is CohereLabs/wikipedia-2023-11-embed-multilingual-v3, a different release that has not been shown to align with the vectors"
   },
   {
    "id": "semantic-scholar",
    "name": "Semantic Scholar Open Data (cross-model lane)",
-   "state": "not downloaded. Access to the API was granted on 2026-12-02 and the Graph API works, but the Datasets API returned HTTP 429 so far, so the lane stays on the Caselaw vectors with the CourtListener citation map until a Datasets request succeeds"
+   "state": "the public part is pinned (`semantic-scholar-sample`, 26 sample files); the release listing answers without credentials (release 2026-12-01, 11 datasets) but the file URLs of every dataset answer HTTP 401 without the partner credential, so the full data is not fetched here and the lane stays on the Caselaw vectors with the CourtListener citation map (`caselaw-courtlistener-join`); with the credential the Datasets API is to be retried with a pause after any HTTP 429"
   },
   {
    "id": "tpch-sf10-official",

@@ -94,6 +94,14 @@ uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --wa
 
 The run constant C_RUN belongs to the driver and must satisfy the specification's distance from C_LOAD. The large size (100 warehouses) is generated the same way with `--warehouses 100`; its hashes are not pinned yet.
 
+## Caselaw, CourtListener, COLD Cases and Semantic Scholar
+
+The cross-model lane builds its graph from files that are all public. `caselaw-aux` holds the attributes, filters and published filtered answers of the Caselaw set (Big-ANN host, no checksum of its own, ours recorded), `courtlistener` the citation map of 2026-09-30, and `cold-cases` the 32 parquet parts of `harvard-lil/cold-cases` at one pinned revision (the SHA-256 is the Hugging Face LFS object id; the weekly workflow checks their URLs and sizes and does not read the 32 GB). `caselaw-courtlistener-join` records the join measured on the full data (the share of cases with an opinion id, the unique case-to-case edges and the density by prefix); it is a derived set with no files of its own.
+
+`semantic-scholar-sample` is the public keyless sample of the Semantic Scholar Academic Graph (26 files, ODC-By 1.0). The full data is behind the partner credential: the release listing answers without it (release 2026-12-01, 11 datasets), the file URLs answer HTTP 401. The earlier HTTP 429 was not seen on the listing; with the credential, retry the Datasets API with a pause after any 429.
+
+The Cohere Wikipedia licence line: the embeddings card of `Cohere/wikipedia-22-12-en-embeddings` said apache-2.0 on the Internet Archive capture of 2025-09-05, which I read directly; the live card is gone (401 anonymous, 404 when logged in). The big-ann host states no licence for its copy of the vectors, so the licence of that copy stays the open question of tiervec#321. The text of the Cohere corpus is not available under its published name (see the list below).
+
 ## Prefix files
 
 The two base files of the vector lane are very large (107 GB and 45 GB), and the small size uses the first 1,000,000 rows of each. The script fetches them with an HTTP range request (`curl -r 0-3072000007 URL` for Wikipedia, `curl -r 0-6144000007 URL` for Caselaw; the ranges are in the table). The bytes are kept exactly as the host serves them. The 8-byte header still holds the row count of the whole file, so a program that trusts the header reads past the end; use the row count in the table. Their SHA-256 is ours.
@@ -119,7 +127,7 @@ Every file below is at `mmdb-data/<path>`.
 - Size: small.
 - Used for: vector lane, small size: the first 1,000,000 base rows, the 5,000 published queries and the published answers wikipedia-1M.
 - How: download; the base file is a byte-range prefix of a 107 GB file.
-- Licence: Embeddings: apache-2.0 reported second hand (HF card answered 401, not read first-hand); big-ann states no licence; source text Wikipedia CC BY-SA 4.0 and GFDL. Unconfirmed (tiervec#321).
+- Licence: Embeddings: apache-2.0, read first-hand on the Internet Archive capture of 2025-09-05 of the card of Cohere/wikipedia-22-12-en-embeddings (the live card now answers 401 or 404); the big-ann host states no licence for its copy, so whether the big-ann files carry the same licence is the open question of tiervec#321; source text Wikipedia CC BY-SA 4.0 and GFDL.
 
 | file | where | bytes | sha256 |
 |---|---|---|---|
@@ -372,6 +380,133 @@ mkdir -p ../tsbs-devops-s100/data && ./tsbs_generate_data --use-case=devops --se
 | `tpcc-small/new_order.tbl` | generated | 828,000 | `bc2c262c7cf4f80f37ed8f8033e60ddb16de1e20279f4472a4ee4f38eeb8b4ea` |
 | `tpcc-small/order_line.tbl` | generated | 198,552,409 | `f2cc7661ddf9520335dfe66b5f6258717163a34391d5dc822ac4e1a3b509c2d6` |
 
+#### Caselaw auxiliary files: attributes, filters, filtered answers (vector and lifecycle lanes)
+
+- Size: large.
+- Used for: vector lane filtered arms and lifecycle lane: the metadata of the 7,414,023 base vectors (case id, date, court), the query filters and the published filtered answers, and the low/medium/high match-rate sets.
+- How: download from the Big-ANN host (the host sends no checksum; the SHA-256 and MD5 are ours).
+- Licence: Source text (COLD Cases) CC0 1.0; embeddings and auxiliary files CDLA-Permissive-2.0 per big-ann caselaw_dataset.md.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `caselaw-aux/caselaw_base_metadata.jsonl` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_base_metadata.jsonl) | 1,301,991,216 | `8d5972e2afb6667c6a0c9fd5666dcc9d3a94ca21674e2bf2d6fdbcbdf1b8a866` |
+| `caselaw-aux/caselaw_query_metadata.jsonl` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_metadata.jsonl) | 15,595,530 | `a04e37f272ed56663ff4dc63eccdf261990db09eeacfd3e86dc970a6f69a15e9` |
+| `caselaw-aux/caselaw_query_filters.jsonl` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_query_filters.jsonl) | 11,849,200 | `8b0cf2d50d55b79fe4d2f33d5c4e39a9884ad1995c84a1fdc05a06ed1aa37b7a` |
+| `caselaw-aux/caselaw_gt_filtered.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_filtered.bin) | 36,162,440 | `99983f291114fe8581371b6d8ad0bfdfa357f04056dc5c1554c4111ac7bf25e8` |
+| `caselaw-aux/caselaw_gt_filtered_1M.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_filtered_1M.bin) | 35,569,584 | `af190e2e61604e7253ea7dd92f60c0f861bd3832d976a609abe286ee0cd04d21` |
+| `caselaw-aux/caselaw_gt_filtered_100K.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/caselaw_gt_filtered_100K.bin) | 31,435,280 | `f2e1e26db7ffe07ea6be1fc04e37f6ab443ec8364a51fc6869a4f0a5fc338263` |
+| `caselaw-aux/low/query.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/low/query.bin) | 61,440,008 | `b307e8c9a1864bdf6177f9c05a40fbb335a5d903841b351d3daca4863dea62fc` |
+| `caselaw-aux/low/GT.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/low/GT.bin) | 4,040,008 | `9113ce6f69e8f660997f5bfe439c164d23d8e84c7d00e01316332e553aa8a21a` |
+| `caselaw-aux/low/query_filters.jsonl` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/low/query_filters.jsonl) | 1,389,711 | `384d4c8c73b89849a644af26e1a70b8059886be2f1479a2ec0878ebb52f66167` |
+| `caselaw-aux/medium/query.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/medium/query.bin) | 61,440,008 | `517bd271ddcc4fb7d20ab47d933d1cedeb0789f1ca9860a4117531595443aaae` |
+| `caselaw-aux/medium/GT.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/medium/GT.bin) | 4,040,008 | `8dc03cb9539ef0d41d3bf1a675af7b223465f493aa546961c445640815189aa0` |
+| `caselaw-aux/medium/query_filters.jsonl` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/medium/query_filters.jsonl) | 1,161,827 | `04d679fb480122f12e5f9a184c8916a2eb186c218b87abe1de759e5b0414fec2` |
+| `caselaw-aux/high/query.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/high/query.bin) | 61,440,008 | `6b979c4ad2dc45eb7fd5e0046264b23e1d661dcc8ac4245761941cc88282bb34` |
+| `caselaw-aux/high/GT.bin` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/high/GT.bin) | 4,040,008 | `2b472fbe0f91b5e43ffcbf2fcc51097d082cdc37d60db8d6d712134184461c59` |
+| `caselaw-aux/high/query_filters.jsonl` | [URL](https://comp21storage.z5.web.core.windows.net/caselaw/single_vector/high/query_filters.jsonl) | 826,984 | `222a4589978ad0a2054a5f455e176070fea9c305407aebcc227d8676290f84df` |
+
+#### CourtListener citation map, 2026-09-30 (cross-model lane edges)
+
+- Size: large.
+- Used for: cross-model lane: the edges of the Caselaw graph (joined to Caselaw cases through the COLD opinion ids).
+- How: download from the CourtListener bulk-data bucket.
+- Licence: CourtListener bulk data: free of known copyright restrictions (CC Public Domain Mark), as the bucket README states.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `courtlistener/citation-map-2026-09-30.csv.bz2` | [URL](https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data/citation-map-2026-09-30.csv.bz2) | 533,110,848 | `a992c9272fc9b5b8629189e78a6106e1d20d76c2cbfde4c30dbd610b2fc8deab` |
+| `courtlistener/schema-2026-09-30.sql` | [URL](https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data/schema-2026-09-30.sql) | 555,339 | `c43db7879ecb64a79089db5a12467c4f218b195064e787b943878be947aa061f` |
+
+#### Semantic Scholar Datasets, public sample files (cross-model lane)
+
+- Size: large.
+- Used for: the schema and the licence text of the datasets of the Semantic Scholar Academic Graph (papers, citations, abstracts, embeddings); the full data is behind an API key.
+- How: download the keyless samples listed in samples/MANIFEST.txt.
+- Licence: see the README of each dataset in the sample (ODC-By 1.0 for the Academic Graph data, with the attribution the README gives).
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `semantic-scholar-sample/samples/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/README.txt) | 1,445 | `df8286283c379dcff6a7df7c2c02f0866d95da4e0a8e43e8bef0bd63977b97fd` |
+| `semantic-scholar-sample/samples/s2ag.py` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2ag.py) | 2,121 | `d6f0b8355b8be53a2b061b061c8367fcfc1ceae01fe90f4f4d1b6cb3cfed3d70` |
+| `semantic-scholar-sample/samples/abstracts/abstracts-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/abstracts-sample.jsonl.gz) | 14,594 | `3661cc68552a1e9b4e503d4a1517ac306bea73a35a26da052353415732290073` |
+| `semantic-scholar-sample/samples/abstracts/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/abstracts/README.txt) | 1,818 | `7299eaa76a705078e922bee118d07a8c15200b03a73337ba36bcb9581e2dba5e` |
+| `semantic-scholar-sample/samples/authors/authors-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/authors-sample.jsonl.gz) | 3,673 | `8e118b88c1182c07ab21a6b9c681d919ae249f00b82a88daa1468c5fe2d56f9b` |
+| `semantic-scholar-sample/samples/authors/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/authors/README.txt) | 1,832 | `e34f75efb2587b97c471a13c41a87f12e3d3ec0ad21c0d87374be2ea7e86b13f` |
+| `semantic-scholar-sample/samples/citations/citations-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/citations-sample.jsonl.gz) | 13,125 | `01e074a4656f463b8e5ed7bef8e2b453313a1e15406122f4a844e39ab8197269` |
+| `semantic-scholar-sample/samples/citations/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations/README.txt) | 2,347 | `dd20566054bc6371bf3843734eed6f0a0168f29c81fa9548e8b73bcdfb290d61` |
+| `semantic-scholar-sample/samples/citations_oa/citations_oa-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/citations_oa-sample.jsonl.gz) | 7,836 | `ad4773cac958a65cb7ec0cb318231c8d8abeb49ae4e115fee01c76962716f535` |
+| `semantic-scholar-sample/samples/citations_oa/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/citations_oa/README.txt) | 2,422 | `feb70a2942688e99411c007b47d0f162ad1da815c298063b1c4a5ecb79f1e12d` |
+| `semantic-scholar-sample/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/embeddings-specter_v1-sample.jsonl.gz) | 207,524 | `8c674515efb5463ef601e26bddd36658c30172b9c62428744bd0074100a0c902` |
+| `semantic-scholar-sample/samples/embeddings-specter_v1/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v1/README.txt) | 997 | `40c3bd52436b26d1e2565aadfcffde9111aea2e7211a13b11f94f76e0c3f59d0` |
+| `semantic-scholar-sample/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/embeddings-specter_v2-sample.jsonl.gz) | 7,648 | `08336a46456ef3fd61c66fcd0275858130527e9ab8905eebbb3a7bdd9fc46f14` |
+| `semantic-scholar-sample/samples/embeddings-specter_v2/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/embeddings-specter_v2/README.txt) | 1,082 | `038337412191f7fa32884be0f61de1433661dbbc40e4f38f083403e5a831702e` |
+| `semantic-scholar-sample/samples/paper-ids/paper-ids-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/paper-ids-sample.jsonl.gz) | 140 | `eb0f9a30233068059fccd459f70e85fd1a964339042cad7d06f80f76c82c092c` |
+| `semantic-scholar-sample/samples/paper-ids/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/paper-ids/README.txt) | 2,154 | `59c267c311741778751ea01537ed150884e26752919aefc6ed3c0833375a798d` |
+| `semantic-scholar-sample/samples/papers/papers-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/papers-sample.jsonl.gz) | 23,420 | `8f6e34c959bc5d071c48e7e93c8d92c8b47850422faefc8b2bfcc3d8b7a87bd1` |
+| `semantic-scholar-sample/samples/papers/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/papers/README.txt) | 1,854 | `601e75935fc3a8a89114d2e9f6f14c5fc10da538796fb2cd4112148201737ce7` |
+| `semantic-scholar-sample/samples/publication-venues/publication-venues-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/publication-venues-sample.jsonl.gz) | 9,101 | `b8d242c18543e1ff000bb91608819fd22081d485a29f7be7513b801a9e15c1cd` |
+| `semantic-scholar-sample/samples/publication-venues/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/publication-venues/README.txt) | 2,370 | `efaa9c459d4cea55bfdccddba76ae79a7787bba7dc840d9778718e09f6078b2c` |
+| `semantic-scholar-sample/samples/s2orc/s2orc-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/s2orc-sample.jsonl.gz) | 182,121 | `b8b5983f52d6000de0e55556d28f4227f41603e274ae1257aa714fbc4aa04e7a` |
+| `semantic-scholar-sample/samples/s2orc/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc/README.txt) | 1,601 | `d7f83907e52413e99c932e406b6a810dae47851ec996581f2bfc1651863f679f` |
+| `semantic-scholar-sample/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/s2orc_v2-sample.jsonl.gz) | 313,451 | `b33a0ae577dd7032fe2e5bb462acdf44f06e6c29872a223ceb66842791a6ab75` |
+| `semantic-scholar-sample/samples/s2orc_v2/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/s2orc_v2/README.txt) | 2,562 | `59254d915e8c04ddb02d3a2f6d870935ce761cea260c5cbc3179fc911a19878c` |
+| `semantic-scholar-sample/samples/tldrs/tldrs-sample.jsonl.gz` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/tldrs-sample.jsonl.gz) | 10,747 | `8d8f0f6d16bd434817b469194415c6836e5f9582ae0b6b103b5a40d2d8d44fa3` |
+| `semantic-scholar-sample/samples/tldrs/README.txt` | [URL](https://s3-us-west-2.amazonaws.com/ai2-s2ag/samples/tldrs/README.txt) | 781 | `160ee2b91de2dd63db01028061fc52805007a85fb0b91b5e84d07e414d3d47b6` |
+
+#### COLD Cases (harvard-lil/cold-cases), the case and opinion ids for the Caselaw join
+
+- Size: large.
+- Used for: cross-model lane: `id` is the Caselaw case id and `opinions[].opinion_id` the id the CourtListener citation map uses; read as two columns by range request, the 32 parts need not be downloaded in full.
+- How: download from Hugging Face at the pinned revision; the weekly workflow checks the URLs and sizes only (the SHA-256 is the Hub's LFS object id, 32 GB are not read).
+- Licence: CC0 1.0 (COLD Cases).
+- Pinned revision: `5d8d0d8457ef63b6463af9737da21d3badd924ad`.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `cold-cases/part-00000-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00000-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 1,125,488,657 | `88eb6cd6e2803e153da19cbc40a498ee8e30c7adca24c7e2e75b5ffc747deb37` |
+| `cold-cases/part-00001-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00001-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 1,125,803,952 | `0f0fff84d185d59933aaf23cb663fe7e7463d2d853d0a54a769e5f50091eb8a2` |
+| `cold-cases/part-00002-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00002-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 1,129,606,303 | `d5d8302cd93a4aed0550806671bacfb1f848111db9a519d84695558e3b401c52` |
+| `cold-cases/part-00003-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00003-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 1,130,548,311 | `df31d5a5deed0a505662245eb325c9b15c4f8d39afb840decd1a0bf19c65f153` |
+| `cold-cases/part-00004-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00004-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 1,132,097,632 | `32cf20293f04b3aef906a019850630841e0256a2d2038e216bfee4c538881ee9` |
+| `cold-cases/part-00005-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00005-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 1,124,458,585 | `f131b0ea7fcbf02507ab22bbf141daffb9b80eab3958505284b3fd953028c604` |
+| `cold-cases/part-00006-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00006-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 1,119,835,193 | `4123bd9f5612d47825f03eebf354ae292eee4be65ffb012a9d971c4cd6e4f631` |
+| `cold-cases/part-00007-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00007-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 1,121,832,985 | `c2bb4ac1773d33696372178242e4dd93f860afc68706d868fbdd0b2373026e36` |
+| `cold-cases/part-00008-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00008-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 964,775,595 | `9021100126f2efac8c6ad3d771763040548870f5b94a396f314a09345bd45d33` |
+| `cold-cases/part-00009-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00009-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 967,790,636 | `13514a3923d668e21d1446e4f517ab1b7384edb45c45f95aa863513e63e44f84` |
+| `cold-cases/part-00010-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00010-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 963,419,315 | `eb6fc18bb1d64418a029df1ea66b427f3875024750dae6f5862bcb69755f8f6d` |
+| `cold-cases/part-00011-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00011-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 967,554,406 | `4a8f7bf2e889df1e524725301c64cb33eb9f837bba659d3832295b5ae080c922` |
+| `cold-cases/part-00012-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00012-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 969,101,221 | `6820236cdf6a23ca8ceef1082eb811a7f076341ce723ba3cef6780d553ec67d8` |
+| `cold-cases/part-00013-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00013-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 961,862,406 | `b49583697115bf6ebd10fcea88ac1d89c183fc118bf08424aa20cd2577805fa1` |
+| `cold-cases/part-00014-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00014-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 963,408,328 | `b66a85107702281f13e6af4521475951fe8dd33a87d5137d8d0f7f370bdc7e8b` |
+| `cold-cases/part-00015-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00015-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 963,438,980 | `c033c43b6a73674778c340d82c7825168bc7675c45af32d188b4482db691a1bf` |
+| `cold-cases/part-00016-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00016-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 970,799,419 | `a6f03856513d687313751e70815d52f0025fe4422931bafd8f491c514c90c339` |
+| `cold-cases/part-00017-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00017-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 963,164,258 | `4ea9c2070410a01e439ec1cbc144638b8fb8a6ed13d8b40e6d167daf09825838` |
+| `cold-cases/part-00018-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00018-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 964,507,358 | `f8f5c6ae0532df3c9ac01e8b7394978c0e417f8e5fbc536fef29a9948769c050` |
+| `cold-cases/part-00019-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00019-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 970,806,881 | `ee647dc28a7b8ecaff8ddac10f71b5e7b2777b09283a5120347e84b0fb23b508` |
+| `cold-cases/part-00020-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00020-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 963,380,629 | `aa9265cb12936937119bfcd898a675a63a6c2da8f2b644d7810a8439e9b11362` |
+| `cold-cases/part-00021-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00021-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 968,184,753 | `84556bbc5ce08869f0f0cc3ece58451a5ee0f1e9f19886b514f1b26a246ba4db` |
+| `cold-cases/part-00022-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00022-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 966,601,054 | `4b21cf6be48dfcdea4ad8caa3c2751be67ee77dbb39462e918d441ab2c35bbb2` |
+| `cold-cases/part-00023-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00023-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 962,926,423 | `e5567928e983c57ac7b4a171355be92b742889f7ecabd7f82144410001e66873` |
+| `cold-cases/part-00024-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00024-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 970,549,065 | `1be4d08b811030746d0854215cff3cb1fd25b643e05d2848f7ec7efb99acf2b7` |
+| `cold-cases/part-00025-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00025-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 967,149,962 | `62dad2d39530a2d99d7781b144dc52d0d2b193aced4c7ab9912fe770e6fae7ac` |
+| `cold-cases/part-00026-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00026-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 969,452,866 | `8f2c6d29ae1329e3c45971ff9124e81809e7b24e76a5790f630eac4d7f34688f` |
+| `cold-cases/part-00027-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00027-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 970,688,477 | `b2f1cc31c7deb8199636fb2a8b69777370a26109938615bbe3f9fec75e5493ca` |
+| `cold-cases/part-00028-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00028-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 967,240,627 | `d85eae7998fc60aaea4a3f6c9cd277444fa0564541cfa29a15043e3233e9f853` |
+| `cold-cases/part-00029-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00029-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 965,958,212 | `eb467f938fb28059bee13d4f20601ef6350575a087f221e5640d70e6eeb6485f` |
+| `cold-cases/part-00030-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00030-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 959,035,282 | `f69470bb88733f2ecfafe0c7a3f4b14eb5bc828155c339310d04c9765bdb5070` |
+| `cold-cases/part-00031-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet` | [URL](https://huggingface.co/datasets/harvard-lil/cold-cases/resolve/5d8d0d8457ef63b6463af9737da21d3badd924ad/part-00031-bd7b5d85-e1bd-440b-8817-95ec234884f3-c000.gz.parquet) | 973,498,950 | `5cd301cffc4783ee7ebd446d92482c90fcb28d94b9a85f8d5b33c60982434e30` |
+
+#### Caselaw cases joined to the CourtListener citation map (cross-model lane graph)
+
+- Size: large.
+- Used for: cross-model lane: nodes are the Caselaw cases (the vector lane's order, so 1,000,000 and 3,000,000 are its small and medium prefixes), edges are the citation-map edges with both ends in the set; which set the lane uses is open point 18 of docs/next-design.md.
+- How: a derived set, built from `caselaw-aux` (case ids in base order), `cold-cases` (case id to opinion ids) and `courtlistener` (the citation map); measured on the full data on 2026-12-04, the figures below are quoted from the probe result as posted on #342, not typed here.
+- Licence: CC0 1.0 (COLD Cases text), CDLA-Permissive-2.0 (Caselaw embeddings), CourtListener bulk data free of known copyright restrictions (CC Public Domain Mark).
+- The Caselaw vectors and the CourtListener citation map join well, so the cross-model dataset can be built from them. I measured it on the full data; an earlier run that used only 10 of the 32 COLD id parts is void. Of the 7,414,023 Caselaw rows, 7,405,493 (99.88%) have an opinion id through the COLD cases (9,033,784 COLD opinion rows, 7,691,561 of them in the Caselaw set). No opinion id is shared by two cases and there are no duplicate case ids. The citation map has 78,404,647 edges; 22,594,560 have both ends in the Caselaw set, and 22,214,919 remain as unique case-to-case edges once 49,818 self loops and repeated pairs are removed. Graph density by prefix of the Caselaw order (prefix, case-to-case edges, nodes with an edge, nodes with an outgoing edge, median out-degree): first 1,000,000 406,285 36.2% 25.8% 1; first 3,000,000 3,644,433 54.1% 44.8% 2; all 7,414,023 22,214,919 64.5% 57.5% 4.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+
 The files of the small size listed above add up to 25.71 GB (25,707,621,799 bytes), the TPC-H kit zip excluded.
 
 #### Vector files: counts, dimensions and the host checksum
@@ -411,8 +546,8 @@ Every query and base vector file was read completely. A row is non-finite when i
 #### Not in the manifest yet
 
 - **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
-- **Cohere Wikipedia text (text search lane, unscored)**: not downloaded and not in the manifest yet.
-- **Semantic Scholar Open Data (cross-model lane)**: not downloaded. Access to the API was granted on 2026-12-02 and the Graph API works, but the Datasets API returned HTTP 429 so far, so the lane stays on the Caselaw vectors with the CourtListener citation map until a Datasets request succeeds.
+- **Cohere Wikipedia text (text search lane, unscored)**: not downloadable: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings answers HTTP 401 anonymously and 404 when logged in (checked 2026-12-04), so the row alignment with the published vectors cannot be checked and the design drops that check; the only Cohere Wikipedia dataset left in the organisation is CohereLabs/wikipedia-2023-11-embed-multilingual-v3, a different release that has not been shown to align with the vectors.
+- **Semantic Scholar Open Data (cross-model lane)**: the public part is pinned (`semantic-scholar-sample`, 26 sample files); the release listing answers without credentials (release 2026-12-01, 11 datasets) but the file URLs of every dataset answer HTTP 401 without the partner credential, so the full data is not fetched here and the lane stays on the Caselaw vectors with the CourtListener citation map (`caselaw-courtlistener-join`); with the credential the Datasets API is to be retried with a pause after any HTTP 429.
 - **TPC-H SF10 from the official dbgen 3.0.1 (table lanes, large size)**: not pinned: the official kit is downloaded by hand from tpc.org after a registration form (single-use link), so the owner has to run `dbgen -v -f -s 10` with the pinned zip (SHA-256 in `tpch-sf1`) and give the SHA-256 of the eight files; the stand-in entry `tpch-sf10-standin` is labelled and is not this.
 
 <!-- datasets-table:end -->

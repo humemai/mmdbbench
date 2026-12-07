@@ -86,10 +86,10 @@ def test_the_guide_has_no_pip_install_and_no_em_dash():
     assert "\u2014" not in text
 
 
-def test_the_semantic_scholar_access_is_stated_without_a_key():
+def test_the_semantic_scholar_access_is_stated_without_a_credential():
     pend = {p["id"]: p["state"] for p in MANIFEST["pending"]}
-    assert "429" in pend["semantic-scholar"]
-    assert "key" not in pend["semantic-scholar"].lower()
+    assert "401" in pend["semantic-scholar"] and "429" in pend["semantic-scholar"]
+    assert not re.search(r"[0-9A-Za-z]{32,}", pend["semantic-scholar"])
 
 
 LARGE = [d for d in MANIFEST["datasets"] if d.get("size") == "large"]

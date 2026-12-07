@@ -14,7 +14,7 @@ For each cell of the two document lanes (document OLTP and document OLAP) on a s
 - A data root has `load/` (the small size, loaded into every engine) and `insert/` (works that are not loaded, the source of D02, D03 and D06 inserts), and `inputs.json` with the bytes and SHA-256 of every file. `check-data` verifies it before any `prepare`, `load` or run; a difference stops the study before a row exists.
 - Keys are the work `id` as a string in every engine.
 - Parameters are drawn by `prepare` by one seeded program (seed 20261203) from the loaded works: a seeded reservoir per write cell for keys, and bindings from the values that match at least 20 works (a D07a predicate matches 10 to 30 works; a work counts once for a topic it lists twice), counted on the loaded works; `prepare` counts the matches of every drawn binding apart from the draw and stops when one is below its floor. The expected answer of every read binding is computed by plain Python over the same files (the oracle), never by another engine. The parameters, the expected answers and the original records of the touched keys are written to `params.json` and `golden.json.gz`, and their SHA-256 is recorded in the manifest before the first timed row.
-- Sizes follow the design: the small size only in this study. The count of works is fixed after one measurement of record size and index overhead on the real subset, before any engine sees the data (design 3.0); this file does not fix it.
+- Sizes follow the design: the small size only in this study. K, the count of works loaded, is 1,000,000 (decided 2026-12-07; design 3.3 gives about 1M for the small size, and 1,000,000 is the default of `make-inputs --k` and of `DL_K`). The insert set is the next 12,000 ranks of the pool (the default of `--n-insert`). The measurement of record size and index overhead that design 3.3 asks for before the counts are fixed is not a condition of the small size any more.
 - The synthetic works of `make-synth` and the smoke exist for the tests and the smoke only. A row of them is never data of the study.
 
 ## 3. Engines and settings
@@ -26,6 +26,7 @@ Same tuning rules for every engine, fixed here:
 | SQLite (the stock `sqlite3` of the Python build, JSON functions) | a `works(id, doc)` table, `doc` as JSON text | in-process | WAL; `synchronous=NORMAL` (class `bounded`, set explicitly; `FULL` at the check cell) |
 | DuckDB 2.0.1 | `works(id, doc JSON)` | in-process | `memory_limit` 80 percent of the cell's budget; fsync at commit, not configurable (`stricter` by construction) |
 | PostgreSQL 18 (container, image pinned by digest) | `works(id, doc jsonb)` | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the budget, the rest as shipped; `synchronous_commit=off` and `fsync=on` (class `bounded`, set explicitly; `synchronous_commit=on` at the check cell), `wal_writer_delay` at 200 ms read back |
+| ArangoDB 3.12.14 (container, image `arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899`, `python-arango==8.3.8` over HTTP) | a collection `works`; the work `id` string kept as an attribute and a `_key` derived from it (`https://openalex.org/W123` becomes `W123`) | served | RocksDB; container memory cap = the cell's budget, and the server told the same number through `ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY` (its own proportions then apply, read back; `settings_ok` fails the run when the caches sum to more than the budget); `waitForSync=false` on the collection and `rocksdb.sync-interval` at its default of 100 ms (class `bounded`, set explicitly and read back; `waitForSync=true` at the check cell); persistent indexes created after the load, bulk load through `/_api/import` in batches of 2,000 |
 | ArcadeDB embedded (pinned `arcadedb-jvm` release) | the document type `Work` | in-process | heap 75 percent of the budget; `txWalFlush=0` (class `bounded`; `1` at the check cell) set as a JVM argument at process start and read from the opened database |
 | SurrealDB (container, image pinned by digest, v3.2.6; Python client `surrealdb==2.0.0` over the WebSocket RPC) | a schemaless table `works`, the work `id` as the record key | served | memory: the cap of the container, from which the server sizes its own caches (nothing is set, the startup log is read back onto the row); RocksDB path option `sync=1s` (class `bounded`) and `sync=every` at the check cell, read back from the server's startup log (`Sync mode`, `Background write-ahead-log flushing`) |
 | MongoDB 9.0.8 (container, image pinned by digest, `pymongo`) | the collection `works`, each work as the BSON of its record | served | single-node replica set; WiredTiger cache 50 percent of the budget minus 1 GB, set explicitly and read back; write concern `{w: 1, j: false}` and `--journalCommitInterval 100` (class `bounded`, set explicitly; `{w: 1, j: true}` at the check cell), both read back; loaded with `mongoimport`, indexes after the load (`index_plan()`, COMPARATORS.md) |
@@ -39,9 +40,11 @@ Durability of each engine of the study, in the words of design 6.6 (generated fr
 
 | Engine (design 6.6) | `bounded` setting (timed) | Loss window | Within 1 s | `strict` setting (check cell) | Flag |
 |---|---|---|---|---|---|
+| ArangoDB | `waitForSync=false` (collection), `rocksdb.sync-interval` at its default | 100 ms (`rocksdb.sync-interval`, read back) | yes | `waitForSync=true` | none |
 | ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | OS writeback, no time bound (the settings page lists no flush interval) | no | `txWalFlush=1`, data-only sync at every commit | none |
 | CrateDB | `translog.durability='ASYNC'`, `translog.sync_interval='1s'` | 1 s (configured; the default is 5 s); the audit counted the 5 s interval, not 1 s | yes | translog `REQUEST` | none |
 | DuckDB | none: no relaxed setting | none: syncs at every commit | not applicable | none: one cell only | stricter than the class |
+| Elasticsearch | `index.translog.durability=async`, `index.translog.sync_interval=1s` | 1 s (configured; the default is 5 s, the minimum 100 ms); the audit counted the 5 s interval, not 1 s | yes | `index.translog.durability=request` | none |
 | MongoDB | write concern `{w: 1, j: false}`, `storage.journal.commitIntervalMs` 100 | 100 ms (journal synced every `commitIntervalMs`, also at 128 kB of buffered records and at a new journal file) | yes | `w=1, j=true` | none |
 | PostgreSQL (all variants) | `synchronous_commit=off`, `fsync=on` | 600 ms (3 x `wal_writer_delay` of 200 ms, read back) | yes | `synchronous_commit=on` | none |
 | SQLite (also under sqlite-vec) | WAL, `synchronous=NORMAL` | until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate | no | WAL, `synchronous=FULL` | none |
@@ -51,7 +54,8 @@ Durability of each engine of the study, in the words of design 6.6 (generated fr
 
 - Indexes: each engine gets the indexes its own vendor documents for the registered predicates, created after the load, and publishes them (`index_plan()` and the load record). A predicate an engine has no index form for is a scan, and the row says `scan`. No index is added or removed after results are seen. This is the rule of the design (3.3) and of #239.
 - The PostgreSQL language of ArcadeDB does not exist yet, so ArcadeDB runs the forms of its own SQL on the document type. A form that fails on the pinned release is a result (section 4), not a defect of the study.
-- Engines of the design's roster that this harness does not run (ArangoDB, Couchbase) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. DynamoDB and Cosmos DB are documentation-only (design 6.3).
+- Engines of the design's roster that this harness does not run (Couchbase) have a class that is a stub: every one of their cells is a row with outcome `not run` and the reason. Their cells are never filled in from documentation by this harness. DynamoDB and Cosmos DB are documentation-only (design 6.3).
+- ArangoDB runs from its own class (`document_engine_arangodb.py`, a container of the pinned image and the `python-arango` client): one native form per cell (the document API, or AQL where the document API has no form), `bounded` as `waitForSync=false`, the check cell as `waitForSync=true`, and every setting in COMPARATORS.md.
 - Elasticsearch runs from its own class (`document_engine_elasticsearch.py`, a container of the pinned image and the `elasticsearch` client): one native form per cell, `bounded` as `index.translog.durability=async` with `sync_interval=1s`, the check cell as `request`, and every setting in COMPARATORS.md ("Elasticsearch in the document lanes").
 - CrateDB runs from its own class (`document_engine_cratedb.py`, a container of the pinned image and the `crate` client over HTTP): one native SQL form per cell over an object column, `bounded` as `translog.durability=ASYNC` with `sync_interval=1s`, the check cell as `REQUEST`, and every setting in COMPARATORS.md ("CrateDB in the document lanes").
 
@@ -84,7 +88,7 @@ Cell ids are `backend/lane/scale/workload@durability`. Reads have no durability 
 
 - Before the timed operations, 10 percent of the number of operations (at least 1) run untimed on disjoint keys, as in the table lanes. Keys are distinct inside a cell. Each write cell runs on a fresh copy of the stored load.
 - The answer of a write is the state: after the clock stops, every touched work is read back by key and compared, and the counts are compared (design 3.3).
-- Clients: one, as in the first cut of the table lanes. The client counts of the design are an open decision (8.2).
+- Clients: one, as in the first cut of the table lanes (decided 2026-12-07: the client counts of design 8.2, question 2 are registered for the key-value lane only, and no throughput figure of the document lanes at several clients is a result of this study).
 
 ## 6. What one run measures
 
@@ -119,8 +123,10 @@ Applied by the harness before any timing (at `qualify`) and again from every tim
 
 No figure here is a row of a run until its own registration says so. Nothing about sizes above the small size. A PASS says that the baseline figure was recovered within the bound beside a neighbour in this layout. A cell that runs as a scan on an engine says `scan`; nothing here says a scan is a defect of the engine or that another engine's index is free of cost. Cache state: a fresh process per run; the page cache is not dropped.
 
-## 11. Decisions of the harness author, to confirm before the freeze
+## 11. Decisions of the harness author, confirmed 2026-12-07
 
 1. n per side is 5 for OLAP and 20 for OLTP, as the table lanes; the design page says n=5 for every cell.
 2. The parameter and size constants that the design page leaves open are set as in section 5: 5 bindings per read cell, 1000 operations per OLTP cell, a batch of 1000 works. The list of open definitions is in the pull request.
 3. D04 and D07 have two parameter sets each; they are cells of their own (D04a and D04b, D07a and D07b), so each has its own verdict.
+4. K is 1,000,000 works (section 2); the run of 2026-12-05 set `DL_K=1000000` and this file now says so.
+5. ArangoDB and Elasticsearch are engines that run (a real class each), so they have settings rows and rows in the generated durability table of section 3.

@@ -56,7 +56,7 @@ ENGINE_DESIGN_ROW = {"sqlite": "sqlite", "duckdb": "duckdb", "elasticsearch": "e
 CORPUS, QUERIES, QRELS = "corpus.jsonl", "queries.jsonl", os.path.join("qrels", "test.tsv")
 VECTORS = {"corpus": os.path.join("vectors", "corpus.f32"), "queries": os.path.join("vectors", "queries.f32")}
 
-# Our own sizes, named by profile. `small` is the registered size (counts are PLACEHOLDERS the registration fixes); `smoke` is the tests and the smoke.
+# Our own sizes, named by profile. `small` is the registered size (counts fixed by the registration, PREREG section 12); `smoke` is the tests and the smoke.
 PROFILES = {
     "small": {"per_decile": 20, "per_class": 100, "k": 10, "share_lt": 10, "inserts": 1000, "insert_batch": 100, "t09_ops": 200, "min_df": 2, "sample": SET_SAMPLE},
     "smoke": {"per_decile": 2, "per_class": 6, "k": 10, "share_lt": 30, "inserts": 40, "insert_batch": 10, "t09_ops": 12, "min_df": 2, "sample": 4},
@@ -92,8 +92,8 @@ def flat_text(title, text):
 
 
 def share_key(doc_id, seed=SEED):
-    """The synthetic attribute of query class T06 (labelled synthetic): 0 to 99 from SHA-256(seed + id). PLACEHOLDER: the design names the vector lane's
-    `share_key`, whose definition this harness does not have; this is a stand-in with the same intent (a seeded share of every id)."""
+    """The synthetic attribute of query class T06 (labelled synthetic): 0 to 99 from SHA-256(seed + id). Decided 2026-12-07 (PREREG section 2): this lane's own integer form of the
+    design's `share_key` (a seeded share of every id), not the vector lane's column."""
     return int(hashlib.sha256(f"{seed}:{doc_id}".encode()).hexdigest()[:8], 16) % 100
 
 
@@ -289,7 +289,7 @@ def rrf(lists, k=60, top=100):
 
 def read_f32(path, dim, np=False):
     """A raw little-endian float32 matrix as a list of rows, or as a numpy array when `np` is set. The published vectors of the hybrid class arrive in this
-    layout through an adopt step that this kit does not have yet (PLACEHOLDER: the Pyserini index layout of `beir-v1.0.0-nq.bge-base-en-v1.5` is converted
+    layout through an adopt step that this kit does not have yet (PREREG section 2: the Pyserini index layout of `beir-v1.0.0-nq.bge-base-en-v1.5` is converted
     outside the harness)."""
     if np:
         import numpy

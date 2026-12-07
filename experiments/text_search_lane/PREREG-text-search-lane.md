@@ -4,7 +4,7 @@ Status: written before the first run of the harness on the study's data and befo
 
 Rows of this study are never pooled with rows of another study.
 
-Items marked PLACEHOLDER are values that the design leaves open. They are parameters of the code, not decisions, and they are listed again in section 12. Statements that this kit could not check are marked UNVERIFIED and are collected in section 12 too. The harness runs with any value; the registration freezes them.
+The values that the design left open were decided on 2026-12-07 and are listed in section 12. Statements that this kit could not check are collected in section 12 too. They are parameters of the code, and the registration freezes them: a later change is a dated entry in `docs/decisions.md`.
 
 ## 1. Question
 
@@ -20,20 +20,20 @@ For each cell of the text-search lane (the query classes T01 to T08, the load by
 
 | Class | Binding | Source |
 |---|---|---|
-| T01 | one term, top 10 | PLACEHOLDER 20 terms from each decile (1 rarest to 10 commonest) of the distinct tokens with at least 2 documents, ranked by document frequency, then by the token |
+| T01 | one term, top 10 | 20 terms from each decile (1 rarest to 10 commonest) of the distinct tokens with at least 2 documents, ranked by document frequency, then by the token |
 | T02 | the OR of the distinct tokens of a BEIR query, top 10 | every judged query, in file order |
 | T03 | two terms AND, top 10 | two distinct tokens of one pivot passage, both in deciles 4 to 9 |
 | T04 | a two-word phrase, top 10 | two adjacent tokens of one pivot passage, both with at least 2 documents |
 | T05 | two terms OR, top 10 and the exact total | two distinct tokens of one pivot passage, both in deciles 6 to 10 |
-| T06 | one term and the synthetic attribute below a bound, top 10 | one token of one pivot passage in deciles 5 to 9, `share_key` below PLACEHOLDER 10 |
+| T06 | one term and the synthetic attribute below a bound, top 10 | one token of one pivot passage in deciles 5 to 9, `share_key` below 10 (a tenth of the ids) |
 | T07 | a prefix of 3 characters, top 10 | the first 3 characters of a token of 4 or more characters of one pivot passage, distinct prefixes |
 | T08 | the T02 query, BM25 top 60 and vector top 60 fused, top 10 | every judged query, with the row of its query vector |
 
-- Pivot passages are the passages with the lowest SHA-256 of `<seed>:<id>`, a stable function of the id and not of the file order (design 3.0, determinism rule 3). PLACEHOLDER: 100 bindings per class for T03 to T07.
-- Expected answers. For every binding of T01 and T03 to T07, and for a sample of T02, our own program computes the exact set of matching passages from the corpus (postings of the needed terms, adjacency checked in the candidate passages for a phrase, prefix as the union of the postings of every token that starts with it). A set up to 5,000 ids is stored in full, a larger one as its count and the SHA-256 of its sorted ids. The sample is PLACEHOLDER 10 bindings per class, whose whole match set an engine returns untimed and compares by hash; the count is compared for every binding.
-- The attribute of T06 is `share_key(id)`, a number from 0 to 99 taken from SHA-256 of `<seed>:<id>`, labelled synthetic. PLACEHOLDER: the design names the vector lane's `share_key`, whose definition this kit does not have.
+- Pivot passages are the passages with the lowest SHA-256 of `<seed>:<id>`, a stable function of the id and not of the file order (design 3.0, determinism rule 3). 100 bindings per class for T03 to T07.
+- Expected answers. For every binding of T01 and T03 to T07, and for a sample of T02, our own program computes the exact set of matching passages from the corpus (postings of the needed terms, adjacency checked in the candidate passages for a phrase, prefix as the union of the postings of every token that starts with it). A set up to 5,000 ids is stored in full, a larger one as its count and the SHA-256 of its sorted ids. The sample is 10 bindings per class, whose whole match set an engine returns untimed and compares by hash; the count is compared for every binding.
+- The attribute of T06 is `share_key(id)`, a number from 0 to 99 taken from SHA-256 of `<seed>:<id>`, labelled synthetic. Decided 2026-12-07: the design names a `share_key` (3.6: SHA-256 of the seed and the id, read as a number in [0, 1)); this lane uses its own integer form of the same idea, the first 8 hex digits of that hash modulo 100, so that a bound of 10 is a share of 0.1, one of the shares of the design. It is synthetic, uniform and uncorrelated with the text, and it is not the vector lane's column.
 - The passages of the write cells (section 5) are copies of the 1,000 passages with the lowest SHA-256 of `<seed>/ins:<id>`, each with a new id `ins-<n>` and a marker token appended to the text. A marker is letters only (the vendor idiom of DuckDB drops digits), starts with `zqx`, ends with `q` and carries the index in base 16 written with the letters `a` to `p`, so that no corpus word equals it and English stemming cannot merge two of them. The scored corpus is never altered: the write cells work on a copy of the store.
-- The vector side of T08 needs the document and query vectors in a raw little-endian float32 layout (`vectors/corpus.f32`, `vectors/queries.f32`, rows in corpus and query order). PLACEHOLDER: the published BGE-base-en-v1.5 vectors arrive as a Pyserini index (`beir-v1.0.0-nq.bge-base-en-v1.5`), and the conversion step that writes this layout is not built; its dimension of 768 is UNVERIFIED.
+- The vector side of T08 needs the document and query vectors in a raw little-endian float32 layout (`vectors/corpus.f32`, `vectors/queries.f32`, rows in corpus and query order). Decided 2026-12-07: the published BGE-base-en-v1.5 vectors arrive as a Pyserini index (`beir-v1.0.0-nq.bge-base-en-v1.5`); the conversion step that writes this layout is outside this harness and not part of the registration. T08 runs only when the data root holds the two files and their SHA-256 is in `inputs.json` before the first timed row; without them its cells are rows with the recorded error, never missing rows. The dimension is 768: read on 2026-12-07 from the model's own files, `hidden_size` 768 in `config.json` and `word_embedding_dimension` 768 in `1_Pooling/config.json` of huggingface.co/BAAI/bge-base-en-v1.5.
 - A tiny synthetic BEIR-shaped data root (`make-inputs --synthetic`, profile `smoke`) exists for the tests and the smoke only: made-up words, passages and judgements, with a few accented words, digits, an underscore and stop words to exercise the tokenizers. Its manifest says `synthetic`. A row made on it is never data of the study.
 
 ## 3. Engines, configurations and settings
@@ -52,7 +52,7 @@ Same tuning rules for every engine, fixed here. The design's two configurations 
 
 - The memory budget, the pinned cpus, the durability classes and the read-back of every setting are those of the table lanes (`PREREG.md` section 3) and of design 6.6. A read-back that differs makes the cell `not run`. DuckDB flushes at commit and has no setting to turn that off, so it is flagged `stricter` in the one class, `bounded` (design 3.0, 6.6). Durability class: the class of every timed write is `bounded`, with a small `strict` check cell per write lane (design 3.0 and 6.6). The settings of each engine are in section 10, generated from 6.6.
 - Indexes: each engine gets the index its own vendor documents for text search, created at the load, and publishes it (`index_plan()` and the load record). No index is added or removed after results are seen (design 3.0, #239).
-- A query is a binding, a list of terms and an operator built by one program, and each engine writes its own statement from it (design 3.7). The exact statement text lives in the adapter (`text_search_engines.py`) and is printed by the row's form and the engine's `ANALYZER` record; a statement text per cell is not stored in the row yet (PLACEHOLDER).
+- A query is a binding, a list of terms and an operator built by one program, and each engine writes its own statement from it (design 3.7). The exact statement text lives in the adapter (`text_search_engines.py`) and is printed by the row's form and the engine's `ANALYZER` record; a statement text per cell is not stored in the row (decided 2026-12-07: the harness commit that ran pins the adapter and so the statements).
 - Engines of the design's roster (6.1) that this harness does not run (Elasticsearch, ArcadeDB, ArangoDB, MongoDB Search and `$text`, Neo4j, CrateDB, SurrealDB, PostgreSQL) have classes that are stubs: every one of their cells is a row with outcome `not run` and the reason. PostgreSQL core is shown `partial` and MongoDB `$text` `not BM25` when they join, as the design says (3.7). Their cells are never filled in from documentation by this harness. An engine whose package or extension is missing in the environment gets the same rows with that reason.
 - The check of the class (design 3.0) is a count of `fsync` and `fdatasync` calls against commits in a short untimed pass of single-document inserts under `strace`: at `bounded` the calls per commit must be well under one, at `strict` at least one. It is the `durability` command, run in the `qualify` phase for the engines that run in-process here (SQLite and DuckDB), and writes `durability_<engine>.json` with the setting read back at each class and the count; where no tracer runs here the file says `not run` and why. An engine flagged `stricter` (DuckDB) is held to the strict rule, because it has no other setting. The roster's engines that run in a server are stubs and have no count in this kit.
 
@@ -82,8 +82,8 @@ Cell ids are `backend/lane/scale/workload@durability`. The scale is the dataset 
 | T07 | `text_search_query` | Cohere text | 3-character prefix, top 10 | as T01 |
 | T08 | `text_search_query` | NQ | BM25 top 60, vector top 60 and fusion in the client, top 10 | scored; the vector top 60 equals brute force on a sample |
 | bulk-load | `text_search_load` | every dataset | the corpus through the documented bulk path, index build included | state: count and digest equal the oracle's |
-| insert-batch | `text_search_write` | every dataset | PLACEHOLDER 1,000 new passages in batches of 100, index current | state: count is before plus inserted, every marker found once |
-| T09 | `text_search_write` | every dataset | one passage inserted, then the wait until its marker is searchable; PLACEHOLDER 200 passages | state as insert-batch; the design says design only until a harness exists, so no figure of it is a result |
+| insert-batch | `text_search_write` | every dataset | 1,000 new passages in batches of 100, index current | state: count is before plus inserted, every marker found once |
+| T09 | `text_search_write` | every dataset | one passage inserted, then the wait until its marker is searchable; 200 passages | state as insert-batch; the design says design only until a harness exists, so no figure of it is a result |
 
 - The load is one cell per configuration, by the bulk path only (design 3.0). The index step is timed inside each load and reported apart (`index_build_s`, `load_s`); the figure of the cell (`build_s`) is the whole load with the index build.
 - Each query cell runs on the stored load of its engine and configuration, read only. Each write cell runs on a copy of the stored load; each load cell builds a fresh database in its own run directory. So no cell depends on the cells run before it.
@@ -93,9 +93,9 @@ Cell ids are `backend/lane/scale/workload@durability`. The scale is the dataset 
 
 A run is one fresh process pinned by `taskset` to its cpus, as in the table lanes.
 
-- Query cells: one cold execution of every binding is the stated warm-up (answers kept, its median printed as `cold_ms`), then W=3 timed executions of every binding. The decision metric is `median_ms` over all timed executions. The row also carries p50, p95 and p99, the median result size and, where the class returns it, the median hit count, so that a class that returns 3 rows is not read beside one that returns 10,000 (design 3.7, "Metrics"). One client; throughput with N clients is not built (PLACEHOLDER: design 3.7 says N clients for throughput, and the client counts are not fixed).
+- Query cells: one cold execution of every binding is the stated warm-up (answers kept, its median printed as `cold_ms`), then W=3 timed executions of every binding. The decision metric is `median_ms` over all timed executions. The row also carries p50, p95 and p99, the median result size and, where the class returns it, the median hit count, so that a class that returns 3 rows is not read beside one that returns 10,000 (design 3.7, "Metrics"). One client; throughput with N clients is not built (decided 2026-12-07: design 3.7 says N clients for throughput, and this lane registers one client, so no throughput figure with N clients is a result of this study).
 - A timed execution is one engine call from the binding to the ids as Python values. Checks run after the clock has stopped. The cap of one execution is 300 s through the watchdog of the shared envelope; a cold execution above 60 s leaves one timed execution (`COLD_REDUCE_S`).
-- Load cells: the passages are read and prepared before the clock, and for a bulk path that reads a file, that file is written before the clock. The clock covers the inserts or the bulk path and the index build. The cap of one load is PLACEHOLDER 3,600 s, equal for every engine. The decision metric is `build_s`.
+- Load cells: the passages are read and prepared before the clock, and for a bulk path that reads a file, that file is written before the clock. The clock covers the inserts or the bulk path and the index build. The cap of one load is 3,600 s, equal for every engine. The decision metric is `build_s`.
 - Write cells: the first 10 percent of the operations are untimed, then the timed ones, one clock pair per operation. The decision metrics are `median_ms` and, for the batches, `ops_per_s` (passages per second). After the clock the count and every marker are checked.
 - Covariates, the host-state record, foreign CPU and the `foreign_top` names are those of the table lanes. The row also carries the configuration, the analyzer text, the BM25 setting, the ingest path, the form, the class flag (`stricter`) where it applies and the settings read back. A row carries its durability class, the setting asked in the words of design 6.6, the setting read back from the running engine, the loss window and whether it is within 1 s (`durability_setting`, `durability_readback`, `loss_window`, `loss_window_fits_1s`).
 - Index size: the load record carries `store_bytes`; it is not a decision metric.
@@ -128,7 +128,7 @@ Applied before any timing (at `qualify` and at `load`) and again from every time
 | Returned ids | distinct, at most k, as many as `min(k, expected count)`, and inside the expected set where that set is stored in full |
 | Vendor idiom | the answer must be well formed; the agreement of the counts with the aligned expectation is reported (`count_agreement`) and not judged, because stemming and stop words change the sets by design |
 
-- Relevance is computed by our own function (`text_search_data.evaluate`): nDCG@10 with linear gain (DCG of the first 10 distinct ranked ids over the DCG of the best ordering of the judged ids, as `ndcg_cut` of `trec_eval`) and recall@100 (judged-relevant ids, judgement of at least 1, among the first 100 distinct ranked ids over all of them), averaged over the judged queries; a judged query that a run lacks scores 0. A test checks it against a hand-computed fixture. The design also names `pytrec_eval` and a cross-check of one engine with `trec_eval` through Pyserini: that cross-check is not built here (PLACEHOLDER; the TREC run files are written so that it can be run). BEIR's evaluator averages over the queries present in both the run and the qrels; the two are equal when a run answers every judged query, and they differ only for a run that omits a query.
+- Relevance is computed by our own function (`text_search_data.evaluate`): nDCG@10 with linear gain (DCG of the first 10 distinct ranked ids over the DCG of the best ordering of the judged ids, as `ndcg_cut` of `trec_eval`) and recall@100 (judged-relevant ids, judgement of at least 1, among the first 100 distinct ranked ids over all of them), averaged over the judged queries; a judged query that a run lacks scores 0. A test checks it against a hand-computed fixture. The design also names `pytrec_eval` and a cross-check of one engine with `trec_eval` through Pyserini: that cross-check is not built here (decided 2026-12-07: not part of this registration; the TREC run files are written so that it can be run). BEIR's evaluator averages over the queries present in both the run and the qrels; the two are equal when a run answers every judged query, and they differ only for a run that omits a query.
 - A `wrong` cell gets a written harness audit before anything is published.
 
 ## 10. Durability class and load path (design 3.0)
@@ -156,7 +156,7 @@ Durability of each engine of the roster, in the words of design 6.6. MongoDB Sea
 
 - Before any timing the state that the load produces is checked: count and an order-independent digest of (id, share, flat text) must equal the digest that `prepare` computed from the corpus (the `load` command does it), so a read cell does not depend on the load.
 
-## 11. Decisions of the harness author, to confirm before the freeze
+## 11. Decisions of the harness author, confirmed 2026-12-07
 
 1. n per side is 5 for the query and load cells (the design) and 20 for the write cells (the shared code's OLTP rule, as the table, document, time-series and key-value lanes). The design says n=5 for every cell.
 2. The timed query is the top-10 request. The top-100 pass that the run file needs is untimed and after the clock. The design says "BM25 top-10" for T02 and a top-100 run file; the two are one cell here.
@@ -173,24 +173,24 @@ Durability of each engine of the roster, in the words of design 6.6. MongoDB Sea
 
 ## 12. Placeholders and unverified statements
 
-Placeholders (parameters of the code that the design leaves open; the registration freezes them):
+Values the design left open, decided on 2026-12-07 (parameters of the code; the registration freezes them):
 
 | Item | Value in the code | Where |
 |---|---|---|
 | terms per decile (T01) | 20 | `text_search_data.PROFILES["small"]["per_decile"]` |
 | bindings per class (T03 to T07) | 100 | `per_class` |
-| attribute bound of T06 | `share_key` below 10, a stand-in for the vector lane's `share_key` | `share_lt`, `share_key` |
+| attribute bound of T06 | `share_key` below 10, this lane's own integer form (section 2) | `share_lt`, `share_key` |
 | sample of whole sets compared | 10 bindings per class | `sample` |
 | passages inserted, batch size, T09 operations | 1,000, 100, 200 | `inserts`, `insert_batch`, `t09_ops` |
 | cap of one load | 3,600 s | `INGEST_CAP_S` |
-| the BGE-base-en-v1.5 vectors | layout only; no converter, no files | `VECTORS`, `read_f32` |
-| client counts and throughput with N clients | not built; one client | section 6 |
+| the BGE-base-en-v1.5 vectors | layout only, 768 dimensions; no converter in this harness (section 2) | `VECTORS`, `read_f32` |
+| client counts and throughput with N clients | one client registered | section 6 |
 | anchor run at k1 0.9 and b 0.4 with the aligned analyzer | not built (design 3.7, "a check, not a third configuration") | none |
 | the `pytrec_eval` and `trec_eval` cross-check | not built; run files are written | section 9 |
 | the fsync count for the engines that run in a server | not built: only the in-process engines are counted | section 3 |
 | the statement text of every cell in its row | not stored | section 3 |
 
-Unverified (this kit could not check them; none is a claim):
+Statements this kit could not check (none is a claim):
 
 - The exact analyzer equivalence across engines. The aligned configuration is meant to give every engine the same tokens as our regex. The pieces that could differ are the case folding (FTS5 folds with its own simple table, Python `lower()` is the full Unicode lowercase, DuckDB `lower` is its own), the character classes (FTS5 `unicode61` treats categories L*, N* and Co as token characters; our regex takes `isalnum`; DuckDB's `ignore` uses RE2 `\p{L}\p{N}`), combining marks, and the underscore. The only evidence is the aligned set check on the tiny synthetic root, which includes accented words, digits, an underscore and mixed case and which both adapters pass. It says nothing about the 2.7 million real passages, where the set check at `load` and `qualify` is the test, and a `wrong` cell there is a tokenizer difference to report with its statement, as the design says.
 - Engine versions. The design's matrix names SQLite 3.46.1 and DuckDB 1.5.6; the kit uses the SQLite of the Python build in the environment and DuckDB 2.0.1 as the other lanes' scripts do. The fts extension of DuckDB is installed from the extension repository at the first use and its version is not pinned here.

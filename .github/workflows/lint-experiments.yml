@@ -40,6 +40,8 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
+        # `shell: bash` is `bash -eo pipefail`; the default `bash -e` would let `| tee` hide a failing check
+        shell: bash
         working-directory: experiments
     steps:
       - name: Checkout code

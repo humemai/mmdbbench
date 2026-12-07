@@ -18,6 +18,7 @@ import argparse
 import fnmatch
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -300,6 +301,7 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
         problems, declared, lines = [], [], []
         for durability, dsets in VECTOR_DATASETS.items():
             out = os.path.join(work, "out", f"{arm}-{durability}")
+            shutil.rmtree(out, ignore_errors=True)      # the rows of an earlier run in this folder are not this run's
             rc = uv_vector(VECTOR_ARMS[arm]["deps"], ["smoke", "--data-root", data, "--workdir", os.path.join(work, "engine", f"{arm}-{durability}"), "--out-dir", out,
                                                       "--arms", arm, "--cpus", cpus, "--mem-gib", str(mem_gb), "--heap", "2g", "--durability", durability, "--datasets", *dsets])
             path = os.path.join(out, "smoke_rows.jsonl")
@@ -318,7 +320,22 @@ def run_vector_job(arms, work, expected, cpus, mem_gb):
 
 
 def finish(lane, backends, summary, failures, expected):
-    return finish(lane, backends, summary, failures, expected)
+    text = "".join(summary)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+            fh.write(text)
+    if failures:
+        print("\n".join("FAIL " + f for f in failures))
+        if expected:
+            print("::warning::expected red, and it is red: " + f"{lane}/{','.join(backends)}")
+            return 0
+        return 1
+    if expected:
+        print(f"::error::{lane}/{','.join(backends)} is listed in EXPECTED_RED and passes: remove it from the list")
+        return 1
+    return 0
+
 
 def run_job(lane, backends, work, expected, cpus, mem_gb):
     if lane == "vector":

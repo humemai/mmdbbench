@@ -17866,7 +17866,7 @@
      "rows": 29990210
     }
    ],
-   "note": "generated and checked on the laptop in about 16 minutes for the generator (one core): the twelve consistency conditions of Clause 3.3.2 are run by `tpcc_data.py check --warehouses 100`; a runner does not regenerate this size weekly (the 10 warehouse entry is regenerated), the pin is read"
+   "note": "generated on the laptop in 15 minutes 46 seconds on one core and checked there (the twelve consistency conditions of Clause 3.3.2, `tpcc_data.py check --warehouses 100`, 3 minutes 14 seconds); the weekly job `tpcc` regenerates it on a runner and compares every file (about 9 minutes) and runs the conditions"
   },
   {
    "id": "caselaw-aux",

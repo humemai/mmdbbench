@@ -28,6 +28,7 @@ import bounded_class as bc  # noqa: E402
 
 import graph_data as data  # noqa: E402
 import graph_options as options  # noqa: E402
+from graph_base import GraphBase  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 DEPTH = data.MAX_DEPTH
@@ -93,23 +94,8 @@ def sql_params(qid, binding):
     return list(binding)
 
 
-class GraphBase:
-    """What the reference adapters share: the schema, the bulk load from the five files, the counts, and the SQL forms of every cell."""
-    FORMS = {}                 # cell id -> [method names in the order tried]; default [`sql`]
-    SCAN_CELLS = set()
-    BULK_PATH = ""
-    CANNOT = {}                # cell id -> reason, for an engine whose language cannot state a cell (design 3.5)
-    DESIGN_ROW = None
-    ANALYTICS_KEY = None       # the key of the engine's entry in `graph_options.OPTIONS`
-    ARM = None
-
-    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
-        bc.check_class(durability)
-        super().__init__(cpus, mem_gb, **kw)
-        self.durability = durability
-
-    def analytics_arm(self):
-        return options.arm_row(self.ANALYTICS_KEY or self.name, self.ARM)
+class SqlGraph(GraphBase):
+    """The SQL forms of the reference engines: the five tables, the counts and the one SQL text of every cell."""
 
     def index_plan(self):
         return ["person(id), message(id) and tag(id): primary keys", "knows(src, dst) and knows(dst)", "message(creator)", "has_tag(message)",
@@ -121,28 +107,8 @@ class GraphBase:
     def sql(self, qid, binding):
         return [tuple(int(v) for v in r) for r in self.fetch(sql_text(qid), sql_params(qid, binding))]
 
-    def class_flag(self):
-        return bc.flag_of(self.DESIGN_ROW)
 
-    def durability_readback(self):
-        return dict(self.settings(), class_flag=self.class_flag())
-
-    def durability_fields(self):
-        try:
-            back = self.durability_readback()
-        except Exception as e:      # noqa: BLE001
-            back = {"error": f"{type(e).__name__}: {e}"[:200]}
-        out = bc.row_fields(self.DESIGN_ROW, self.durability, back) if self.DESIGN_ROW else bc.not_in_design(self.name)
-        out["durability_readback"] = back
-        out["durability_class_engine"] = self.durability
-        out["durability_flag"] = self.class_flag()
-        return out
-
-    def run_stats(self):
-        return self.durability_fields()
-
-
-class GraphSQLite(GraphBase, tl.SQLiteEngine):
+class GraphSQLite(SqlGraph, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "graph_lanes.sqlite"
     BULK_PATH = "batched `executemany` INSERT, one transaction (SQLite has no bulk-load tool), `synchronous=OFF` for the load"
@@ -175,7 +141,7 @@ class GraphSQLite(GraphBase, tl.SQLiteEngine):
                 "indexes": self.index_plan()}
 
 
-class GraphDuckDB(GraphBase, tl.DuckDBEngine):
+class GraphDuckDB(SqlGraph, tl.DuckDBEngine):
     name = "duckdb"
     FILE = "graph_lanes.duckdb"
     BULK_PATH = "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path), indexes created after"
@@ -239,8 +205,10 @@ def _stub(name, klass, reason=None, cannot=None):
     return type("Stub_" + name, (StubEngine,), attrs)
 
 
-ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB)}
+import graph_engine_bolt as bolt  # noqa: E402
+
+ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB, *bolt.CLASSES)}
 STUBS = {n: _stub(n, k) for n, k in (
     ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("duckdb_duckpgq", "in-process"), ("ladybugdb", "in-process"),
-    ("memgraph", "served"), ("mongodb", "served"), ("neo4j", "served"), ("postgresql_age", "served"), ("surrealdb_embedded", "in-process"),
+    ("mongodb", "served"), ("postgresql_age", "served"), ("surrealdb_embedded", "in-process"),
     ("surrealdb_server", "served"))}

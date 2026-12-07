@@ -23,6 +23,7 @@ import bounded_class as bc  # noqa: E402
 import graph_cells as gc  # noqa: E402
 import graph_cli  # noqa: E402
 import graph_data as data  # noqa: E402
+import graph_engine_bolt as bolt  # noqa: E402
 import graph_engines as ge  # noqa: E402
 import graph_options as options  # noqa: E402
 import table_core as core  # noqa: E402
@@ -68,8 +69,8 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
     wanted = [re.sub(r" \(embedded and server\)", "", x) for x in named]
     assert set(wanted) == set(ROSTER_NAMES), wanted
     keys = {k for ks in ROSTER_NAMES.values() for k in ks}
-    assert keys == set(ge.STUBS)
-    assert set(ge.ENGINES) == {"sqlite", "duckdb"} and not (set(ge.ENGINES) & set(ge.STUBS))
+    assert keys == set(ge.STUBS) | {"neo4j", "memgraph"}       # every engine of the roster has a class, real or a stub
+    assert set(ge.ENGINES) == {"sqlite", "duckdb", "neo4j", "memgraph"} and not (set(ge.ENGINES) & set(ge.STUBS))
 
 
 def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
@@ -176,7 +177,7 @@ def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes)
 
 def test_the_smoke_runs_every_cell_once_and_stubs_say_so(tmp_path, lanes):
     work = str(tmp_path / "smoke")
-    ns = graph_cli.parser().parse_args(["smoke", "--work", work, "--backends", "sqlite,neo4j", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"])
+    ns = graph_cli.parser().parse_args(["smoke", "--work", work, "--backends", "sqlite,mongodb", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"])
     assert graph_cli.cmd_smoke(ns) == 0
     table = open(os.path.join(work, "study", "smoke_outcomes.md")).read().splitlines()
     assert len(table) == 2 + len(gc.QUERIES) and all(ln.endswith("| answered | stub |") for ln in table[2:])
@@ -220,7 +221,8 @@ def test_the_five_things_an_option_needs_are_the_issues_two():
 
 def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
     jobs, skipped = adapter_ci.build_matrix(only_lanes={"graph"})
-    assert [(j["lane"], j["name"], j["backends"]) for j in jobs] == [("graph", "reference", "sqlite,duckdb")] and not skipped
+    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("reference", "sqlite,duckdb")] and not skipped
+    assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE and "sha256:" in bolt.MEMGRAPH_IMAGE
     changed, _ = adapter_ci.build_matrix(["experiments/graph_lanes/graph_cells.py"])
     assert {j["lane"] for j in changed} == {"graph"}
     steps, common = adapter_ci.lane_steps("graph", "/x", "0-1", 3)
@@ -235,3 +237,28 @@ def test_run_script_and_prereg_exist():
     for phase in ("inputs", "check", "load", "qualify", "solo", "plan", "parallel", "analyze", "par"):
         assert f"  {phase})" in text
     assert re.search(r"^## 11\. Decisions of the harness author", PREREG, flags=re.M)
+
+
+# ---------------------------------------------------------------- Neo4j and Memgraph (the Cypher text; the engines run in the adapter smoke)
+
+def test_one_cypher_text_per_cell_and_every_form_is_a_method():
+    assert sorted(bolt.CYPHER) == gc.QUERIES
+    for cls in bolt.CLASSES:
+        assert cls.klass == "served" and "@sha256:" in cls.IMAGE and cls.DESIGN_ROW in bc.ROWS
+        for q, forms in cls.FORMS.items():
+            assert q in gc.BY_ID and all(hasattr(cls, f) for f in forms), (cls.name, q)
+    assert bolt.GraphNeo4j.FORMS["G03"] == ["cypher_shortest", "cypher"] and bolt.GraphMemgraph.FORMS["G03"] == ["cypher_bfs", "cypher"]
+
+
+def test_cypher_parameters_follow_the_bindings(prepared):
+    params, _ = prepared
+    for q in gc.QUERIES:
+        names = set(re.findall(r"\$(\w+)", bolt.CYPHER[q]))
+        assert set(bolt.cypher_params(q, params[q][0])) == names, q
+
+
+def test_neo4j_memory_follows_the_vendor_table_and_the_smoke_falls_back():
+    assert bolt.GraphNeo4j(mem_gb=24).memory()[:2] == ("8g", "10g")
+    heap, cache, source = bolt.GraphNeo4j(mem_gb=2).memory()
+    assert (heap, cache) == ("921m", "512m") and "fallback" in source
+    assert bolt.GraphMemgraph(mem_gb=10).server_flags()[0] == "--memory-limit=9216"

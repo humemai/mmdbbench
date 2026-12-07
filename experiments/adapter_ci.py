@@ -61,7 +61,7 @@ LANES = {
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
     "graph": {
         "dir": "graph_lanes", "cli": "graph_cli.py", "registry": "graph_engines",
-        "deps": ["duckdb==2.0.1"],
+        "deps": ["duckdb==2.0.1", "neo4j==6.4.1"],
     },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms

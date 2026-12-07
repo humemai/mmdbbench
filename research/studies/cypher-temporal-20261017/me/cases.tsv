@@ -1,0 +1,52 @@
+m007.v	C02 duration < > <= >=	RETURN duration('P1D') < duration('P2D') AS v
+m008.v	C02 duration < > <= >=	RETURN duration('P1D') > duration('PT24H') AS v
+m009.v	C02 control	RETURN duration('P1D') = duration('PT24H') AS v
+m010.v	C03 duration ordering	UNWIND [duration('P1D'), duration('PT25H')] AS x RETURN toString(max(x)) AS v
+m011.v	C03 duration ordering	UNWIND [duration('P1D'), duration('PT25H')] AS x RETURN toString(x) AS v ORDER BY x
+m012.v	C03 duration ordering	UNWIND [duration('P1M'), duration('P31D')] AS x RETURN toString(x) AS v ORDER BY x
+m013.v	C03 duration ordering	UNWIND [duration('P1D'), duration('PT23H')] AS x RETURN toString(x) AS v ORDER BY x
+m014.v	C04 localdatetime against datetime	RETURN localdatetime('2024-01-01T12:00') = datetime('2024-01-01T12:00Z') AS v
+m015.v	C04 localdatetime against datetime	RETURN localdatetime('2024-01-01T12:00') < datetime('2024-01-01T13:00Z') AS v
+m016.v	C04 localdatetime against datetime	RETURN localdatetime('2024-01-01T12:00') IN [datetime('2024-01-01T12:00Z')] AS v
+m017.v	C04 control	RETURN date('2024-01-01') < datetime('2024-01-01T13:00Z') AS v
+m018.v	C04 control	RETURN localtime('12:00') < time('13:00Z') AS v
+m022.v	C07 duration times or over a number	RETURN toString(duration('P1D') / 24) AS v
+m023.v	C07 duration times or over a number	RETURN toString(duration('PT1H') * 0.3333333333333333) AS v
+m024.v	C07 duration times or over a number	RETURN toString(duration('PT0.000000001S') * 9223372036854775807) AS v
+m025.v	C07 duration times or over a number	RETURN toString(duration('P1M') / 100) AS v
+m026.v	C07 duration times or over a number	RETURN toString(duration('P1M') * 0.1) AS v
+m027.v	C07 control	RETURN toString(duration('P1D') / 2) AS v
+m030.v	C09 duration.between with zoned datetimes	RETURN toString(duration.between(datetime('2024-03-30T12:00[Europe/Paris]'), datetime('2024-03-31T12:00[Europe/Paris]'))) AS v
+m031.v	C09 duration.between with zoned datetimes	RETURN toString(duration.between(datetime('2024-10-26T12:00[Europe/Paris]'), datetime('2024-10-27T12:00[Europe/Paris]'))) AS v
+m032.v	C09 duration.between with zoned datetimes	RETURN toString(duration.between(datetime('2024-01-01T00:00[Europe/Paris]'), datetime('2024-07-01T00:00[Europe/Paris]'))) AS v
+m033.v	C09 duration.between with zoned datetimes	RETURN toString(duration.between(datetime('2024-01-01T00:00+01:00'), datetime('2024-07-01T00:00+02:00'))) AS v
+m034.v	C09 duration.between with zoned datetimes	RETURN toString(duration.between(datetime('2024-01-15T12:00[Australia/Lord_Howe]'), datetime('2024-06-15T12:00[UTC]'))) AS v
+m035.v	C09 duration.between with zoned datetimes	RETURN toString(duration.between(date('2024-01-31'), datetime('2024-10-27T01:59[Europe/Paris]'))) AS v
+m036.v	C09 duration.between with zoned datetimes	RETURN toString(duration.between(datetime('2024-01-01T00:00Z'), datetime('2024-07-01T00:00[Europe/Paris]'))) AS v
+m037.v	C09 control	RETURN toString(duration.between(datetime('2024-01-01T00:00Z'), datetime('2024-07-01T00:00Z'))) AS v
+m038.v	C10 duration.inDays across a DST change	RETURN toString(duration.inDays(datetime('2024-03-30T12:00[Europe/Paris]'), datetime('2024-03-31T12:00[Europe/Paris]'))) AS v
+m039.v	C10 duration.inDays across a DST change	RETURN toString(duration.inDays(datetime('2024-10-27T01:59[Europe/Paris]'), datetime('2024-02-29T12:30-12:00'))) AS v
+m040.v	C10 duration.inDays across a DST change	RETURN toString(duration.inDays(datetime('1945-06-01T12:00[Europe/Berlin]'), datetime('9999-12-31T23:59:59.999999999+14:00'))) AS v
+m045.v	C11 map with time: plus nanosecond/millisecond/microsecond	RETURN toString(localtime({time: localtime('12:30:45.123456789'), nanosecond:5})) AS v
+m046.v	C11 map with time: plus nanosecond/millisecond/microsecond	RETURN toString(localtime({time: localtime('12:30:45.123456789'), millisecond:5})) AS v
+m047.v	C11 map with time: plus nanosecond/millisecond/microsecond	RETURN toString(localtime({time: localtime('12:30:45.123456789'), microsecond:5})) AS v
+m048.v	C11 map with time: plus nanosecond/millisecond/microsecond	RETURN toString(time({time: time('12:30:45.123456789+01:00'), nanosecond:5})) AS v
+m049.v	C12 datetime epoch map with timezone	RETURN toString(datetime({epochSeconds:1700000000, timezone:'Europe/Paris'})) AS v
+m050.v	C12 datetime epoch map with timezone	RETURN toString(datetime({epochSeconds:0, timezone:'+05:30'})) AS v
+m051.v	C12 datetime epoch map with timezone	RETURN toString(datetime({epochMillis:1700000000123, timezone:'Asia/Kolkata'})) AS v
+m052.v	C12 control	RETURN toString(datetime.fromepoch(0, 0)) AS v
+m053.v	C13 date map with date: plus dayOfWeek	RETURN toString(date({date: date('2024-02-29'), dayOfWeek:1})) AS v
+m054.v	C13 control	RETURN toString(date({date: date('2024-02-29'), week:1})) AS v
+m058.v	C15 ORDER BY across temporal types	UNWIND [date('2024-01-01'), datetime('2024-01-01T00:00Z')] AS x RETURN toString(x) AS v ORDER BY x
+m059.v	C15 ORDER BY across temporal types	UNWIND [time('12:00Z'), localtime('12:00')] AS x RETURN toString(x) AS v ORDER BY x
+m060.v	C15 ORDER BY across temporal types	UNWIND [localdatetime('2024-01-01T12:00'), datetime('2024-01-01T12:00Z')] AS x RETURN toString(x) AS v ORDER BY x
+m061.v	C16 sum and avg of durations	UNWIND [duration('P1M'), duration('P1D')] AS x RETURN toString(sum(x)) AS v
+m062.v	C16 sum and avg of durations	UNWIND [duration('P1M'), duration('P1D')] AS x RETURN toString(avg(x)) AS v
+m063.v	C17 datetime() string with a negative or 5-digit year	RETURN toString(datetime('-0001-12-31T23:59:59Z')) AS v
+m064.v	C17 datetime() string with a negative or 5-digit year	RETURN toString(datetime('+10000-01-01T00:00Z')) AS v
+m065.v	C17 control	RETURN toString(localdatetime('-0001-12-31T23:59:59')) AS v
+m066.v	C17 control	RETURN toString(date('-0001-12-31')) AS v
+m067.v	C17 control	RETURN toString(datetime({year:-1, month:12, day:31, timezone:'Z'})) AS v
+m084.v	C20 time() with a zone name	RETURN toString(time({hour:12, timezone:'UTC'})) AS v
+m085.v	C20 time() with a zone name	RETURN toString(time({hour:12, timezone:'Asia/Tokyo'})) AS v
+m086.v	C20 time() with a zone name	RETURN toString(time.truncate('minute', time('12:30+05:45'), {timezone:'Asia/Tokyo'})) AS v

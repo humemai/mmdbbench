@@ -1,0 +1,15 @@
+adb13766-fix analysis of $REPOS/humemai/mmdbbench/.notes/bench/repros/adb13766-fix-20261201/smoke
+A 41f5452f75 (upstream main), B 42cf557e75 (fix branch head), Z = A (the A/A arm).
+Ratio = median of per-round ratios with a bootstrap 95% interval and the clean pairs (tools/ab.py); above 1 = slower than A.
+
+JDK 25
+figure                             | B/A                                | Z/A
+SQL MATCH maxDepth: <N>            | no data (1 pairs)                  | no data (1 pairs)
+SQL MATCH while $depth < <N>       | no data (1 pairs)                  | no data (1 pairs)
+SQL MATCH while, no where          | no data (1 pairs)                  | no data (1 pairs)
+API BFS getVertices (the answer)   | no data (1 pairs)                  | no data (1 pairs)
+Cypher [*<N>..<N>] count(DISTINCT b) | no data (1 pairs)                  | no data (1 pairs)
+SQL traverse                       | no data (1 pairs)                  | no data (1 pairs)
+SQL traverse BREADTH_FIRST         | no data (1 pairs)                  | no data (1 pairs)
+
+outcome: WEAK (rerun before quoting); SQL MATCH B/A: none; B faster (interval below 1) on 0 of 0, slower on 0; A/A intervals containing 1: 0 of 0; figures short of 1 clean pairs: 0, with a COLLISION/WEAK line: 0

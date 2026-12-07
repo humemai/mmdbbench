@@ -1,0 +1,250 @@
+# Rehearsal (never a result)
+
+Ratios are arm / A; below 1.00 the arm needs less time, CPU or memory. Round 0 is dropped by ab.py.
+
+Vertex units: arms A and Z run the released wheels 26.11.1 (engine 26.11.1), arm B the wheels 26.12.1.dev2 (engine 26.12.1): B / A holds every change between the two, not #335 alone.
+
+## d316/li: native, insert_arrow, 491,520 rows of 10 columns: date32 (B) against int32 (A)
+
+| pair | metric | role | clean pairs | median ratio [95% CI] | dropped pairs |
+|---|---|---|---|---|---|
+| Z / A | wall_s | A/A | 1 | - |  |
+| Z / A | cpu_s | A/A | 1 | - |  |
+| Z / A | hwm_mib | A/A | 1 | - |  |
+| Z / A | anon_mib | A/A | 1 | - |  |
+| B / A | wall_s | gating | 1 | - |  |
+| B / A | cpu_s | gating | 1 | - |  |
+| B / A | hwm_mib | info | 1 | - |  |
+| B / A | anon_mib | info | 1 | - |  |
+
+Levels, median (min to max) of every finished round:
+
+| level | A | B | Z |
+|---|---|---|---|
+| rows per second | 116178 (115935 to 116422) | 29463 (29265 to 29662) | 117305 (116880 to 117731) |
+| CPU microseconds per row | 8.70 (8.68 to 8.73) | 34.12 (33.90 to 34.35) | 8.62 (8.59 to 8.65) |
+| seconds | 0.086 (0.086 to 0.086) | 0.339 (0.337 to 0.342) | 0.085 (0.085 to 0.086) |
+| CPU seconds | 0.087 (0.087 to 0.087) | 0.341 (0.339 to 0.343) | 0.086 (0.086 to 0.086) |
+| peak RSS MiB | 206.7 (206.7 to 206.7) | 240.9 (240.7 to 241.0) | 206.7 (206.6 to 206.7) |
+| RssAnon MiB | 107.0 (107.0 to 107.0) | 129.3 (129.3 to 129.4) | 107.0 (107.0 to 107.0) |
+
+Mann-Whitney U, B against A, wall_s, rounds after 0, n = 1 and 1: p = -
+
+Mann-Whitney U, B against A, cpu_s, rounds after 0, n = 1 and 1: p = -
+
+Route of the load, number of cells per route (recorded by an untimed probe, not a validity rule): A: columnar 2; B: fallback 2; Z: columnar 2
+
+Route of the date column: arm B (date32) took {'fallback': 2}, arm A (int32) took {'columnar': 2}; the ratios below are the cost of the route each takes on this wheel.
+
+| metric | verdict |
+|---|---|
+| wall_s | not read (rehearsal) |
+| cpu_s | not read (rehearsal) |
+
+## n100/g1: native, insert_dataframe, 100,000 vertices of 4 columns
+
+| pair | metric | role | clean pairs | median ratio [95% CI] | dropped pairs |
+|---|---|---|---|---|---|
+| Z / A | wall_s | A/A | 1 | - |  |
+| Z / A | cpu_s | A/A | 1 | - |  |
+| Z / A | hwm_mib | A/A | 1 | - |  |
+| Z / A | anon_mib | A/A | 1 | - |  |
+| B / A | wall_s | gating | 1 | - |  |
+| B / A | cpu_s | gating | 1 | - |  |
+| B / A | hwm_mib | info | 1 | - |  |
+| B / A | anon_mib | info | 1 | - |  |
+
+Levels, median (min to max) of every finished round:
+
+| level | A | B | Z |
+|---|---|---|---|
+| rows per second | 36909 (36360 to 37458) | 37193 (37132 to 37254) | 37193 (36866 to 37520) |
+| CPU microseconds per row | 27.43 (27.03 to 27.82) | 27.20 (27.12 to 27.28) | 27.23 (26.98 to 27.48) |
+| seconds | 0.054 (0.053 to 0.055) | 0.054 (0.054 to 0.054) | 0.054 (0.053 to 0.054) |
+| CPU seconds | 0.055 (0.054 to 0.056) | 0.054 (0.054 to 0.055) | 0.054 (0.054 to 0.055) |
+| peak RSS MiB | 219.2 (219.1 to 219.2) | 222.1 (222.0 to 222.1) | 219.2 (219.1 to 219.3) |
+| RssAnon MiB | 97.3 (97.3 to 97.3) | 98.2 (98.1 to 98.2) | 97.3 (97.3 to 97.3) |
+
+Mann-Whitney U, B against A, wall_s, rounds after 0, n = 1 and 1: p = -
+
+Mann-Whitney U, B against A, cpu_s, rounds after 0, n = 1 and 1: p = -
+
+Route of the load, number of cells per route (recorded by an untimed probe, not a validity rule): A: graph_batch 2; B: graph_batch 2; Z: graph_batch 2
+
+Bytes appended to the *.wal files by the 500-row probe, median of the cells: A 0, B 0, Z 0
+
+| metric | verdict |
+|---|---|
+| wall_s | not read (rehearsal) |
+| cpu_s | not read (rehearsal) |
+
+## n100/e2: native, insert_arrow, 100,000 vertices with a 64-dimension vector
+
+| pair | metric | role | clean pairs | median ratio [95% CI] | dropped pairs |
+|---|---|---|---|---|---|
+| Z / A | wall_s | A/A | 1 | - |  |
+| Z / A | cpu_s | A/A | 1 | - |  |
+| Z / A | hwm_mib | A/A | 1 | - |  |
+| Z / A | anon_mib | A/A | 1 | - |  |
+| B / A | wall_s | gating | 1 | - |  |
+| B / A | cpu_s | gating | 1 | - |  |
+| B / A | hwm_mib | info | 1 | - |  |
+| B / A | anon_mib | info | 1 | - |  |
+
+Levels, median (min to max) of every finished round:
+
+| level | A | B | Z |
+|---|---|---|---|
+| rows per second | 11628 (11578 to 11679) | 11588 (11527 to 11649) | 11556 (11467 to 11644) |
+| CPU microseconds per row | 86.61 (86.18 to 87.03) | 86.85 (86.50 to 87.21) | 87.04 (86.21 to 87.88) |
+| seconds | 0.172 (0.171 to 0.173) | 0.173 (0.172 to 0.174) | 0.173 (0.172 to 0.174) |
+| CPU seconds | 0.173 (0.172 to 0.174) | 0.174 (0.173 to 0.174) | 0.174 (0.172 to 0.176) |
+| peak RSS MiB | 232.7 (232.6 to 232.9) | 234.2 (234.1 to 234.2) | 232.7 (232.7 to 232.7) |
+| RssAnon MiB | 125.4 (125.4 to 125.5) | 124.7 (124.6 to 124.7) | 125.5 (125.5 to 125.5) |
+
+Mann-Whitney U, B against A, wall_s, rounds after 0, n = 1 and 1: p = -
+
+Mann-Whitney U, B against A, cpu_s, rounds after 0, n = 1 and 1: p = -
+
+Route of the load, number of cells per route (recorded by an untimed probe, not a validity rule): A: graph_batch 2; B: graph_batch 2; Z: graph_batch 2
+
+Bytes appended to the *.wal files by the 500-row probe, median of the cells: A 0, B 0, Z 0
+
+| metric | verdict |
+|---|---|
+| wall_s | not read (rehearsal) |
+| cpu_s | not read (rehearsal) |
+
+## n100/l3d: native, insert_arrow, 100,000 vertices with a 96-dimension vector
+
+| pair | metric | role | clean pairs | median ratio [95% CI] | dropped pairs |
+|---|---|---|---|---|---|
+| Z / A | wall_s | A/A | 1 | - |  |
+| Z / A | cpu_s | A/A | 1 | - |  |
+| Z / A | hwm_mib | A/A | 1 | - |  |
+| Z / A | anon_mib | A/A | 1 | - |  |
+| B / A | wall_s | gating | 1 | - |  |
+| B / A | cpu_s | gating | 1 | - |  |
+| B / A | hwm_mib | info | 1 | - |  |
+| B / A | anon_mib | info | 1 | - |  |
+
+Levels, median (min to max) of every finished round:
+
+| level | A | B | Z |
+|---|---|---|---|
+| rows per second | 8039 (8008 to 8071) | 8077 (8064 to 8090) | 8040 (8024 to 8057) |
+| CPU microseconds per row | 125.02 (124.50 to 125.53) | 124.38 (124.26 to 124.51) | 125.00 (124.78 to 125.23) |
+| seconds | 0.249 (0.248 to 0.250) | 0.248 (0.247 to 0.248) | 0.249 (0.248 to 0.249) |
+| CPU seconds | 0.250 (0.249 to 0.251) | 0.249 (0.249 to 0.249) | 0.250 (0.250 to 0.250) |
+| peak RSS MiB | 251.9 (251.8 to 252.0) | 252.6 (252.6 to 252.7) | 251.9 (251.8 to 251.9) |
+| RssAnon MiB | 137.2 (137.1 to 137.2) | 134.2 (134.2 to 134.2) | 137.2 (137.2 to 137.2) |
+
+Mann-Whitney U, B against A, wall_s, rounds after 0, n = 1 and 1: p = -
+
+Mann-Whitney U, B against A, cpu_s, rounds after 0, n = 1 and 1: p = -
+
+Route of the load, number of cells per route (recorded by an untimed probe, not a validity rule): A: graph_batch 2; B: graph_batch 2; Z: graph_batch 2
+
+Bytes appended to the *.wal files by the 500-row probe, median of the cells: A 0, B 0, Z 0
+
+| metric | verdict |
+|---|---|
+| wall_s | not read (rehearsal) |
+| cpu_s | not read (rehearsal) |
+
+## n1m/m1: native, insert_dataframe, 1,000,000 vertices of 4 columns
+
+| pair | metric | role | clean pairs | median ratio [95% CI] | dropped pairs |
+|---|---|---|---|---|---|
+| Z / A | wall_s | A/A | 1 | - |  |
+| Z / A | cpu_s | A/A | 1 | - |  |
+| Z / A | hwm_mib | A/A | 1 | - |  |
+| Z / A | anon_mib | A/A | 1 | - |  |
+| B / A | wall_s | gating | 1 | - |  |
+| B / A | cpu_s | gating | 1 | - |  |
+| B / A | hwm_mib | info | 1 | - |  |
+| B / A | anon_mib | info | 1 | - |  |
+
+Levels, median (min to max) of every finished round:
+
+| level | A | B | Z |
+|---|---|---|---|
+| rows per second | 53174 (52864 to 53484) | 53235 (53192 to 53278) | 53281 (53201 to 53362) |
+| CPU microseconds per row | 20.22 (20.07 to 20.37) | 20.19 (20.16 to 20.21) | 20.18 (20.15 to 20.20) |
+| seconds | 18.807 (18.697 to 18.916) | 18.785 (18.769 to 18.800) | 18.768 (18.740 to 18.797) |
+| CPU seconds | 20.219 (20.073 to 20.366) | 20.189 (20.164 to 20.215) | 20.175 (20.150 to 20.201) |
+| peak RSS MiB | 593.8 (593.4 to 594.3) | 590.4 (586.7 to 594.2) | 591.1 (589.3 to 593.0) |
+| RssAnon MiB | 476.5 (469.4 to 483.7) | 477.9 (474.1 to 481.7) | 481.4 (478.9 to 483.9) |
+
+Mann-Whitney U, B against A, wall_s, rounds after 0, n = 1 and 1: p = -
+
+Mann-Whitney U, B against A, cpu_s, rounds after 0, n = 1 and 1: p = -
+
+Route of the load, number of cells per route (recorded by an untimed probe, not a validity rule): A: graph_batch 2; B: graph_batch 2; Z: graph_batch 2
+
+Bytes appended to the *.wal files by the 500-row probe, median of the cells: A 0, B 0, Z 0
+
+| metric | verdict |
+|---|---|
+| wall_s | not read (rehearsal) |
+| cpu_s | not read (rehearsal) |
+
+## j1m/m1: JVM, insert_dataframe, 1,000,000 vertices of 4 columns
+
+| pair | metric | role | clean pairs | median ratio [95% CI] | dropped pairs |
+|---|---|---|---|---|---|
+| Z / A | wall_s | A/A | 1 | - |  |
+| Z / A | cpu_s | A/A | 1 | - |  |
+| Z / A | hwm_mib | A/A | 1 | - |  |
+| Z / A | anon_mib | A/A | 1 | - |  |
+| B / A | wall_s | gating | 0 | - |  |
+| B / A | cpu_s | gating | 0 | - |  |
+| B / A | hwm_mib | info | 0 | - |  |
+| B / A | anon_mib | info | 0 | - |  |
+
+Levels, median (min to max) of every finished round:
+
+| level | A | B | Z |
+|---|---|---|---|
+| rows per second | 65748 (65132 to 66364) | 69988 (69466 to 70510) | 71943 (69268 to 74618) |
+| CPU microseconds per row | 22.52 (22.42 to 22.63) | 21.47 (21.23 to 21.70) | 21.24 (21.04 to 21.43) |
+| seconds | 15.211 (15.068 to 15.353) | 14.289 (14.182 to 14.396) | 13.919 (13.402 to 14.437) |
+| CPU seconds | 22.522 (22.417 to 22.627) | 21.467 (21.229 to 21.705) | 21.238 (21.044 to 21.432) |
+| peak RSS MiB | 1233.7 (1195.1 to 1272.3) | 866.7 (828.8 to 904.5) | 1001.1 (888.6 to 1113.5) |
+| RssAnon MiB | 1152.9 (1114.3 to 1191.5) | 785.9 (748.0 to 823.7) | 920.2 (807.8 to 1032.6) |
+
+Mann-Whitney U, B against A, wall_s, rounds after 0, n = 1 and 1: p = -
+
+Mann-Whitney U, B against A, cpu_s, rounds after 0, n = 1 and 1: p = -
+
+Route of the load, number of cells per route (recorded by an untimed probe, not a validity rule): A: graph_batch 2; B: graph_batch 2; Z: graph_batch 2
+
+Bytes appended to the *.wal files by the 500-row probe, median of the cells: A 0, B 0, Z 0
+
+| metric | verdict |
+|---|---|
+| wall_s | not read (rehearsal) |
+| cpu_s | not read (rehearsal) |
+
+## Checks
+
+No unit check failed.
+
+d316 PASS, n100 PASS, n1m PASS, j1m PASS
+
+Identity, first finished cell of each unit and arm:
+
+- d316 A: {"backend": "native", "cpus": [6, 7], "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "engine_constant": "26.12.1-SNAPSHOT", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}
+- d316 B: {"backend": "native", "cpus": [6, 7], "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "engine_constant": "26.12.1-SNAPSHOT", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}
+- d316 Z: {"backend": "native", "cpus": [6, 7], "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "engine_constant": "26.12.1-SNAPSHOT", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}
+- j1m A: {"backend": "jvm", "cpus": [6, 7], "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "engine_constant": "", "from_tree": true, "isolate_args": "", "jvm_args": "-Xmx3g", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "", "version": "26.11.1"}
+- j1m B: {"backend": "jvm", "cpus": [6, 7], "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "engine_constant": "", "from_tree": true, "isolate_args": "", "jvm_args": "-Xmx3g", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "", "version": "26.12.1.dev2"}
+- j1m Z: {"backend": "jvm", "cpus": [6, 7], "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "engine_constant": "", "from_tree": true, "isolate_args": "", "jvm_args": "-Xmx3g", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "", "version": "26.11.1"}
+- n100 A: {"backend": "native", "cpus": [6, 7], "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "engine_constant": "26.11.1", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "2f28a328beb496426a4a23081fa960d83b438648", "version": "26.11.1"}
+- n100 B: {"backend": "native", "cpus": [6, 7], "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "engine_constant": "26.12.1-SNAPSHOT", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}
+- n100 Z: {"backend": "native", "cpus": [6, 7], "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "engine_constant": "26.11.1", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "2f28a328beb496426a4a23081fa960d83b438648", "version": "26.11.1"}
+- n1m A: {"backend": "native", "cpus": [6, 7], "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "engine_constant": "26.11.1", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "2f28a328beb496426a4a23081fa960d83b438648", "version": "26.11.1"}
+- n1m B: {"backend": "native", "cpus": [6, 7], "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "engine_constant": "26.12.1-SNAPSHOT", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}
+- n1m Z: {"backend": "native", "cpus": [6, 7], "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "engine_constant": "26.11.1", "from_tree": true, "isolate_args": "-Xmx3g", "jvm_args": "", "numpy": "2.5.4", "pandas": "3.1.0", "pyarrow": "26.0.0", "python": "3.12.13", "source_commit": "2f28a328beb496426a4a23081fa960d83b438648", "version": "26.11.1"}
+
+Decision: READ

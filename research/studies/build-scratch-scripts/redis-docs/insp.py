@@ -1,0 +1,16 @@
+import redis, numpy as np, time
+r=redis.Redis(port=6390)
+print(r.config_get('io-threads'), r.config_get('search-workers'), r.config_get('maxmemory-policy'), r.config_get('save'), r.config_get('appendonly'))
+print(r.module_list())
+r.execute_command("FT.CREATE","d","ON","HASH","PREFIX","1","a:","SCHEMA","e","VECTOR","HNSW","12","TYPE","FLOAT32","DIM","128","DISTANCE_METRIC","L2","M","16","EF_CONSTRUCTION","100","EF_RUNTIME","100")
+v=np.random.rand(20000,128).astype('<f4')
+p=r.pipeline(transaction=False)
+for i in range(20000): p.hset(f"a:{i}",mapping={"e":v[i].tobytes()})
+p.execute()
+for t in range(6):
+    inf=r.execute_command("FT.INFO","d")
+    print(type(inf), {k:inf[k] for k in list(inf)[:0]} if isinstance(inf,dict) else inf[:6])
+    s=r.info("search"); print({k:s[k] for k in s if 'thread' in k or 'index' in k or 'queue' in k or 'pending' in k or 'job' in k})
+    time.sleep(0.5)
+print([k for k in (inf if isinstance(inf,dict) else [])])
+print(inf.get('percent_indexed'), inf.get('indexing'), inf.get('num_docs'))

@@ -1,0 +1,296 @@
+## concurrent_insert.jvm
+OBS probe=concurrent_insert package=jvm wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/ggjdfehlehl-UEJE/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=stale_before_build graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+OBS phase=insert_before_build n=200 p50_ms=0.325 p99_ms=2.690 max_ms=9.043 mean_ms=0.433 first5_ms=[0.589, 0.419, 0.386, 0.335, 0.3]
+OBS spinner_per_s_before_build=21607992 spinner_per_s_during_build=14492585 spinner_ratio_during_over_before=0.671 spinner_samples_during_build=461
+OBS gil_during_build=released
+OBS insert_blocked_for_s=0.108
+OBS build_graph_now_s=23.707 inserts_during_build=20656 insert_exceptions=0 first_exceptions=[]
+OBS phase=insert_during_build n=20656 p50_ms=0.134 p99_ms=12.203 max_ms=107.794 mean_ms=1.091 first5_ms=[0.924, 0.501, 0.415, 0.311, 0.255]
+OBS phase=insert_during_build longest_insert_over_build_s=0.005
+CHECK ok build_thread_finished
+CHECK ok no_insert_exception_during_build
+OBS enough_inserts_during_build=True
+OBS stats=after_concurrent_build graphNodeCount=11214 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=20656 deltaVectorsCount=20656 totalVectors=31856
+CHECK ok count_matches
+CHECK ok every_inserted_id_found
+CHECK ok point_lookup_sample_found_once
+OBS totalVectors_vs_count=31856 vs 31856
+OBS stats=after_second_build graphNodeCount=31856 graphState=1 graphRebuildCount=2 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=31856
+CHECK ok index_holds_every_row
+CHECK ok graph_covers_all_after_second_build
+OBS selfhit_of_rows_inserted_during_build=1.000 short=0
+CHECK ok selfhit_of_rows_inserted_during_build
+RESULT fails=0 probe=concurrent_insert package=jvm
+## concurrent_insert.native
+OBS probe=concurrent_insert package=native wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/qO4tzpkidS1YHK9w/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=stale_before_build graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+OBS phase=insert_before_build n=200 p50_ms=0.338 p99_ms=0.592 max_ms=7.844 mean_ms=0.396 first5_ms=[0.508, 0.389, 0.388, 0.317, 0.328]
+OBS spinner_per_s_before_build=21708829 spinner_per_s_during_build=17464856 spinner_ratio_during_over_before=0.805 spinner_samples_during_build=419
+OBS gil_during_build=released
+OBS insert_blocked_for_s=0.038
+OBS build_graph_now_s=21.027 inserts_during_build=6810 insert_exceptions=0 first_exceptions=[]
+OBS phase=insert_during_build n=6810 p50_ms=0.526 p99_ms=26.885 max_ms=37.929 mean_ms=3.045 first5_ms=[0.639, 0.423, 0.39, 0.377, 0.381]
+OBS phase=insert_during_build longest_insert_over_build_s=0.002
+CHECK ok build_thread_finished
+CHECK ok no_insert_exception_during_build
+OBS enough_inserts_during_build=True
+OBS stats=after_concurrent_build graphNodeCount=11200 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=6810 deltaVectorsCount=6810 totalVectors=18010
+CHECK ok count_matches
+CHECK ok every_inserted_id_found
+CHECK ok point_lookup_sample_found_once
+OBS totalVectors_vs_count=18010 vs 18010
+OBS stats=after_second_build graphNodeCount=18010 graphState=1 graphRebuildCount=2 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=18010
+CHECK ok index_holds_every_row
+CHECK ok graph_covers_all_after_second_build
+OBS selfhit_of_rows_inserted_during_build=1.000 short=0
+CHECK ok selfhit_of_rows_inserted_during_build
+RESULT fails=0 probe=concurrent_insert package=native
+## concurrent_query.jvm
+OBS probe=concurrent_query package=jvm wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/ggjdfehlehl-UEJE/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=stale_before_build graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+OBS phase=query_before_build n=300 p50_ms=2.818 p99_ms=7.148 max_ms=180.989 mean_ms=3.734 first5_ms=[180.989, 52.421, 8.316, 7.136, 6.734]
+OBS phase=query_before_build selfhit=1.000 short=0
+OBS spinner_per_s_before_build=20807284 spinner_per_s_during_build=20754886 spinner_ratio_during_over_before=0.997 spinner_samples_during_build=326
+OBS gil_during_build=released
+OBS query_blocked_for_s=16.323
+OBS build_graph_now_s=16.340 queries_during_build=1 query_exceptions=0 first_exceptions=[]
+OBS phase=query_during_build n=1 p50_ms=16322.643 p99_ms=16322.643 max_ms=16322.643 mean_ms=16322.643 first5_ms=[16322.643]
+OBS phase=query_during_build selfhit=1.000 short=0 first_selfhit_after_build_start_s=0.000
+CHECK ok build_thread_finished
+CHECK ok no_query_exception_during_build
+OBS enough_queries_during_build=False queries_during_build_count=1
+CHECK ok every_query_returned_k_rows
+OBS stats=after_build graphNodeCount=11000 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=11000
+OBS phase=query_after_build n=300 p50_ms=1.992 p99_ms=8.882 max_ms=39.777 mean_ms=2.396 first5_ms=[8.839, 13.146, 39.777, 14.744, 4.457]
+OBS phase=query_after_build selfhit=1.000 short=0
+CHECK ok graph_covers_all_after_build
+CHECK ok selfhit_after_build
+RESULT fails=0 probe=concurrent_query package=jvm
+## concurrent_query.native
+OBS probe=concurrent_query package=native wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/qO4tzpkidS1YHK9w/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=stale_before_build graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+OBS phase=query_before_build n=300 p50_ms=2.373 p99_ms=3.483 max_ms=23.707 mean_ms=2.454 first5_ms=[14.949, 3.717, 3.383, 3.48, 3.205]
+OBS phase=query_before_build selfhit=1.000 short=0
+OBS spinner_per_s_before_build=21414343 spinner_per_s_during_build=20988364 spinner_ratio_during_over_before=0.980 spinner_samples_during_build=381
+OBS gil_during_build=released
+OBS query_blocked_for_s=19.036
+OBS build_graph_now_s=19.047 queries_during_build=1 query_exceptions=0 first_exceptions=[]
+OBS phase=query_during_build n=1 p50_ms=19036.378 p99_ms=19036.378 max_ms=19036.378 mean_ms=19036.378 first5_ms=[19036.378]
+OBS phase=query_during_build selfhit=1.000 short=0 first_selfhit_after_build_start_s=0.000
+CHECK ok build_thread_finished
+CHECK ok no_query_exception_during_build
+OBS enough_queries_during_build=False queries_during_build_count=1
+CHECK ok every_query_returned_k_rows
+OBS stats=after_build graphNodeCount=11000 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=11000
+OBS phase=query_after_build n=300 p50_ms=1.954 p99_ms=3.189 max_ms=23.473 mean_ms=2.051 first5_ms=[1.346, 3.596, 3.042, 3.723, 3.185]
+OBS phase=query_after_build selfhit=1.000 short=0
+CHECK ok graph_covers_all_after_build
+CHECK ok selfhit_after_build
+RESULT fails=0 probe=concurrent_query package=native
+## insert_after_build.jvm
+OBS probe=insert_after_build package=jvm wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/ggjdfehlehl-UEJE/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+OBS note=queries_per_insert=0 n0=10000 n_inserts_per_phase=500
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=explicit_open graphNodeCount=10000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10000
+OBS phase=a_before_any_build n=500 p50_ms=0.911 p99_ms=4.371 max_ms=43.636 mean_ms=1.167 first5_ms=[43.636, 1.858, 1.691, 1.428, 1.325]
+OBS stats=after_phase_a graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=10500
+OBS stats=after_build_graph_now graphNodeCount=10500 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10500
+OBS build_graph_now_s=15.526
+CHECK ok explicit_build_rebuilt
+CHECK ok explicit_build_covers_all
+OBS phase=b_right_after_build_graph_now n=500 p50_ms=0.464 p99_ms=1.959 max_ms=15.936 mean_ms=0.579 first5_ms=[2.352, 0.787, 0.774, 0.67, 1.004]
+OBS stats=after_phase_b graphNodeCount=10500 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=11000
+OBS stats=end_explicit graphNodeCount=10500 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=11000
+CHECK ok explicit_no_automatic_rebuild
+CHECK ok explicit_count
+OBS stats=default_open graphNodeCount=10000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=2000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10000
+OBS default_effective_threshold=2000
+CHECK ok default_threshold_above_phase
+OBS phase=c0_default_db_before_automatic_rebuild n=500 p50_ms=0.410 p99_ms=1.295 max_ms=20.611 mean_ms=0.522 first5_ms=[2.783, 0.692, 0.666, 0.439, 0.416]
+OBS untimed_inserts_until_automatic_rebuild_started=2700
+OBS automatic_rebuild_counter_increased_after_s=24.9 query_was_needed_to_trigger_it=True
+OBS waited_for_automatic_rebuild_s=25.9
+OBS stats=default_after_automatic_rebuild graphNodeCount=12700 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=2540 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=12700
+CHECK ok default_automatic_rebuild_ran
+OBS phase=c_default_db_after_automatic_rebuild n=500 p50_ms=0.201 p99_ms=5.088 max_ms=24.535 mean_ms=0.446 first5_ms=[2.521, 1.057, 0.659, 0.569, 0.512]
+OBS stats=default_end graphNodeCount=12700 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=2540 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=13200
+OBS p99_ratio_b_over_a=0.448 p99_ratio_c_over_c0=3.931 p50_ratio_b_over_a=0.509 p50_ratio_c_over_c0=0.490
+CHECK ok all_phases_timed
+RESULT fails=0 probe=insert_after_build package=jvm
+## insert_after_build.native
+OBS probe=insert_after_build package=native wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/qO4tzpkidS1YHK9w/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+OBS note=queries_per_insert=0 n0=10000 n_inserts_per_phase=500
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=explicit_open graphNodeCount=10000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10000
+OBS phase=a_before_any_build n=500 p50_ms=0.326 p99_ms=1.680 max_ms=15.145 mean_ms=0.433 first5_ms=[2.213, 0.425, 0.342, 0.305, 0.285]
+OBS stats=after_phase_a graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=10500
+OBS stats=after_build_graph_now graphNodeCount=10500 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10500
+OBS build_graph_now_s=17.843
+CHECK ok explicit_build_rebuilt
+CHECK ok explicit_build_covers_all
+OBS phase=b_right_after_build_graph_now n=500 p50_ms=0.308 p99_ms=0.511 max_ms=4.409 mean_ms=0.340 first5_ms=[0.681, 0.466, 0.403, 0.413, 0.369]
+OBS stats=after_phase_b graphNodeCount=10500 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=11000
+OBS stats=end_explicit graphNodeCount=10500 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=11000
+CHECK ok explicit_no_automatic_rebuild
+CHECK ok explicit_count
+OBS stats=default_open graphNodeCount=10000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=2000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10000
+OBS default_effective_threshold=2000
+CHECK ok default_threshold_above_phase
+OBS phase=c0_default_db_before_automatic_rebuild n=500 p50_ms=0.312 p99_ms=0.841 max_ms=24.410 mean_ms=0.432 first5_ms=[0.83, 0.541, 0.443, 0.384, 0.415]
+OBS untimed_inserts_until_automatic_rebuild_started=2700
+OBS automatic_rebuild_counter_increased_after_s=28.7 query_was_needed_to_trigger_it=True
+OBS waited_for_automatic_rebuild_s=29.7
+OBS stats=default_after_automatic_rebuild graphNodeCount=12700 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=2540 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=12700
+CHECK ok default_automatic_rebuild_ran
+OBS phase=c_default_db_after_automatic_rebuild n=500 p50_ms=0.328 p99_ms=1.523 max_ms=17.182 mean_ms=0.534 first5_ms=[1.475, 1.031, 0.892, 0.86, 0.794]
+OBS stats=default_end graphNodeCount=12700 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=2540 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=13200
+OBS p99_ratio_b_over_a=0.304 p99_ratio_c_over_c0=1.811 p50_ratio_b_over_a=0.944 p50_ratio_c_over_c0=1.051
+CHECK ok all_phases_timed
+RESULT fails=0 probe=insert_after_build package=native
+## insert_after_build_q.jvm
+OBS probe=insert_after_build_q package=jvm wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/ggjdfehlehl-UEJE/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+OBS note=queries_per_insert=4 n0=10000 n_inserts_per_phase=500
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=explicit_open graphNodeCount=10000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10000
+OBS phase=a_before_any_build n=500 p50_ms=0.992 p99_ms=3.405 max_ms=41.347 mean_ms=1.304 first5_ms=[41.347, 1.163, 1.049, 1.777, 1.57]
+OBS stats=after_phase_a graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=10500
+OBS stats=after_build_graph_now graphNodeCount=10500 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10500
+OBS build_graph_now_s=14.849
+CHECK ok explicit_build_rebuilt
+CHECK ok explicit_build_covers_all
+OBS phase=b_right_after_build_graph_now n=500 p50_ms=0.657 p99_ms=1.403 max_ms=12.236 mean_ms=0.730 first5_ms=[1.29, 0.716, 0.721, 0.668, 0.707]
+OBS stats=after_phase_b graphNodeCount=10500 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=11000
+OBS stats=end_explicit graphNodeCount=10500 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=11000
+CHECK ok explicit_no_automatic_rebuild
+CHECK ok explicit_count
+OBS ryw_miss_a=0 ryw_miss_b=0 short_a=0 short_b=0
+OBS stats=default_open graphNodeCount=10000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=2000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10000
+OBS default_effective_threshold=2000
+CHECK ok default_threshold_above_phase
+OBS phase=c0_default_db_before_automatic_rebuild n=500 p50_ms=0.483 p99_ms=1.639 max_ms=16.844 mean_ms=0.583 first5_ms=[2.901, 0.547, 0.624, 0.533, 0.567]
+OBS untimed_inserts_until_automatic_rebuild_started=3000
+OBS automatic_rebuild_counter_increased_after_s=0.0 query_was_needed_to_trigger_it=False
+OBS waited_for_automatic_rebuild_s=1.0
+OBS stats=default_after_automatic_rebuild graphNodeCount=11429 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=2285 mutationsSinceRebuild=1573 deltaVectorsCount=1573 totalVectors=12999
+CHECK ok default_automatic_rebuild_ran
+OBS phase=c_default_db_after_automatic_rebuild n=500 p50_ms=0.463 p99_ms=4.129 max_ms=15.834 mean_ms=0.656 first5_ms=[0.879, 0.904, 0.846, 0.849, 0.86]
+OBS stats=default_end graphNodeCount=11429 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=1 effectiveMutationsThreshold=2285 mutationsSinceRebuild=2073 deltaVectorsCount=2073 totalVectors=13500
+OBS ryw_miss_c0=0 ryw_miss_c=0 short_c0=0 short_c=0
+OBS p99_ratio_b_over_a=0.412 p99_ratio_c_over_c0=2.519 p50_ratio_b_over_a=0.662 p50_ratio_c_over_c0=0.960
+CHECK ok all_phases_timed
+RESULT fails=0 probe=insert_after_build_q package=jvm
+## insert_after_build_q.native
+OBS probe=insert_after_build_q package=native wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/qO4tzpkidS1YHK9w/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+OBS note=queries_per_insert=4 n0=10000 n_inserts_per_phase=500
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=explicit_open graphNodeCount=10000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10000
+OBS phase=a_before_any_build n=500 p50_ms=0.492 p99_ms=0.650 max_ms=12.755 mean_ms=0.545 first5_ms=[2.247, 0.512, 0.476, 0.628, 0.578]
+OBS stats=after_phase_a graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=10500
+OBS stats=after_build_graph_now graphNodeCount=10500 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10500
+OBS build_graph_now_s=17.999
+CHECK ok explicit_build_rebuilt
+CHECK ok explicit_build_covers_all
+OBS phase=b_right_after_build_graph_now n=500 p50_ms=0.518 p99_ms=0.678 max_ms=16.829 mean_ms=0.606 first5_ms=[0.633, 0.547, 0.49, 0.5, 0.496]
+OBS stats=after_phase_b graphNodeCount=10500 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=11000
+OBS stats=end_explicit graphNodeCount=10500 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=500 deltaVectorsCount=500 totalVectors=11000
+CHECK ok explicit_no_automatic_rebuild
+CHECK ok explicit_count
+OBS ryw_miss_a=0 ryw_miss_b=0 short_a=0 short_b=0
+OBS stats=default_open graphNodeCount=10000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=2000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=10000
+OBS default_effective_threshold=2000
+CHECK ok default_threshold_above_phase
+OBS phase=c0_default_db_before_automatic_rebuild n=500 p50_ms=0.561 p99_ms=0.681 max_ms=11.807 mean_ms=0.584 first5_ms=[0.69, 0.537, 0.545, 0.452, 0.558]
+OBS untimed_inserts_until_automatic_rebuild_started=3300
+OBS automatic_rebuild_counter_increased_after_s=0.0 query_was_needed_to_trigger_it=False
+OBS waited_for_automatic_rebuild_s=1.0
+OBS stats=default_after_automatic_rebuild graphNodeCount=11426 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=2285 mutationsSinceRebuild=1874 deltaVectorsCount=1874 totalVectors=13300
+CHECK ok default_automatic_rebuild_ran
+OBS phase=c_default_db_after_automatic_rebuild n=500 p50_ms=0.606 p99_ms=1.541 max_ms=65.179 mean_ms=0.807 first5_ms=[1.54, 1.386, 1.598, 1.372, 1.282]
+OBS stats=default_end graphNodeCount=11426 graphState=2 graphRebuildCount=1 asyncRebuildInProgress=1 effectiveMutationsThreshold=2285 mutationsSinceRebuild=2374 deltaVectorsCount=2374 totalVectors=13800
+OBS ryw_miss_c0=0 ryw_miss_c=0 short_c0=0 short_c=0
+OBS p99_ratio_b_over_a=1.042 p99_ratio_c_over_c0=2.263 p50_ratio_b_over_a=1.054 p50_ratio_c_over_c0=1.079
+CHECK ok all_phases_timed
+RESULT fails=0 probe=insert_after_build_q package=native
+## kill9_during_build.jvm
+OBS probe=kill9_during_build package=jvm wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/ggjdfehlehl-UEJE/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=stale_before_build graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+CHECK ok child_reached_build
+CHECK ok signal_landed_mid_build
+OBS signal=SIGKILL child_exit_code=-9 child_seconds_from_signal_to_exit=0.03 child_lines=["CHILD BUILD_START"]
+OBS child_tail=["2026-11-02 17:13:03.861 INFO  [LSMVectorIndex] Reusing persisted graph for index Memory_0_420988751604461 as a stale prefix: 10000 of 11000 live vectors are already in the graph, 1000 queued into the ", "CHILD BUILD_START", "", "2026-11-02 17:13:04.016 INFO  [LSMVectorIndex] Graph build validating: 11000/11000 (vector accesses=0, heap=89.2/2048.0MB, offheap=0.0MB, files=1.8MB [idx=0.3, graph=1.5, pq=0.0, compacted=0.0])", "2026-11-02 17:13:04.016 INFO  [LSMVectorIndex] Building graph with 11000 vectors using property 'embedding' (cache enabled: size=11000 of 11000)", "2026-11-02 17:13:04.023 INFO  [LSMVectorIndex] Building JVector graph index with 11000 vectors for index: Memory_0_420988751604461"]
+CHECK ok child_killed
+OBS check_database={"operation": "check database", "constraintViolatingRecords": "set[0]", "undecodableRecords": "set[0]", "totalTimeSeriesSamples": 0, "pageSize": 65536, "corruptedTimeSeries": "set[0]", "totalActiveRecords": 11000, "totalActiveEdges": 0, "removedRecords": 0, "totalConstraintViolations": 0, "reclaimedUnreferencedFiles": "set[0]", "timeSeriesRepairs": "set[0]", "unreadableStripeDirectories": "set[0]", "autoFix": 0, "topMissingReferences": "list[0]", "staleRecordCountersFixed": 0, "deletedConstraintViolatingRecords": "set[0]", "unsalvageableEdgeLists": 0, "relinkedOrphanEdgeRecords": 0, "totalAllocatedRecords": 11000, "deletedRecordsAfterFix": "set[0]", "totalDeletedConstraintViolatingRecords":
+CHECK ok check_database_no_errors
+CHECK ok count_after_reopen
+OBS stats=after_reopen graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+OBS graph_covers_all_after_reopen=False stale_graph_nodes_before=10000 totalVectors_after_reopen=11000 count=11000
+CHECK ok query_after_reopen_returns_k_rows
+OBS stats=after_rebuild_on_reopened_db graphNodeCount=11000 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=11000
+CHECK ok rebuild_after_reopen_covers_all
+CHECK ok selfhit_after_rebuild
+RESULT fails=0 probe=kill9_during_build package=jvm
+## kill9_during_build.native
+OBS probe=kill9_during_build package=native wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/qO4tzpkidS1YHK9w/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=stale_before_build graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+CHECK ok child_reached_build
+CHECK ok signal_landed_mid_build
+OBS signal=SIGKILL child_exit_code=-9 child_seconds_from_signal_to_exit=0.03 child_lines=["CHILD BUILD_START"]
+OBS child_tail=["2026-11-02 17:08:10.707 WARNI [RamUsageEstimator] JVector cannot correctly calculate object sizes on 64bit JVMs that are not based on Hotspot or a compatible implementation.", "CHILD BUILD_START", "", "2026-11-02 17:08:10.744 INFO  [LSMVectorIndex] Graph build validating: 11000/11000 (vector accesses=0, heap=97.7/2048.0MB, offheap=0.0MB, files=1.8MB [idx=0.3, graph=1.5, pq=0.0, compacted=0.0])", "2026-11-02 17:08:10.744 INFO  [LSMVectorIndex] Building graph with 11000 vectors using property 'embedding' (cache enabled: size=11000 of 11000)", "2026-11-02 17:08:10.745 INFO  [LSMVectorIndex] Building JVector graph index with 11000 vectors for index: Memory_0_420988751604461"]
+CHECK ok child_killed
+OBS check_database={"operation": "check database", "constraintViolatingRecords": "set[0]", "undecodableRecords": "set[0]", "totalTimeSeriesSamples": 0, "pageSize": 65536, "corruptedTimeSeries": "set[0]", "totalActiveRecords": 11000, "totalActiveEdges": 0, "removedRecords": 0, "totalConstraintViolations": 0, "reclaimedUnreferencedFiles": "set[0]", "timeSeriesRepairs": "set[0]", "unreadableStripeDirectories": "set[0]", "autoFix": 0, "topMissingReferences": "list[0]", "staleRecordCountersFixed": 0, "deletedConstraintViolatingRecords": "set[0]", "unsalvageableEdgeLists": 0, "relinkedOrphanEdgeRecords": 0, "totalAllocatedRecords": 11000, "deletedRecordsAfterFix": "set[0]", "totalDeletedConstraintViolatingRecords":
+CHECK ok check_database_no_errors
+CHECK ok count_after_reopen
+OBS stats=after_reopen graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+OBS graph_covers_all_after_reopen=False stale_graph_nodes_before=10000 totalVectors_after_reopen=11000 count=11000
+CHECK ok query_after_reopen_returns_k_rows
+OBS stats=after_rebuild_on_reopened_db graphNodeCount=11000 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=11000
+CHECK ok rebuild_after_reopen_covers_all
+CHECK ok selfhit_after_rebuild
+RESULT fails=0 probe=kill9_during_build package=native
+## sigint_during_build.jvm
+OBS probe=sigint_during_build package=jvm wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/ggjdfehlehl-UEJE/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=stale_before_build graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+CHECK ok child_reached_build
+CHECK ok signal_landed_mid_build
+OBS signal=SIGINT child_exit_code=130 child_seconds_from_signal_to_exit=14.00 child_lines=["CHILD BUILD_START", "CHILD python_level_handler_ran signal=2", "CHILD SAW KeyboardInterrupt after 15.897 s of build_graph_now, python handler at 15.897 s"]
+OBS child_tail=["2026-11-02 17:13:41.663 INFO  [LSMVectorIndexGraphFile] Writing graph WITHOUT inline vectors - topology only (vectors fetched from documents on-demand)", "2026-11-02 17:13:41.747 INFO  [LSMVectorIndexGraphFile] Graph written to pages (sequential): 11000 nodes, 1496604 bytes, 6 pages (topology only, vectors in documents)", "2026-11-02 17:13:41.761 INFO  [LSMVectorIndex] Built graph for index: Memory_0_420988751604461", "CHILD python_level_handler_ran signal=2", "", "CHILD SAW KeyboardInterrupt after 15.897 s of build_graph_now, python handler at 15.897 s"]
+OBS child_saw_keyboardinterrupt=True child_build_returned=False
+CHECK ok child_ended_after_signal
+OBS check_database={"operation": "check database", "constraintViolatingRecords": "set[0]", "undecodableRecords": "set[0]", "totalTimeSeriesSamples": 0, "pageSize": 65536, "corruptedTimeSeries": "set[0]", "totalActiveRecords": 11000, "totalActiveEdges": 0, "removedRecords": 0, "totalConstraintViolations": 0, "reclaimedUnreferencedFiles": "set[0]", "timeSeriesRepairs": "set[0]", "unreadableStripeDirectories": "set[0]", "autoFix": 0, "topMissingReferences": "list[0]", "staleRecordCountersFixed": 0, "deletedConstraintViolatingRecords": "set[0]", "unsalvageableEdgeLists": 0, "relinkedOrphanEdgeRecords": 0, "totalAllocatedRecords": 11000, "deletedRecordsAfterFix": "set[0]", "totalDeletedConstraintViolatingRecords":
+CHECK ok check_database_no_errors
+CHECK ok count_after_reopen
+OBS stats=after_reopen graphNodeCount=11000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=11000
+OBS graph_covers_all_after_reopen=True stale_graph_nodes_before=10000 totalVectors_after_reopen=11000 count=11000
+CHECK ok query_after_reopen_returns_k_rows
+OBS stats=after_rebuild_on_reopened_db graphNodeCount=11000 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=11000
+CHECK ok rebuild_after_reopen_covers_all
+CHECK ok selfhit_after_rebuild
+RESULT fails=0 probe=sigint_during_build package=jvm
+## sigint_during_build.native
+OBS probe=sigint_during_build package=native wheel_version=26.11.1.dev0 file=~/.cache/uv/archive-v0/qO4tzpkidS1YHK9w/lib/python3.12/site-packages/arcadedb/__init__.py heap=2g cpus_seen=2 n0=10000 stale=1000
+CHECK ok setting_delta_scan_ratio_is_0
+OBS stats=stale_before_build graphNodeCount=10000 graphState=2 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=1000 deltaVectorsCount=1000 totalVectors=11000
+CHECK ok child_reached_build
+CHECK ok signal_landed_mid_build
+OBS signal=SIGINT child_exit_code=130 child_seconds_from_signal_to_exit=17.76 child_lines=["CHILD BUILD_START", "CHILD python_level_handler_ran signal=2", "CHILD SAW KeyboardInterrupt after 19.687 s of build_graph_now, python handler at 19.687 s"]
+OBS child_tail=["2026-11-02 17:08:53.738 INFO  [LSMVectorIndexGraphFile] Writing graph WITHOUT inline vectors - topology only (vectors fetched from documents on-demand)", "2026-11-02 17:08:53.759 INFO  [LSMVectorIndexGraphFile] Graph written to pages (sequential): 11000 nodes, 1496604 bytes, 6 pages (topology only, vectors in documents)", "2026-11-02 17:08:53.760 INFO  [LSMVectorIndex] Built graph for index: Memory_0_420988751604461", "CHILD python_level_handler_ran signal=2", "", "CHILD SAW KeyboardInterrupt after 19.687 s of build_graph_now, python handler at 19.687 s"]
+OBS child_saw_keyboardinterrupt=True child_build_returned=False
+CHECK ok child_ended_after_signal
+OBS check_database={"operation": "check database", "constraintViolatingRecords": "set[0]", "undecodableRecords": "set[0]", "totalTimeSeriesSamples": 0, "pageSize": 65536, "corruptedTimeSeries": "set[0]", "totalActiveRecords": 11000, "totalActiveEdges": 0, "removedRecords": 0, "totalConstraintViolations": 0, "reclaimedUnreferencedFiles": "set[0]", "timeSeriesRepairs": "set[0]", "unreadableStripeDirectories": "set[0]", "autoFix": 0, "topMissingReferences": "list[0]", "staleRecordCountersFixed": 0, "deletedConstraintViolatingRecords": "set[0]", "unsalvageableEdgeLists": 0, "relinkedOrphanEdgeRecords": 0, "totalAllocatedRecords": 11000, "deletedRecordsAfterFix": "set[0]", "totalDeletedConstraintViolatingRecords":
+CHECK ok check_database_no_errors
+CHECK ok count_after_reopen
+OBS stats=after_reopen graphNodeCount=11000 graphState=1 graphRebuildCount=0 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=11000
+OBS graph_covers_all_after_reopen=True stale_graph_nodes_before=10000 totalVectors_after_reopen=11000 count=11000
+CHECK ok query_after_reopen_returns_k_rows
+OBS stats=after_rebuild_on_reopened_db graphNodeCount=11000 graphState=1 graphRebuildCount=1 asyncRebuildInProgress=0 effectiveMutationsThreshold=1000000000 mutationsSinceRebuild=0 deltaVectorsCount=0 totalVectors=11000
+CHECK ok rebuild_after_reopen_covers_all
+CHECK ok selfhit_after_rebuild
+RESULT fails=0 probe=sigint_during_build package=native

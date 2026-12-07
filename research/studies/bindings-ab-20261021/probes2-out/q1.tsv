@@ -1,0 +1,49 @@
+mode	via	sync	wal	rep	killed	kill_line	on_ok_lines	count	contiguous	check
+kill_on_ok	create	no	wal	0	-9	KILL in on_ok applied=100 on_ok=1	#1 applied=100	100	True	clean
+kill_on_ok	create	yes_nometadata	wal	0	-9	KILL in on_ok applied=0 on_ok=1	#1 applied=0	0	True	clean
+kill_on_ok	create	no	nowal	0	-9	KILL in on_ok applied=0 on_ok=1	#1 applied=0	0	True	clean
+kill_on_ok	command	no	wal	0	-9	KILL in on_ok applied=100 on_ok=1	#1 applied=100	100	True	clean
+kill_on_ok	command	yes_nometadata	wal	0	-9	KILL in on_ok applied=0 on_ok=1	#1 applied=0	0	True	clean
+kill_on_ok	command	no	nowal	0	-9	KILL in on_ok applied=0 on_ok=1	#1 applied=0	0	True	clean
+kill_applied	create	no	wal	0	-9	KILL in per-record callback 150 applied=150 on_ok=1	#1 applied=100	100	True	clean
+kill_applied	create	yes_nometadata	wal	0	-9	KILL in per-record callback 150 applied=150 on_ok=2	#1 applied=0,#2 applied=100	100	True	clean
+kill_applied	create	no	nowal	0	-9	KILL in per-record callback 150 applied=150 on_ok=2	#1 applied=0,#2 applied=100	100	True	clean
+kill_applied	command	no	wal	0	-9	KILL in per-record callback 150 applied=150 on_ok=1	#1 applied=100	100	True	clean
+kill_applied	command	yes_nometadata	wal	0	-9	KILL in per-record callback 150 applied=150 on_ok=2	#1 applied=0,#2 applied=100	100	True	clean
+kill_applied	command	no	nowal	0	-9	KILL in per-record callback 150 applied=150 on_ok=2	#1 applied=0,#2 applied=100	100	True	clean
+nowait_kill	create	no	wal	0	-9	KILL after submit, before wait_completion applied=500 on_ok=4	#1 applied=100,#2 applied=200,#3 applied=300,#4 applied=400	500	True	clean
+nowait_kill	create	yes_nometadata	wal	0	-9	KILL after submit, before wait_completion applied=261 on_ok=3	#1 applied=0,#2 applied=100,#3 applied=200	200	True	clean
+nowait_kill	create	no	nowal	0	-9	KILL after submit, before wait_completion applied=580 on_ok=6	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	500	True	clean
+nowait_kill	command	no	wal	0	-9	KILL after submit, before wait_completion applied=97 on_ok=0		0	True	clean
+nowait_kill	command	yes_nometadata	wal	0	-9	KILL after submit, before wait_completion applied=247 on_ok=3	#1 applied=0,#2 applied=100,#3 applied=200	200	True	clean
+nowait_kill	command	no	nowal	0	-9	KILL after submit, before wait_completion applied=71 on_ok=1	#1 applied=0	0	True	clean
+wait_kill	create	no	wal	0	-9	KILL after wait_completion, no close applied=1000 on_ok=11	#1 applied=100,#2 applied=200,#3 applied=300,#4 applied=400,	1000	True	clean
+wait_kill	create	yes_nometadata	wal	0	-9	KILL after wait_completion, no close applied=1000 on_ok=12	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	1000	True	clean
+wait_kill	create	no	nowal	0	-9	KILL after wait_completion, no close applied=1000 on_ok=12	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	1000	True	clean
+wait_kill	command	no	wal	0	-9	KILL after wait_completion, no close applied=1000 on_ok=11	#1 applied=100,#2 applied=200,#3 applied=300,#4 applied=400,	1000	True	clean
+wait_kill	command	yes_nometadata	wal	0	-9	KILL after wait_completion, no close applied=1000 on_ok=12	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	1000	True	clean
+wait_kill	command	no	nowal	0	-9	KILL after wait_completion, no close applied=1000 on_ok=12	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	1000	True	clean
+kill_on_ok	create	no	wal	1	-9	KILL in on_ok applied=100 on_ok=1	#1 applied=100	100	True	clean
+kill_on_ok	create	yes_nometadata	wal	1	-9	KILL in on_ok applied=0 on_ok=1	#1 applied=0	0	True	clean
+kill_on_ok	create	no	nowal	1	-9	KILL in on_ok applied=0 on_ok=1	#1 applied=0	0	True	clean
+kill_on_ok	command	no	wal	1	-9	KILL in on_ok applied=100 on_ok=1	#1 applied=100	100	True	clean
+kill_on_ok	command	yes_nometadata	wal	1	-9	KILL in on_ok applied=0 on_ok=1	#1 applied=0	0	True	clean
+kill_on_ok	command	no	nowal	1	-9	KILL in on_ok applied=0 on_ok=1	#1 applied=0	0	True	clean
+kill_applied	create	no	wal	1	-9	KILL in per-record callback 150 applied=150 on_ok=1	#1 applied=100	100	True	clean
+kill_applied	create	yes_nometadata	wal	1	-9	KILL in per-record callback 150 applied=150 on_ok=2	#1 applied=0,#2 applied=100	100	True	clean
+kill_applied	create	no	nowal	1	-9	KILL in per-record callback 150 applied=150 on_ok=2	#1 applied=0,#2 applied=100	100	True	clean
+kill_applied	command	no	wal	1	-9	KILL in per-record callback 150 applied=150 on_ok=1	#1 applied=100	100	True	clean
+kill_applied	command	yes_nometadata	wal	1	-9	KILL in per-record callback 150 applied=150 on_ok=2	#1 applied=0,#2 applied=100	100	True	clean
+kill_applied	command	no	nowal	1	-9	KILL in per-record callback 150 applied=150 on_ok=2	#1 applied=0,#2 applied=100	0	True	clean
+nowait_kill	create	no	wal	1	-9	KILL after submit, before wait_completion applied=500 on_ok=4	#1 applied=100,#2 applied=200,#3 applied=300,#4 applied=400	500	True	clean
+nowait_kill	create	yes_nometadata	wal	1	-9	KILL after submit, before wait_completion applied=285 on_ok=3	#1 applied=0,#2 applied=100,#3 applied=200	200	True	clean
+nowait_kill	create	no	nowal	1	-9	KILL after submit, before wait_completion applied=500 on_ok=5	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	400	True	clean
+nowait_kill	command	no	wal	1	-9	KILL after submit, before wait_completion applied=118 on_ok=1	#1 applied=100	100	True	clean
+nowait_kill	command	yes_nometadata	wal	1	-9	KILL after submit, before wait_completion applied=130 on_ok=2	#1 applied=0,#2 applied=100	100	True	clean
+nowait_kill	command	no	nowal	1	-9	KILL after submit, before wait_completion applied=278 on_ok=3	#1 applied=0,#2 applied=100,#3 applied=200	200	True	clean
+wait_kill	create	no	wal	1	-9	KILL after wait_completion, no close applied=1000 on_ok=11	#1 applied=100,#2 applied=200,#3 applied=300,#4 applied=400,	1000	True	clean
+wait_kill	create	yes_nometadata	wal	1	-9	KILL after wait_completion, no close applied=1000 on_ok=12	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	1000	True	clean
+wait_kill	create	no	nowal	1	-9	KILL after wait_completion, no close applied=1000 on_ok=12	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	1000	True	clean
+wait_kill	command	no	wal	1	-9	KILL after wait_completion, no close applied=1000 on_ok=12	#1 applied=100,#2 applied=200,#3 applied=300,#4 applied=400,	1000	True	clean
+wait_kill	command	yes_nometadata	wal	1	-9	KILL after wait_completion, no close applied=1000 on_ok=12	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	1000	True	clean
+wait_kill	command	no	nowal	1	-9	KILL after wait_completion, no close applied=1000 on_ok=117	#1 applied=0,#2 applied=100,#3 applied=200,#4 applied=300,#5	1000	True	clean

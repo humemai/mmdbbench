@@ -1,0 +1,4 @@
+order	host	lane	memory_gb	issue	study	out	estimated hours (not a queue argument)	note
+1	mini	solo	16	humemai/mmdbbench#202	cmp-crateoltp-2612-s-20261130-b2	s1-crateoltp	0.18	CrateDB 6.4.7 documents transaction cells, rep 1 of 3, measured again at the 10 us CPU idle hold of the published rows, solo lane (mmdbbench#114)
+2	mini	solo	16	humemai/mmdbbench#202	cmp-crateoltp-2612-s-20261130-b2	s2-crateoltp	0.18	CrateDB 6.4.7 documents transaction cells, rep 2 of 3, measured again at the 10 us CPU idle hold of the published rows, solo lane (mmdbbench#114)
+3	mini	solo	16	humemai/mmdbbench#202	cmp-crateoltp-2612-s-20261130-b2	s3-crateoltp	0.17	CrateDB 6.4.7 documents transaction cells, rep 3 of 3, measured again at the 10 us CPU idle hold of the published rows, solo lane (mmdbbench#114)

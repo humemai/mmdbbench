@@ -1,0 +1,43 @@
+l3d/small/surrealdb_dense/search	1	fail
+l3d/small/surrealdb_dense_server/search	1	fail
+l3d/small/arangodb_dense/search	1	ok
+l3d/small/arangodb_dense/search multipass	1	ok
+l3d/small/pgvector_dense/search	1	ok
+l3d/small/pgvector_dense/search multipass	1	ok
+l3d/small/mongodb_dense/search	1	ok
+l3d/small/mongodb_dense/search multipass	1	ok
+l3d/small/duckdb_vss_dense/search	1	ok
+l3d/small/duckdb_vss_dense/search multipass	1	ok
+l3d/small/sqlite_vec_dense/search	1	ok
+l3d/small/sqlite_vec_dense/search multipass	1	ok
+l3d/small/ladybug_dense/search	1	ok
+l3d/small/ladybug_dense/search multipass	1	ok
+l3d/small/arangodb_dense/search	2	ok
+l3d/small/arangodb_dense/search multipass	2	ok
+l3d/small/pgvector_dense/search	2	ok
+l3d/small/pgvector_dense/search multipass	2	ok
+l3d/small/mongodb_dense/search	2	ok
+l3d/small/mongodb_dense/search multipass	2	ok
+l3d/small/duckdb_vss_dense/search	2	ok
+l3d/small/duckdb_vss_dense/search multipass	2	ok
+l3d/small/sqlite_vec_dense/search	2	ok
+l3d/small/sqlite_vec_dense/search multipass	2	ok
+l3d/small/ladybug_dense/search	2	ok
+l3d/small/ladybug_dense/search multipass	2	ok
+l3d/small/arangodb_dense/search	3	ok
+l3d/small/arangodb_dense/search multipass	3	ok
+l3d/small/pgvector_dense/search	3	ok
+l3d/small/pgvector_dense/search multipass	3	ok
+l3d/small/mongodb_dense/search	3	ok
+l3d/small/mongodb_dense/search multipass	3	ok
+l3d/small/duckdb_vss_dense/search	3	ok
+l3d/small/duckdb_vss_dense/search multipass	3	ok
+l3d/small/sqlite_vec_dense/search	3	ok
+l3d/small/sqlite_vec_dense/search multipass	3	ok
+l3d/small/ladybug_dense/search	3	ok
+l3d/small/ladybug_dense/search multipass	3	ok
+l3d/small/redis_dense/search	1	ok
+l3d/small/redis_dense/search multipass	1	ok
+l3d/small/qdrant_dense/search	1	ok
+l3d/small/qdrant_dense/search multipass	1	ok
+l3d/small/cratedb_dense/search	1	fail

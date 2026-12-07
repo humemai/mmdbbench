@@ -1,0 +1,91 @@
+[tiny-1M plain] BP mode=fresh n=1000000 pay=0 us/row by chunk: 4.38 1.88 1.77 1.37 1.38 1.65 1.34 1.35 1.36 1.66
+[tiny-1M plain] BP bucket bytes=42860544 pages~=654 rows/page~=1529
+[tiny-1M prof ] BP mode=fresh n=1000000 pay=0 us/row by chunk: 4.27 1.92 1.72 1.38 1.39 1.75 1.38 1.38 1.41 1.67
+[tiny-1M prof ] BP bucket bytes=42860544 pages~=654 rows/page~=1529
+[tiny-1M] main-thread samples=1926
+[tiny-1M]   getFreeSpaceInPage              358   18.6%
+[tiny-1M]   getRecordPositionInPage          50    2.6%
+[tiny-1M]   contentEndOffset                 21    1.1%
+[tiny-1M]   getAvailableSpaceInPage         445   23.1%
+[tiny-1M]   findAvailableSpace              504   26.2%
+[tiny-1M]   createRecordInternal           1105   57.4%
+[tiny-1M]   isDeletedInTransaction            0    0.0%
+[tiny-1M]   commit                           97    5.0%
+[tiny-1M]   LocalBucket.deleteRecord          0    0.0%
+[tiny-1M]   leaves under getFreeSpaceInPage: com/arcadedb/engine/LocalBucket.getFreeSpaceInPage=287, com/arcadedb/engine/LocalBucket.getRecordPositionInPage=31, jdk/internal/misc/Unsafe.convEndian=19, com/arcadedb/database/Binary.getUnsignedNumberAndSize=10, com/arcadedb/engine/BasePage.readNumberAndSize=3, java/nio/Buffer.position=2
+[p1000-500k plain] BP mode=fresh n=500000 pay=30 us/row by chunk: 4.34 2.09 1.65 1.36 1.57
+[p1000-500k plain] BP bucket bytes=41484288 pages~=633 rows/page~=790
+[p1000-500k prof ] BP mode=fresh n=500000 pay=30 us/row by chunk: 4.35 2.09 1.51 1.33 1.56
+[p1000-500k prof ] BP bucket bytes=41484288 pages~=633 rows/page~=790
+[p1000-500k] main-thread samples=1150
+[p1000-500k]   getFreeSpaceInPage              114    9.9%
+[p1000-500k]   getRecordPositionInPage          20    1.7%
+[p1000-500k]   contentEndOffset                 13    1.1%
+[p1000-500k]   getAvailableSpaceInPage         164   14.3%
+[p1000-500k]   findAvailableSpace              210   18.3%
+[p1000-500k]   createRecordInternal            568   49.4%
+[p1000-500k]   isDeletedInTransaction            0    0.0%
+[p1000-500k]   commit                           59    5.1%
+[p1000-500k]   LocalBucket.deleteRecord          0    0.0%
+[p1000-500k]   leaves under getFreeSpaceInPage: com/arcadedb/engine/LocalBucket.getFreeSpaceInPage=81, com/arcadedb/engine/LocalBucket.getRecordPositionInPage=11, jdk/internal/misc/Unsafe.convEndian=7, com/arcadedb/database/Binary.getUnsignedNumberAndSize=5, java/nio/HeapByteBuffer.getInt=2, java/nio/Buffer.nextGetIndex=2
+[p100-300k plain] BP mode=fresh n=300000 pay=600 us/row by chunk: 5.99 2.64 2.49
+[p100-300k plain] BP bucket bytes=220921856 pages~=3371 rows/page~=89
+[p100-300k prof ] BP mode=fresh n=300000 pay=600 us/row by chunk: 5.91 2.12 2.13
+[p100-300k prof ] BP bucket bytes=220921856 pages~=3371 rows/page~=89
+[p100-300k] main-thread samples=1046
+[p100-300k]   getFreeSpaceInPage               23    2.2%
+[p100-300k]   getRecordPositionInPage           3    0.3%
+[p100-300k]   contentEndOffset                  9    0.9%
+[p100-300k]   getAvailableSpaceInPage          45    4.3%
+[p100-300k]   findAvailableSpace               69    6.6%
+[p100-300k]   createRecordInternal            379   36.2%
+[p100-300k]   isDeletedInTransaction            0    0.0%
+[p100-300k]   commit                          151   14.4%
+[p100-300k]   LocalBucket.deleteRecord          0    0.0%
+[p100-300k]   leaves under getFreeSpaceInPage: com/arcadedb/engine/LocalBucket.getFreeSpaceInPage=11, com/arcadedb/database/Binary.getUnsignedNumberAndSize=4, java/nio/Buffer.nextGetIndex=3, jdk/internal/misc/Unsafe.convEndian=1, com/arcadedb/database/Binary.getByte=1, com/arcadedb/engine/LocalBucket.getRecordPositionInPage=1
+[p10-100k plain] BP mode=fresh n=100000 pay=6400 us/row by chunk: 15.80
+[p10-100k plain] BP bucket bytes=819200000 pages~=12500 rows/page~=8
+[p10-100k prof ] BP mode=fresh n=100000 pay=6400 us/row by chunk: 15.12
+[p10-100k prof ] BP bucket bytes=819200000 pages~=12500 rows/page~=8
+[p10-100k] main-thread samples=1214
+[p10-100k]   getFreeSpaceInPage                4    0.3%
+[p10-100k]   getRecordPositionInPage           2    0.2%
+[p10-100k]   contentEndOffset                  1    0.1%
+[p10-100k]   getAvailableSpaceInPage          11    0.9%
+[p10-100k]   findAvailableSpace               30    2.5%
+[p10-100k]   createRecordInternal            461   38.0%
+[p10-100k]   isDeletedInTransaction            0    0.0%
+[p10-100k]   commit                          273   22.5%
+[p10-100k]   LocalBucket.deleteRecord          0    0.0%
+[p10-100k]   leaves under getFreeSpaceInPage: com/arcadedb/engine/LocalBucket.contentEndOffset=1, java/nio/HeapByteBuffer.getInt=1, jdk/internal/misc/ScopedMemoryAccess.getIntUnalignedInternal=1, com/arcadedb/engine/LocalBucket.getFreeSpaceInPage=1
+[tiny-del-1M plain] BP mode=delete n=1000000 pay=0 us/row by chunk: 4.15 1.89 1.80 1.38 1.37 1.65 1.39 1.38 1.40 1.73 | after-delete reinserts: 9.86 8.79 2.92
+[tiny-del-1M plain] BP bucket bytes=47841280 pages~=730 rows/page~=1370
+[tiny-del-1M prof ] BP mode=delete n=1000000 pay=0 us/row by chunk: 4.35 1.89 1.80 1.40 1.38 1.65 1.38 1.37 1.39 1.72 | after-delete reinserts: 9.70 8.29 2.93
+[tiny-del-1M prof ] BP bucket bytes=47841280 pages~=730 rows/page~=1370
+[tiny-del-1M] main-thread samples=6966
+[tiny-del-1M]   getFreeSpaceInPage             1774   25.5%
+[tiny-del-1M]   getRecordPositionInPage         559    8.0%
+[tiny-del-1M]   contentEndOffset                 25    0.4%
+[tiny-del-1M]   getAvailableSpaceInPage        1862   26.7%
+[tiny-del-1M]   findAvailableSpace             2159   31.0%
+[tiny-del-1M]   createRecordInternal           2870   41.2%
+[tiny-del-1M]   isDeletedInTransaction          108    1.6%
+[tiny-del-1M]   commit                         2808   40.3%
+[tiny-del-1M]   LocalBucket.deleteRecord        336    4.8%
+[tiny-del-1M]   leaves under getFreeSpaceInPage: com/arcadedb/engine/LocalBucket.getFreeSpaceInPage=476, com/arcadedb/engine/LocalBucket.getRecordPositionInPage=240, java/util/concurrent/ConcurrentHashMap.get=181, com/arcadedb/database/DatabaseContext$DatabaseContextTL.getLastTransaction=145, com/arcadedb/utility/RidHashSet.contains=98, jdk/internal/misc/Unsafe.getIntUnaligned=91
+[p100-del-300k plain] BP mode=delete n=300000 pay=600 us/row by chunk: 5.91 2.21 2.01 | after-delete reinserts: 3.72
+[p100-del-300k plain] BP bucket bytes=285212672 pages~=4352 rows/page~=69
+[p100-del-300k prof ] BP mode=delete n=300000 pay=600 us/row by chunk: 5.84 2.30 2.00 | after-delete reinserts: 2.99
+[p100-del-300k prof ] BP bucket bytes=285212672 pages~=4352 rows/page~=69
+[p100-del-300k] main-thread samples=2429
+[p100-del-300k]   getFreeSpaceInPage               16    0.7%
+[p100-del-300k]   getRecordPositionInPage          12    0.5%
+[p100-del-300k]   contentEndOffset                  4    0.2%
+[p100-del-300k]   getAvailableSpaceInPage          38    1.6%
+[p100-del-300k]   findAvailableSpace               80    3.3%
+[p100-del-300k]   createRecordInternal            439   18.1%
+[p100-del-300k]   isDeletedInTransaction            1    0.0%
+[p100-del-300k]   commit                          974   40.1%
+[p100-del-300k]   LocalBucket.deleteRecord        289   11.9%
+[p100-del-300k]   leaves under getFreeSpaceInPage: com/arcadedb/engine/LocalBucket.getFreeSpaceInPage=4, com/arcadedb/database/Binary.getInt=2, com/arcadedb/engine/LocalBucket.getRecordPositionInPage=2, com/arcadedb/database/Binary.getUnsignedNumberAndSize=2, [vdso]=1, com/arcadedb/engine/BasePage.readNumberAndSize=1
+SUITE-DONE

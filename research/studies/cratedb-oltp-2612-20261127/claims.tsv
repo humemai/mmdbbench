@@ -1,0 +1,5 @@
+order	queue_call	host	lane	cell_class	memory_gb	issue	study	out	resource locks	estimated hours (not a queue argument)	note
+1	queue_add	mini	solo	-	16	humemai/mmdbbench#202	cmp-crateoltp-2612-smoke-20261127-b1	m1-crsmoke	-	0.20	smoke of the CrateDB transaction kit: both tpch1 cells once on 6.4.7, solo lane, never a result
+2	queue_add_many (after the smoke is judged OK)	mini	solo	-	16	humemai/mmdbbench#202	cmp-crateoltp-2612-s-20261127-b1	s1-crateoltp	-	0.20	CrateDB 6.4.7 documents transaction cells, relaxed and strict, rep 1 of 3, solo lane, for the 26.12.1 landing
+3	queue_add_many (after the smoke is judged OK)	mini	solo	-	16	humemai/mmdbbench#202	cmp-crateoltp-2612-s-20261127-b1	s2-crateoltp	-	0.20	CrateDB 6.4.7 documents transaction cells, relaxed and strict, rep 2 of 3, solo lane, for the 26.12.1 landing
+4	queue_add_many (after the smoke is judged OK)	mini	solo	-	16	humemai/mmdbbench#202	cmp-crateoltp-2612-s-20261127-b1	s3-crateoltp	-	0.20	CrateDB 6.4.7 documents transaction cells, relaxed and strict, rep 3 of 3, solo lane, for the 26.12.1 landing

@@ -1,0 +1,7 @@
+# queue claims for this kit (nothing is queued by this file). Kit for ArcadeData/arcadedb-python #316 and #319 on the 26.12.1.dev2 wheels (arm B) and the released 26.11.1 wheels (arms A and Z of #319).
+# Turbo is off on the laptop (E cores 1.7 GHz): hours are about twice the 0.15 / 0.6 / 1.8 h of the first kit (bind316-319-laptop-20261127, never run). memory_gb 4 as in that kit; the heap is 3 GB (config.env, KIT_HEAP).
+# The text to post before the first claim: fill.py prereg OUTDIR. Order: smoke, then d316-main, then v319-main; d316-r2 and v319-r2 only after a main that ended with exit 3.
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+bind316-319-2612dev2-laptop-20261207	smoke2	ArcadeData/arcadedb-python#316	laptop	compare2	bw_heavy	4		0.3	rehearsal of every unit and arm at tiny sizes, never a result
+bind316-319-2612dev2-laptop-20261207	d316-main	ArcadeData/arcadedb-python#316	laptop	compare2	bw_heavy	4	bind316-319-2612dev2-laptop-20261207@smoke2	1.2	#316: date32 against int32 in insert_arrow, native 26.12.1.dev2
+bind316-319-2612dev2-laptop-20261207	v319-main	ArcadeData/arcadedb-python#319	laptop	compare2	bw_heavy	4	bind316-319-2612dev2-laptop-20261207@d316-main	3.6	#319: vertex loads with the log on in both routes, 26.11.1 against 26.12.1.dev2

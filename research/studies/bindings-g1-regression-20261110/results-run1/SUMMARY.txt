@@ -1,0 +1,63 @@
+## results/profile: A n=7, B n=7, C n=7
+        g1_per_call_ms                          A                          B                          C
+      median [min,max]     46.111 [44.117,48.956]     58.795 [55.553,65.378]     45.620 [43.388,49.876]
+            ratio to A                      1.000                      1.275                      0.989
+     g1_median_call_ms                          A                          B                          C
+      median [min,max]     46.462 [40.439,47.817]     56.087 [52.747,64.788]     41.984 [39.615,47.584]
+            ratio to A                      1.000                      1.207                      0.904
+  profiled_per_call_ms                          A                          B                          C
+      median [min,max]     34.997 [33.945,35.973]     40.652 [38.948,41.448]     27.238 [26.511,28.278]
+            ratio to A                      1.000                      1.162                      0.778
+## results/micro: median over cells of the median ms per call (5,000 rows)
+26.11.1 per-value loop (json_bulk_scalar_ok)            A=   1.735 B=   1.762 C=   1.752
+[row or {} for row in chunk]                            A=   0.050 B=   0.053 C=   0.049
+_INT64_OVERFLOW.search(text)                            B=  13.317
+_SUBNORMAL_EXPONENT.search(text)                        A=   1.126 B=   1.127 C=   1.126
+_SURROGATE_ESCAPE.search(text)                          B=   0.098
+_dumps_once(chunk, False)                               B=  17.143 C=   3.601
+_rows_need_walk(chunk, False)                           B=   0.833 C=   0.994
+classify_vertex_rows(chunk, [])                         B=   0.830 C=   0.918
+json.dumps(chunk)                                       A=   1.479 B=   1.494 C=   1.493
+json.dumps(chunk, allow_nan=False)                      A=   1.468 B=   1.473 C=   1.473
+json_bulk_dumps(chunk)                                  A=   3.802 B=  17.492 C=   3.607
+json_bulk_dumps(chunk, vetted=True)                     C=   1.503
+screen_vertex_rows(chunk, set())                        C=   1.086
+take_vector_columns(chunk, [], undeclared=True)         B=   0.002 C=   0.002
+## results/mem10: A n=15, B n=15, C n=15
+               hwm_mib                          A                          B                          C
+      median [min,max]    367.000 [340.200,396.200]    393.800 [362.700,522.800]    358.000 [334.200,418.600]
+            ratio to A                      1.000                      1.073                      0.975
+         peak_anon_mib                          A                          B                          C
+      median [min,max]    319.600 [292.900,348.800]    345.600 [314.700,474.600]    309.300 [285.600,370.000]
+            ratio to A                      1.000                      1.081                      0.968
+          anon_end_mib                          A                          B                          C
+      median [min,max]    319.500 [292.900,348.800]    344.900 [313.700,474.200]    309.300 [285.600,370.000]
+            ratio to A                      1.000                      1.079                      0.968
+    hwm_above_base_mib                          A                          B                          C
+      median [min,max]    159.600 [132.900,188.900]    173.300 [141.000,308.500]    155.700 [132.600,222.800]
+            ratio to A                      1.000                      1.086                      0.976
+          base_rss_mib                          A                          B                          C
+      median [min,max]    207.500 [201.700,208.400]    221.000 [214.100,222.800]    202.000 [193.800,202.800]
+            ratio to A                      1.000                      1.065                      0.973
+                wall_s                          A                          B                          C
+      median [min,max]        1.649 [1.568,1.762]        1.150 [1.058,1.248]        1.161 [1.037,1.234]
+            ratio to A                      1.000                      0.697                      0.704
+## results/mem1: A n=10, B n=10, C n=10
+               hwm_mib                          A                          B                          C
+      median [min,max]    227.750 [215.000,228.700]    244.600 [230.500,246.400]    229.050 [213.300,258.500]
+            ratio to A                      1.000                      1.074                      1.006
+         peak_anon_mib                          A                          B                          C
+      median [min,max]    180.300 [167.800,181.200]    196.200 [182.100,198.100]    180.350 [164.700,209.800]
+            ratio to A                      1.000                      1.088                      1.000
+          anon_end_mib                          A                          B                          C
+      median [min,max]    180.400 [158.400,181.300]    195.950 [181.900,197.800]    180.350 [164.700,209.800]
+            ratio to A                      1.000                      1.086                      1.000
+    hwm_above_base_mib                          A                          B                          C
+      median [min,max]     20.100 [14.600,20.900]     22.850 [16.300,24.900]     27.000 [17.100,55.500]
+            ratio to A                      1.000                      1.137                      1.343
+          base_rss_mib                          A                          B                          C
+      median [min,max]    207.400 [199.700,208.300]    221.450 [213.600,222.000]    201.800 [195.300,203.200]
+            ratio to A                      1.000                      1.068                      0.973
+                wall_s                          A                          B                          C
+      median [min,max]        0.193 [0.179,0.297]        0.168 [0.143,0.197]        0.206 [0.152,0.266]
+            ratio to A                      1.000                      0.872                      1.067

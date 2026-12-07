@@ -1,0 +1,23 @@
+image arcadedb-snap:66a82a8fd0 buildNumber = 66a82a8fd08188df6831599608773a09e53aae87 jdk 25 cpus 0-3
+engine 26.10.1-SNAPSHOT 66a82a8fd08188df6831599608773a09e53aae87, java 25.0.4, dir /disk
+engine uses a fallback runtime that does not support runtime compilation to native code.
+RESULT batched in one transaction: 30 types+property+index in 98.9 ms (3.30 ms per type), ok
+RESULT types in schema after: 90, C0 has index: true
+RESULT API createDocumentType     p50   14.93 ms  p90   15.68 ms  (n=28 after 2 warm-up)
+RESULT API createProperty         p50   13.67 ms  p90   14.48 ms  (n=28 after 2 warm-up)
+RESULT API createTypeIndex        p50   16.39 ms  p90   17.92 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE DOCUMENT TYPE   p50   14.57 ms  p90   15.26 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE PROPERTY        p50   13.52 ms  p90   14.14 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE INDEX           p50   15.51 ms  p90   16.48 ms  (n=28 after 2 warm-up)
+RESULT schema files: [schema.prev.json, schema.json]
+engine 26.10.1-SNAPSHOT 66a82a8fd08188df6831599608773a09e53aae87, java 25.0.4, dir /ram
+engine uses a fallback runtime that does not support runtime compilation to native code.
+RESULT batched in one transaction: 30 types+property+index in 91.3 ms (3.04 ms per type), ok
+RESULT types in schema after: 90, C0 has index: true
+RESULT API createDocumentType     p50    1.98 ms  p90    2.74 ms  (n=28 after 2 warm-up)
+RESULT API createProperty         p50    0.92 ms  p90    1.23 ms  (n=28 after 2 warm-up)
+RESULT API createTypeIndex        p50    3.12 ms  p90    4.03 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE DOCUMENT TYPE   p50    1.74 ms  p90    1.85 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE PROPERTY        p50    0.97 ms  p90    1.03 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE INDEX           p50    2.55 ms  p90    2.89 ms  (n=28 after 2 warm-up)
+RESULT schema files: [schema.json, schema.prev.json]

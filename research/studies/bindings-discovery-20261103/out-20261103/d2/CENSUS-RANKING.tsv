@@ -1,0 +1,156 @@
+rank	class	method	scenario	freq_weight	native_cross	native_per_unit	native_score	jvm_cross	jvm_per_unit	jvm_score	native_top_entries	jvm_top_entries	native_status	jvm_status
+1	Document	to_dict	3 properties	1000	0	0.00	0	18	18.00	18000		m:java.util.Iterator.hasNext=4;v:str=4;m:java.util.Iterator.next=3;m:com.arcadedb.database.ImmutableDocument.get=3;m:com	ok	ok
+2	Result	to_dict	3 properties	1000	0	0.00	0	14	14.00	14000		v:len=7;v:str=4;m:static.namesAndValues=1;v:int=1;v:float=1	ok	ok
+3	Document	get_property_names	3 properties	1000	0	0.00	0	12	12.00	12000		m:java.util.Iterator.hasNext=4;m:java.util.Iterator.next=3;v:str=3;m:com.arcadedb.database.ImmutableDocument.getProperty	ok	ok
+4	Result	get_property_names	3 properties	1000	0	0.00	0	12	12.00	12000		m:java.util.LinkedHashMap.LinkedKeyIterator.hasNext=4;m:java.util.LinkedHashMap.LinkedKeyIterator.next=3;v:str=3;m:com.a	ok	ok
+5	Result	property_names	property	1000	0	0.00	0	12	12.00	12000		m:java.util.LinkedHashMap.LinkedKeyIterator.hasNext=4;m:java.util.LinkedHashMap.LinkedKeyIterator.next=3;v:str=3;m:com.a	ok	ok
+6	AsyncExecutor	command	one INSERT with callback (queue only)	1000	2	2.00	2000	11	11.00	11000	arcadedb_n_async=1;arcadedb_free=1	v:len=3;m:java.lang.reflect.Method.getModifiers=2;m:java.lang.Class.getMethods=1;m:java.lang.reflect.Method.getName=1;v:	ok	ok
+7	AsyncExecutor	query	one SELECT with callback (queue only)	1000	2	2.00	2000	11	11.00	11000	arcadedb_n_async=1;arcadedb_free=1	v:len=3;m:java.lang.reflect.Method.getModifiers=2;m:java.lang.Class.getMethods=1;m:java.lang.reflect.Method.getName=1;v:	ok	ok
+8	AsyncExecutor	create_record	one document with callback (queue only)	1000	2	2.00	2000	10	10.00	10000	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.MutableDocument.set=2;v:len=2;m:com.arcadedb.database.LocalDatabase.newDocument=1;m:java.lang.Cl	ok	ok
+9	Database	run_in_transaction	fn with one INSERT command	1000	8	8.00	8000	8	8.00	8000	arcadedb_n_tx=3;arcadedb_free=3;arcadedb_n_cmd=1;arcadedb_n_rs_close_many=1	m:com.arcadedb.database.LocalDatabase.isTransactionActive=1;m:com.arcadedb.database.LocalDatabase.getNestedTransactions=	ok	ok
+10	Database	transaction	with ...: one INSERT command (commit incl.)	1000	8	8.00	8000	6	6.00	6000	arcadedb_n_tx=3;arcadedb_free=3;arcadedb_n_cmd=1;arcadedb_n_rs_close_many=1	m:com.arcadedb.database.LocalDatabase.isTransactionActive=1;m:com.arcadedb.database.LocalDatabase.getNestedTransactions=	ok	ok
+11	Database	run_in_transaction	empty fn	1000	6	6.00	6000	7	7.00	7000	arcadedb_n_tx=3;arcadedb_free=3	m:com.arcadedb.database.LocalDatabase.isTransactionActive=1;m:com.arcadedb.database.LocalDatabase.getNestedTransactions=	ok	ok
+12	Database	transaction	with db.transaction(): pass	1000	6	6.00	6000	4	4.00	4000	arcadedb_n_tx=3;arcadedb_free=3	m:com.arcadedb.database.LocalDatabase.isTransactionActive=1;m:com.arcadedb.database.LocalDatabase.getNestedTransactions=	ok	ok
+13	Result	get_rid	record row	1000	0	0.00	0	5	5.00	5000		m:com.arcadedb.query.sql.executor.ResultInternal.getIdentity=1;m:java.util.Optional.isPresent=1;m:java.util.Optional.get	ok	ok
+14	VectorIndex	find_nearest_by_key	key 5, k=10	1000	4	0.40	400	41	4.10	4100	arcadedb_n_exec=2;arcadedb_free=2	v:len=11;v:float=10;v:str=4;m:com.arcadedb.index.TypeIndex.isValid=1;m:com.arcadedb.index.vector.LSMVectorIndex.getPrope	ok	ok
+15	Database	new_document	new_document + set x2 + save	1000	3	3.00	3000	4	4.00	4000	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1	m:com.arcadedb.database.MutableDocument.set=2;m:com.arcadedb.database.LocalDatabase.newDocument=1;m:com.arcadedb.databas	ok	ok
+16	ResultSet	one	1 row	1000	0	0.00	0	4	4.00	4000		m:com.arcadedb.query.sql.parser.LocalResultSet.hasNext=2;m:com.arcadedb.query.sql.parser.LocalResultSet.next=1;m:com.arc	ok	ok
+17	Database	lookup_by_key	unique id	1000	2	2.00	2000	3	3.00	3000	arcadedb_n_lookup=1;arcadedb_free=1	c:java.lang.String[]=1;c:java.lang.Object[]=1;m:static.lookupFirst=1	ok	ok
+18	Database	new_vertex	new_vertex + set + save	1000	3	3.00	3000	3	3.00	3000	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.newVertex=1;m:com.arcadedb.graph.MutableVertex.set=1;m:com.arcadedb.graph.MutableV	ok	ok
+19	Document	get	one property	1000	0	0.00	0	3	3.00	3000		m:com.arcadedb.database.ImmutableDocument.has=1;m:com.arcadedb.database.ImmutableDocument.get=1;v:str=1	ok	ok
+20	Result	get_edge	edge row	1000	0	0.00	0	3	3.00	3000		m:com.arcadedb.query.sql.executor.ResultInternal.getEdge=1;m:java.util.Optional.isPresent=1;m:java.util.Optional.get=1	ok	ok
+21	Result	get_element	record row	1000	0	0.00	0	3	3.00	3000		m:com.arcadedb.query.sql.executor.ResultInternal.getElement=1;m:java.util.Optional.isPresent=1;m:java.util.Optional.get=	ok	ok
+22	Result	get_vertex	vertex row	1000	0	0.00	0	3	3.00	3000		m:com.arcadedb.query.sql.executor.ResultInternal.getVertex=1;m:java.util.Optional.isPresent=1;m:java.util.Optional.get=1	ok	ok
+23	VectorIndex	find_nearest_approximate	non-PQ index	1000	2	2.00	2000	3	3.00	3000	arcadedb_n_vindex=1;arcadedb_free=1	m:com.arcadedb.index.TypeIndex.isValid=1;m:com.arcadedb.index.vector.LSMVectorIndex.getMetadata=1;v:str=1	expected-raise: ArcadeDBError: Approximate search requires q	expected-raise: ArcadeDBError: Approximate search requires q
+24	Vertex	new_edge	no properties, in a transaction	1000	3	3.00	3000	1	1.00	1000	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1	m:com.arcadedb.graph.ImmutableVertex.newEdge=1	ok	ok
+25	VectorIndex	find_nearest	numpy float32, k=10	1000	2	0.20	200	27	2.70	2700	arcadedb_n_exec=1;arcadedb_free=1	v:len=11;v:float=10;m:com.arcadedb.index.TypeIndex.isValid=1;c:float[]=1;m:com.arcadedb.index.vector.LSMVectorIndex.getM	ok	ok
+26	VectorIndex	find_nearest	python list, k=10	1000	2	0.20	200	27	2.70	2700	arcadedb_n_exec=1;arcadedb_free=1	v:len=11;v:float=10;m:com.arcadedb.index.TypeIndex.isValid=1;c:float[]=1;m:com.arcadedb.index.vector.LSMVectorIndex.getM	ok	ok
+27	ResultSet	__iter__	for r in rs, 10 rows	1000	0	0.00	0	22	2.20	2200		m:com.arcadedb.query.sql.parser.LocalResultSet.hasNext=11;m:com.arcadedb.query.sql.parser.LocalResultSet.next=10;m:com.a	ok	ok
+28	ResultSet	count	10 rows	1000	0	0.00	0	22	2.20	2200		m:com.arcadedb.query.sql.parser.LocalResultSet.hasNext=11;m:com.arcadedb.query.sql.parser.LocalResultSet.next=10;m:com.a	ok	ok
+29	ResultSet	iter_chunks	10 rows, size 4	1000	0	0.00	0	22	2.20	2200		m:static.nextRows=11;v:str=11	ok	ok
+30	ResultSet	iter_dicts	10 rows	1000	0	0.00	0	22	2.20	2200		m:static.nextRows=11;v:str=11	ok	ok
+31	Database	begin	begin only	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_tx=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.begin=1	ok	ok
+32	Database	command	sql insert in a transaction	1000	1	1.00	1000	2	2.00	2000	arcadedb_n_cmd=1	m:com.arcadedb.query.sql.parser.LocalResultSet.close=1;m:static.commandPositional=1	ok	ok
+33	Database	command	sql update by id in a transaction	1000	1	1.00	1000	2	2.00	2000	arcadedb_n_cmd=1	m:com.arcadedb.query.sql.parser.LocalResultSet.close=1;m:static.commandPositional=1	ok	ok
+34	Database	commit	empty transaction	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_tx=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.commit=1	ok	ok
+35	Database	is_transaction_active	idle	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_tx=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.isTransactionActive=1	ok	ok
+36	Database	lookup_by_rid	existing rid	1000	2	2.00	2000	2	2.00	2000	arcadedb_n_exec=1;arcadedb_free=1	c:com.arcadedb.database.RID=1;m:com.arcadedb.database.LocalDatabase.lookupByRID=1	ok	ok
+37	Database	query	opencypher count by id	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_exec=1;arcadedb_free=1	m:static.queryNamed=1	ok	ok
+38	Database	query	sql select by id (call only)	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_exec=1;arcadedb_free=1	m:static.queryPositional=1	ok	ok
+39	Database	query	sql select by id, no params	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.query=1	ok	ok
+40	Database	rollback	empty transaction	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_tx=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.rollback=1	ok	ok
+41	Document	get_raw	one property	1000	0	0.00	0	2	2.00	2000		m:com.arcadedb.database.ImmutableDocument.has=1;m:com.arcadedb.database.ImmutableDocument.get=1	ok	ok
+42	Document	get_rid	stored record	1000	0	0.00	0	2	2.00	2000		m:com.arcadedb.database.ImmutableDocument.getIdentity=1;v:str=1	ok	ok
+43	Edge	get_in	stored edge	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.graph.ImmutableEdge.getInVertex=1	ok	ok
+44	Edge	get_out	stored edge	1000	2	2.00	2000	1	1.00	1000	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.graph.ImmutableEdge.getOutVertex=1	ok	ok
+45	Result	get	one property	1000	0	0.00	0	2	2.00	2000		m:static.propertyOrNull=1;v:str=1	ok	ok
+46	Result	to_json	3 properties	1000	0	0.00	0	2	2.00	2000		m:com.arcadedb.query.sql.executor.ResultInternal.toJSON=1;v:str=1	ok	ok
+47	Vertex	get_in_edges	label E	1000	2	0.67	670	5	1.67	1670	arcadedb_n_exec=1;arcadedb_free=1	v:len=4;m:static.inEdges=1	ok	ok
+48	Vertex	get_out_edges	label E, 3 edges	1000	2	0.67	670	5	1.67	1670	arcadedb_n_exec=1;arcadedb_free=1	v:len=4;m:static.outEdges=1	ok	ok
+49	Vertex	get_out_edges	no label filter	1000	2	0.67	670	5	1.67	1670	arcadedb_n_exec=1;arcadedb_free=1	v:len=4;m:static.outEdges=1	ok	ok
+50	Vertex	get_both_edges	label E	1000	2	0.33	330	8	1.33	1330	arcadedb_n_exec=1;arcadedb_free=1	v:len=7;m:static.bothEdges=1	ok	ok
+51	Document	delete	stored record, in a transaction	1000	1	1.00	1000	1	1.00	1000	arcadedb_n_cmd=1	m:com.arcadedb.database.ImmutableDocument.delete=1	ok	ok
+52	Document	get_identity	stored record	1000	0	0.00	0	1	1.00	1000		m:com.arcadedb.database.ImmutableDocument.getIdentity=1	ok	ok
+53	Document	get_type_name	stored record	1000	0	0.00	0	1	1.00	1000		m:com.arcadedb.database.ImmutableDocument.getTypeName=1	ok	ok
+54	Document	has_property	present	1000	0	0.00	0	1	1.00	1000		m:com.arcadedb.database.ImmutableDocument.has=1	ok	ok
+55	Document	modify	stored record	1000	0	0.00	0	1	1.00	1000		m:com.arcadedb.database.ImmutableDocument.modify=1	ok	ok
+56	Document	save	modified stored record, in a transaction	1000	1	1.00	1000	1	1.00	1000	arcadedb_n_cmd=1	m:com.arcadedb.database.MutableDocument.save=1	ok	ok
+57	Document	set	one property on a modify()	1000	0	0.00	0	1	1.00	1000		m:com.arcadedb.database.MutableDocument.set=1	ok	ok
+58	Result	get_raw	one property	1000	0	0.00	0	1	1.00	1000		m:static.propertyOrNull=1	ok	ok
+59	Result	has_property	present	1000	0	0.00	0	1	1.00	1000		m:com.arcadedb.query.sql.executor.ResultInternal.hasProperty=1	ok	ok
+60	ResultSet	close	unread cursor	1000	0	0.00	0	1	1.00	1000		m:com.arcadedb.query.sql.parser.LocalResultSet.close=1	ok	ok
+61	ResultSet	first	1 row	1000	0	0.00	0	1	1.00	1000		m:static.firstAndClose=1	ok	ok
+62	VectorIndex	get_stats	idle	1	4	4.00	4	509	509.00	509	arcadedb_free=2;arcadedb_n_vindex=1;arcadedb_n_exec=1	v:str=126;m:java.util.HashMap.KeyIterator.hasNext=64;m:java.util.HashMap.KeyIterator.next=63;m:java.util.HashMap.get=63;	ok	ok
+63	Schema	list_vector_indexes	all	1	2	2.00	2	259	259.00	259	arcadedb_n_exec=1;arcadedb_free=1	m:java.lang.String.contains=74;m:java.lang.Class.getName=45;v:len=31;m:com.arcadedb.index.lsm.LSMTreeIndex.getClass=28;m	ok	ok
+64	ResultSet	to_list	10 rows	1000	0	0.00	0	2	0.20	200		m:static.nextRows=1;v:str=1	ok	ok
+65	GraphBatch	create_vertex	one vertex	10	8	8.00	80	4	4.00	40	arcadedb_free=4;arcadedb_n_tx=3;arcadedb_n_gb=1	m:com.arcadedb.database.LocalDatabase.isTransactionActive=1;m:com.arcadedb.database.LocalDatabase.begin=1;m:com.arcadedb	ok	ok
+66	AsyncExecutor	scan_type	type D, callback returns True	10	36	7.20	72	7	1.40	14	graal_get_current_thread=17;arcadedb_n_alloc=17;arcadedb_n_async=1;arcadedb_free=1	v:len=2;m:java.lang.Class.getMethods=1;m:java.lang.reflect.Method.getModifiers=1;m:java.lang.reflect.Method.getName=1;v:	ok	ok
+67	AsyncExecutor	on_error	register callback	10	2	2.00	20	7	7.00	70	arcadedb_n_async=1;arcadedb_free=1	v:len=2;m:java.lang.Class.getMethods=1;m:java.lang.reflect.Method.getModifiers=1;m:java.lang.reflect.Method.getName=1;v:	ok	ok
+68	AsyncExecutor	on_ok	register callback	10	2	2.00	20	7	7.00	70	arcadedb_n_async=1;arcadedb_free=1	v:len=2;m:java.lang.Class.getMethods=1;m:java.lang.reflect.Method.getModifiers=1;m:java.lang.reflect.Method.getName=1;v:	ok	ok
+69	AsyncExecutor	transaction	empty block (queue only)	10	2	2.00	20	7	7.00	70	arcadedb_n_async=1;arcadedb_free=1	v:len=2;m:java.lang.Class.getMethods=1;m:java.lang.reflect.Method.getModifiers=1;m:java.lang.reflect.Method.getName=1;v:	ok	ok
+70	Schema	get_indexes	all indexes	1	2	2.00	2	34	34.00	34	arcadedb_n_exec=1;arcadedb_free=1	v:len=31;m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getIndexes=1;v:list=1	ok	ok
+71	Database	export_database	jsonl	1	2	2.00	2	31	31.00	31	arcadedb_n_export=1;arcadedb_free=1	m:java.util.LinkedHashMap.LinkedKeyIterator.hasNext=6;m:java.util.LinkedHashMap.LinkedKeyIterator.next=5;m:java.util.Lin	ok	ok
+72	AsyncExecutor	get_transaction_sync	idle	10	2	2.00	20	3	3.00	30	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.getTransactionSync=1;m:com.arcadedb.engine.WALFile.FlushType.nam	ok	ok
+73	GraphBatch	new_edge	one buffered edge by rid	10	2	2.00	20	3	3.00	30	arcadedb_n_gb=1;arcadedb_free=1	c:com.arcadedb.database.RID=2;m:com.arcadedb.graph.GraphBatch.newEdge=1	ok	ok
+74	Schema	get_types	all types	1	2	2.00	2	26	26.00	26	arcadedb_n_exec=1;arcadedb_free=1	m:java.util.ArrayList.Itr.hasNext=11;m:java.util.ArrayList.Itr.next=10;m:com.arcadedb.database.LocalDatabase.getSchema=1	ok	ok
+75	VectorIndex	get_metadata	idle	1	2	2.00	2	25	25.00	25	arcadedb_n_vindex=1;arcadedb_free=1	v:int=10;v:str=8;m:com.arcadedb.index.TypeIndex.isValid=1;m:com.arcadedb.index.vector.LSMVectorIndex.getMetadata=1;m:com	ok	ok
+76	AsyncExecutor	get_back_pressure	idle	10	2	2.00	20	2	2.00	20	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.getBackPressure=1;v:int=1	ok	ok
+77	AsyncExecutor	get_commit_every	idle	10	2	2.00	20	2	2.00	20	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.getCommitEvery=1;v:int=1	ok	ok
+78	AsyncExecutor	get_parallel_level	idle	10	2	2.00	20	2	2.00	20	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.getParallelLevel=1;v:int=1	ok	ok
+79	AsyncExecutor	get_thread_count	idle	10	2	2.00	20	2	2.00	20	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.getThreadCount=1;v:int=1	ok	ok
+80	AsyncExecutor	is_pending	idle	10	2	2.00	20	1	1.00	10	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.isProcessing=1	ok	ok
+81	AsyncExecutor	is_processing	idle	10	2	2.00	20	1	1.00	10	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.isProcessing=1	ok	ok
+82	AsyncExecutor	is_transaction_use_wal	idle	10	2	2.00	20	1	1.00	10	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.isTransactionUseWAL=1	ok	ok
+83	AsyncExecutor	new_edge	one edge by rid	10	2	2.00	20	2	2.00	20	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.graph.ImmutableVertex.getIdentity=1;m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.newEdge=1	ok	ok
+84	AsyncExecutor	set_back_pressure	set_back_pressure(50)	10	2	2.00	20	1	1.00	10	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.setBackPressure=1	ok	ok
+85	AsyncExecutor	set_commit_every	set_commit_every(50)	10	2	2.00	20	1	1.00	10	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.setCommitEvery=1	ok	ok
+86	AsyncExecutor	set_parallel_level	set_parallel_level(1)	10	2	2.00	20	1	1.00	10	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.setParallelLevel=1	ok	ok
+87	AsyncExecutor	set_transaction_sync	set_transaction_sync('no')	10	2	2.00	20	1	1.00	10	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.setTransactionSync=1	ok	ok
+88	AsyncExecutor	set_transaction_use_wal	set_transaction_use_wal(True)	10	2	2.00	20	1	1.00	10	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.setTransactionUseWAL=1	ok	ok
+89	Database	count_type	type D	10	2	2.00	20	1	1.00	10	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.countType=1	ok	ok
+90	GraphBatch	get_buffered_edge_count	idle batch	10	2	2.00	20	2	2.00	20	arcadedb_n_gb=1;arcadedb_free=1	m:com.arcadedb.graph.GraphBatch.getBufferedEdgeCount=1;v:int=1	ok	ok
+91	GraphBatch	get_deferred_incoming_edge_count	idle batch	10	2	2.00	20	2	2.00	20	arcadedb_n_gb=1;arcadedb_free=1	m:com.arcadedb.graph.GraphBatch.getDeferredIncomingEdgeCount=1;v:int=1	ok	ok
+92	GraphBatch	get_total_edges_created	idle batch	10	2	2.00	20	2	2.00	20	arcadedb_n_gb=1;arcadedb_free=1	m:com.arcadedb.graph.GraphBatch.getTotalEdgesCreated=1;v:int=1	ok	ok
+93	Schema	get_vector_index	Doc[vec]	1	2	2.00	2	20	20.00	20	arcadedb_n_exec=1;arcadedb_free=1	m:java.lang.Class.getName=2;m:java.lang.String.contains=2;m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcade	ok	ok
+94	GraphBatch	new_vertex	one vertex object	10	0	0.00	0	1	1.00	10		m:com.arcadedb.graph.GraphBatch.newVertex=1	ok	ok
+95	Database	on	after_create on D	1	2	2.00	2	5	5.00	5	arcadedb_n_cb=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.existsType=1;m:com.arcadedb.schema.L	ok	ok
+96	ResultSet	to_arrow	10 rows	10	0	0.00	0	5	0.50	5		m:static.nextColumnBatch=2;v:bytes=2;m:com.arcadedb.query.sql.parser.LocalResultSet.close=1	ok	ok
+97	ResultSet	to_columns	10 rows	10	0	0.00	0	5	0.50	5		m:static.nextColumnBatch=2;v:bytes=2;m:com.arcadedb.query.sql.parser.LocalResultSet.close=1	ok	ok
+98	ResultSet	to_dataframe	10 rows	10	0	0.00	0	5	0.50	5		m:static.nextColumnBatch=2;v:bytes=2;m:com.arcadedb.query.sql.parser.LocalResultSet.close=1	ok	ok
+99	ResultSet	to_polars	10 rows	10	0	0.00	0	5	0.50	5		m:static.nextColumnBatch=2;v:bytes=2;m:com.arcadedb.query.sql.parser.LocalResultSet.close=1	ok	ok
+100	Schema	create_index	LSM_TREE on one property	1	1	1.00	1	4	4.00	4	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;c:JArray=1;c:java.lang.String[]=1;m:com.arcadedb.schema.LocalSchema.cr	ok	ok
+101	Schema	get_or_create_index	existing	1	3	3.00	3	4	4.00	4	arcadedb_n_cmd=1;arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;c:JArray=1;c:java.lang.String[]=1;m:com.arcadedb.schema.LocalSchema.ge	ok	ok
+102	VectorIndex	get_size	idle	1	4	4.00	4	2	2.00	2	arcadedb_free=2;arcadedb_n_vindex=1;arcadedb_n_exec=1	m:com.arcadedb.index.TypeIndex.isValid=1;m:com.arcadedb.index.TypeIndex.countEntries=1	ok	ok
+103	Database	register_function	one-arg python function	1	2	2.00	2	3	3.00	3	arcadedb_n_cb=1;arcadedb_free=1	m:static.isTakenByEngine=1;m:static.isPythonFunction=1;m:static.register=1	ok	ok
+104	Schema	create_property	STRING on a new type	1	1	1.00	1	3	3.00	3	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getType=1;m:com.arcadedb.schema.Loca	ok	ok
+105	Schema	drop_index	one index	1	1	1.00	1	3	3.00	3	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.existsIndex=1;m:com.arcadedb.schema.	ok	ok
+106	Schema	drop_property	one property	1	1	1.00	1	3	3.00	3	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getType=1;m:com.arcadedb.schema.Loca	ok	ok
+107	Schema	get_or_create_property	existing	1	1	1.00	1	3	3.00	3	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getType=1;m:com.arcadedb.schema.Loca	ok	ok
+108	VectorIndex	get_quantization	idle	1	2	2.00	2	3	3.00	3	arcadedb_n_vindex=1;arcadedb_free=1	m:com.arcadedb.index.TypeIndex.isValid=1;m:com.arcadedb.index.vector.LSMVectorIndex.getMetadata=1;v:str=1	ok	ok
+109	Database	insert_arrow	100-row Arrow table	10	6	0.06	1	28	0.28	3	arcadedb_free=3;arcadedb_n_exec=1;arcadedb_n_tx=1;arcadedb_n_insert_colp=1	c:JArray=5;m:com.arcadedb.schema.LocalDocumentType.getPolymorphicPropertyIfExists=3;m:com.arcadedb.schema.LocalProperty.	ok	ok
+110	Database	insert_dataframe	100-row pandas frame	10	6	0.06	1	28	0.28	3	arcadedb_free=3;arcadedb_n_exec=1;arcadedb_n_tx=1;arcadedb_n_insert_colp=1	c:JArray=5;m:com.arcadedb.schema.LocalDocumentType.getPolymorphicPropertyIfExists=3;m:com.arcadedb.schema.LocalProperty.	ok	ok
+111	Database	close	idle database	1	2	2.00	2	1	1.00	1	arcadedb_n_close=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.close=1	ok	ok
+112	Database	drop	idle database	1	2	2.00	2	1	1.00	1	arcadedb_n_close=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.drop=1	ok	ok
+113	Database	get_database_path	idle	1	2	2.00	2	1	1.00	1	arcadedb_n_info=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getDatabasePath=1	ok	ok
+114	Database	get_name	idle	1	2	2.00	2	1	1.00	1	arcadedb_n_info=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getName=1	ok	ok
+115	Database	graph_batch	open and close an empty batch	1	2	2.00	2	2	2.00	2	arcadedb_n_gb_create=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.batch=1;m:com.arcadedb.graph.GraphBatch.Builder.build=1	ok	ok
+116	Database	is_open	idle	1	2	2.00	2	1	1.00	1	arcadedb_n_info=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.isOpen=1	ok	ok
+117	Database	is_read_only	idle	1	2	2.00	2	2	2.00	2	arcadedb_n_info=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getMode=1;v:str=1	ok	ok
+118	Database	is_read_your_writes	idle	1	2	2.00	2	1	1.00	1	arcadedb_n_dbset=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.isReadYourWrites=1	ok	ok
+119	Database	set_auto_transaction	False	1	2	2.00	2	1	1.00	1	arcadedb_n_dbset=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.setAutoTransaction=1	ok	ok
+120	Database	set_read_your_writes	True	1	2	2.00	2	1	1.00	1	arcadedb_n_dbset=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.setReadYourWrites=1	ok	ok
+121	Database	set_wal_flush	'no'	1	2	2.00	2	1	1.00	1	arcadedb_n_dbset=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.setWALFlush=1	ok	ok
+122	Database	unregister_function	registered function	1	2	2.00	2	1	1.00	1	arcadedb_n_cb=1;arcadedb_free=1	m:static.unregisterHandle=1	ok	ok
+123	ResultSet	iter_json_batches	10 rows	10	0	0.00	0	2	0.20	2		m:static.nextJsonBatch=1;v:str=1	ok	ok
+124	ResultSet	to_json_list	10 rows	10	0	0.00	0	2	0.20	2		m:static.nextJsonBatch=1;v:str=1	ok	ok
+125	Schema	create_document_type	new type	1	1	1.00	1	2	2.00	2	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.createDocumentType=1	ok	ok
+126	Schema	create_edge_type	new type	1	1	1.00	1	2	2.00	2	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.createEdgeType=1	ok	ok
+127	Schema	create_vertex_type	new type	1	1	1.00	1	2	2.00	2	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.createVertexType=1	ok	ok
+128	Schema	drop_type	one type	1	1	1.00	1	2	2.00	2	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.dropType=1	ok	ok
+129	Schema	exists_index	by name	1	2	2.00	2	2	2.00	2	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.existsIndex=1	ok	ok
+130	Schema	exists_type	present	1	2	2.00	2	2	2.00	2	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.existsType=1	ok	ok
+131	Schema	get_index_by_name	by name	1	2	2.00	2	2	2.00	2	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getIndexByName=1	ok	ok
+132	Schema	get_or_create_document_type	existing	1	1	1.00	1	2	2.00	2	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getOrCreateDocumentType=1	ok	ok
+133	Schema	get_or_create_edge_type	existing	1	1	1.00	1	2	2.00	2	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getOrCreateEdgeType=1	ok	ok
+134	Schema	get_or_create_vertex_type	existing	1	1	1.00	1	2	2.00	2	arcadedb_n_cmd=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getOrCreateVertexType=1	ok	ok
+135	Schema	get_type	D	1	2	2.00	2	2	2.00	2	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.getSchema=1;m:com.arcadedb.schema.LocalSchema.getType=1	ok	ok
+136	VectorIndex	build_graph_now	idle	1	2	2.00	2	2	2.00	2	arcadedb_n_vindex=1;arcadedb_free=1	m:com.arcadedb.index.TypeIndex.isValid=1;m:com.arcadedb.index.vector.LSMVectorIndex.buildVectorGraphNow=1	ok	ok
+137	VectorIndex	warm_up	idle	1	2	2.00	2	2	2.00	2	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.index.TypeIndex.isValid=1;m:com.arcadedb.index.vector.LSMVectorIndex.warmUp=1	ok	ok
+138	module	create_database	empty database	1	2	2.00	2	2	2.00	2	arcadedb_n_open=1;arcadedb_free=1	c:com.arcadedb.database.DatabaseFactory=1;m:com.arcadedb.database.DatabaseFactory.create=1	ok	ok
+139	module	database_exists	existing path	1	2	2.00	2	2	2.00	2	arcadedb_n_open=1;arcadedb_free=1	c:com.arcadedb.database.DatabaseFactory=1;m:com.arcadedb.database.DatabaseFactory.exists=1	ok	ok
+140	module	open_database	read-write reopen of a closed database	1	2	2.00	2	2	2.00	2	arcadedb_n_open=1;arcadedb_free=1	c:com.arcadedb.database.DatabaseFactory=1;m:com.arcadedb.database.DatabaseFactory.open=1	ok	ok
+141	module	open_database	read_only=True	1	2	2.00	2	2	2.00	2	arcadedb_n_open=1;arcadedb_free=1	c:com.arcadedb.database.DatabaseFactory=1;m:com.arcadedb.database.DatabaseFactory.open=1	ok	ok
+142	Database	insert_columns	100 rows, numpy int/float + list str	10	2	0.02	0	12	0.12	1	arcadedb_n_insert_colp=1;arcadedb_free=1	c:JArray=5;c:java.lang.Object[]=2;c:long[]=1;c:double[]=1;c:java.lang.String[]=1;m:static.insertColumns=1;v:int=1	ok	ok
+143	AsyncExecutor	wait_completion	20 queued INSERTs	10	2	0.10	1	1	0.05	0	arcadedb_n_async=1;arcadedb_free=1	m:com.arcadedb.database.async.DatabaseAsyncExecutorImpl.waitCompletion=1	ok	ok
+144	Database	async_executor	get the executor	1	0	0.00	0	1	1.00	1		m:com.arcadedb.database.LocalDatabase.async=1	ok	ok
+145	Database	insert_many	100 dict rows	10	8	0.08	1	6	0.06	1	arcadedb_free=4;arcadedb_n_tx=3;arcadedb_n_insert_colp=1	m:com.arcadedb.database.LocalDatabase.isTransactionActive=1;m:com.arcadedb.database.LocalDatabase.begin=1;m:static.decla	ok	ok
+146	Database	import_documents	50-row CSV into a new type	1	18	0.36	0	37	0.74	1	arcadedb_free=9;arcadedb_n_async=5;arcadedb_n_dbset=3;arcadedb_n_import=1	m:java.util.LinkedHashMap.LinkedEntryIterator.hasNext=4;m:java.util.LinkedHashMap.LinkedEntryIterator.next=3;m:java.util	ok	ok
+147	GraphBatch	create_vertices	100 vertices	10	4	0.04	0	5	0.05	0	arcadedb_free=2;arcadedb_n_tx=1;arcadedb_n_gb=1	m:com.arcadedb.database.LocalDatabase.isTransactionActive=1;m:static.declared=1;v:len=1;m:static.createVerticesJson=1;v:	ok	ok
+148	Database	export_to_csv	10-row query	1	2	0.20	0	3	0.30	0	arcadedb_n_exec=1;arcadedb_free=1	m:com.arcadedb.database.LocalDatabase.query=1;m:static.nextJsonBatch=1;v:str=1	ok	ok
+149	GraphBatch	close	100 buffered edges	10	2	0.02	0	1	0.01	0	arcadedb_n_gb=1;arcadedb_free=1	m:com.arcadedb.graph.GraphBatch.close=1	ok	ok
+150	GraphBatch	flush	100 buffered edges	10	2	0.02	0	1	0.01	0	arcadedb_n_gb=1;arcadedb_free=1	m:com.arcadedb.graph.GraphBatch.flush=1	ok	ok
+151	GraphBatch	new_edges	100 buffered edges	10	2	0.02	0	1	0.01	0	arcadedb_n_gb=1;arcadedb_free=1	m:static.newEdgesJoined=1	ok	ok
+152	AsyncExecutor	close	idle executor	10	0	0.00	0	0	0.00	0			ok	ok
+153	AsyncExecutor	is_closed	idle	10	0	0.00	0	0	0.00	0			ok	ok
+154	Database	get_java_database	JVM object	1	0	0.00	0	0	0.00	0			expected-raise: NotOnNativeYet: get_java_database needs the 	ok
+155	Document	get_java_document	JVM object	1000	0	0.00	0	0	0.00	0			expected-raise: NotOnNativeYet: get_java_document needs the 	ok

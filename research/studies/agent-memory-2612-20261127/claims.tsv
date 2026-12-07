@@ -1,0 +1,5 @@
+order	queue_call	host	lane	cell_class	memory_gb	issue	study	out	resource locks	estimated hours (not a queue argument)	note
+1	queue_add	mini	solo	-	12	humemai/mmdbbench#105	agent-memory-2612-20261127	smoke-native	-	1.5	smoke: databases and one run of each of the 6 arms at n100000, native package; prints the projected hours; never a result
+2	queue_add (after smoke-native reads SMOKE OK and its projection fits)	mini	solo	-	12	humemai/mmdbbench#105	agent-memory-2612-20261127	native	-	17.0	native package, rounds 0 to 12 (cap 20); estimate of 13 min a run, never measured at this size
+3	queue_add (after native, if the projection of both fits)	mini	solo	-	12	humemai/mmdbbench#105	agent-memory-2612-20261127	smoke-jvm	-	1.5	smoke of the JVM package; never a result
+4	queue_add (after smoke-jvm reads SMOKE OK)	mini	solo	-	12	humemai/mmdbbench#105	agent-memory-2612-20261127	jvm	-	17.0	JVM package, same rule

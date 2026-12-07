@@ -1,0 +1,3 @@
+Lanes: this kit accepts the laptop lanes compare1, compare2, compare3 and compare4 (run_ab.sh refuses any other lane, or a lane whose cores are not exactly two); each lane takes its own per-core-pair timed lock, so kits on different lanes run side by side. The nights of one kit (main-n1, main-n2, ...) share one folder and go one after another, never on two lanes at once.
+
+Owner cores (dev2c): ab.py no longer counts other benchmark load on cores 0-3 as OTHER-BENCH (PREREG amendment of 2026-12-07); load on the bulk cores 12-15 and on lanes that are not accepted compare lanes still drops a pair. Run `uv run --no-project python -I selftest.py` to see the cases.

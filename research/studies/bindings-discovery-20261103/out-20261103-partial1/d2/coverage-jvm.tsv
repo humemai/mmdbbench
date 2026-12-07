@@ -1,0 +1,10 @@
+wheel	class	method	status
+jvm	Database	create_vector_index	NOT COVERED
+jvm	Database	schema	NOT COVERED
+jvm	Database	to_java_rid	SKIPPED-BY-DESIGN: JVM helper (a Java RID object)
+jvm	Document	wrap	NOT COVERED
+jvm	Vertex	wrap	NOT COVERED
+jvm	Edge	wrap	NOT COVERED
+jvm	AsyncExecutor	append_samples	SKIPPED-BY-DESIGN: needs a TIMESERIES type
+jvm	AsyncExecutor	kill	SKIPPED-BY-DESIGN: terminates the executor without waiting; not safe to repeat
+jvm	AsyncExecutor	new_edge_by_keys	SKIPPED-BY-DESIGN: needs a keyed vertex pair on the executor's own database; add when a path needs it

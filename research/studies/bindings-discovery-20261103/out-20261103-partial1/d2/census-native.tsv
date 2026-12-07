@@ -1,0 +1,311 @@
+wheel	class	method	scenario	phase	units	crossings	cross_min	cross_max	crossings_per_unit	memcpy_calls	wall_ms	pyblocks_net	status	entries
+native	module	create_database	empty database	first	1	2	2	2	2.00	1	22.406	22	ok	arcadedb_n_open=1;arcadedb_free=1
+native	module	create_database	empty database	warm	1	2	2	2	2.00	1	22.684	13	ok	arcadedb_n_open=1;arcadedb_free=1
+native	module	open_database	read-write reopen of a closed database	first	1	2	2	2	2.00	1	1.162	23	ok	arcadedb_n_open=1;arcadedb_free=1
+native	module	open_database	read-write reopen of a closed database	warm	1	2	2	2	2.00	1	1.362	13	ok	arcadedb_n_open=1;arcadedb_free=1
+native	module	open_database	read_only=True	first	1	2	2	2	2.00	1	0.780	23	ok	arcadedb_n_open=1;arcadedb_free=1
+native	module	open_database	read_only=True	warm	1	2	2	2	2.00	1	0.854	13	ok	arcadedb_n_open=1;arcadedb_free=1
+native	module	database_exists	existing path	first	1	2	2	2	2.00	1	0.117	18	ok	arcadedb_n_open=1;arcadedb_free=1
+native	module	database_exists	existing path	warm	1	2	2	2	2.00	1	0.098	15	ok	arcadedb_n_open=1;arcadedb_free=1
+native	Database	close	idle database	first	1	2	2	2	2.00	1	8.418	16	ok	arcadedb_n_close=1;arcadedb_free=1
+native	Database	close	idle database	warm	1	2	2	2	2.00	1	8.502	13	ok	arcadedb_n_close=1;arcadedb_free=1
+native	Database	drop	idle database	first	1	2	2	2	2.00	1	1.584	16	ok	arcadedb_n_close=1;arcadedb_free=1
+native	Database	drop	idle database	warm	1	2	2	2	2.00	1	1.758	13	ok	arcadedb_n_close=1;arcadedb_free=1
+native	Database	query	sql select by id (call only)	first	1	2	2	2	2.00	1	4.930	61	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	query	sql select by id (call only)	warm	1	2	2	2	2.00	1	0.212	24	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	query	sql select by id, no params	first	1	2	2	2	2.00	1	0.882	32	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	query	sql select by id, no params	warm	1	2	2	2	2.00	1	0.131	23	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	query	opencypher count by id	first	1	2	2	2	2.00	1	6.854	34	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	query	opencypher count by id	warm	1	2	2	2	2.00	1	0.107	24	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	command	sql insert in a transaction	first	1	1	1	1	1.00	0	0.654	24	ok	arcadedb_n_cmd=1
+native	Database	command	sql insert in a transaction	warm	1	1	1	1	1.00	0	0.140	15	ok	arcadedb_n_cmd=1
+native	Database	command	sql update by id in a transaction	first	1	1	1	1	1.00	0	2.293	24	ok	arcadedb_n_cmd=1
+native	Database	command	sql update by id in a transaction	warm	1	1	1	1	1.00	0	0.121	13	ok	arcadedb_n_cmd=1
+native	Database	count_type	type D	first	1	2	2	2	2.00	1	2.845	20	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	count_type	type D	warm	1	2	2	2	2.00	1	0.044	16	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	get_name	idle	first	1	2	2	2	2.00	1	0.028	16	ok	arcadedb_n_info=1;arcadedb_free=1
+native	Database	get_name	idle	warm	1	2	2	2	2.00	1	0.017	12	ok	arcadedb_n_info=1;arcadedb_free=1
+native	Database	is_open	idle	first	1	2	2	2	2.00	1	0.018	15	ok	arcadedb_n_info=1;arcadedb_free=1
+native	Database	is_open	idle	warm	1	2	2	2	2.00	1	0.015	12	ok	arcadedb_n_info=1;arcadedb_free=1
+native	Database	is_read_only	idle	first	1	2	2	2	2.00	1	0.020	14	ok	arcadedb_n_info=1;arcadedb_free=1
+native	Database	is_read_only	idle	warm	1	2	2	2	2.00	1	0.016	12	ok	arcadedb_n_info=1;arcadedb_free=1
+native	Database	get_database_path	idle	first	1	2	2	2	2.00	1	0.024	16	ok	arcadedb_n_info=1;arcadedb_free=1
+native	Database	get_database_path	idle	warm	1	2	2	2	2.00	1	0.016	12	ok	arcadedb_n_info=1;arcadedb_free=1
+native	Database	is_transaction_active	idle	first	1	2	2	2	2.00	1	0.022	16	ok	arcadedb_n_tx=1;arcadedb_free=1
+native	Database	is_transaction_active	idle	warm	1	2	2	2	2.00	1	0.016	13	ok	arcadedb_n_tx=1;arcadedb_free=1
+native	Database	is_read_your_writes	idle	first	1	2	2	2	2.00	1	0.040	19	ok	arcadedb_n_dbset=1;arcadedb_free=1
+native	Database	is_read_your_writes	idle	warm	1	2	2	2	2.00	1	0.020	16	ok	arcadedb_n_dbset=1;arcadedb_free=1
+native	ResultSet	__iter__	for r in rs, 10 rows	first	10	0	0	0	0.00	0	0.012	16	ok
+native	ResultSet	__iter__	for r in rs, 10 rows	warm	10	0	0	0	0.00	0	0.010	-32	ok
+native	ResultSet	first	1 row	first	1	0	0	0	0.00	0	0.003	5	ok
+native	ResultSet	first	1 row	warm	1	0	0	0	0.00	0	0.004	-5	ok
+native	ResultSet	one	1 row	first	1	0	0	0	0.00	0	0.009	5	ok
+native	ResultSet	one	1 row	warm	1	0	0	0	0.00	0	0.006	-5	ok
+native	ResultSet	count	10 rows	first	10	0	0	0	0.00	0	0.010	-29	ok
+native	ResultSet	count	10 rows	warm	10	0	0	0	0.00	0	0.008	-32	ok
+native	ResultSet	to_list	10 rows	first	10	0	0	0	0.00	0	0.007	-14	ok
+native	ResultSet	to_list	10 rows	warm	10	0	0	0	0.00	0	0.005	-32	ok
+native	ResultSet	iter_dicts	10 rows	first	10	0	0	0	0.00	0	0.022	5	ok
+native	ResultSet	iter_dicts	10 rows	warm	10	0	0	0	0.00	0	0.011	-11	ok
+native	ResultSet	iter_chunks	10 rows, size 4	first	10	0	0	0	0.00	0	0.015	10	ok
+native	ResultSet	iter_chunks	10 rows, size 4	warm	10	0	0	0	0.00	0	0.012	-11	ok
+native	ResultSet	to_json_list	10 rows	first	10	0	0	0	0.00	0	0.026	6	ok
+native	ResultSet	to_json_list	10 rows	warm	10	0	0	0	0.00	0	0.017	-31	ok
+native	ResultSet	iter_json_batches	10 rows	first	10	0	0	0	0.00	0	0.023	9	ok
+native	ResultSet	iter_json_batches	10 rows	warm	10	0	0	0	0.00	0	0.019	-29	ok
+native	ResultSet	to_columns	10 rows	first	10	0	0	0	0.00	0	0.332	88	ok
+native	ResultSet	to_columns	10 rows	warm	10	0	0	0	0.00	0	0.027	-29	ok
+native	ResultSet	to_arrow	10 rows	first	10	0	0	0	0.00	0	138.336	167993	ok
+native	ResultSet	to_arrow	10 rows	warm	10	0	0	0	0.00	0	0.103	-22	ok
+native	ResultSet	to_polars	10 rows	first	10	0	0	0	0.00	0	56.947	64943	ok
+native	ResultSet	to_polars	10 rows	warm	10	0	0	0	0.00	0	0.523	-14	ok
+native	ResultSet	to_dataframe	10 rows	first	10	0	0	0	0.00	0	0.517	57	ok
+native	ResultSet	to_dataframe	10 rows	warm	10	0	0	0	0.00	0	0.323	-7	ok
+native	ResultSet	close	unread cursor	first	1	0	0	0	0.00	0	0.005	-29	ok
+native	ResultSet	close	unread cursor	warm	1	0	0	0	0.00	0	0.004	-32	ok
+native	Result	get	one property	first	1	0	0	0	0.00	0	0.003	2	ok
+native	Result	get	one property	warm	1	0	0	0	0.00	0	0.003	-1	ok
+native	Result	get_raw	one property	first	1	0	0	0	0.00	0	0.003	2	ok
+native	Result	get_raw	one property	warm	1	0	0	0	0.00	0	0.003	-1	ok
+native	Result	has_property	present	first	1	0	0	0	0.00	0	0.004	3	ok
+native	Result	has_property	present	warm	1	0	0	0	0.00	0	0.002	0	ok
+native	Result	get_property_names	3 properties	first	1	0	0	0	0.00	0	0.005	4	ok
+native	Result	get_property_names	3 properties	warm	1	0	0	0	0.00	0	0.003	-2	ok
+native	Result	property_names	property	first	1	0	0	0	0.00	0	0.006	5	ok
+native	Result	property_names	property	warm	1	0	0	0	0.00	0	0.004	-2	ok
+native	Result	to_dict	3 properties	first	1	0	0	0	0.00	0	0.003	4	ok
+native	Result	to_dict	3 properties	warm	1	0	0	0	0.00	0	0.003	-2	ok
+native	Result	to_json	3 properties	first	1	0	0	0	0.00	0	0.037	17	ok
+native	Result	to_json	3 properties	warm	1	0	0	0	0.00	0	0.026	13	ok
+native	Result	get_rid	record row	first	1	0	0	0	0.00	0	0.003	3	ok
+native	Result	get_rid	record row	warm	1	0	0	0	0.00	0	0.002	-1	ok
+native	Result	get_element	record row	first	1	0	0	0	0.00	0	0.359	389	ok
+native	Result	get_element	record row	warm	1	0	0	0	0.00	0	0.007	-2	ok
+native	Result	get_vertex	vertex row	first	1	0	0	0	0.00	0	0.010	9	ok
+native	Result	get_vertex	vertex row	warm	1	0	0	0	0.00	0	0.007	1	ok
+native	Result	get_edge	edge row	first	1	0	0	0	0.00	0	0.010	9	ok
+native	Result	get_edge	edge row	warm	1	0	0	0	0.00	0	0.007	1	ok
+native	Database	lookup_by_rid	existing rid	first	1	2	2	2	2.00	1	0.416	35	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	lookup_by_rid	existing rid	warm	1	2	2	2	2.00	1	0.099	18	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	lookup_by_key	unique id	first	1	2	2	2	2.00	1	0.145	40	ok	arcadedb_n_lookup=1;arcadedb_free=1
+native	Database	lookup_by_key	unique id	warm	1	2	2	2	2.00	1	0.113	25	ok	arcadedb_n_lookup=1;arcadedb_free=1
+native	Document	get	one property	first	1	0	0	0	0.00	0	0.004	3	ok
+native	Document	get	one property	warm	1	0	0	0	0.00	0	0.003	-1	ok
+native	Document	get_raw	one property	first	1	0	0	0	0.00	0	0.004	2	ok
+native	Document	get_raw	one property	warm	1	0	0	0	0.00	0	0.003	-1	ok
+native	Document	has_property	present	first	1	0	0	0	0.00	0	0.004	3	ok
+native	Document	has_property	present	warm	1	0	0	0	0.00	0	0.003	0	ok
+native	Document	get_property_names	3 properties	first	1	0	0	0	0.00	0	0.005	5	ok
+native	Document	get_property_names	3 properties	warm	1	0	0	0	0.00	0	0.003	-2	ok
+native	Document	to_dict	3 properties	first	1	0	0	0	0.00	0	0.004	5	ok
+native	Document	to_dict	3 properties	warm	1	0	0	0	0.00	0	0.004	-2	ok
+native	Document	get_rid	stored record	first	1	0	0	0	0.00	0	0.003	3	ok
+native	Document	get_rid	stored record	warm	1	0	0	0	0.00	0	0.002	-1	ok
+native	Document	get_identity	stored record	first	1	0	0	0	0.00	0	0.007	5	ok
+native	Document	get_identity	stored record	warm	1	0	0	0	0.00	0	0.004	0	ok
+native	Document	get_type_name	stored record	first	1	0	0	0	0.00	0	0.003	3	ok
+native	Document	get_type_name	stored record	warm	1	0	0	0	0.00	0	0.002	0	ok
+native	Document	modify	stored record	first	1	0	0	0	0.00	0	0.008	13	ok
+native	Document	modify	stored record	warm	1	0	0	0	0.00	0	0.006	-1	ok
+native	Document	set	one property on a modify()	first	1	0	0	0	0.00	0	0.004	2	ok
+native	Document	set	one property on a modify()	warm	1	0	0	0	0.00	0	0.003	-9	ok
+native	Document	save	modified stored record, in a transaction	first	1	1	1	1	1.00	0	0.341	88	ok	arcadedb_n_cmd=1
+native	Document	save	modified stored record, in a transaction	warm	1	1	1	1	1.00	0	0.193	18	ok	arcadedb_n_cmd=1
+native	Document	delete	stored record, in a transaction	first	1	1	1	1	1.00	0	0.845	32	ok	arcadedb_n_cmd=1
+native	Document	delete	stored record, in a transaction	warm	1	1	1	1	1.00	0	0.140	25	ok	arcadedb_n_cmd=1
+native	Database	new_document	new_document + set x2 + save	first	1	3	3	3	3.00	1	0.489	48	ok	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1
+native	Database	new_document	new_document + set x2 + save	warm	1	3	3	3	3.00	1	0.180	31	ok	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1
+native	Database	new_vertex	new_vertex + set + save	first	1	3	3	3	3.00	1	0.521	46	ok	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1
+native	Database	new_vertex	new_vertex + set + save	warm	1	3	3	3	3.00	1	0.186	31	ok	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1
+native	Vertex	new_edge	no properties, in a transaction	first	1	3	3	3	3.00	1	0.748	44	ok	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1
+native	Vertex	new_edge	no properties, in a transaction	warm	1	3	3	3	3.00	1	0.272	29	ok	arcadedb_n_cmd=1;arcadedb_n_next_bin=1;arcadedb_free=1
+native	Vertex	get_out_edges	label E, 3 edges	first	3	2	2	2	0.67	1	0.747	59	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Vertex	get_out_edges	label E, 3 edges	warm	3	2	2	2	0.67	1	0.160	32	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Vertex	get_in_edges	label E	first	3	2	2	2	0.67	1	0.267	59	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Vertex	get_in_edges	label E	warm	3	2	2	2	0.67	1	0.161	32	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Vertex	get_both_edges	label E	first	6	2	2	2	0.33	1	0.282	85	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Vertex	get_both_edges	label E	warm	6	2	2	2	0.33	1	0.167	40	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Vertex	get_out_edges	no label filter	first	3	2	2	2	0.67	1	0.274	58	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Vertex	get_out_edges	no label filter	warm	3	2	2	2	0.67	1	0.154	31	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Edge	get_in	stored edge	first	1	2	2	2	2.00	1	0.232	43	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Edge	get_in	stored edge	warm	1	2	2	2	2.00	1	0.139	28	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Edge	get_out	stored edge	first	1	2	2	2	2.00	1	0.213	42	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Edge	get_out	stored edge	warm	1	2	2	2	2.00	1	0.142	28	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	get_java_database	JVM object	first	1	0	0	0	0.00	0	0.009	7	expected-raise: NotOnNativeYet: get_java_database needs the JVM build (the arcadedb-jvm package); this is the native build (the arcadedb package)
+native	Database	get_java_database	JVM object	warm	1	0	0	0	0.00	0	0.009	6	expected-raise: NotOnNativeYet: get_java_database needs the JVM build (the arcadedb-jvm package); this is the native build (the arcadedb package)
+native	Document	get_java_document	JVM object	first	1	0	0	0	0.00	0	0.007	6	expected-raise: NotOnNativeYet: get_java_document needs the JVM build (the arcadedb-jvm package); this is the native build (the arcadedb package)
+native	Document	get_java_document	JVM object	warm	1	0	0	0	0.00	0	0.008	6	expected-raise: NotOnNativeYet: get_java_document needs the JVM build (the arcadedb-jvm package); this is the native build (the arcadedb package)
+native	Database	begin	begin only	first	1	2	2	2	2.00	1	0.042	17	ok	arcadedb_n_tx=1;arcadedb_free=1
+native	Database	begin	begin only	warm	1	2	2	2	2.00	1	0.032	13	ok	arcadedb_n_tx=1;arcadedb_free=1
+native	Database	commit	empty transaction	first	1	2	2	2	2.00	1	0.039	16	ok	arcadedb_n_tx=1;arcadedb_free=1
+native	Database	commit	empty transaction	warm	1	2	2	2	2.00	1	0.036	13	ok	arcadedb_n_tx=1;arcadedb_free=1
+native	Database	rollback	empty transaction	first	1	2	2	2	2.00	1	0.035	16	ok	arcadedb_n_tx=1;arcadedb_free=1
+native	Database	rollback	empty transaction	warm	1	2	2	2	2.00	1	0.036	13	ok	arcadedb_n_tx=1;arcadedb_free=1
+native	Database	transaction	with db.transaction(): pass	first	1	6	6	6	6.00	3	0.063	17	ok	arcadedb_n_tx=3;arcadedb_free=3
+native	Database	transaction	with db.transaction(): pass	warm	1	6	6	6	6.00	3	0.054	14	ok	arcadedb_n_tx=3;arcadedb_free=3
+native	Database	transaction	with ...: one INSERT command (commit incl.)	first	1	8	8	8	8.00	3	0.561	43	ok	arcadedb_n_tx=3;arcadedb_free=3;arcadedb_n_cmd=1;arcadedb_n_rs_close_many=1
+native	Database	transaction	with ...: one INSERT command (commit incl.)	warm	1	8	8	8	8.00	3	0.479	39	ok	arcadedb_n_tx=3;arcadedb_free=3;arcadedb_n_cmd=1;arcadedb_n_rs_close_many=1
+native	Database	run_in_transaction	empty fn	first	1	6	6	6	6.00	3	0.064	17	ok	arcadedb_n_tx=3;arcadedb_free=3
+native	Database	run_in_transaction	empty fn	warm	1	6	6	6	6.00	3	0.053	14	ok	arcadedb_n_tx=3;arcadedb_free=3
+native	Database	run_in_transaction	fn with one INSERT command	first	1	7	7	7	7.00	3	0.515	28	ok	arcadedb_n_tx=3;arcadedb_free=3;arcadedb_n_cmd=1
+native	Database	run_in_transaction	fn with one INSERT command	warm	1	8	8	8	8.00	3	0.470	40	ok	arcadedb_n_tx=3;arcadedb_free=3;arcadedb_n_cmd=1;arcadedb_n_rs_close_many=1
+native	Database	insert_many	100 dict rows	first	100	9	9	9	0.09	4	1.301	80	ok	arcadedb_free=4;arcadedb_n_tx=3;arcadedb_n_insert_colp=1;arcadedb_n_rs_close_many=1
+native	Database	insert_many	100 dict rows	warm	100	8	8	8	0.08	4	1.279	64	ok	arcadedb_free=4;arcadedb_n_tx=3;arcadedb_n_insert_colp=1
+native	Database	insert_columns	100 rows, numpy int/float + list str	first	100	2	2	2	0.02	1	1.257	63	ok	arcadedb_n_insert_colp=1;arcadedb_free=1
+native	Database	insert_columns	100 rows, numpy int/float + list str	warm	100	2	2	2	0.02	1	1.375	61	ok	arcadedb_n_insert_colp=1;arcadedb_free=1
+native	Database	insert_dataframe	100-row pandas frame	first	100	6	6	6	0.06	3	2.761	398	ok	arcadedb_free=3;arcadedb_n_exec=1;arcadedb_n_tx=1;arcadedb_n_insert_colp=1
+native	Database	insert_dataframe	100-row pandas frame	warm	100	6	6	6	0.06	3	1.716	140	ok	arcadedb_free=3;arcadedb_n_exec=1;arcadedb_n_tx=1;arcadedb_n_insert_colp=1
+native	Database	insert_arrow	100-row Arrow table	first	100	6	6	6	0.06	3	1.321	102	ok	arcadedb_free=3;arcadedb_n_exec=1;arcadedb_n_tx=1;arcadedb_n_insert_colp=1
+native	Database	insert_arrow	100-row Arrow table	warm	100	6	6	6	0.06	3	1.850	101	ok	arcadedb_free=3;arcadedb_n_exec=1;arcadedb_n_tx=1;arcadedb_n_insert_colp=1
+native	Database	graph_batch	open and close an empty batch	first	1	2	2	2	2.00	1	2.717	32	ok	arcadedb_n_gb_create=1;arcadedb_free=1
+native	Database	graph_batch	open and close an empty batch	warm	1	2	2	2	2.00	1	2.572	26	ok	arcadedb_n_gb_create=1;arcadedb_free=1
+native	GraphBatch	create_vertex	one vertex	first	1	8	8	8	8.00	4	13.354	37	ok	arcadedb_free=4;arcadedb_n_tx=3;arcadedb_n_gb=1
+native	GraphBatch	create_vertex	one vertex	warm	1	8	8	8	8.00	4	6.135	27	ok	arcadedb_free=4;arcadedb_n_tx=3;arcadedb_n_gb=1
+native	GraphBatch	new_vertex	one vertex object	first	1	0	0	0	0.00	0	0.013	11	ok
+native	GraphBatch	new_vertex	one vertex object	warm	1	0	0	0	0.00	0	0.012	3	ok
+native	GraphBatch	create_vertices	100 vertices	first	100	4	4	4	0.04	2	1.000	264	ok	arcadedb_free=2;arcadedb_n_tx=1;arcadedb_n_gb=1
+native	GraphBatch	create_vertices	100 vertices	warm	100	4	4	4	0.04	2	1.090	160	ok	arcadedb_free=2;arcadedb_n_tx=1;arcadedb_n_gb=1
+native	GraphBatch	new_edge	one buffered edge by rid	first	1	2	2	2	2.00	1	0.081	26	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	new_edge	one buffered edge by rid	warm	1	2	2	2	2.00	1	0.077	21	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	new_edges	100 buffered edges	first	100	2	2	2	0.02	1	0.124	31	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	new_edges	100 buffered edges	warm	100	2	2	2	0.02	1	0.122	25	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	flush	100 buffered edges	first	100	2	2	2	0.02	1	8.895	24	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	flush	100 buffered edges	warm	100	2	2	2	0.02	1	3.471	18	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	close	100 buffered edges	first	100	2	2	2	0.02	1	13.041	24	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	close	100 buffered edges	warm	100	2	2	2	0.02	1	6.935	21	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	get_total_edges_created	idle batch	first	1	2	2	2	2.00	1	0.065	24	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	get_total_edges_created	idle batch	warm	1	2	2	2	2.00	1	0.060	21	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	get_buffered_edge_count	idle batch	first	1	2	2	2	2.00	1	0.056	24	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	get_buffered_edge_count	idle batch	warm	1	2	2	2	2.00	1	0.059	21	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	get_deferred_incoming_edge_count	idle batch	first	1	2	2	2	2.00	1	0.057	24	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	GraphBatch	get_deferred_incoming_edge_count	idle batch	warm	1	2	2	2	2.00	1	0.057	21	ok	arcadedb_n_gb=1;arcadedb_free=1
+native	Database	import_documents	50-row CSV into a new type	first	50	18	18	18	0.36	9	34.317	52	ok	arcadedb_free=9;arcadedb_n_async=5;arcadedb_n_dbset=3;arcadedb_n_import=1
+native	Database	import_documents	50-row CSV into a new type	warm	50	18	18	18	0.36	9	19.219	46	ok	arcadedb_free=9;arcadedb_n_async=5;arcadedb_n_dbset=3;arcadedb_n_import=1
+native	Database	export_database	jsonl	first	1	2	2	2	2.00	1	18.323	38	ok	arcadedb_n_export=1;arcadedb_free=1
+native	Database	export_database	jsonl	warm	1	2	2	2	2.00	1	22.241	25	ok	arcadedb_n_export=1;arcadedb_free=1
+native	Database	export_to_csv	10-row query	first	10	2	2	2	0.20	1	0.442	98	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Database	export_to_csv	10-row query	warm	10	2	2	2	0.20	1	0.317	95	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	exists_type	present	first	1	2	2	2	2.00	1	0.939	90	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	exists_type	present	warm	1	2	2	2	2.00	1	0.194	32	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_types	all types	first	1	2	2	2	2.00	1	0.272	352	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_types	all types	warm	1	2	2	2	2.00	1	0.237	22	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_type	D	first	1	2	2	2	2.00	1	0.199	70	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_type	D	warm	1	2	2	2	2.00	1	0.191	15	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	create_document_type	new type	first	1	1	1	1	1.00	0	22.824	13	ok	arcadedb_n_cmd=1
+native	Schema	create_document_type	new type	warm	1	1	1	1	1.00	0	11.832	7	ok	arcadedb_n_cmd=1
+native	Schema	create_vertex_type	new type	first	1	1	1	1	1.00	0	22.155	12	ok	arcadedb_n_cmd=1
+native	Schema	create_vertex_type	new type	warm	1	1	1	1	1.00	0	11.948	7	ok	arcadedb_n_cmd=1
+native	Schema	create_edge_type	new type	first	1	1	1	1	1.00	0	11.525	11	ok	arcadedb_n_cmd=1
+native	Schema	create_edge_type	new type	warm	1	1	1	1	1.00	0	11.748	6	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_document_type	existing	first	1	1	1	1	1.00	0	0.160	12	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_document_type	existing	warm	1	1	1	1	1.00	0	0.039	5	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_vertex_type	existing	first	1	1	1	1	1.00	0	0.089	12	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_vertex_type	existing	warm	1	1	1	1	1.00	0	0.038	5	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_edge_type	existing	first	1	1	1	1	1.00	0	0.092	12	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_edge_type	existing	warm	1	1	1	1	1.00	0	0.033	5	ok	arcadedb_n_cmd=1
+native	Schema	create_property	STRING on a new type	first	1	1	1	1	1.00	0	11.080	12	ok	arcadedb_n_cmd=1
+native	Schema	create_property	STRING on a new type	warm	1	1	1	1	1.00	0	11.914	7	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_property	existing	first	1	1	1	1	1.00	0	0.863	12	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_property	existing	warm	1	1	1	1	1.00	0	0.283	7	ok	arcadedb_n_cmd=1
+native	Schema	drop_property	one property	first	1	1	1	1	1.00	0	13.532	10	ok	arcadedb_n_cmd=1
+native	Schema	drop_property	one property	warm	1	1	1	1	1.00	0	13.377	7	ok	arcadedb_n_cmd=1
+native	Schema	create_index	LSM_TREE on one property	first	1	1	1	1	1.00	0	16.039	14	ok	arcadedb_n_cmd=1
+native	Schema	create_index	LSM_TREE on one property	warm	1	1	1	1	1.00	0	15.614	9	ok	arcadedb_n_cmd=1
+native	Schema	get_or_create_index	existing	first	1	3	3	3	3.00	1	1.153	51	ok	arcadedb_n_cmd=1;arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_or_create_index	existing	warm	1	3	3	3	3.00	1	0.911	21	ok	arcadedb_n_cmd=1;arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_indexes	all indexes	first	1	2	2	2	2.00	1	0.869	530	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_indexes	all indexes	warm	1	2	2	2	2.00	1	0.324	43	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	exists_index	by name	first	1	2	2	2	2.00	1	0.178	23	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	exists_index	by name	warm	1	2	2	2	2.00	1	0.167	20	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_index_by_name	by name	first	1	2	2	2	2.00	1	0.172	45	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_index_by_name	by name	warm	1	2	2	2	2.00	1	0.173	16	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	drop_index	one index	first	1	1	1	1	1.00	0	11.301	10	ok	arcadedb_n_cmd=1
+native	Schema	drop_index	one index	warm	1	1	1	1	1.00	0	14.089	7	ok	arcadedb_n_cmd=1
+native	Schema	drop_type	one type	first	1	1	1	1	1.00	0	27.552	10	ok	arcadedb_n_cmd=1
+native	Schema	drop_type	one type	warm	1	1	1	1	1.00	0	25.999	7	ok	arcadedb_n_cmd=1
+native	Schema	get_vector_index	Doc[vec]	first	1	2	2	2	2.00	1	1.489	35	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	get_vector_index	Doc[vec]	warm	1	2	2	2	2.00	1	0.242	27	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	list_vector_indexes	all	first	1	2	2	2	2.00	1	0.195	29	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	Schema	list_vector_indexes	all	warm	1	2	2	2	2.00	1	0.169	23	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	VectorIndex	find_nearest	python list, k=10	first	10	4	4	4	0.40	3	1.782	481	ok	arcadedb_n_exec=2;arcadedb_free=2
+native	VectorIndex	find_nearest	python list, k=10	warm	10	2	2	2	0.20	2	0.470	192	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	VectorIndex	find_nearest	numpy float32, k=10	first	10	2	2	2	0.20	2	0.490	479	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	VectorIndex	find_nearest	numpy float32, k=10	warm	10	2	2	2	0.20	2	0.486	191	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	VectorIndex	find_nearest_by_key	key 5, k=10	first	10	4	4	4	0.40	4	1.612	487	ok	arcadedb_n_exec=2;arcadedb_free=2
+native	VectorIndex	find_nearest_by_key	key 5, k=10	warm	10	4	4	4	0.40	4	0.616	197	ok	arcadedb_n_exec=2;arcadedb_free=2
+native	VectorIndex	find_nearest_approximate	non-PQ index	first	1	2	2	2	2.00	1	0.130	69	expected-raise: ArcadeDBError: Approximate search requires quantization=PRODUCT (PQ)	arcadedb_n_vindex=1;arcadedb_free=1
+native	VectorIndex	find_nearest_approximate	non-PQ index	warm	1	2	2	2	2.00	1	0.120	43	expected-raise: ArcadeDBError: Approximate search requires quantization=PRODUCT (PQ)	arcadedb_n_vindex=1;arcadedb_free=1
+native	VectorIndex	get_size	idle	first	1	4	4	4	4.00	2	0.602	30	ok	arcadedb_free=2;arcadedb_n_vindex=1;arcadedb_n_exec=1
+native	VectorIndex	get_size	idle	warm	1	4	4	4	4.00	2	0.395	25	ok	arcadedb_free=2;arcadedb_n_vindex=1;arcadedb_n_exec=1
+native	VectorIndex	get_metadata	idle	first	1	2	2	2	2.00	1	0.110	24	ok	arcadedb_n_vindex=1;arcadedb_free=1
+native	VectorIndex	get_metadata	idle	warm	1	2	2	2	2.00	1	0.099	19	ok	arcadedb_n_vindex=1;arcadedb_free=1
+native	VectorIndex	get_stats	idle	first	1	4	4	4	4.00	2	0.420	109	ok	arcadedb_free=2;arcadedb_n_vindex=1;arcadedb_n_exec=1
+native	VectorIndex	get_stats	idle	warm	1	4	4	4	4.00	2	0.302	27	ok	arcadedb_free=2;arcadedb_n_vindex=1;arcadedb_n_exec=1
+native	VectorIndex	get_quantization	idle	first	1	2	2	2	2.00	1	0.105	23	ok	arcadedb_n_vindex=1;arcadedb_free=1
+native	VectorIndex	get_quantization	idle	warm	1	2	2	2	2.00	1	0.096	20	ok	arcadedb_n_vindex=1;arcadedb_free=1
+native	VectorIndex	warm_up	idle	first	1	2	2	2	2.00	2	0.914	70	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	VectorIndex	warm_up	idle	warm	1	2	2	2	2.00	2	0.364	67	ok	arcadedb_n_exec=1;arcadedb_free=1
+native	VectorIndex	build_graph_now	idle	first	1	2	2	2	2.00	1	17.410	24	ok	arcadedb_n_vindex=1;arcadedb_free=1
+native	VectorIndex	build_graph_now	idle	warm	1	2	2	2	2.00	1	13.056	21	ok	arcadedb_n_vindex=1;arcadedb_free=1
+native	Database	register_function	one-arg python function	first	1	3	3	3	3.00	1	0.248	39	ok	arcadedb_n_set_upcall=1;arcadedb_n_cb=1;arcadedb_free=1
+native	Database	register_function	one-arg python function	warm	1	2	2	2	2.00	1	0.102	26	ok	arcadedb_n_cb=1;arcadedb_free=1
+native	Database	unregister_function	registered function	first	1	2	2	2	2.00	1	0.059	17	ok	arcadedb_n_cb=1;arcadedb_free=1
+native	Database	unregister_function	registered function	warm	1	2	2	2	2.00	1	0.057	14	ok	arcadedb_n_cb=1;arcadedb_free=1
+native	Database	on	after_create on D	first	1	2	2	2	2.00	1	0.071	29	ok	arcadedb_n_cb=1;arcadedb_free=1
+native	Database	on	after_create on D	warm	1	2	2	2	2.00	1	0.061	28	ok	arcadedb_n_cb=1;arcadedb_free=1
+native	Database	async_executor	get the executor	first	1	36	36	36	36.00	13	337.883	116	ok	arcadedb_free=13;arcadedb_n_cmd=9;arcadedb_n_tx=4;arcadedb_n_gb=3;arcadedb_n_exec=3;arcadedb_n_open=1;arcadedb_n_insert_colp=1;arcadedb_n_rs_close_many=1;arcadedb_n_gb_create=1
+native	Database	async_executor	get the executor	warm	1	0	0	0	0.00	0	0.018	7	ok
+native	AsyncExecutor	set_parallel_level	set_parallel_level(1)	first	1	2	2	2	2.00	1	0.250	26	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_parallel_level	set_parallel_level(1)	warm	1	2	2	2	2.00	1	0.058	22	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_commit_every	set_commit_every(50)	first	1	2	2	2	2.00	1	0.058	25	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_commit_every	set_commit_every(50)	warm	1	2	2	2	2.00	1	0.056	22	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_transaction_use_wal	set_transaction_use_wal(True)	first	1	2	2	2	2.00	1	0.054	25	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_transaction_use_wal	set_transaction_use_wal(True)	warm	1	2	2	2	2.00	1	0.054	22	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_transaction_sync	set_transaction_sync('no')	first	1	2	2	2	2.00	1	0.067	27	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_transaction_sync	set_transaction_sync('no')	warm	1	2	2	2	2.00	1	0.057	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_back_pressure	set_back_pressure(50)	first	1	2	2	2	2.00	1	0.057	25	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	set_back_pressure	set_back_pressure(50)	warm	1	2	2	2	2.00	1	0.055	22	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_parallel_level	idle	first	1	2	2	2	2.00	1	0.060	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_parallel_level	idle	warm	1	2	2	2	2.00	1	0.054	21	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_back_pressure	idle	first	1	2	2	2	2.00	1	0.065	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_back_pressure	idle	warm	1	2	2	2	2.00	1	0.058	21	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_commit_every	idle	first	1	2	2	2	2.00	1	0.058	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_commit_every	idle	warm	1	2	2	2	2.00	1	0.054	21	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	is_transaction_use_wal	idle	first	1	2	2	2	2.00	1	0.057	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	is_transaction_use_wal	idle	warm	1	2	2	2	2.00	1	0.054	21	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_transaction_sync	idle	first	1	2	2	2	2.00	1	0.058	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_transaction_sync	idle	warm	1	2	2	2	2.00	1	0.051	21	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_thread_count	idle	first	1	2	2	2	2.00	1	0.055	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	get_thread_count	idle	warm	1	2	2	2	2.00	1	0.053	21	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	is_processing	idle	first	1	2	2	2	2.00	1	0.054	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	is_processing	idle	warm	1	2	2	2	2.00	1	0.054	21	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	is_pending	idle	first	1	2	2	2	2.00	1	0.059	24	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	is_pending	idle	warm	1	2	2	2	2.00	1	0.054	21	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	is_closed	idle	first	1	0	0	0	0.00	0	0.004	3	ok
+native	AsyncExecutor	is_closed	idle	warm	1	0	0	0	0.00	0	0.003	0	ok
+native	AsyncExecutor	create_record	one document with callback (queue only)	first	1	2	2	2	2.00	1	0.120	41	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	create_record	one document with callback (queue only)	warm	1	2	2	2	2.00	1	0.107	40	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	command	one INSERT with callback (queue only)	first	1	2	2	2	2.00	1	0.123	41	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	command	one INSERT with callback (queue only)	warm	1	2	2	2	2.00	1	0.107	39	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	query	one SELECT with callback (queue only)	first	1	2	2	2	2.00	1	0.101	41	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	query	one SELECT with callback (queue only)	warm	1	2	2	2	2.00	1	0.112	38	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	scan_type	type D, callback returns True	first	5	36	36	36	7.20	1	0.969	94	ok	graal_get_current_thread=17;arcadedb_n_alloc=17;arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	scan_type	type D, callback returns True	warm	5	36	36	36	7.20	1	1.110	92	ok	graal_get_current_thread=17;arcadedb_n_alloc=17;arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	transaction	empty block (queue only)	first	1	2	2	2	2.00	1	0.088	42	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	transaction	empty block (queue only)	warm	1	2	2	2	2.00	1	0.090	39	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	new_edge	one edge by rid	first	1	2	2	2	2.00	1	0.107	31	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	new_edge	one edge by rid	warm	1	2	2	2	2.00	1	0.111	28	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	wait_completion	20 queued INSERTs	first	20	2	2	2	0.10	1	0.866	25	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	wait_completion	20 queued INSERTs	warm	20	2	2	2	0.10	1	0.838	22	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	on_ok	register callback	first	1	2	2	2	2.00	1	0.067	29	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	on_ok	register callback	warm	1	2	2	2	2.00	1	0.057	23	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	on_error	register callback	first	1	2	2	2	2.00	1	0.059	29	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	on_error	register callback	warm	1	2	2	2	2.00	1	0.060	23	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	close	idle executor	first	1	2	2	2	2.00	1	0.531	19	ok	arcadedb_n_async=1;arcadedb_free=1
+native	AsyncExecutor	close	idle executor	warm	1	0	0	0	0.00	0	0.002	0	ok
+native	Database	set_read_your_writes	True	first	1	2	2	2	2.00	1	0.054	20	ok	arcadedb_n_dbset=1;arcadedb_free=1
+native	Database	set_read_your_writes	True	warm	1	2	2	2	2.00	1	0.046	16	ok	arcadedb_n_dbset=1;arcadedb_free=1
+native	Database	set_wal_flush	'no'	first	1	2	2	2	2.00	1	0.044	21	ok	arcadedb_n_dbset=1;arcadedb_free=1
+native	Database	set_wal_flush	'no'	warm	1	2	2	2	2.00	1	0.037	18	ok	arcadedb_n_dbset=1;arcadedb_free=1
+native	Database	set_auto_transaction	False	first	1	2	2	2	2.00	1	0.038	19	ok	arcadedb_n_dbset=1;arcadedb_free=1
+native	Database	set_auto_transaction	False	warm	1	2	2	2	2.00	1	0.035	16	ok	arcadedb_n_dbset=1;arcadedb_free=1

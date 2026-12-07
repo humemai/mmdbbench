@@ -1,0 +1,16 @@
+RESULT fails=0 probe=insert_after_build package=native
+RESULT fails=0 probe=insert_after_build_q package=native
+RESULT fails=0 probe=concurrent_query package=native
+  [concurrent_query native] OBS gil_during_build=released
+RESULT fails=0 probe=concurrent_insert package=native
+  [concurrent_insert native] OBS gil_during_build=released
+RESULT fails=0 probe=kill9_during_build package=native
+RESULT fails=0 probe=sigint_during_build package=native
+RESULT fails=0 probe=insert_after_build package=jvm
+RESULT fails=0 probe=insert_after_build_q package=jvm
+RESULT fails=0 probe=concurrent_query package=jvm
+  [concurrent_query jvm] OBS gil_during_build=released
+RESULT fails=0 probe=concurrent_insert package=jvm
+  [concurrent_insert jvm] OBS gil_during_build=released
+RESULT fails=0 probe=kill9_during_build package=jvm
+RESULT fails=0 probe=sigint_during_build package=jvm

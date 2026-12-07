@@ -1,0 +1,49 @@
+valid runs per engine: python 1, sqlite 1, duckdb 1, arcadedb-native 1, arcadedb-jvm 1
+
+### resident set size (RSS), MiB, median [min, max]
+
+| stage | python | sqlite | duckdb | arcadedb-native | arcadedb-jvm |
+|---|---:|---:|---:|---:|---:|
+| python started | 12.7 [12.7, 12.7] | 12.7 [12.7, 12.7] | 12.7 [12.7, 12.7] | 12.7 [12.7, 12.7] | 12.7 [12.7, 12.7] |
+| imported the engine | 12.7 [12.7, 12.7] | 13.2 [13.2, 13.2] | 36.4 [36.4, 36.4] | 23.2 [23.2, 23.2] | 26.2 [26.2, 26.2] |
+| created an empty database | 12.7 [12.7, 12.7] | 13.7 [13.7, 13.7] | 63.7 [63.7, 63.7] | 109.2 [109.2, 109.2] | 149.4 [149.4, 149.4] |
+| inserted the first rows | 12.7 [12.7, 12.7] | 14.2 [14.2, 14.2] | 69.7 [69.7, 69.7] | 121.5 [121.5, 121.5] | 161.9 [161.9, 161.9] |
+| one count query | 12.7 [12.7, 12.7] | 14.2 [14.2, 14.2] | 70.8 [70.8, 70.8] | 127.4 [127.4, 127.4] | 164.8 [164.8, 164.8] |
+| inserted the other rows | 12.7 [12.7, 12.7] | 14.6 [14.6, 14.6] | 73.4 [73.4, 73.4] | 143.2 [143.2, 143.2] | 181.6 [181.6, 181.6] |
+| point queries | 12.7 [12.7, 12.7] | 14.6 [14.6, 14.6] | 74.6 [74.6, 74.6] | 146.6 [146.6, 146.6] | 186.6 [186.6, 186.6] |
+| closed the database | 12.7 [12.7, 12.7] | 14.3 [14.3, 14.3] | 70.7 [70.7, 70.7] | 147.8 [147.8, 147.8] | 194.8 [194.8, 194.8] |
+
+### anonymous memory (RssAnon), MiB, median [min, max]
+
+| stage | python | sqlite | duckdb | arcadedb-native | arcadedb-jvm |
+|---|---:|---:|---:|---:|---:|
+| python started | 4.2 [4.2, 4.2] | 4.2 [4.2, 4.2] | 4.2 [4.2, 4.2] | 4.2 [4.2, 4.2] | 4.2 [4.2, 4.2] |
+| imported the engine | 4.2 [4.2, 4.2] | 4.4 [4.4, 4.4] | 14.2 [14.2, 14.2] | 12.2 [12.2, 12.2] | 13.0 [13.0, 13.0] |
+| created an empty database | 4.2 [4.2, 4.2] | 4.6 [4.6, 4.6] | 21.1 [21.1, 21.1] | 20.4 [20.4, 20.4] | 100.5 [100.5, 100.5] |
+| inserted the first rows | 4.2 [4.2, 4.2] | 4.7 [4.7, 4.7] | 24.5 [24.5, 24.5] | 31.1 [31.1, 31.1] | 113.1 [113.1, 113.1] |
+| one count query | 4.2 [4.2, 4.2] | 4.7 [4.7, 4.7] | 25.4 [25.4, 25.4] | 36.6 [36.6, 36.6] | 115.9 [115.9, 115.9] |
+| inserted the other rows | 4.2 [4.2, 4.2] | 5.0 [5.0, 5.0] | 28.0 [28.0, 28.0] | 52.5 [52.5, 52.5] | 132.6 [132.6, 132.6] |
+| point queries | 4.2 [4.2, 4.2] | 5.0 [5.0, 5.0] | 29.1 [29.1, 29.1] | 55.7 [55.7, 55.7] | 137.6 [137.6, 137.6] |
+| closed the database | 4.2 [4.2, 4.2] | 4.7 [4.7, 4.7] | 24.6 [24.6, 24.6] | 55.5 [55.5, 55.5] | 145.9 [145.9, 145.9] |
+
+### peak resident (VmHWM at the end), MiB, median [min, max]; and over the python row
+
+| engine | peak | over python |
+|---|---:|---:|
+| python | 12.7 [12.7, 12.7] | 0.0 |
+| sqlite | 14.5 [14.5, 14.5] | 1.8 |
+| duckdb | 75.3 [75.3, 75.3] | 62.6 |
+| arcadedb-native | 147.8 [147.8, 147.8] | 135.1 |
+| arcadedb-jvm | 194.8 [194.8, 194.8] | 182.1 |
+
+### seconds from the start of the work to each stage, median (not a speed result)
+
+| stage | python | sqlite | duckdb | arcadedb-native | arcadedb-jvm |
+|---|---:|---:|---:|---:|---:|
+| imported the engine | 0.00 | 0.00 | 0.06 | 0.04 | 0.05 |
+| created an empty database | 0.00 | 0.02 | 0.09 | 0.12 | 0.91 |
+| inserted the first rows | 0.00 | 0.03 | 0.10 | 0.15 | 1.14 |
+| one count query | 0.00 | 0.03 | 0.11 | 0.15 | 1.19 |
+| inserted the other rows | 0.00 | 0.05 | 0.11 | 0.19 | 1.33 |
+| point queries | 0.00 | 0.05 | 0.12 | 0.20 | 1.36 |
+| closed the database | 0.00 | 0.05 | 0.14 | 0.22 | 1.39 |

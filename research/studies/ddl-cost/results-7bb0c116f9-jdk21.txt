@@ -1,0 +1,17 @@
+image arcadedb-snap:7bb0c116f9 buildNumber = 7bb0c116f95c344a6a811c17ed702adcaf46dff2 jdk 21 cpus 0-3
+engine 26.10.1-SNAPSHOT 7bb0c116f95c344a6a811c17ed702adcaf46dff2, java 21.0.12, dir /disk
+RESULT batched in one transaction: 30 types+property+index in 1324.9 ms (44.16 ms per type), ok
+RESULT API createDocumentType     p50   97.85 ms  p90  114.02 ms  (n=28 after 2 warm-up)
+RESULT API createProperty         p50   19.65 ms  p90   21.99 ms  (n=28 after 2 warm-up)
+RESULT API createTypeIndex        p50   44.47 ms  p90   49.94 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE DOCUMENT TYPE   p50   96.87 ms  p90  106.48 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE PROPERTY        p50   19.99 ms  p90   28.04 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE INDEX           p50   41.99 ms  p90   47.69 ms  (n=28 after 2 warm-up)
+engine 26.10.1-SNAPSHOT 7bb0c116f95c344a6a811c17ed702adcaf46dff2, java 21.0.12, dir /ram
+RESULT batched in one transaction: 30 types+property+index in 173.1 ms (5.77 ms per type), ok
+RESULT API createDocumentType     p50    6.06 ms  p90    8.88 ms  (n=28 after 2 warm-up)
+RESULT API createProperty         p50    1.00 ms  p90    1.83 ms  (n=28 after 2 warm-up)
+RESULT API createTypeIndex        p50    4.99 ms  p90   10.23 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE DOCUMENT TYPE   p50    4.62 ms  p90    7.26 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE PROPERTY        p50    1.08 ms  p90    1.47 ms  (n=28 after 2 warm-up)
+RESULT SQL CREATE INDEX           p50    4.00 ms  p90    5.10 ms  (n=28 after 2 warm-up)

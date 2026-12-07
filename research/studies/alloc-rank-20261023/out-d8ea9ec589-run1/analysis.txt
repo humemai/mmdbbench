@@ -1,0 +1,482 @@
+mkdir: cannot create directory ‘/root’: Permission denied
+Can not write to /root/.m2/copy_reference_file.log. Wrong volume permissions? Carrying on ...
+
+=== phase docs: sampled weight 16273.6 MB
+-- by allocation site (top frame [class])
+   13.0%  java.nio.ByteBuffer.wrap  [java.nio.HeapByteBuffer]
+    8.6%  com.arcadedb.engine.BasePage.<init>  [com.arcadedb.database.Binary]
+    7.5%  com.arcadedb.engine.PageId.hashCode  [[Ljava.lang.Object;]
+    7.2%  com.arcadedb.engine.CachedPage.useAsImmutable  [com.arcadedb.engine.ImmutablePage]
+    5.8%  java.lang.Integer.valueOf  [java.lang.Integer]
+    5.8%  java.nio.HeapByteBuffer.slice  [java.nio.HeapByteBuffer]
+    4.0%  java.util.LinkedHashMap.newNode  [java.util.LinkedHashMap$Entry]
+    3.2%  com.arcadedb.index.lsm.LSMTreeIndexMutable.searchInNonCompactedIndex  [com.arcadedb.database.Binary]
+    2.7%  com.arcadedb.index.lsm.LSMTreeIndexMutable.searchInNonCompactedIndex  [com.arcadedb.engine.PageId]
+    2.5%  com.arcadedb.index.lsm.LSMTreeIndexCompacted.searchInCompactedIndex  [com.arcadedb.engine.PageId]
+    2.3%  com.arcadedb.index.lsm.LSMTreeIndexAbstract.lookupInPage  [com.arcadedb.index.lsm.LSMTreeIndexAbstract$LookupResult]
+    2.3%  java.util.HashMap.resize  [[Ljava.util.HashMap$Node;]
+    2.0%  java.util.Arrays.copyOfRangeByte  [[B]
+    1.9%  com.arcadedb.index.lsm.LSMTreeIndexAbstract.convertKeysToDeclaredTypes  [[Ljava.lang.Object;]
+    1.7%  com.arcadedb.index.lsm.LSMTreeIndexBloomFilter.mightContain  [com.arcadedb.engine.PageId]
+    1.3%  java.util.HashMap.newNode  [java.util.HashMap$Node]
+    1.2%  java.util.ArrayList.grow  [[Ljava.lang.Object;]
+    1.2%  com.arcadedb.database.BasicDatabase.newRID  [com.arcadedb.database.DatabaseRID]
+    1.2%  com.arcadedb.index.lsm.LSMTreeIndexUnderlyingPageCursor.getKeys  [[Ljava.lang.Object;]
+    1.1%  com.arcadedb.engine.MutablePage.<init>  [[B]
+    1.0%  java.util.HashSet.<init>  [java.util.HashMap]
+    0.9%  java.lang.String.encodeUTF8  [[B]
+    0.9%  jdk.internal.misc.Unsafe.allocateUninitializedArray  [[B]
+    0.8%  com.arcadedb.database.MutableDocument.<init>  [java.util.LinkedHashMap]
+    0.7%  com.arcadedb.engine.LocalBucket.findAvailableSpaceFromStatistics  [[I]
+-- by first com.arcadedb frame
+   13.0%  com.arcadedb.database.Binary.<init>:89
+    8.6%  com.arcadedb.engine.BasePage.<init>:48
+    8.0%  com.arcadedb.engine.PageId.hashCode:66
+    7.2%  com.arcadedb.engine.CachedPage.useAsImmutable:84
+    4.9%  com.arcadedb.engine.BasePage.slice:181
+    3.5%  com.arcadedb.serializer.BinarySerializer.deserializeValue:1079
+    3.3%  (none)
+    3.2%  com.arcadedb.index.lsm.LSMTreeIndexMutable.searchInNonCompactedIndex:417
+    3.2%  com.arcadedb.database.MutableDocument.putProperty:504
+    2.7%  com.arcadedb.index.lsm.LSMTreeIndexMutable.searchInNonCompactedIndex:416
+    2.3%  com.arcadedb.index.lsm.LSMTreeIndexAbstract.lookupInPage:389
+    2.2%  com.arcadedb.index.lsm.LSMTreeIndexCompacted.searchInCompactedIndex:705
+    1.9%  com.arcadedb.index.lsm.LSMTreeIndexAbstract.convertKeysToDeclaredTypes:679
+    1.7%  com.arcadedb.index.lsm.LSMTreeIndexBloomFilter.mightContain:273
+    1.6%  com.arcadedb.database.Binary.copyOfContent:104
+    1.5%  com.arcadedb.database.TransactionIndexContext.addIndexKeyLock:900
+    1.3%  com.arcadedb.engine.MutablePage.getTrackable:334
+    1.2%  com.arcadedb.database.BasicDatabase.newRID:192
+    1.1%  com.arcadedb.engine.MutablePage.<init>:152
+    1.1%  com.arcadedb.index.lsm.LSMTreeIndexMutable.get:311
+    0.9%  com.arcadedb.database.Binary.encodeString:315
+    0.9%  com.arcadedb.engine.LocalBucket.createRecordInternal:2937
+    0.8%  com.arcadedb.index.lsm.LSMTreeIndexMutable.get:308
+    0.8%  com.arcadedb.database.MutableDocument.<init>:66
+    0.7%  com.arcadedb.index.lsm.LSMTreeIndexUnderlyingPageCursor.getKeys:130
+-- inclusive (any com.arcadedb frame in stack)
+   83.2%  com.arcadedb.database.LocalDatabase.executeInReadLock
+   63.5%  com.arcadedb.database.TransactionContext.commit
+   63.5%  com.arcadedb.database.LocalDatabase$$Lambda.0x00007865f00b2480.call
+   63.5%  com.arcadedb.database.LocalDatabase.lambda$commit$6
+   63.5%  com.arcadedb.database.LocalDatabase.commit
+   63.2%  com.arcadedb.database.TransactionContext.commit1stPhase
+   63.1%  com.arcadedb.database.TransactionIndexContext.commit
+   61.1%  com.arcadedb.utility.RWLockContext.executeInReadLock
+   58.7%  com.arcadedb.database.TransactionIndexContext.checkUniqueIndexKeys
+   58.4%  com.arcadedb.index.TypeIndex.get
+   58.1%  com.arcadedb.index.lsm.LSMTreeIndex.get
+   57.6%  com.arcadedb.index.lsm.LSMTreeIndexMutable.get
+   57.6%  com.arcadedb.index.lsm.LSMTreeIndex$$Lambda.0x00007865f0233400.call
+   57.6%  com.arcadedb.index.lsm.LSMTreeIndex.lambda$get$8
+   54.4%  com.arcadedb.index.lsm.LSMTreeIndexMutable.searchInNonCompactedIndex
+   30.2%  com.arcadedb.engine.PageManager.getImmutablePage
+   28.0%  com.arcadedb.engine.CachedPage.useAsImmutable
+   26.1%  com.arcadedb.database.TransactionContext.getPage
+   24.8%  com.arcadedb.index.lsm.LSMTreeIndexCompacted.searchInCompactedIndex
+   20.8%  com.arcadedb.engine.BasePage.<init>
+   20.8%  com.arcadedb.engine.ImmutablePage.<init>
+   19.7%  com.arcadedb.database.DatabaseInternal.createRecordReportingVeto
+   19.7%  com.arcadedb.database.MutableDocument.save
+   19.7%  com.arcadedb.database.DatabaseInternal$$Lambda.0x00007865f0234230.call
+   19.7%  com.arcadedb.database.MutableDocument.saveReportingVeto
+
+=== phase graph: sampled weight 5282.9 MB
+-- by allocation site (top frame [class])
+    7.5%  com.arcadedb.database.Binary.<init>  [[B]
+    6.4%  java.nio.ByteBuffer.wrap  [java.nio.HeapByteBuffer]
+    5.0%  java.util.HashMap.resize  [[Ljava.util.HashMap$Node;]
+    4.4%  java.lang.Integer.valueOf  [java.lang.Integer]
+    4.0%  java.util.HashMap.newNode  [java.util.HashMap$Node]
+    3.6%  com.arcadedb.database.Binary.getUnsignedNumberAndSize  [[J]
+    3.1%  java.nio.HeapByteBuffer.slice  [java.nio.HeapByteBuffer]
+    3.0%  java.lang.Long.valueOf  [java.lang.Long]
+    2.5%  java.util.LinkedHashMap.newNode  [java.util.LinkedHashMap$Entry]
+    2.5%  java.util.Arrays.copyOfRange  [[B]
+    2.5%  com.arcadedb.engine.PageId.hashCode  [[Ljava.lang.Object;]
+    2.3%  java.util.Arrays.copyOfRangeByte  [[B]
+    2.0%  com.arcadedb.engine.MutablePage.<init>  [[B]
+    1.7%  com.arcadedb.graph.MutableVertex.parseEdgePointers  [com.arcadedb.database.RID]
+    1.5%  com.arcadedb.database.Binary.copyOfContent  [com.arcadedb.database.Binary]
+    1.4%  com.arcadedb.database.RecordFactory.newImmutableRecord  [com.arcadedb.graph.ImmutableVertex]
+    1.4%  com.arcadedb.index.lsm.LSMTreeIndexAbstract.convertKeysToDeclaredTypes  [[Ljava.lang.Object;]
+    1.3%  com.arcadedb.engine.LocalBucket.getAvailableSpaceInPage  [com.arcadedb.engine.LocalBucket$PageAnalysis]
+    1.3%  com.arcadedb.graph.GraphBatch.<init>  [[J]
+    1.2%  com.arcadedb.serializer.BinarySerializer.serializeProperties  [[B]
+    1.1%  com.arcadedb.graph.DeferredHeadChunks.allocate  [[J]
+    1.0%  com.arcadedb.engine.LocalBucket.getAvailableSpaceInPage  [com.arcadedb.engine.PageId]
+    1.0%  com.arcadedb.graph.ImmutableVertex.parseEdgePointers  [com.arcadedb.database.RID]
+    1.0%  com.arcadedb.engine.LocalBucket.createRecordInternal  [com.arcadedb.database.RID]
+    1.0%  com.arcadedb.graph.GraphBatch.<init>  [[I]
+-- by first com.arcadedb frame
+    7.5%  com.arcadedb.database.Binary.<init>:73
+    4.8%  com.arcadedb.database.Binary.<init>:89
+    3.9%  com.arcadedb.database.Binary.copyOfContent:104
+    3.5%  com.arcadedb.database.Binary.getUnsignedNumberAndSize:523
+    3.3%  com.arcadedb.engine.PageId.hashCode:66
+    2.6%  com.arcadedb.engine.BasePage.slice:181
+    2.0%  com.arcadedb.engine.MutablePage.<init>:152
+    2.0%  com.arcadedb.engine.LocalBucket.createRecordInternal:2937
+    1.9%  com.arcadedb.database.TransactionContext.trackRebasableInsert:2310
+    1.6%  com.arcadedb.database.Binary.<init>:74
+    1.5%  com.arcadedb.database.TransactionIndexContext.addIndexKeyLock:900
+    1.5%  com.arcadedb.database.TransactionContext.trackRebasableInsert:2309
+    1.4%  com.arcadedb.schema.InternalBucketNaming$Convention.compose:80
+    1.4%  com.arcadedb.database.RecordFactory.newImmutableRecord:55
+    1.4%  com.arcadedb.database.MutableDocument.putProperty:504
+    1.4%  com.arcadedb.index.lsm.LSMTreeIndexAbstract.convertKeysToDeclaredTypes:679
+    1.4%  com.arcadedb.graph.MutableVertex.parseEdgePointers:277
+    1.4%  com.arcadedb.serializer.BinarySerializer.deserializeProperties:408
+    1.3%  com.arcadedb.engine.LocalBucket.getAvailableSpaceInPage:7300
+    1.2%  com.arcadedb.serializer.BinarySerializer.serializeProperties:1329
+    1.2%  com.arcadedb.engine.MutablePage.getTrackable:334
+    1.0%  (none)
+    1.0%  com.arcadedb.engine.LocalBucket.getAvailableSpaceInPage:7301
+    1.0%  com.arcadedb.engine.LocalBucket.createRecordInternal:2844
+    0.9%  com.arcadedb.engine.LocalBucket.createRecordsBulk:4071
+-- inclusive (any com.arcadedb frame in stack)
+   57.9%  com.arcadedb.database.LocalDatabase.executeInReadLock
+   30.7%  com.arcadedb.graph.GraphBatch.createVertices
+   30.7%  com.arcadedb.graph.GraphBatch.createVerticesWithRetryInternal
+   30.7%  com.arcadedb.graph.GraphBatch.createVerticesWithRetry
+   27.2%  com.arcadedb.graph.GraphBatch.close
+   26.5%  com.arcadedb.graph.GraphBatch.batchUpdateVertexHeadChunks
+   26.3%  com.arcadedb.database.DatabaseInternal.createRecordReportingVeto
+   25.8%  com.arcadedb.database.DatabaseInternal.lambda$createRecordReportingVeto$0
+   25.8%  com.arcadedb.database.DatabaseInternal$$Lambda.0x00007865f0234230.call
+   25.8%  com.arcadedb.database.LocalDatabase.createRecordNoLock
+   25.3%  com.arcadedb.database.async.DatabaseAsyncExecutorImpl$AsyncThread.runLoop
+   25.3%  com.arcadedb.database.async.DatabaseAsyncExecutorImpl$AsyncThread.run
+   25.2%  com.arcadedb.database.async.DatabaseAsyncExecutorImpl$AsyncThread.executeTask
+   21.2%  com.arcadedb.database.LocalDatabase.lambda$commit$6
+   21.2%  com.arcadedb.database.LocalDatabase.commit
+   21.2%  com.arcadedb.database.TransactionContext.commit
+   21.2%  com.arcadedb.database.LocalDatabase$$Lambda.0x00007865f00b2480.call
+   21.1%  com.arcadedb.database.async.DatabaseAsyncTransaction.executeTransaction
+   21.1%  com.arcadedb.database.async.DatabaseAsyncTransaction.execute
+   20.9%  com.arcadedb.database.TransactionContext.commit1stPhase
+   19.3%  com.arcadedb.engine.LocalBucket.createRecord
+   19.0%  com.arcadedb.engine.LocalBucket.createRecordInternal
+   18.6%  com.arcadedb.graph.GraphBatch$$Lambda.0x00007865f0241260.accept
+   18.6%  com.arcadedb.graph.GraphBatch.lambda$createVertices$1
+   16.0%  com.arcadedb.database.MutableDocument.save
+
+=== phase reads: sampled weight 37971.2 MB
+-- by allocation site (top frame [class])
+   13.0%  java.lang.ThreadLocal$ThreadLocalMap.set  [java.lang.ThreadLocal$ThreadLocalMap$Entry]
+   12.7%  com.arcadedb.query.sql.executor.ScanWithFilterStep$1.fetchNextItem  [com.arcadedb.query.sql.executor.ResultInternal]
+   11.4%  com.arcadedb.database.RecordFactory.newImmutableRecord  [com.arcadedb.database.ImmutableDocument]
+   10.8%  java.nio.HeapByteBuffer.slice  [java.nio.HeapByteBuffer]
+    7.5%  com.arcadedb.database.Binary.getUnsignedNumberAndSize  [[J]
+    7.5%  java.lang.Integer.toString  [java.lang.String]
+    7.3%  com.arcadedb.database.Binary.slice  [com.arcadedb.database.Binary]
+    5.8%  com.arcadedb.database.BaseRecord.upgradeRID  [com.arcadedb.database.DatabaseRID]
+    5.3%  java.lang.Integer.toString  [[B]
+    3.9%  com.arcadedb.engine.BucketIterator.readSlot  [com.arcadedb.database.RID]
+    3.0%  java.lang.Integer.valueOf  [java.lang.Integer]
+    1.1%  java.util.ArrayList.grow  [[Ljava.lang.Object;]
+    1.0%  java.nio.ByteBuffer.wrap  [java.nio.HeapByteBuffer]
+    0.7%  java.util.concurrent.ConcurrentHashMap.newKeySet  [java.util.concurrent.ConcurrentHashMap]
+    0.7%  com.arcadedb.query.sql.parser.PCollection.copy  [com.arcadedb.query.sql.parser.PCollection]
+    0.7%  com.arcadedb.query.sql.executor.FetchFromIndexStep.scalarKeySlots  [[Z]
+    0.7%  java.util.concurrent.FutureTask.awaitDone  [java.util.concurrent.FutureTask$WaitNode]
+    0.7%  com.arcadedb.query.sql.parser.MathExpression.<init>  [java.util.ArrayList]
+    0.6%  java.util.HashMap.resize  [[Ljava.util.HashMap$Node;]
+    0.4%  java.util.HashSet.<init>  [java.util.HashMap]
+    0.4%  jdk.internal.org.objectweb.asm.ByteVector.enlarge  [[B]
+    0.3%  com.arcadedb.engine.BasePage.<init>  [com.arcadedb.database.Binary]
+    0.2%  com.arcadedb.engine.BucketIterator.<init>  [[Lcom.arcadedb.database.Record;]
+    0.2%  com.arcadedb.utility.IntIntHashMap.<init>  [[I]
+    0.2%  com.arcadedb.query.sql.parser.BaseExpression.copy  [com.arcadedb.query.sql.parser.BaseExpression]
+-- by first com.arcadedb frame
+   13.0%  com.arcadedb.database.DatabaseContext.init:76
+   12.8%  com.arcadedb.query.sql.parser.PositionalParameter.getValue:55
+   12.7%  com.arcadedb.query.sql.executor.ScanWithFilterStep$1.fetchNextItem:109
+   11.4%  com.arcadedb.database.RecordFactory.newImmutableRecord:54
+   10.7%  com.arcadedb.database.Binary.slice:743
+    7.3%  com.arcadedb.database.Binary.slice:746
+    5.8%  com.arcadedb.database.BaseRecord.upgradeRID:51
+    4.1%  com.arcadedb.database.Binary.getUnsignedNumberAndSize:538
+    3.9%  com.arcadedb.engine.BucketIterator.readSlot:287
+    3.4%  com.arcadedb.database.Binary.getUnsignedNumberAndSize:523
+    3.0%  com.arcadedb.serializer.BinarySerializer.deserializeValue:1079
+    1.0%  com.arcadedb.database.Binary.<init>:89
+    0.7%  com.arcadedb.ContextConfiguration.<init>:43
+    0.7%  com.arcadedb.query.sql.parser.PCollection.copy:118
+    0.7%  com.arcadedb.query.sql.executor.FetchFromIndexStep.scalarKeySlots:656
+    0.7%  com.arcadedb.query.sql.executor.ParallelTypeScan.runAssisted:762
+    0.7%  com.arcadedb.query.sql.parser.BooleanExpression.encapsulateInAndBlock:231
+    0.6%  com.arcadedb.query.sql.parser.MathExpression.<init>:46
+    0.5%  com.arcadedb.query.sql.executor.SelectExecutionPlanner.calculateTargetBuckets:6671
+    0.4%  com.arcadedb.query.sql.executor.GetValueFromIndexEntryStep.<init>:150
+    0.4%  com.arcadedb.query.sql.executor.SqlAstInspector.allNodesMatch:144
+    0.3%  com.arcadedb.engine.BasePage.<init>:48
+    0.2%  com.arcadedb.engine.BucketIterator.<init>:61
+    0.2%  com.arcadedb.utility.IntIntHashMap.<init>:59
+    0.2%  com.arcadedb.query.sql.parser.BaseExpression.copy:542
+-- inclusive (any com.arcadedb frame in stack)
+   78.3%  com.arcadedb.query.sql.executor.ParallelTypeScan.lambda$runAssisted$3
+   78.3%  com.arcadedb.query.sql.executor.ParallelTypeScan$$Lambda.0x00007865f026f358.call
+   75.4%  com.arcadedb.database.LocalDatabase.executeInReadLock
+   75.4%  com.arcadedb.query.sql.executor.ParallelTypeScan.lambda$aggregate$2
+   75.4%  com.arcadedb.query.sql.executor.ParallelTypeScan$$Lambda.0x00007865f026f128.run
+   75.0%  com.arcadedb.query.sql.executor.ParallelTypeScan.fetchBatch
+   75.0%  com.arcadedb.query.sql.executor.ParallelTypeScan.lambda$fetchBatch$0
+   75.0%  com.arcadedb.query.sql.executor.ParallelTypeScan$$Lambda.0x00007865f0276350.call
+   74.8%  com.arcadedb.query.sql.executor.ScanWithFilterStep$1.fetchNextItem
+   74.8%  com.arcadedb.query.sql.executor.ScanWithFilterStep$1.hasNext
+   46.6%  com.arcadedb.engine.BucketIterator.fetchNext
+   46.6%  com.arcadedb.engine.BucketIterator$$Lambda.0x00007865f0219a20.call
+   46.6%  com.arcadedb.engine.BucketIterator.lambda$fetchNext$0
+   46.6%  com.arcadedb.engine.BucketIterator.readSlot
+   44.8%  com.arcadedb.engine.BucketIterator.next
+   21.5%  com.arcadedb.database.LocalDatabase.query
+   20.7%  com.arcadedb.query.sql.SQLQueryEngine.query
+   20.7%  com.arcadedb.query.sql.parser.SelectStatement.execute
+   20.7%  com.arcadedb.query.sql.parser.Statement.execute
+   20.7%  com.arcadedb.query.sql.SQLQueryEngine.executeGuarded
+   20.5%  com.arcadedb.query.sql.parser.SelectStatement.openResultSet
+   18.0%  com.arcadedb.engine.ImmutablePage.getImmutableView
+   18.0%  com.arcadedb.database.Binary.slice
+   17.3%  com.arcadedb.database.RecordFactory.newImmutableRecord
+   17.2%  com.arcadedb.engine.BucketIterator.newRecord
+
+=== phase vec_build: sampled weight 6866.3 MB
+-- by allocation site (top frame [class])
+   18.9%  io.github.jbellis.jvector.graph.NodeArray.<init>  [[I]
+   18.8%  io.github.jbellis.jvector.graph.NodeArray.<init>  [[F]
+   14.7%  java.lang.invoke.DirectMethodHandle.allocateInstance  [io.github.jbellis.jvector.graph.similarity.BuildScoreProvider$1$$Lambda.0x00007865f02a67a8]
+    8.5%  org.agrona.collections.IntHashSet.<init>  [[I]
+    7.5%  java.lang.invoke.DirectMethodHandle.allocateInstance  [io.github.jbellis.jvector.graph.GraphSearcher$$Lambda.0x00007865f02ad160]
+    6.9%  io.github.jbellis.jvector.graph.GraphSearcher.reranking  [io.github.jbellis.jvector.graph.SearchResult$NodeScore]
+    4.4%  java.lang.invoke.DirectMethodHandle.allocateInstance  [io.github.jbellis.jvector.graph.GraphSearcher$$Lambda.0x00007865f02ad588]
+    3.3%  java.lang.Integer.valueOf  [java.lang.Integer]
+    2.9%  io.github.jbellis.jvector.graph.ConcurrentNeighborMap$Neighbors.copy  [io.github.jbellis.jvector.graph.ConcurrentNeighborMap$Neighbors]
+    2.2%  com.arcadedb.serializer.BinarySerializer.deserializeValue  [[F]
+    1.2%  io.github.jbellis.jvector.graph.GraphSearcher.reranking  [[Lio.github.jbellis.jvector.graph.SearchResult$NodeScore;]
+    0.8%  com.arcadedb.database.Binary.slice  [com.arcadedb.database.Binary]
+    0.8%  java.util.concurrent.ConcurrentSkipListMap.buildFromSorted  [[Ljava.util.concurrent.ConcurrentSkipListMap$Index;]
+    0.6%  java.util.concurrent.ConcurrentSkipListMap.buildFromSorted  [java.util.concurrent.ConcurrentSkipListMap$Node]
+    0.4%  io.github.jbellis.jvector.graph.NodeArray.merge  [org.agrona.collections.IntHashSet]
+    0.4%  io.github.jbellis.jvector.util.FixedBitSet.<init>  [[J]
+    0.4%  java.util.concurrent.ConcurrentSkipListMap.buildFromSorted  [java.util.concurrent.ConcurrentSkipListMap$Index]
+    0.4%  io.github.jbellis.jvector.graph.ConcurrentNeighborMap$Neighbors.retainDiverseInternal  [io.github.jbellis.jvector.util.FixedBitSet]
+    0.3%  java.util.HashMap.newNode  [java.util.HashMap$Node]
+    0.3%  com.arcadedb.database.Binary.getUnsignedNumberAndSize  [[J]
+    0.3%  com.arcadedb.index.vector.VectorLocationIndex.getRid  [com.arcadedb.database.RID]
+    0.3%  java.util.LinkedHashMap.replacementTreeNode  [java.util.HashMap$TreeNode]
+    0.2%  org.agrona.collections.Int2IntHashMap.capacity  [[I]
+    0.2%  java.lang.reflect.Field.copy  [java.lang.reflect.Field]
+    0.2%  com.arcadedb.database.RecordFactory.newImmutableRecord  [com.arcadedb.database.ImmutableDocument]
+-- by first com.arcadedb frame
+   87.1%  com.arcadedb.index.vector.LSMVectorIndex.lambda$buildGraphFromScratchExclusively$11:4132
+    4.0%  com.arcadedb.index.vector.LSMVectorIndexGraphFile.writeGraph:323
+    2.2%  com.arcadedb.serializer.BinarySerializer.deserializeValue:1196
+    2.1%  (none)
+    0.8%  com.arcadedb.database.Binary.slice:746
+    0.4%  com.arcadedb.index.vector.LSMVectorIndexGraphFile.writeGraph:301
+    0.3%  com.arcadedb.database.TransactionIndexContext.lastWritePerRidOf:660
+    0.3%  com.arcadedb.index.vector.VectorLocationIndex.getRid:850
+    0.3%  com.arcadedb.index.vector.LSMVectorIndex$$Lambda.0x00007865f02addf0.run:-1
+    0.3%  com.arcadedb.index.vector.LSMVectorIndex.mergeEntryIntoLiveSet:1117
+    0.3%  com.arcadedb.index.vector.LSMVectorIndex.buildGraphFromScratchExclusively:3720
+    0.2%  com.arcadedb.database.Binary.getUnsignedNumberAndSize:538
+    0.2%  com.arcadedb.database.RecordFactory.newImmutableRecord:54
+    0.2%  com.arcadedb.index.vector.VectorLocationIndex$Chunk.<init>:225
+    0.2%  com.arcadedb.engine.PageId.hashCode:66
+    0.1%  com.arcadedb.engine.CachedPage.useAsMutable:90
+    0.1%  com.arcadedb.index.vector.LSMVectorIndexPageParser.parsePages:171
+    0.1%  com.arcadedb.database.TransactionIndexContext.commit:565
+    0.1%  com.arcadedb.database.DocumentIndexer.lambda$addToIndex$0:104
+    0.1%  com.arcadedb.index.vector.VectorLocationIndex$RidIndex.<init>:353
+    0.1%  com.arcadedb.index.vector.LSMVectorIndexPageParser.parsePages:184
+    0.1%  com.arcadedb.index.vector.LSMVectorIndex.buildGraphFromScratchExclusively:4072
+    0.1%  com.arcadedb.index.vector.VectorLocationIndex$Chunk.<init>:226
+    0.1%  com.arcadedb.database.Binary.slice:743
+    0.1%  com.arcadedb.database.DocumentIndexer.forEachIndexKey:122
+-- inclusive (any com.arcadedb frame in stack)
+   87.1%  com.arcadedb.index.vector.LSMVectorIndex$$Lambda.0x00007865f029c000.accept
+   87.1%  com.arcadedb.index.vector.LSMVectorIndex.lambda$buildGraphFromScratchExclusively$11
+   10.5%  com.arcadedb.query.QueryEngine.command
+   10.5%  com.arcadedb.database.LocalDatabase.command
+   10.5%  com.arcadedb.query.sql.SQLQueryEngine.command
+   10.5%  com.arcadedb.query.sql.parser.DDLStatement.execute
+   10.5%  com.arcadedb.query.sql.parser.CreateIndexStatement.executeDDL
+   10.5%  com.arcadedb.query.sql.parser.Statement.execute
+   10.5%  com.arcadedb.query.sql.SQLQueryEngine.executeGuarded
+   10.5%  com.arcadedb.query.sql.executor.DDLExecutionPlan.executeInternal
+    9.5%  com.arcadedb.index.vector.LSMVectorIndex$$Lambda.0x00007865f0297be8.run
+    9.5%  com.arcadedb.index.vector.LSMVectorIndex.lambda$buildGraphFromScratchExclusively$12
+    5.9%  com.arcadedb.index.vector.LSMVectorIndex.buildGraphFromScratchExclusively
+    5.9%  com.arcadedb.index.vector.LSMVectorIndex.buildVectorGraphNow
+    5.9%  com.arcadedb.index.vector.LSMVectorIndex.buildGraphFromScratchWithRetry
+    4.6%  com.arcadedb.database.LocalDatabase.transaction
+    4.6%  com.arcadedb.schema.LocalSchema.recordFileChanges
+    4.6%  com.arcadedb.schema.TypeIndexBuilder.lambda$create$3
+    4.6%  com.arcadedb.schema.TypeIndexBuilder$$Lambda.0x00007865f0222620.call
+    4.6%  com.arcadedb.schema.TypeIndexBuilder$$Lambda.0x00007865f0222848.call
+    4.6%  com.arcadedb.schema.TypeIndexBuilder.create
+    4.6%  com.arcadedb.schema.TypeLSMVectorIndexBuilder.create
+    4.6%  com.arcadedb.schema.TypeIndexBuilder.lambda$cleaningUpOnFailure$9
+    4.6%  com.arcadedb.database.LocalDatabase.executeInWriteLock
+    4.6%  com.arcadedb.schema.LocalSchema.lambda$recordFileChanges$38
+
+=== phase vec_load: sampled weight 797.9 MB
+-- by allocation site (top frame [class])
+   24.8%  java.util.Arrays.copyOfRangeByte  [[B]
+   18.2%  com.arcadedb.database.Binary.<init>  [[B]
+   15.3%  AllocPhases.main  [[F]
+   11.0%  com.arcadedb.engine.MutablePage.<init>  [[B]
+    3.5%  com.arcadedb.engine.LocalBucket.getAvailableSpaceInPage  [com.arcadedb.engine.LocalBucket$PageAnalysis]
+    3.2%  java.lang.Integer.valueOf  [java.lang.Integer]
+    3.1%  java.util.LinkedHashMap.newNode  [java.util.LinkedHashMap$Entry]
+    2.4%  com.arcadedb.engine.LocalBucket.findAvailableSpaceFromStatistics  [[I]
+    2.3%  java.util.HashMap.newTreeNode  [java.util.HashMap$TreeNode]
+    1.8%  java.util.HashMap.newNode  [java.util.HashMap$Node]
+    1.5%  com.arcadedb.database.Binary.getUnsignedNumberAndSize  [[J]
+    1.4%  java.util.HashMap.resize  [[Ljava.util.HashMap$Node;]
+    1.4%  java.nio.ByteBuffer.wrap  [java.nio.HeapByteBuffer]
+    1.2%  com.arcadedb.serializer.BinarySerializer.serializeProperties  [[Lcom.arcadedb.schema.Property;]
+    1.1%  com.arcadedb.serializer.BinarySerializer.serializeProperties  [[Ljava.lang.String;]
+    1.1%  com.arcadedb.database.BaseRecord.upgradeRID  [com.arcadedb.database.DatabaseRID]
+    1.1%  com.arcadedb.database.MutableDocument.<init>  [java.util.LinkedHashMap]
+    1.0%  java.util.Collections.unmodifiableMap  [java.util.Collections$UnmodifiableMap]
+    0.9%  java.util.HashMap.replacementTreeNode  [java.util.HashMap$TreeNode]
+    0.7%  java.util.LinkedHashMap.sequencedEntrySet  [java.util.LinkedHashMap$LinkedEntrySet]
+    0.6%  com.arcadedb.database.LocalDatabase.newDocument  [com.arcadedb.database.MutableDocument]
+    0.5%  com.arcadedb.database.Binary.copyOfContent  [com.arcadedb.database.Binary]
+    0.5%  com.arcadedb.serializer.BinarySerializer.serializeProperties  [[Ljava.lang.Object;]
+    0.4%  com.arcadedb.database.BasicDatabase.newRID  [com.arcadedb.database.DatabaseRID]
+    0.3%  java.lang.invoke.DirectMethodHandle.allocateInstance  [com.arcadedb.database.DatabaseInternal$$Lambda.0x00007865f0234230]
+-- by first com.arcadedb frame
+   18.2%  com.arcadedb.database.Binary.<init>:73
+   15.3%  (none)
+   13.8%  com.arcadedb.database.Binary.copyOfContent:104
+   11.5%  com.arcadedb.engine.LocalBucket.createRecordInternal:2937
+   11.0%  com.arcadedb.engine.MutablePage.<init>:152
+    4.5%  com.arcadedb.database.MutableDocument.putProperty:504
+    3.5%  com.arcadedb.engine.LocalBucket.getAvailableSpaceInPage:7300
+    3.3%  com.arcadedb.database.TransactionContext.updateRecordInCache:1051
+    1.7%  com.arcadedb.engine.LocalBucket.findAvailableSpaceFromStatistics:7496
+    1.5%  com.arcadedb.database.Binary.getUnsignedNumberAndSize:538
+    1.4%  com.arcadedb.database.Binary.<init>:89
+    1.3%  com.arcadedb.database.TransactionContext.trackRebasableInsert:2310
+    1.2%  com.arcadedb.serializer.BinarySerializer.serializeProperties:1330
+    1.2%  com.arcadedb.engine.LocalBucket.reserveInsertSlot:3212
+    1.1%  com.arcadedb.serializer.BinarySerializer.serializeProperties:1327
+    1.1%  com.arcadedb.database.BaseRecord.upgradeRID:51
+    1.1%  com.arcadedb.database.MutableDocument.<init>:66
+    1.0%  com.arcadedb.database.MutableDocument.propertiesAsMap:165
+    0.9%  com.arcadedb.engine.LocalBucket.isNewPageOfAnotherTransaction:3607
+    0.8%  com.arcadedb.engine.PageId.hashCode:66
+    0.7%  com.arcadedb.serializer.BinarySerializer.serializeProperties:1333
+    0.7%  com.arcadedb.engine.LocalBucket.findAvailableSpaceFromStatistics:7495
+    0.6%  com.arcadedb.database.LocalDatabase.newDocument:2513
+    0.5%  com.arcadedb.database.TransactionContext.trackRebasableInsert:2309
+    0.5%  com.arcadedb.serializer.BinarySerializer.serializeProperties:1328
+-- inclusive (any com.arcadedb frame in stack)
+   78.1%  com.arcadedb.database.LocalDatabase.executeInReadLock
+   60.2%  com.arcadedb.database.MutableDocument.saveReportingVeto
+   60.2%  com.arcadedb.database.DatabaseInternal.createRecordReportingVeto
+   60.2%  com.arcadedb.database.MutableDocument.save
+   59.8%  com.arcadedb.database.DatabaseInternal.lambda$createRecordReportingVeto$0
+   59.8%  com.arcadedb.database.LocalDatabase.createRecordNoLock
+   59.8%  com.arcadedb.database.DatabaseInternal$$Lambda.0x00007865f0234230.call
+   55.5%  com.arcadedb.engine.LocalBucket.createRecord
+   55.1%  com.arcadedb.engine.LocalBucket.createRecordInternal
+   19.6%  com.arcadedb.database.Binary.<init>
+   18.2%  com.arcadedb.database.TransactionContext.commit
+   18.2%  com.arcadedb.engine.WALFile.writeTransactionToBuffer
+   18.2%  com.arcadedb.database.TransactionContext.commit1stPhase
+   18.2%  com.arcadedb.engine.TransactionManager.createTransactionBuffer
+   18.2%  com.arcadedb.database.LocalDatabase$$Lambda.0x00007865f00b2480.call
+   18.2%  com.arcadedb.database.LocalDatabase.lambda$commit$6
+   18.2%  com.arcadedb.database.LocalDatabase.commit
+   15.1%  com.arcadedb.database.Binary.getNotReusable
+   15.1%  com.arcadedb.database.Binary.copyOfContent
+   11.0%  com.arcadedb.database.TransactionContext.addPage
+   11.0%  com.arcadedb.engine.MutablePage.<init>
+   11.0%  com.arcadedb.engine.LocalBucket.addNewPage
+    8.7%  com.arcadedb.engine.LocalBucket.findAvailableSpace
+    8.2%  com.arcadedb.engine.LocalBucket.findAvailableSpaceFromStatistics
+    5.8%  com.arcadedb.engine.LocalBucket.getAvailableSpaceInPage
+
+=== phase vec_search: sampled weight 258.8 MB
+-- by allocation site (top frame [class])
+   26.5%  com.arcadedb.serializer.BinarySerializer.deserializeValue  [[F]
+    9.3%  java.util.Arrays.copyOfRangeByte  [[B]
+    7.7%  com.arcadedb.database.Binary.slice  [com.arcadedb.database.Binary]
+    6.5%  java.nio.HeapByteBuffer.slice  [java.nio.HeapByteBuffer]
+    6.3%  java.nio.ByteBuffer.wrap  [java.nio.HeapByteBuffer]
+    4.0%  com.arcadedb.database.Binary.getUnsignedNumberAndSize  [[J]
+    3.2%  javax.management.ObjectName.construct  [[C]
+    3.0%  com.arcadedb.engine.LocalBucket.getRecordInternal  [com.arcadedb.engine.PageId]
+    3.0%  com.arcadedb.engine.PageId.hashCode  [[Ljava.lang.Object;]
+    3.0%  com.arcadedb.index.vector.VectorLocationIndex.getRid  [com.arcadedb.database.RID]
+    3.0%  com.arcadedb.database.BaseRecord.upgradeRID  [com.arcadedb.database.DatabaseRID]
+    2.4%  com.arcadedb.query.sql.executor.ResultInternal.<init>  [java.util.LinkedHashMap]
+    2.0%  com.arcadedb.engine.CachedPage.useAsImmutable  [com.arcadedb.engine.ImmutablePage]
+    2.0%  java.util.HashMap.newNode  [java.util.HashMap$Node]
+    2.0%  java.lang.StringLatin1.toChars  [[C]
+    1.2%  java.lang.StringConcatHelper.newString  [java.lang.String]
+    1.2%  com.arcadedb.index.vector.GraphSearcherPool.release  [com.arcadedb.index.vector.GraphSearcherPool$Pooled]
+    1.2%  java.util.stream.StreamSupport.stream  [java.util.stream.ReferencePipeline$Head]
+    1.2%  com.arcadedb.index.vector.VectorCache.put  [com.arcadedb.index.vector.VectorCache$Entry]
+    1.2%  java.util.stream.ReferencePipeline$2.opWrapSink  [java.util.stream.ReferencePipeline$2$1]
+    1.2%  com.arcadedb.database.BasicDatabase.newRID  [com.arcadedb.database.DatabaseRID]
+    1.2%  java.lang.StringLatin1.newString  [java.lang.String]
+    1.2%  com.arcadedb.query.sql.parser.SelectStatement.execute  [com.arcadedb.query.sql.executor.BasicCommandContext]
+    1.0%  java.lang.invoke.DirectMethodHandle.allocateInstance  [com.arcadedb.database.LocalDatabase$$Lambda.0x00007865f0246800]
+    1.0%  com.arcadedb.engine.BasePage.<init>  [com.arcadedb.database.Binary]
+-- by first com.arcadedb frame
+   26.5%  com.arcadedb.serializer.BinarySerializer.deserializeValue:1196
+   13.1%  com.arcadedb.index.vector.VectorHeapBudget.liveHeapBytes:100
+    9.3%  com.arcadedb.database.Binary.copyOfContent:104
+    7.7%  com.arcadedb.database.Binary.slice:746
+    6.5%  com.arcadedb.database.Binary.slice:743
+    6.3%  com.arcadedb.database.Binary.<init>:89
+    4.0%  com.arcadedb.database.Binary.getUnsignedNumberAndSize:538
+    3.0%  com.arcadedb.engine.LocalBucket.getRecordInternal:2560
+    3.0%  com.arcadedb.engine.PageId.hashCode:66
+    3.0%  com.arcadedb.index.vector.VectorLocationIndex.getRid:850
+    3.0%  com.arcadedb.database.BaseRecord.upgradeRID:51
+    2.4%  com.arcadedb.query.sql.executor.ResultInternal.<init>:168
+    2.0%  com.arcadedb.engine.CachedPage.useAsImmutable:84
+    1.2%  com.arcadedb.index.vector.GraphSearcherPool.release:144
+    1.2%  com.arcadedb.index.vector.VectorCache.put:133
+    1.2%  com.arcadedb.database.BasicDatabase.newRID:192
+    1.2%  com.arcadedb.query.sql.parser.SelectStatement.execute:210
+    1.0%  com.arcadedb.database.LocalDatabase.lookupByRID:1179
+    1.0%  com.arcadedb.engine.BasePage.<init>:48
+    1.0%  com.arcadedb.query.sql.parser.NamedParameter.toString:70
+    1.0%  com.arcadedb.query.sql.executor.SelectExecutionPlanner.init:185
+    1.0%  com.arcadedb.query.sql.grammar.SQLParser.selectStatement:3051
+    0.1%  com.arcadedb.database.RecordFactory.newImmutableRecord:54
+    0.0%  com.arcadedb.utility.CoarseClock.lambda$static$0:41
+    0.0%  com.arcadedb.database.async.DatabaseAsyncExecutorImpl$AsyncThread.runLoop:459
+-- inclusive (any com.arcadedb frame in stack)
+   96.8%  com.arcadedb.query.sql.parser.LocalResultSet.next
+   96.8%  com.arcadedb.query.sql.executor.ProjectionCalculationStep$1.next
+   95.6%  com.arcadedb.query.sql.parser.Projection.calculateSingle
+   95.6%  com.arcadedb.query.sql.executor.ProjectionCalculationStep.calculateProjections
+   93.3%  com.arcadedb.query.sql.parser.BaseExpression.execute
+   93.3%  com.arcadedb.function.sql.vector.SQLFunctionVectorNeighbors$$Lambda.0x00007865f02bc660.run
+   93.3%  com.arcadedb.function.sql.vector.SQLFunctionVectorNeighbors.executeWithLSMVectorIndexes
+   93.3%  com.arcadedb.query.sql.parser.LevelZeroIdentifier.execute
+   93.3%  com.arcadedb.function.sql.vector.SQLFunctionVectorNeighbors.executeWithTypeIndex
+   93.3%  com.arcadedb.function.sql.vector.SQLFunctionVectorNeighbors.searchAndEmit
+   93.3%  com.arcadedb.query.sql.parser.Expression.execute
+   93.3%  com.arcadedb.function.sql.vector.SQLFunctionVectorNeighbors.execute
+   93.3%  com.arcadedb.query.sql.parser.FunctionCall.execute
+   93.3%  com.arcadedb.function.sql.vector.SQLFunctionVectorNeighbors.lambda$executeWithLSMVectorIndexes$1
+   93.3%  com.arcadedb.query.sql.parser.ProjectionItem.execute
+   93.3%  com.arcadedb.index.vector.VectorUtils.searchWithStaleTopUp
+   93.3%  com.arcadedb.query.sql.parser.BaseIdentifier.execute
+   77.4%  com.arcadedb.index.vector.LSMVectorIndex.findNeighborsFromVector
+   77.4%  com.arcadedb.index.vector.LSMVectorIndex.findNeighbors
+   77.4%  com.arcadedb.index.vector.LSMVectorIndex.searchNeighbors
+   60.9%  com.arcadedb.index.vector.LSMVectorIndex$$Lambda.0x00007865f02bd110.similarityTo
+   60.9%  com.arcadedb.index.vector.ArcadePageVectorValues.getVector
+   60.9%  com.arcadedb.index.vector.LSMVectorIndex.lambda$liveOnlyScoreFunction$18
+   53.6%  com.arcadedb.database.ImmutableDocument.get
+   33.6%  com.arcadedb.engine.LocalBucket.getRecord

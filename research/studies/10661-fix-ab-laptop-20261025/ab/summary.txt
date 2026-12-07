@@ -1,0 +1,7 @@
+RESULT line (numbers masked)                                               A median     B median      B/A pairs
+RESULT insert loop total              <N> ms                                   4751         4718    0.990 14  (number 1)
+RESULT young GC pauses total          <N> ms                                   1226         1195    0.976 14  (number 1)
+RESULT young collections              <N>                                      92.5           92    0.989 14  (number 1)
+RESULT old generation growth          <N> MB                                  99.05        117.7    1.033 14  (number 1)
+RESULT full collections (must be <N>)   <N>                                       0            0      nan 14  (number 1)
+RESULT full collections (must be <N>)   <N>                                    14.5           14    1.000 14  (number 2)

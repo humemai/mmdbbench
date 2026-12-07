@@ -1,0 +1,86 @@
+file	passed	failed	error	notyet	na_jvm	skipped	status	failing_tests
+test_async_executor.py	21	0	0	0	0	0
+test_bridge_fixes.py	4	0	0	0	0	0
+test_bulk_insert.py	37	0	0	0	0	1
+test_bulk_json_paths.py	53	0	0	0	0	0
+test_check_test_skips.py	11	0	0	0	0	0
+test_collection_equality_known_issues.py	8	0	0	0	0	0
+test_columnar_readers.py	0	0	0	0	0	1
+test_concurrency.py	5	0	0	0	0	0
+test_conversion_fixes.py	17	0	0	0	0	0
+test_core.py	38	0	0	0	0	1
+test_count_pushdown_known_issues.py	35	0	0	0	0	0
+test_cross_model_atomicity.py	1	0	0	0	0	0
+test_cypher.py	30	0	0	0	0	0
+test_database_utils.py	5	0	0	0	0	0
+test_dataframe_ingest.py	0	0	0	0	0	1
+test_declared_type_known_issues.py	11	0	0	0	0	0
+test_dml_plan_cache_known_issues.py	6	0	0	0	0	0
+test_docs_examples.py	7	0	0	0	0	0
+test_equivalence.py	0	0	1	0	0	0		tests.test_equivalence
+test_equivalence_ladybug.py	0	0	1	0	0	0		tests.test_equivalence_ladybug
+test_example11_degree_matching.py	3	0	0	0	0	0
+test_exporter.py	17	0	0	0	0	0
+test_free_threading.py	4	0	0	0	0	0
+test_geo_predicate_sql.py	2	0	0	0	0	0
+test_graph.py	3	0	0	0	0	0
+test_graph_algorithms_sql.py	5	0	0	0	0	0
+test_graph_api.py	18	0	0	0	0	0
+test_graph_batch.py	43	0	0	0	0	0
+test_guide_graph_analytics.py	13	0	0	0	0	0
+test_guide_timeseries.py	14	0	0	0	0	0
+test_hash_index_schema.py	4	0	0	0	0	0
+test_import_database.py	10	0	0	0	0	0
+test_importer_api.py	17	0	0	0	0	0
+test_insert_columns.py	26	0	0	0	0	1
+test_interrupt_hygiene.py	17	0	0	0	0	0
+test_jar_closure.py	8	1	0	0	0	0		test_bundled_runtime_lacks_the_excluded_modules
+test_jar_provenance.py	8	0	0	0	0	0
+test_java_package_shadowing.py	2	0	0	0	0	0
+test_jvm.py	19	0	0	0	0	0
+test_jvm_args.py	13	0	0	0	0	0
+test_jvm_payload.py	2	0	0	0	0	0
+test_legacy_temporal_implementations.py	12	6	0	0	0	0		test_every_reader_agrees_with_the_columnar_readers[java.util.Date-America/New_York];test_every_reader_agrees_with_the_columnar_readers[java.util.Date-Asia/Tokyo];test_every_reader_agrees_with_the_columnar_readers[java.util.Date-UTC];test_every_reader_agrees_with_the_columnar_readers[java.util.Calendar-America/New_York];test_every_reader_agrees_with_the_columnar_readers[java.util.Calendar-Asia/Tokyo];test_every_reader_agrees_with_the_columnar_readers[java.util.Calendar-UTC]
+test_light_edge_and_view_known_issues.py	20	0	0	0	0	0
+test_log_dir.py	12	0	0	0	0	0
+test_logging_helper.py	2	0	0	0	0	0
+test_materialized_view_sql.py	3	0	0	0	0	0
+test_null_index_known_issues.py	35	0	0	0	0	0
+test_numpy_support.py	3	0	0	0	0	0
+test_open_read_only.py	3	0	0	0	0	0
+test_parameter_binding.py	28	0	0	0	0	0
+test_percall_calls.py	43	0	0	0	0	0
+test_python_callbacks.py	38	1	0	0	0	0		test_registering_again_and_again_does_not_grow_the_python_heap
+test_python_function_interrupt.py	3	1	0	0	0	0		test_sigint_during_a_query_that_calls_python_is_a_keyboard_interrupt
+test_render_ab_tables.py	35	0	0	0	0	0
+test_restore_sql.py	5	0	0	0	0	0
+test_results_after_close.py	7	0	0	0	0	0
+test_resultset.py	26	0	0	0	0	1
+test_resultset_arrow.py	10	0	0	0	0	0
+test_resultset_read_errors.py	56	0	0	0	0	4
+test_run_in_transaction_retry.py	12	0	0	0	0	0
+test_runtime_cache.py	4	0	0	0	0	0
+test_schema.py	55	0	0	0	0	0
+test_schema_batching.py	2	0	0	0	0	0
+test_server.py	5	0	0	0	0	0
+test_server_http_endpoints.py	4	0	0	0	0	0
+test_server_packaging.py	6	0	0	0	0	0
+test_server_patterns.py	6	0	0	0	0	0
+test_server_wire_protocols.py	7	0	0	0	0	3
+test_sigint.py	3	0	0	0	0	0
+test_sparse_quantization_compact.py	4	0	0	0	0	0
+test_sql_constraints_and_maintenance.py	5	0	0	0	0	0
+test_timeseries_sql.py	3	0	0	0	0	0
+test_transaction_config.py	10	0	0	0	0	0
+test_transaction_context_interrupt.py	5	0	0	0	0	0
+test_type_conversion.py	19	0	0	0	0	0
+test_typed_rows.py	31	0	0	0	0	0
+test_vector.py	47	0	0	0	0	0
+test_vector_delta_visibility.py	2	0	0	0	0	0
+test_vector_params_verification.py	13	0	0	0	0	0
+test_vector_second_pass.py	1	0	0	0	0	0
+test_vector_sql.py	46	0	0	0	0	0
+test_wheel_platform_tag.py	7	0	0	0	0	0
+test_wheel_size.py	9	0	0	0	0	0
+test_xml_limits.py	5	0	0	0	0	0
+TOTAL	1189	9	2	0	0	13	timeouts=0

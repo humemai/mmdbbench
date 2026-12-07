@@ -1,0 +1,63 @@
+## $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/bindings-g1-regression-20261110/results-final/profile: A n=7, B n=7, C n=7
+        g1_per_call_ms                          A                          B                          C
+      median [min,max]     44.690 [42.710,52.479]     58.746 [57.634,61.500]     45.352 [43.410,49.570]
+            ratio to A                      1.000                      1.315                      1.015
+     g1_median_call_ms                          A                          B                          C
+      median [min,max]     42.756 [36.523,47.954]     55.144 [54.065,57.462]     44.235 [37.567,46.368]
+            ratio to A                      1.000                      1.290                      1.035
+  profiled_per_call_ms                          A                          B                          C
+      median [min,max]     33.246 [32.809,35.092]     40.445 [39.959,43.601]     27.853 [26.675,31.002]
+            ratio to A                      1.000                      1.217                      0.838
+## $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/bindings-g1-regression-20261110/results-final/micro: median over cells of the median ms per call (5,000 rows)
+26.11.1 per-value loop (json_bulk_scalar_ok)            A=   1.752 B=   1.786 C=   1.747
+[row or {} for row in chunk]                            A=   0.050 B=   0.050 C=   0.049
+_INT64_OVERFLOW.search(text)                            B=  13.819
+_SUBNORMAL_EXPONENT.search(text)                        A=   1.128 B=   1.125 C=   1.126
+_SURROGATE_ESCAPE.search(text)                          B=   0.098
+_dumps_once(chunk, False)                               B=  17.093 C=   3.613
+_rows_need_walk(chunk, False)                           B=   0.842 C=   0.978
+classify_vertex_rows(chunk, [])                         B=   0.835 C=   0.898
+json.dumps(chunk)                                       A=   1.490 B=   1.492 C=   1.484
+json.dumps(chunk, allow_nan=False)                      A=   1.472 B=   1.474 C=   1.474
+json_bulk_dumps(chunk)                                  A=   3.851 B=  17.021 C=   3.629
+json_bulk_dumps(chunk, vetted=True)                     C=   1.490
+screen_vertex_rows(chunk, set())                        C=   1.073
+take_vector_columns(chunk, [], undeclared=True)         B=   0.002 C=   0.002
+## $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/bindings-g1-regression-20261110/results-final/mem10: A n=15, B n=15, C n=15
+               hwm_mib                          A                          B                          C
+      median [min,max]    366.400 [341.000,417.800]    395.700 [361.800,523.300]    347.900 [313.300,384.000]
+            ratio to A                      1.000                      1.080                      0.950
+         peak_anon_mib                          A                          B                          C
+      median [min,max]    319.000 [293.500,369.700]    347.100 [313.200,474.900]    299.200 [264.700,335.300]
+            ratio to A                      1.000                      1.088                      0.938
+          anon_end_mib                          A                          B                          C
+      median [min,max]    319.100 [293.500,370.400]    347.200 [313.200,473.900]    299.200 [264.700,335.300]
+            ratio to A                      1.000                      1.088                      0.938
+    hwm_above_base_mib                          A                          B                          C
+      median [min,max]    159.000 [132.500,210.100]    173.900 [139.400,308.400]    147.700 [111.800,185.600]
+            ratio to A                      1.000                      1.094                      0.929
+          base_rss_mib                          A                          B                          C
+      median [min,max]    207.700 [206.300,208.400]    221.400 [214.500,222.400]    197.400 [193.700,203.200]
+            ratio to A                      1.000                      1.066                      0.950
+                wall_s                          A                          B                          C
+      median [min,max]        1.608 [1.560,1.710]        1.136 [1.067,1.308]        1.123 [1.066,1.261]
+            ratio to A                      1.000                      0.707                      0.699
+## $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/bindings-g1-regression-20261110/results-final/mem1: A n=10, B n=10, C n=10
+               hwm_mib                          A                          B                          C
+      median [min,max]    227.800 [215.600,228.600]    245.600 [233.100,246.500]    228.000 [212.900,229.700]
+            ratio to A                      1.000                      1.078                      1.001
+         peak_anon_mib                          A                          B                          C
+      median [min,max]    180.350 [168.300,181.200]    197.350 [183.700,198.100]    179.350 [164.200,181.000]
+            ratio to A                      1.000                      1.094                      0.994
+          anon_end_mib                          A                          B                          C
+      median [min,max]    180.350 [160.200,181.200]    197.000 [184.400,197.800]    179.350 [163.700,181.000]
+            ratio to A                      1.000                      1.092                      0.994
+    hwm_above_base_mib                          A                          B                          C
+      median [min,max]     20.200 [14.700,20.800]     24.600 [18.500,24.900]     26.150 [16.700,27.700]
+            ratio to A                      1.000                      1.218                      1.295
+          base_rss_mib                          A                          B                          C
+      median [min,max]    207.350 [200.900,208.400]    221.100 [214.600,221.900]    201.200 [194.900,203.200]
+            ratio to A                      1.000                      1.066                      0.970
+                wall_s                          A                          B                          C
+      median [min,max]        0.210 [0.182,0.266]        0.165 [0.143,0.225]        0.168 [0.152,0.270]
+            ratio to A                      1.000                      0.784                      0.798

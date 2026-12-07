@@ -1,0 +1,27 @@
+wheel	path	op_us	crossings_per_op	cprof_total_s	cprof_python_glue	cprof_boundary	cprof_json_numpy	timers_inside_share	timers_glue_share	sampler_engine	sampler_glue	flags
+jvm	delete	151.26	7.0	0.3019	0.9797	0.0000	0.0000			0.8319	0.0928	WATCH: cprof python-side 98.0%
+jvm	find_nearest	267.04	27.0	0.4437	0.9223	0.0000	0.0000			0.7960	0.1069	WATCH: cprof python-side 95.6%
+jvm	find_nearest_by_key	755.59	41.0	1.3664	0.9586	0.0000	0.0007			0.8215	0.1284	WATCH: cprof python-side 97.2%
+jvm	find_nearest_hits_get	300.77	57.0	0.5240	0.9187	0.0000	0.0000			0.7491	0.1673	STUDY candidate: cprof python-side 94.9%; asprof crossing 16.7%
+jvm	lookup_by_key	20.08	9.0	0.0407	0.8697	0.0000	0.0075			0.6423	0.1460	WATCH: cprof python-side 87.7%
+jvm	lookup_by_rid	5.65	2.0	0.0154	0.7684	0.0000	0.0000			0.7054	0.0804	WATCH: cprof python-side 76.8%
+jvm	modify_set	11.87	4.0	0.0283	0.7705	0.0000	0.0105			0.6303	0.1345	WATCH: cprof python-side 78.1%
+jvm	new_vertex	85.21	7.0	0.1866	0.9676	0.0000	0.0029			0.7559	0.1221	WATCH: cprof python-side 97.0%
+jvm	save	87.39	9.0	0.2773	0.9617	0.0000	0.0015			0.7576	0.1082	WATCH: cprof python-side 96.3%
+native	delete	392.37	10.0	0.7254	0.0849	0.0231	0.0379	0.8875	0.1078	0.0000	0.0000	WATCH: cprof python-side 12.3%
+native	edge_ends	42.75	4.0	0.1416	0.3661	0.0373	0.1581	0.4542	0.5465	0.0000	0.0000	STUDY candidate: cprof python-side 52.4%; timers python glue 54.7%
+native	find_nearest	585.67	2.0	1.0849	0.2032	0.0102	0.1090	0.7733	0.2256	0.0000	0.0000	STUDY candidate: cprof python-side 31.2%; timers python glue 22.6%
+native	find_nearest_by_key	1251.35	4.0	2.2036	0.1226	0.0096	0.0717	0.8592	0.1408	0.0000	0.0000	WATCH: cprof python-side 19.4%
+native	find_nearest_hits_get	588.82	2.0	1.1106	0.2056	0.0099	0.1077	0.7712	0.2282	0.0000	0.0000	STUDY candidate: cprof python-side 31.3%; timers python glue 22.8%
+native	in_edges	27.39	2.0	0.0876	0.4286	0.0310	0.1339	0.5209	0.4763	0.0000	0.0000	STUDY candidate: cprof python-side 56.2%; timers python glue 47.6%
+native	lookup_by_key	15.69	2.0	0.0558	0.3741	0.0462	0.1871	0.3739	0.6252	0.0000	0.0000	STUDY candidate: cprof python-side 56.1%; timers python glue 62.5%
+native	lookup_by_rid	17.74	2.0	0.0535	0.2783	0.0459	0.0980	0.6695	0.3281	0.0000	0.0000	STUDY candidate: cprof python-side 37.6%; timers python glue 32.8%
+native	modify_set	18.78	2.0	0.0574	0.3002	0.0433	0.0934	0.6495	0.3508	0.0000	0.0000	STUDY candidate: cprof python-side 39.4%; timers python glue 35.1%
+native	new_edge	140.69	9.0	0.3064	0.1658	0.0382	0.0786	0.7772	0.2218	0.0000	0.0000	STUDY candidate: cprof python-side 24.4%; timers python glue 22.2%
+native	new_vertex	254.45	9.0	0.4977	0.1099	0.0249	0.0476	0.8628	0.1357	0.0000	0.0000	WATCH: cprof python-side 15.8%
+native	out_edges	27.23	2.0	0.0868	0.4252	0.0314	0.1341	0.5196	0.4807	0.0000	0.0000	STUDY candidate: cprof python-side 55.9%; timers python glue 48.1%
+native	run_in_txn	236.42	8.0	0.4320	0.0538	0.0269	0.0249	0.9243	0.0744	0.0000	0.0000	none
+native	save	164.87	10.0	0.3668	0.1812	0.0439	0.0751	0.7695	0.2291	0.0000	0.0000	STUDY candidate: cprof python-side 25.6%; timers python glue 22.9%
+native	txn_begin_commit	7.32	4.0	0.0282	0.2044	0.1421	0.2184	0.4175	0.5820	0.0000	0.0000	STUDY candidate: cprof python-side 42.3%; timers python glue 58.2%
+native	txn_empty	10.83	6.0	0.0434	0.2358	0.1376	0.2152	0.3966	0.6030	0.0000	0.0000	STUDY candidate: cprof python-side 45.1%; timers python glue 60.3%
+native	txn_insert	235.76	8.0	0.4317	0.0552	0.0271	0.0249	0.9252	0.0745	0.0000	0.0000	none

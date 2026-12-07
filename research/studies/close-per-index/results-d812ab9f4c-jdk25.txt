@@ -1,0 +1,11 @@
+image arcadedb-snap:d812ab9f4c buildNumber = d812ab9f4c80bc146f49eb71a1339994291ebfb6 jdk 25 cpus 0-3
+engine 26.10.1-SNAPSHOT d812ab9f4c80bc146f49eb71a1339994291ebfb6, java 25.0.4, dir /disk
+RESULT    0 indexes: close p50    3.29 ms max    6.29 | open p50    3.66 ms max   16.19
+RESULT   10 indexes: close p50   13.11 ms max   21.55 | open p50    7.75 ms max   17.80
+RESULT   30 indexes: close p50   32.17 ms max   33.98 | open p50    8.99 ms max   19.85
+RESULT  100 indexes: close p50  100.12 ms max  102.93 | open p50   29.12 ms max   55.25
+engine 26.10.1-SNAPSHOT d812ab9f4c80bc146f49eb71a1339994291ebfb6, java 25.0.4, dir /ram
+RESULT    0 indexes: close p50    1.51 ms max    2.75 | open p50    3.14 ms max   14.48
+RESULT   10 indexes: close p50    1.89 ms max    3.84 | open p50    7.21 ms max   18.83
+RESULT   30 indexes: close p50    1.99 ms max    3.62 | open p50    9.83 ms max   19.61
+RESULT  100 indexes: close p50    2.65 ms max    3.40 | open p50   32.87 ms max   60.55

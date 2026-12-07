@@ -1,0 +1,103 @@
+SCREENING STUDY, NOT A BENCHMARK RESULT. It says how many copies of one timed job can share a host before each copy slows down, on this host,
+on this day, with these four small programs. It is not a measurement of any database, and no figure here goes into a page, a paper or a comparison.
+Slowdown = 1 - (median per-copy throughput at k) / (median per-copy throughput at k=1 of the same sweep), median of the runs (min and max in brackets).
+
+rows: 168 finished runs, scale full
+cool-down gate not reached (temperature stayed above the threshold for the cap) in 1 of 168 runs; the 'gate' column is reached/runs.
+runs with a package throttle counter increase during the run: 16 of 168
+
+laptop  W1 SQLite in memory (CPU and L2 bound)  sweep pack   [ops/s per copy; baseline k=1: 117656.158, p50 1.4 us, p99 46.0 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3  117656.158     0.0 [-0.8,0.3]                           0.0      1.00      1.00       74.0      3479   3/3
+    2    3  100744.355    14.4 [13.1,17.9]                         14.5      1.10      1.17       82.0      3499   3/3
+    3    3   91579.690    22.2 [20.9,23.7]                         22.7      1.17      1.30       82.0      3500   3/3
+    4    3   88365.003    24.9 [24.4,26.5]                         25.2      1.21      1.33       79.0      3500   3/3
+    6    3   85457.844    27.4 [27.4,27.4]                         27.7      1.23      1.38       81.0      3500   3/3
+    8    3   83426.012    29.1 [28.9,29.7]                         29.4      1.25      1.42       86.0      3500   3/3
+   10    3   81545.041    30.7 [29.8,35.8]                         35.8      1.28      1.46       98.0      3473   3/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=2
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=2
+
+laptop  W1 SQLite in memory (CPU and L2 bound)  sweep phys   [ops/s per copy; baseline k=1: 109398.432, p50 1.5 us, p99 50.6 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3  109398.432     0.0 [-5.8,12.7]                          0.0      1.00      1.00       96.0      3484   2/3
+    2    3  106343.737     2.8 [2.6,3.2]                            2.9      1.03      1.00       69.0      3481   3/3
+    3    3   86683.192    20.8 [14.3,22.2]                         20.9      1.17      1.25       96.0      3486   3/3
+    4    3   90667.305    17.1 [16.4,18.0]                         17.4      1.14      1.18       77.0      3499   3/3
+    6    3   85492.459    21.9 [20.8,22.5]                         22.2      1.18      1.26       89.0      3500   3/3
+    8    3   83104.244    24.0 [23.7,26.3]                         24.1      1.21      1.29       92.0      3500   3/3
+   10    3   80204.154    26.7 [23.6,35.4]                         33.7      1.25      1.35       98.0      3406   3/3
+  largest k (median copy): <= 5%: k=2, <= 10%: k=2, <= 20%: k=2
+  largest k (slowest copy): <= 5%: k=2, <= 10%: k=2, <= 20%: k=2
+
+laptop  W2 streaming sum (memory-bandwidth bound)  sweep pack   [GB/s per copy; baseline k=1: 15.899, p50 2099.7 us, p99 2249.1 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3      15.899     0.0 [-5.3,4.8]                           0.0      1.00      1.00       71.0      3487   3/3
+    2    3      14.924     6.1 [2.3,6.2]                            6.2      1.06      1.04       70.0      3499   3/3
+    3    3      14.421     9.3 [9.0,12.9]                           9.4      1.11      1.07       63.0      3500   3/3
+    4    3      12.628    20.6 [19.9,20.7]                         20.7      1.26      1.25       84.0      3500   3/3
+    6    3      11.405    28.3 [28.0,28.5]                         28.4      1.40      1.35       69.0      3400   3/3
+    8    3      10.210    35.8 [35.5,35.8]                         35.9      1.56      1.60       70.0      3400   3/3
+   10    3       9.187    42.2 [41.9,47.0]                         42.9      1.74      1.75       84.0      3360   3/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=3, <= 20%: k=3
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=3, <= 20%: k=3
+
+laptop  W2 streaming sum (memory-bandwidth bound)  sweep phys   [GB/s per copy; baseline k=1: 15.894, p50 2107.3 us, p99 2183.8 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3      15.894     0.0 [-5.4,7.5]                           0.0      1.00      1.00       66.0      3478   3/3
+    2    3      15.660     1.5 [1.4,5.8]                            1.8      1.02      1.01       61.0      3485   3/3
+    3    3      14.448     9.1 [7.6,12.5]                           9.1      1.10      1.10       63.0      3494   3/3
+    4    3      13.344    16.0 [14.0,16.4]                         16.2      1.19      1.20       72.0      3487   3/3
+    6    3      11.645    26.7 [25.9,29.1]                         27.0      1.35      1.49       98.0      3395   3/3
+    8    3      10.224    35.7 [35.6,39.9]                         35.9      1.56      1.59       80.0      3400   3/3
+   10    3       9.176    42.3 [42.2,42.5]                         42.4      1.73      1.75       75.0      3360   3/3
+  largest k (median copy): <= 5%: k=2, <= 10%: k=3, <= 20%: k=4
+  largest k (slowest copy): <= 5%: k=2, <= 10%: k=3, <= 20%: k=4
+
+laptop  W3 top-10 dot-product search (mixed)  sweep pack   [queries/s per copy; baseline k=1: 36.592, p50 27321.7 us, p99 27821.4 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3      36.592     0.0 [-0.5,0.5]                           0.0      1.00      1.00       63.0      3470   3/3
+    2    3      34.040     7.0 [6.5,11.0]                           7.3      1.07      1.09       62.0      3499   3/3
+    3    3      28.105    23.2 [21.9,23.3]                         23.4      1.30      1.30       70.0      3421   3/3
+    4    3      22.462    38.6 [38.3,38.9]                         38.9      1.63      1.64       97.0      3410   3/3
+    6    3      19.508    46.7 [46.6,47.4]                         46.9      1.88      1.88       72.0      3400   3/3
+    8    3      17.724    51.6 [51.5,51.7]                         51.7      2.06      2.16       85.0      3400   3/3
+   10    3      15.351    58.0 [57.9,58.1]                         58.1      2.38      2.44       80.0      3297   3/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=2, <= 20%: k=2
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=2, <= 20%: k=2
+
+laptop  W3 top-10 dot-product search (mixed)  sweep phys   [queries/s per copy; baseline k=1: 38.134, p50 26203.7 us, p99 26929.0 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3      38.134     0.0 [-0.2,0.5]                           0.0      1.00      1.00       59.0      3471   3/3
+    2    3      33.413    12.4 [12.0,14.6]                         12.5      1.14      1.14       92.0      3468   3/3
+    3    3      31.165    18.3 [17.9,22.5]                         18.3      1.22      1.26       64.0      3449   3/3
+    4    3      28.157    26.2 [26.0,28.3]                         26.3      1.36      1.38       67.0      3406   3/3
+    6    3      22.497    41.0 [40.2,41.1]                         41.3      1.68      1.80       87.0      3400   3/3
+    8    3      17.564    53.9 [53.7,54.0]                         54.1      2.15      2.29       93.0      3388   3/3
+   10    3      15.227    60.1 [59.8,64.3]                         60.2      2.49      2.67       80.0      3287   3/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=3
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=3
+
+laptop  W4 fsync'd appends (disk-write bound, reported separately: io lock rule)  sweep pack   [commits/s per copy; baseline k=1: 193.160, p50 5442.0 us, p99 5916.4 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3     193.160     0.0 [-0.4,9.5]                           0.0      1.00      1.00       44.0       763   3/3
+    2    3      99.471    48.5 [48.5,48.7]                         48.5      1.84      1.78       52.0       732   3/3
+    3    3      97.585    49.5 [49.4,49.6]                         49.5      1.86      1.82       72.0       855   3/3
+    4    3      97.334    49.6 [49.5,49.8]                         49.6      1.89      1.85       55.0       696   3/3
+    6    3      96.788    49.9 [49.8,50.4]                         49.9      1.89      1.84       55.0       771   3/3
+    8    3      96.175    50.2 [48.9,50.7]                         50.2      1.89      1.86       50.0       793   3/3
+   10    3      95.962    50.3 [48.4,51.3]                         50.3      1.91      1.85       48.0       820   3/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=1
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=1
+
+laptop  W4 fsync'd appends (disk-write bound, reported separately: io lock rule)  sweep phys   [commits/s per copy; baseline k=1: 192.857, p50 5422.3 us, p99 5922.1 us]
+    k runs   tput/copy   slowdown % med [min,max] slowest copy % p50 ratio p99 ratio temp max C  freq MHz  gate
+    1    3     192.857     0.0 [-3.5,9.4]                           0.0      1.00      1.00       75.0       824   3/3
+    2    3      99.702    48.3 [46.9,49.2]                         48.3      1.85      1.80       64.0       917   3/3
+    3    3      98.071    49.1 [48.4,49.5]                         49.1      1.88      1.81       45.0       715   3/3
+    4    3      97.394    49.5 [49.3,50.2]                         49.5      1.89      1.81       70.0       761   3/3
+    6    3      97.405    49.5 [49.3,50.0]                         49.5      1.89      1.82       54.0       849   3/3
+    8    3      96.248    50.1 [49.2,50.3]                         50.1      1.91      1.85       45.0       736   3/3
+   10    3      95.954    50.2 [49.7,50.4]                         50.2      1.91      1.85       48.0       849   3/3
+  largest k (median copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=1
+  largest k (slowest copy): <= 5%: k=1, <= 10%: k=1, <= 20%: k=1

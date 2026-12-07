@@ -1,0 +1,20 @@
+native n500 RESULT x_us_per_row 1.73009 us RESULT q_p50_ms 0.875424 ms
+native n1000 RESULT x_us_per_row 1.77133 us RESULT q_p50_ms 1.78195 ms
+native n1000 D RESULT d_us_per_row 93.6068 us RESULT q_p50_ms 0.561641 ms
+native n3000 RESULT x_us_per_row 0.982192 us RESULT q_p50_ms 2.95247 ms
+native n3000 D RESULT d_us_per_row 0.619105 us RESULT q_p50_ms 1.24192 ms
+native n10000 RESULT x_us_per_row 0.882073 us RESULT q_p50_ms 8.82602 ms
+native n10000 D RESULT d_us_per_row 0.388946 us RESULT q_p50_ms 3.50284 ms
+native n30000 RESULT x_us_per_row 0.887854 us RESULT q_p50_ms 26.6409 ms
+native n30000 D RESULT d_us_per_row 0.292911 us RESULT q_p50_ms 8.49619 ms
+native n100000 D RESULT d_us_per_row 0.27661 us RESULT q_p50_ms 27.386 ms
+jvm n500 RESULT x_us_per_row 4.26951 us RESULT q_p50_ms 2.16037 ms
+jvm n1000 RESULT x_us_per_row 2.73985 us RESULT q_p50_ms 2.75629 ms
+jvm n1000 D RESULT d_us_per_row 282.958 us RESULT q_p50_ms 1.69775 ms
+jvm n3000 RESULT x_us_per_row 1.52888 us RESULT q_p50_ms 4.59581 ms
+jvm n3000 D RESULT d_us_per_row 1.39459 us RESULT q_p50_ms 2.79756 ms
+jvm n10000 RESULT x_us_per_row 1.04531 us RESULT q_p50_ms 10.4594 ms
+jvm n10000 D RESULT d_us_per_row 0.679984 us RESULT q_p50_ms 6.12394 ms
+jvm n30000 RESULT x_us_per_row 0.594458 us RESULT q_p50_ms 17.8373 ms
+jvm n30000 D RESULT d_us_per_row 0.466889 us RESULT q_p50_ms 13.5426 ms
+jvm n100000 D RESULT d_us_per_row 0.440895 us RESULT q_p50_ms 43.6513 ms

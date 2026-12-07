@@ -89,3 +89,7 @@ What was decided on 2026-12-07, each also in the PREREG file of its lane:
 - Time series: the seven decisions and the stub list were read against the code and stand.
 
 The parts of these files that describe the two-slot pairing are not changed by this entry: #378 replaces the pairing, and each lane gets a dated amendment in the pull request that schedules its parallel pass.
+
+## Cross-model writes run in `bounded` with one `strict` check cell (2026-12-08)
+
+Design 3.10 said CM06 to CM09 run in `strict`, while 3.0 and the decision of 2026-12-04 ("One middle-ground durability class, `bounded`") say every write cell runs in `bounded`, with one small `strict` check cell per write lane. The cross-model lane follows 3.0: CM06 to CM09 run in `bounded`, and CM06 (the lane's smallest write operation) runs once more at `strict`, solo, n=3, named `engine/cross_model_write/caselaw_small/CM06@strict`. The sentence of 3.10 is corrected and the open item 1 of the PREREG (section 11) is closed. The reason is the one of 2026-12-04: a second class for four cells would make this lane the only one measured differently, and the check cell already shows what waiting for the disk costs. An engine with no relaxed setting is flagged `stricter` and has only the one cell. This is a dated change to a frozen registration: no timed row of the lane exists yet.

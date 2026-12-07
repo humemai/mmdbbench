@@ -78,7 +78,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}      # only for the rate limit of api.github.com; read-only
         run: |
           mkdir -p "$RUNNER_TEMP/report"
-          uv run --no-project python pin_freshness.py --json "$RUNNER_TEMP/report/pin_freshness.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          uv run --no-project python pin_freshness.py --json "$RUNNER_TEMP/report/pin_freshness.json" | tee -a "$GITHUB_STEP_SUMMARY" && rc=0 || rc=${PIPESTATUS[0]}
+          # On a pull request a `behind` pin is drift that the change did not cause (the report reads today's releases), so it is a warning there and
+          # does not block the merge; the weekly run and a dispatch fail on it, which is the notice.
+          if [ "$rc" -ne 0 ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "::warning title=pin_freshness::exit $rc: a pin is behind or a source was unread (see the summary); not blocking this pull request"
+            rc=0
+          fi
+          exit "$rc"
 
       - name: Keep the report as an artifact
         if: ${{ !cancelled() }}

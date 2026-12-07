@@ -1922,7 +1922,11 @@ get_openalex_works_large() {
   fetch "https://huggingface.co/datasets/humemai/mmdbbench-openalex/resolve/6df778dc7bc7f51ac6ee7fcc367635360aa2ea56/large/2026-10-14_part_0159.jsonl.gz" "openalex-works-large/large/2026-10-14_part_0159.jsonl.gz"
 }
 
-ids="openalex-works-large"
+get_beir_hotpotqa() {
+  fetch "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/hotpotqa.zip" "beir-hotpotqa/hotpotqa.zip"
+}
+
+ids="openalex-works-large beir-hotpotqa"
 if [ "${1:-}" = "-l" ] || [ "$#" -eq 0 ]; then echo "datasets: $ids"; exit 0; fi
 if [ "$1" = "all" ]; then set -- $ids; fi
 for id in "$@"; do

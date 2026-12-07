@@ -207,11 +207,38 @@ jobs:
       - name: Draw the bindings and count their matches
         run: uv run --no-project python -I experiments/tools/check_openalex_published.py draw --root "$RUNNER_TEMP/oa" --size ${{ matrix.size }}
 
+  beir:
+    name: BEIR NQ and HotpotQA zips, members and test queries
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download the two zips
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/beir"
+          for f in nq hotpotqa; do
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/beir/$f.zip" "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/$f.zip"
+          done
+
+      - name: MD5 of the BEIR README, SHA-256, members, counts, test queries
+        run: uv run --no-project python -I experiments/tools/check_beir.py --nq "$RUNNER_TEMP/beir/nq.zip" --hotpotqa "$RUNNER_TEMP/beir/hotpotqa.zip"
+
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.
   report-failure:
     name: open or comment on the failure issue
-    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw]
+    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw, beir]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

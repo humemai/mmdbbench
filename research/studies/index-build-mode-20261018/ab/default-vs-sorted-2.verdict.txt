@@ -1,0 +1,5 @@
+noise: dropped round 0 arm B
+noise: dropped round 1 arm B
+noise: dropped round 2 arm A
+clean pairs 6, dropped 6 [3, 4, 10, 11, 12, 13]
+VERDICT: too few clean pairs (need >= 7)

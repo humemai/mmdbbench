@@ -1,0 +1,78 @@
+SCREENING STUDY, NOT A BENCHMARK RESULT. It says how much a lane's throughput falls when the other lanes of a placement run the same cell at once, and how much work
+a placement gets done, on this host, on this day, with these small programs. It measures no database and no figure here goes into a page, a paper or a comparison.
+
+rows: 33 finished runs, scale smoke  (SMOKE: tiny data and clock, proves the kit runs, the numbers mean nothing)
+
+=== laptop ===
+  runs 33; package throttle counter rose in 0; cool-down gate not reached in 0; a cpu the run did not use was more than 25% busy in 0; hottest package 80.0 C
+
+laptop cell sys   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement M_cpu: A/A (the first slot solo alone twice, same cell, same cpus) = 0.996 [0.996,0.996] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           1.485e+05    1.174e+05          0.791 [0.791,0.791]   fail       1.30
+    c1     6,7               1.544e+05    1.176e+05          0.762 [0.762,0.762]   fail       1.36
+    c2     10,11              1.54e+05    1.177e+05          0.764 [0.764,0.764]   fail       1.36
+    bulk   12,13,14,15        9.38e+04     8.65e+04          0.922 [0.922,0.922] (info)       0.94
+  placement M_disk: A/A (the first slot solo alone twice, same cell, same cpus) = 0.996 [0.996,0.996] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           1.485e+05    1.194e+05          0.803 [0.803,0.803]   fail       1.28
+    c1     6,7               1.544e+05    1.203e+05          0.779 [0.779,0.779]   fail       1.33
+    c2     10,11              1.54e+05    1.205e+05          0.782 [0.782,0.782]   fail       1.32
+    bulk   12,13,14,15            90.8        98.56          1.086 [1.086,1.086] (info)       0.25
+  placement S_cpu: A/A (the first slot solo alone twice, same cell, same cpus) = 0.996 [0.996,0.996] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           1.485e+05    1.184e+05          0.797 [0.797,0.797]   fail       1.29
+    c1     6,7               1.544e+05    1.185e+05          0.767 [0.767,0.767]   fail       1.35
+    c2     10,11              1.54e+05    1.186e+05          0.770 [0.770,0.770]   fail       1.35
+    bulk   12,13             1.128e+05        1e+05          0.887 [0.887,0.887] (info)       1.00
+  placement S_disk: A/A (the first slot solo alone twice, same cell, same cpus) = 0.996 [0.996,0.996] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           1.485e+05    1.205e+05          0.812 [0.812,0.812]   fail       1.26
+    c1     6,7               1.544e+05    1.211e+05          0.785 [0.785,0.785]   fail       1.31
+    c2     10,11              1.54e+05    1.201e+05          0.780 [0.780,0.780]   fail       1.33
+    bulk   12,13                 98.38        98.76          1.004 [1.004,1.004] (info)       0.98
+
+laptop cell w1   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement A: A/A (the first slot c1 alone twice, same cell, same cpus) = 1.006 [1.006,1.006] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    c1     6,7               1.555e+05    1.464e+05          0.941 [0.941,0.941]  loose       1.08
+    c2     10,11             1.542e+05    1.463e+05          0.949 [0.949,0.949]  loose       1.07
+    bulk   12,13             1.131e+05    1.036e+05          0.916 [0.916,0.916] (info)       0.96
+  placement B: A/A (the first slot solo alone twice, same cell, same cpus) = 1.010 [1.010,1.010] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,6,7            1.39e+05     1.19e+05          0.857 [0.857,0.857]   fail       1.19
+    c1     8,9               1.533e+05     1.19e+05          0.776 [0.776,0.776]   fail       1.33
+    c2     10,11             1.544e+05    1.178e+05          0.763 [0.763,0.763]   fail       1.36
+    bulk   12,13             1.062e+05    1.005e+05          0.946 [0.946,0.946] (info)       0.92
+  placement C: A/A (the first slot solo alone twice, same cell, same cpus) = 1.004 [1.004,1.004] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           1.484e+05    1.193e+05          0.804 [0.804,0.804]   fail       1.28
+    c1     6,7               1.552e+05    1.195e+05          0.770 [0.770,0.770]   fail       1.35
+    c2     10,11             1.541e+05    1.191e+05          0.773 [0.773,0.773]   fail       1.34
+    bulk   12,13             1.078e+05    1.007e+05          0.934 [0.934,0.934] (info)       0.94
+  timed work of B / timed work of A (sum of all copies of the non-bulk slots, same round): 1.62 [1.62,1.62]
+  timed work per timed cpu of B (8 cpus) / that of A (4 cpus): 0.81 [0.81,0.81]
+  timed work of C / timed work of A (sum of all copies of the non-bulk slots, same round): 1.63 [1.63,1.63]
+  timed work per timed cpu of C (8 cpus) / that of A (4 cpus): 0.81 [0.81,0.81]
+
+laptop cell w4s   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement D: A/A (the first slot a alone twice, same cell, same cpus) = 1.017 [1.017,1.017] over 1 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    a      6                     192.8        98.26          0.510 [0.510,0.510]   fail       1.79
+    b      10                    191.2        98.25          0.514 [0.514,0.514]   fail       1.82
+
+R7 laptop S_cpu: timed slot grades {'solo': 'fail', 'c1': 'fail', 'c2': 'fail'}; daemons while the 'all' runs: 1 heartbeat samples, oldest 16.4 s, late (over the fixed 90 s) 0, Tower view oldest 3 min, stale (3 min, the Tower's rule) 1
+R7 laptop M_cpu: timed slot grades {'solo': 'fail', 'c1': 'fail', 'c2': 'fail'}; daemons while the 'all' runs: 1 heartbeat samples, oldest 17.6 s, late (over the fixed 90 s) 0, Tower view oldest 2 min, stale (3 min, the Tower's rule) 0
+R7 VERDICT laptop filler cpu: MERGE NOT accepted (a timed slot is below tight, or a heartbeat was late, or a Tower view went stale, or no rows)
+R7 laptop S_disk: timed slot grades {'solo': 'fail', 'c1': 'fail', 'c2': 'fail'}; daemons while the 'all' runs: 1 heartbeat samples, oldest 22.9 s, late (over the fixed 90 s) 0, Tower view oldest 3 min, stale (3 min, the Tower's rule) 1
+R7 laptop M_disk: timed slot grades {'solo': 'fail', 'c1': 'fail', 'c2': 'fail'}; daemons while the 'all' runs: 1 heartbeat samples, oldest 11.1 s, late (over the fixed 90 s) 0, Tower view oldest 2 min, stale (3 min, the Tower's rule) 0
+R7 VERDICT laptop filler disk: MERGE NOT accepted (a timed slot is below tight, or a heartbeat was late, or a Tower view went stale, or no rows)
+
+TYPE compute (w1) on laptop: slot grades {'A': {'c1': 'loose', 'c2': 'loose'}, 'B': {'solo': 'fail', 'c1': 'fail', 'c2': 'fail'}, 'C': {'solo': 'fail', 'c1': 'fail', 'c2': 'fail'}}
+  candidates: A; excluded: {'B': 'slot(s) solo,c1,c2 fail the loose bar', 'C': 'slot(s) solo,c1,c2 fail the loose bar'}
+  R3 VERDICT laptop compute: A stays (no other candidate has timed work above A with its interval above 1 and work per cpu within 0.90 of A)
+  R6 lock reading laptop compute: the lanes of A may run this job type at once at the loose bar; the lock for this type may rise to the number of lanes of those placements
+TYPE mixed (w3) on laptop: no rows
+TYPE bandwidth (w2) on laptop: no rows
+TYPE io (w4i) on laptop: no rows
+R5 disk laptop w4s: a copy beside a second copy keeps 0.510 [0.510,0.510] of its alone throughput; A/A 1.017 [1.017,1.017]; io_heavy stays a lane rule for this shape

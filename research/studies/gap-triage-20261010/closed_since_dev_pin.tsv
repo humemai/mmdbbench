@@ -1,0 +1,8 @@
+e2	e2	hybrid	strict	transaction p50 ms	e2 old 0.20 latest 1.22; e2_server old 2.01 latest 1.90
+e2	e2	hybrid	relaxed	retrieval p50 ms	e2 old 1.09 latest 0.93; e2_server old 2.20 latest 1.82
+e2	e2	hybrid	relaxed	ingest+index vertices+edges/s	e2 old 2.10 latest 1.08; e2_server old 3.02 latest 1.53
+e2	e2	hybrid	relaxed	ingest+index total s	e2 old 2.10 latest 1.08; e2_server old 3.02 latest 1.53
+e2	e2_500k	hybrid	relaxed	ingest+index vertices+edges/s	e2 old 2.56 latest 1.33; e2_server old 4.15 latest 1.58
+e2	e2_500k	hybrid	relaxed	ingest+index total s	e2 old 2.56 latest 1.33; e2_server old 4.15 latest 1.58
+l2	sf1	oltp	relaxed	point p50 ms	embedded old 1.92 latest 0.23; server old 4.87 latest 1.63
+l2	sf10	oltp	relaxed	point p50 ms	embedded old 1.92 latest 0.25; server old 4.29 latest 1.55

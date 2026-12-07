@@ -1,0 +1,6 @@
+d86debf31dc2025658ed0b1b013fead3e559c8c9 is the first bad commit
+commit d86debf31dc2025658ed0b1b013fead3e559c8c9
+Author: Luca Garulli <lvca@users.noreply.github.com>
+Date:   Mon Aug 10 01:56:54 2026 -0400
+--
+bisect found first bad commit

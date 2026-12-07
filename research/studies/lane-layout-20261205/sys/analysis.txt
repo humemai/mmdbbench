@@ -1,0 +1,45 @@
+SCREENING STUDY, NOT A BENCHMARK RESULT. It says how much a lane's throughput falls when the other lanes of a placement run the same cell at once, and how much work
+a placement gets done, on this host, on this day, with these small programs. It measures no database and no figure here goes into a page, a paper or a comparison.
+
+rows: 60 finished runs, scale full
+
+=== laptop ===
+  runs 60; package throttle counter rose in 0; cool-down gate not reached in 0; a cpu the run did not use was more than 25% busy in 0; hottest package 92.0 C
+
+laptop cell sys   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement M_cpu: A/A (the first slot solo alone twice, same cell, same cpus) = 1.010 [0.998,1.011] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           9.258e+04    8.328e+04          0.901 [0.893,0.902]  loose       1.12
+    c1     6,7               1.038e+05    8.347e+04          0.804 [0.802,0.806]   fail       1.26
+    c2     10,11             1.037e+05     8.33e+04          0.804 [0.797,0.807]   fail       1.26
+    bulk   12,13,14,15       7.515e+04    7.031e+04          0.937 [0.920,0.945] (info)       0.90
+  placement M_disk: A/A (the first slot solo alone twice, same cell, same cpus) = 1.010 [0.998,1.011] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           9.258e+04    8.533e+04          0.922 [0.913,0.925]  loose       1.09
+    c1     6,7               1.038e+05    8.559e+04          0.825 [0.820,0.826]   fail       1.22
+    c2     10,11             1.037e+05    8.522e+04          0.821 [0.819,0.826]   fail       1.23
+    bulk   12,13,14,15           96.76        98.19          1.018 [1.006,1.024] (info)       0.99
+  placement S_cpu: A/A (the first slot solo alone twice, same cell, same cpus) = 1.010 [0.998,1.011] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           9.258e+04    8.439e+04          0.909 [0.902,0.915]  loose       1.11
+    c1     6,7               1.038e+05    8.453e+04          0.813 [0.810,0.818]   fail       1.24
+    c2     10,11             1.037e+05    8.439e+04          0.814 [0.809,0.820]   fail       1.24
+    bulk   12,13             8.074e+04    7.761e+04          0.962 [0.952,0.967] (info)       0.88
+  placement S_disk: A/A (the first slot solo alone twice, same cell, same cpus) = 1.010 [0.998,1.011] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9           9.258e+04    8.523e+04          0.918 [0.914,0.925]  loose       1.09
+    c1     6,7               1.038e+05    8.523e+04          0.821 [0.819,0.825]   fail       1.23
+    c2     10,11             1.037e+05    8.514e+04          0.822 [0.814,0.825]   fail       1.23
+    bulk   12,13                 97.69         99.8          1.022 [1.017,1.037] (info)       0.99
+
+R7 laptop S_cpu: timed slot grades {'solo': 'loose', 'c1': 'fail', 'c2': 'fail'}; daemons while the 'all' runs: 26 heartbeat samples, oldest 65.4 s, late (over the fixed 90 s) 0, Tower view oldest 2 min, stale (3 min, the Tower's rule) 0
+R7 laptop M_cpu: timed slot grades {'solo': 'loose', 'c1': 'fail', 'c2': 'fail'}; daemons while the 'all' runs: 25 heartbeat samples, oldest 63.7 s, late (over the fixed 90 s) 0, Tower view oldest 2 min, stale (3 min, the Tower's rule) 0
+R7 VERDICT laptop filler cpu: MERGE NOT accepted (a timed slot is below tight, or a heartbeat was late, or a Tower view went stale, or no rows)
+R7 laptop S_disk: timed slot grades {'solo': 'loose', 'c1': 'fail', 'c2': 'fail'}; daemons while the 'all' runs: 25 heartbeat samples, oldest 61.7 s, late (over the fixed 90 s) 0, Tower view oldest 2 min, stale (3 min, the Tower's rule) 0
+R7 laptop M_disk: timed slot grades {'solo': 'loose', 'c1': 'fail', 'c2': 'fail'}; daemons while the 'all' runs: 26 heartbeat samples, oldest 59.9 s, late (over the fixed 90 s) 0, Tower view oldest 2 min, stale (3 min, the Tower's rule) 0
+R7 VERDICT laptop filler disk: MERGE NOT accepted (a timed slot is below tight, or a heartbeat was late, or a Tower view went stale, or no rows)
+
+TYPE compute (w1) on laptop: no rows
+TYPE mixed (w3) on laptop: no rows
+TYPE bandwidth (w2) on laptop: no rows
+TYPE io (w4i) on laptop: no rows

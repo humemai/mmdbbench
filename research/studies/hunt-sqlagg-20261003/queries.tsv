@@ -1,0 +1,563 @@
+cnt_star	sql	set	ALL	c	SELECT count(*) AS c FROM {T}	SELECT count(*) AS c FROM {T}
+cnt_k	sql	set	ALL	c	SELECT count(k) AS c FROM {T}	SELECT count(k) AS c FROM {T}
+cntd_k	sql	set	ALL	c	SELECT count(DISTINCT k) AS c FROM {T}	SELECT count(DISTINCT k) AS c FROM {T}
+cnt_g	sql	set	ALL	c	SELECT count(g) AS c FROM {T}	SELECT count(g) AS c FROM {T}
+cntd_g	sql	set	ALL	c	SELECT count(DISTINCT g) AS c FROM {T}	SELECT count(DISTINCT g) AS c FROM {T}
+cnt_i	sql	set	ALL	c	SELECT count(i) AS c FROM {T}	SELECT count(i) AS c FROM {T}
+cntd_i	sql	set	ALL	c	SELECT count(DISTINCT i) AS c FROM {T}	SELECT count(DISTINCT i) AS c FROM {T}
+cnt_l	sql	set	ALL	c	SELECT count(l) AS c FROM {T}	SELECT count(l) AS c FROM {T}
+cntd_l	sql	set	ALL	c	SELECT count(DISTINCT l) AS c FROM {T}	SELECT count(DISTINCT l) AS c FROM {T}
+cnt_d	sql	set	ALL	c	SELECT count(d) AS c FROM {T}	SELECT count(d) AS c FROM {T}
+cntd_d	sql	set	ALL	c	SELECT count(DISTINCT d) AS c FROM {T}	SELECT count(DISTINCT d) AS c FROM {T}
+cnt_dec	sql	set	ALL	c	SELECT count(dec) AS c FROM {T}	SELECT count(dec) AS c FROM {T}
+cntd_dec	sql	set	ALL	c	SELECT count(DISTINCT dec) AS c FROM {T}	SELECT count(DISTINCT dec) AS c FROM {T}
+cnt_m	sql	set	ALL	c	SELECT count(m) AS c FROM {T}	SELECT count(m) AS c FROM {T}
+cntd_m	sql	set	ALL	c	SELECT count(DISTINCT m) AS c FROM {T}	SELECT count(DISTINCT m) AS c FROM {T}
+cnt_s	sql	set	ALL	c	SELECT count(s) AS c FROM {T}	SELECT count(s) AS c FROM {T}
+cntd_s	sql	set	ALL	c	SELECT count(DISTINCT s) AS c FROM {T}	SELECT count(DISTINCT s) AS c FROM {T}
+cnt_b	sql	set	ALL	c	SELECT count(b) AS c FROM {T}	SELECT count(b) AS c FROM {T}
+cntd_b	sql	set	ALL	c	SELECT count(DISTINCT b) AS c FROM {T}	SELECT count(DISTINCT b) AS c FROM {T}
+agg_i	sql	set	ALL	c,s,a,mn,mx	SELECT count(i) AS c, sum(i) AS s, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T}	SELECT count(i) AS c, sum(i) AS s, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T}
+min_i	sql	set	ALL	mn	SELECT min(i) AS mn FROM {T}	SELECT min(i) AS mn FROM {T}
+max_i	sql	set	ALL	mx	SELECT max(i) AS mx FROM {T}	SELECT max(i) AS mx FROM {T}
+sum_i	sql	set	ALL	s	SELECT sum(i) AS s FROM {T}	SELECT sum(i) AS s FROM {T}
+avg_i	sql	set	ALL	a	SELECT avg(i) AS a FROM {T}	SELECT avg(i) AS a FROM {T}
+agg_l	sql	set	ALL	c,s,a,mn,mx	SELECT count(l) AS c, sum(l) AS s, avg(l) AS a, min(l) AS mn, max(l) AS mx FROM {T}	SELECT count(l) AS c, sum(l) AS s, avg(l) AS a, min(l) AS mn, max(l) AS mx FROM {T}
+min_l	sql	set	ALL	mn	SELECT min(l) AS mn FROM {T}	SELECT min(l) AS mn FROM {T}
+max_l	sql	set	ALL	mx	SELECT max(l) AS mx FROM {T}	SELECT max(l) AS mx FROM {T}
+sum_l	sql	set	ALL	s	SELECT sum(l) AS s FROM {T}	SELECT sum(l) AS s FROM {T}
+avg_l	sql	set	ALL	a	SELECT avg(l) AS a FROM {T}	SELECT avg(l) AS a FROM {T}
+agg_d	sql	set	ALL	c,s,a,mn,mx	SELECT count(d) AS c, sum(d) AS s, avg(d) AS a, min(d) AS mn, max(d) AS mx FROM {T}	SELECT count(d) AS c, sum(d) AS s, avg(d) AS a, min(d) AS mn, max(d) AS mx FROM {T}
+min_d	sql	set	ALL	mn	SELECT min(d) AS mn FROM {T}	SELECT min(d) AS mn FROM {T}
+max_d	sql	set	ALL	mx	SELECT max(d) AS mx FROM {T}	SELECT max(d) AS mx FROM {T}
+sum_d	sql	set	ALL	s	SELECT sum(d) AS s FROM {T}	SELECT sum(d) AS s FROM {T}
+avg_d	sql	set	ALL	a	SELECT avg(d) AS a FROM {T}	SELECT avg(d) AS a FROM {T}
+agg_dec	sql	set	ALL	c,s,a,mn,mx	SELECT count(dec) AS c, sum(dec) AS s, avg(dec) AS a, min(dec) AS mn, max(dec) AS mx FROM {T}	SELECT count(dec) AS c, sum(dec) AS s, avg(dec) AS a, min(dec) AS mn, max(dec) AS mx FROM {T}
+min_dec	sql	set	ALL	mn	SELECT min(dec) AS mn FROM {T}	SELECT min(dec) AS mn FROM {T}
+max_dec	sql	set	ALL	mx	SELECT max(dec) AS mx FROM {T}	SELECT max(dec) AS mx FROM {T}
+sum_dec	sql	set	ALL	s	SELECT sum(dec) AS s FROM {T}	SELECT sum(dec) AS s FROM {T}
+avg_dec	sql	set	ALL	a	SELECT avg(dec) AS a FROM {T}	SELECT avg(dec) AS a FROM {T}
+agg_m	sql	set	ALL	c,s,a,mn,mx	SELECT count(m) AS c, sum(m) AS s, avg(m) AS a, min(m) AS mn, max(m) AS mx FROM {T}	SELECT count(m) AS c, sum(m) AS s, avg(m) AS a, min(m) AS mn, max(m) AS mx FROM {T}
+min_m	sql	set	ALL	mn	SELECT min(m) AS mn FROM {T}	SELECT min(m) AS mn FROM {T}
+max_m	sql	set	ALL	mx	SELECT max(m) AS mx FROM {T}	SELECT max(m) AS mx FROM {T}
+sum_m	sql	set	ALL	s	SELECT sum(m) AS s FROM {T}	SELECT sum(m) AS s FROM {T}
+avg_m	sql	set	ALL	a	SELECT avg(m) AS a FROM {T}	SELECT avg(m) AS a FROM {T}
+agg_big	sql	set	ALL	c,s,a,mn,mx	SELECT count(big) AS c, sum(big) AS s, avg(big) AS a, min(big) AS mn, max(big) AS mx FROM {T}	SELECT count(big) AS c, sum(big) AS s, avg(big) AS a, min(big) AS mn, max(big) AS mx FROM {T}
+min_big	sql	set	ALL	mn	SELECT min(big) AS mn FROM {T}	SELECT min(big) AS mn FROM {T}
+max_big	sql	set	ALL	mx	SELECT max(big) AS mx FROM {T}	SELECT max(big) AS mx FROM {T}
+sum_big	sql	set	ALL	s	SELECT sum(big) AS s FROM {T}	SELECT sum(big) AS s FROM {T}
+avg_big	sql	set	ALL	a	SELECT avg(big) AS a FROM {T}	SELECT avg(big) AS a FROM {T}
+agg_k	sql	set	ALL	c,s,a,mn,mx	SELECT count(k) AS c, sum(k) AS s, avg(k) AS a, min(k) AS mn, max(k) AS mx FROM {T}	SELECT count(k) AS c, sum(k) AS s, avg(k) AS a, min(k) AS mn, max(k) AS mx FROM {T}
+min_k	sql	set	ALL	mn	SELECT min(k) AS mn FROM {T}	SELECT min(k) AS mn FROM {T}
+max_k	sql	set	ALL	mx	SELECT max(k) AS mx FROM {T}	SELECT max(k) AS mx FROM {T}
+sum_k	sql	set	ALL	s	SELECT sum(k) AS s FROM {T}	SELECT sum(k) AS s FROM {T}
+avg_k	sql	set	ALL	a	SELECT avg(k) AS a FROM {T}	SELECT avg(k) AS a FROM {T}
+minmax_s	sql	set	ALL	mn,mx	SELECT min(s) AS mn, max(s) AS mx FROM {T}	SELECT min(s) AS mn, max(s) AS mx FROM {T}
+min_s	sql	set	ALL	mn	SELECT min(s) AS mn FROM {T}	SELECT min(s) AS mn FROM {T}
+max_s	sql	set	ALL	mx	SELECT max(s) AS mx FROM {T}	SELECT max(s) AS mx FROM {T}
+minmax_g	sql	set	ALL	mn,mx	SELECT min(g) AS mn, max(g) AS mx FROM {T}	SELECT min(g) AS mn, max(g) AS mx FROM {T}
+min_g	sql	set	ALL	mn	SELECT min(g) AS mn FROM {T}	SELECT min(g) AS mn FROM {T}
+max_g	sql	set	ALL	mx	SELECT max(g) AS mx FROM {T}	SELECT max(g) AS mx FROM {T}
+minmax_b	sql	set	ALL	mn,mx	SELECT min(b) AS mn, max(b) AS mx FROM {T}	SELECT min(b) AS mn, max(b) AS mx FROM {T}
+min_b	sql	set	ALL	mn	SELECT min(b) AS mn FROM {T}	SELECT min(b) AS mn FROM {T}
+max_b	sql	set	ALL	mx	SELECT max(b) AS mx FROM {T}	SELECT max(b) AS mx FROM {T}
+empty_e_cnt	sql	set	EMPTY	c	SELECT count(*) AS c FROM {T}	SELECT count(*) AS c FROM {T}
+empty_e_agg_i	sql	set	EMPTY	c,mn,mx	SELECT count(i) AS c, min(i) AS mn, max(i) AS mx FROM {T}	SELECT count(i) AS c, min(i) AS mn, max(i) AS mx FROM {T}
+empty_e_min_i	sql	set	EMPTY	mn	SELECT min(i) AS mn FROM {T}	SELECT min(i) AS mn FROM {T}
+empty_e_agg_d	sql	set	EMPTY	c,mn,mx	SELECT count(d) AS c, min(d) AS mn, max(d) AS mx FROM {T}	SELECT count(d) AS c, min(d) AS mn, max(d) AS mx FROM {T}
+empty_e_min_d	sql	set	EMPTY	mn	SELECT min(d) AS mn FROM {T}	SELECT min(d) AS mn FROM {T}
+empty_e_agg_dec	sql	set	EMPTY	c,mn,mx	SELECT count(dec) AS c, min(dec) AS mn, max(dec) AS mx FROM {T}	SELECT count(dec) AS c, min(dec) AS mn, max(dec) AS mx FROM {T}
+empty_e_min_dec	sql	set	EMPTY	mn	SELECT min(dec) AS mn FROM {T}	SELECT min(dec) AS mn FROM {T}
+empty_e_agg_s	sql	set	EMPTY	c,mn,mx	SELECT count(s) AS c, min(s) AS mn, max(s) AS mx FROM {T}	SELECT count(s) AS c, min(s) AS mn, max(s) AS mx FROM {T}
+empty_e_min_s	sql	set	EMPTY	mn	SELECT min(s) AS mn FROM {T}	SELECT min(s) AS mn FROM {T}
+empty_e_avg_i	sql	set	EMPTY	a	SELECT avg(i) AS a FROM {T}	SELECT avg(i) AS a FROM {T}
+empty_e_sum_i	sql	set	EMPTY	s	SELECT sum(i) AS s FROM {T}	SELECT coalesce(sum(i), 0) AS s FROM {T}
+empty_e_avg_d	sql	set	EMPTY	a	SELECT avg(d) AS a FROM {T}	SELECT avg(d) AS a FROM {T}
+empty_e_sum_d	sql	set	EMPTY	s	SELECT sum(d) AS s FROM {T}	SELECT coalesce(sum(d), 0) AS s FROM {T}
+empty_e_avg_dec	sql	set	EMPTY	a	SELECT avg(dec) AS a FROM {T}	SELECT avg(dec) AS a FROM {T}
+empty_e_sum_dec	sql	set	EMPTY	s	SELECT sum(dec) AS s FROM {T}	SELECT coalesce(sum(dec), 0) AS s FROM {T}
+empty_e_grp	sql	set	EMPTY	k,c	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k
+empty_e_distinct	sql	set	EMPTY	k	SELECT DISTINCT k AS k FROM {T}	SELECT DISTINCT k AS k FROM {T}
+empty_e_cntd	sql	set	EMPTY	c	SELECT count(DISTINCT g) AS c FROM {T}	SELECT count(DISTINCT g) AS c FROM {T}
+empty_w_cnt	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE id < 0	SELECT count(*) AS c FROM {T} WHERE id < 0
+empty_w_agg_i	sql	set	ALL	c,mn,mx	SELECT count(i) AS c, min(i) AS mn, max(i) AS mx FROM {T} WHERE id < 0	SELECT count(i) AS c, min(i) AS mn, max(i) AS mx FROM {T} WHERE id < 0
+empty_w_min_i	sql	set	ALL	mn	SELECT min(i) AS mn FROM {T} WHERE id < 0	SELECT min(i) AS mn FROM {T} WHERE id < 0
+empty_w_agg_d	sql	set	ALL	c,mn,mx	SELECT count(d) AS c, min(d) AS mn, max(d) AS mx FROM {T} WHERE id < 0	SELECT count(d) AS c, min(d) AS mn, max(d) AS mx FROM {T} WHERE id < 0
+empty_w_min_d	sql	set	ALL	mn	SELECT min(d) AS mn FROM {T} WHERE id < 0	SELECT min(d) AS mn FROM {T} WHERE id < 0
+empty_w_agg_dec	sql	set	ALL	c,mn,mx	SELECT count(dec) AS c, min(dec) AS mn, max(dec) AS mx FROM {T} WHERE id < 0	SELECT count(dec) AS c, min(dec) AS mn, max(dec) AS mx FROM {T} WHERE id < 0
+empty_w_min_dec	sql	set	ALL	mn	SELECT min(dec) AS mn FROM {T} WHERE id < 0	SELECT min(dec) AS mn FROM {T} WHERE id < 0
+empty_w_agg_s	sql	set	ALL	c,mn,mx	SELECT count(s) AS c, min(s) AS mn, max(s) AS mx FROM {T} WHERE id < 0	SELECT count(s) AS c, min(s) AS mn, max(s) AS mx FROM {T} WHERE id < 0
+empty_w_min_s	sql	set	ALL	mn	SELECT min(s) AS mn FROM {T} WHERE id < 0	SELECT min(s) AS mn FROM {T} WHERE id < 0
+empty_w_avg_i	sql	set	ALL	a	SELECT avg(i) AS a FROM {T} WHERE id < 0	SELECT avg(i) AS a FROM {T} WHERE id < 0
+empty_w_sum_i	sql	set	ALL	s	SELECT sum(i) AS s FROM {T} WHERE id < 0	SELECT coalesce(sum(i), 0) AS s FROM {T} WHERE id < 0
+empty_w_avg_d	sql	set	ALL	a	SELECT avg(d) AS a FROM {T} WHERE id < 0	SELECT avg(d) AS a FROM {T} WHERE id < 0
+empty_w_sum_d	sql	set	ALL	s	SELECT sum(d) AS s FROM {T} WHERE id < 0	SELECT coalesce(sum(d), 0) AS s FROM {T} WHERE id < 0
+empty_w_avg_dec	sql	set	ALL	a	SELECT avg(dec) AS a FROM {T} WHERE id < 0	SELECT avg(dec) AS a FROM {T} WHERE id < 0
+empty_w_sum_dec	sql	set	ALL	s	SELECT sum(dec) AS s FROM {T} WHERE id < 0	SELECT coalesce(sum(dec), 0) AS s FROM {T} WHERE id < 0
+empty_w_grp	sql	set	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} WHERE id < 0 GROUP BY k	SELECT k AS k, count(*) AS c FROM {T} WHERE id < 0 GROUP BY k
+empty_w_distinct	sql	set	ALL	k	SELECT DISTINCT k AS k FROM {T} WHERE id < 0	SELECT DISTINCT k AS k FROM {T} WHERE id < 0
+empty_w_cntd	sql	set	ALL	c	SELECT count(DISTINCT g) AS c FROM {T} WHERE id < 0	SELECT count(DISTINCT g) AS c FROM {T} WHERE id < 0
+empty_wk_cnt	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 1000	SELECT count(*) AS c FROM {T} WHERE k = 1000
+empty_wk_agg_i	sql	set	ALL	c,mn,mx	SELECT count(i) AS c, min(i) AS mn, max(i) AS mx FROM {T} WHERE k = 1000	SELECT count(i) AS c, min(i) AS mn, max(i) AS mx FROM {T} WHERE k = 1000
+empty_wk_min_i	sql	set	ALL	mn	SELECT min(i) AS mn FROM {T} WHERE k = 1000	SELECT min(i) AS mn FROM {T} WHERE k = 1000
+empty_wk_agg_d	sql	set	ALL	c,mn,mx	SELECT count(d) AS c, min(d) AS mn, max(d) AS mx FROM {T} WHERE k = 1000	SELECT count(d) AS c, min(d) AS mn, max(d) AS mx FROM {T} WHERE k = 1000
+empty_wk_min_d	sql	set	ALL	mn	SELECT min(d) AS mn FROM {T} WHERE k = 1000	SELECT min(d) AS mn FROM {T} WHERE k = 1000
+empty_wk_agg_dec	sql	set	ALL	c,mn,mx	SELECT count(dec) AS c, min(dec) AS mn, max(dec) AS mx FROM {T} WHERE k = 1000	SELECT count(dec) AS c, min(dec) AS mn, max(dec) AS mx FROM {T} WHERE k = 1000
+empty_wk_min_dec	sql	set	ALL	mn	SELECT min(dec) AS mn FROM {T} WHERE k = 1000	SELECT min(dec) AS mn FROM {T} WHERE k = 1000
+empty_wk_agg_s	sql	set	ALL	c,mn,mx	SELECT count(s) AS c, min(s) AS mn, max(s) AS mx FROM {T} WHERE k = 1000	SELECT count(s) AS c, min(s) AS mn, max(s) AS mx FROM {T} WHERE k = 1000
+empty_wk_min_s	sql	set	ALL	mn	SELECT min(s) AS mn FROM {T} WHERE k = 1000	SELECT min(s) AS mn FROM {T} WHERE k = 1000
+empty_wk_avg_i	sql	set	ALL	a	SELECT avg(i) AS a FROM {T} WHERE k = 1000	SELECT avg(i) AS a FROM {T} WHERE k = 1000
+empty_wk_sum_i	sql	set	ALL	s	SELECT sum(i) AS s FROM {T} WHERE k = 1000	SELECT coalesce(sum(i), 0) AS s FROM {T} WHERE k = 1000
+empty_wk_avg_d	sql	set	ALL	a	SELECT avg(d) AS a FROM {T} WHERE k = 1000	SELECT avg(d) AS a FROM {T} WHERE k = 1000
+empty_wk_sum_d	sql	set	ALL	s	SELECT sum(d) AS s FROM {T} WHERE k = 1000	SELECT coalesce(sum(d), 0) AS s FROM {T} WHERE k = 1000
+empty_wk_avg_dec	sql	set	ALL	a	SELECT avg(dec) AS a FROM {T} WHERE k = 1000	SELECT avg(dec) AS a FROM {T} WHERE k = 1000
+empty_wk_sum_dec	sql	set	ALL	s	SELECT sum(dec) AS s FROM {T} WHERE k = 1000	SELECT coalesce(sum(dec), 0) AS s FROM {T} WHERE k = 1000
+empty_wk_grp	sql	set	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} WHERE k = 1000 GROUP BY k	SELECT k AS k, count(*) AS c FROM {T} WHERE k = 1000 GROUP BY k
+empty_wk_distinct	sql	set	ALL	k	SELECT DISTINCT k AS k FROM {T} WHERE k = 1000	SELECT DISTINCT k AS k FROM {T} WHERE k = 1000
+empty_wk_cntd	sql	set	ALL	c	SELECT count(DISTINCT g) AS c FROM {T} WHERE k = 1000	SELECT count(DISTINCT g) AS c FROM {T} WHERE k = 1000
+nullonly_i	sql	set	ALL	c,a,mn,mx	SELECT count(i) AS c, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T} WHERE k = 17	SELECT count(i) AS c, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T} WHERE k = 17
+nullonly_sum_i	sql	set	ALL	s	SELECT sum(i) AS s FROM {T} WHERE k = 17	SELECT coalesce(sum(i),0) AS s FROM {T} WHERE k = 17
+nullonly_d	sql	set	ALL	c,a,mn,mx	SELECT count(d) AS c, avg(d) AS a, min(d) AS mn, max(d) AS mx FROM {T} WHERE k = 18	SELECT count(d) AS c, avg(d) AS a, min(d) AS mn, max(d) AS mx FROM {T} WHERE k = 18
+nullonly_cnt_k	sql	set	ALL	c,n	SELECT count(k) AS c, count(*) AS n FROM {T} WHERE k IS NULL	SELECT count(k) AS c, count(*) AS n FROM {T} WHERE k IS NULL
+grp_k_cnt	sql	set	ALL	key,c	SELECT k AS key, count(*) AS c FROM {T} GROUP BY k	SELECT k AS key, count(*) AS c FROM {T} GROUP BY k
+grp_g_cnt	sql	set	ALL	key,c	SELECT g AS key, count(*) AS c FROM {T} GROUP BY g	SELECT g AS key, count(*) AS c FROM {T} GROUP BY g
+grp_m_cnt	sql	set	ALL	key,c	SELECT m AS key, count(*) AS c FROM {T} GROUP BY m	SELECT m AS key, count(*) AS c FROM {T} GROUP BY m
+grp_dec_cnt	sql	set	ALL	key,c	SELECT dec AS key, count(*) AS c FROM {T} GROUP BY dec	SELECT dec AS key, count(*) AS c FROM {T} GROUP BY dec
+grp_b_cnt	sql	set	ALL	key,c	SELECT b AS key, count(*) AS c FROM {T} GROUP BY b	SELECT b AS key, count(*) AS c FROM {T} GROUP BY b
+grp_k2_cnt	sql	set	ALL	key,c	SELECT k2 AS key, count(*) AS c FROM {T} GROUP BY k2	SELECT k2 AS key, count(*) AS c FROM {T} GROUP BY k2
+grp_k_agg_i	sql	set	ALL	k,c,s,a,mn,mx	SELECT k AS k, count(i) AS c, sum(i) AS s, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T} GROUP BY k	SELECT k AS k, count(i) AS c, coalesce(sum(i),0) AS s, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T} GROUP BY k
+grp_k_agg_d	sql	set	ALL	k,c,s,a,mn,mx	SELECT k AS k, count(d) AS c, sum(d) AS s, avg(d) AS a, min(d) AS mn, max(d) AS mx FROM {T} GROUP BY k	SELECT k AS k, count(d) AS c, coalesce(sum(d),0) AS s, avg(d) AS a, min(d) AS mn, max(d) AS mx FROM {T} GROUP BY k
+grp_k_agg_dec	sql	set	ALL	k,c,s,a,mn,mx	SELECT k AS k, count(dec) AS c, sum(dec) AS s, avg(dec) AS a, min(dec) AS mn, max(dec) AS mx FROM {T} GROUP BY k	SELECT k AS k, count(dec) AS c, coalesce(sum(dec),0) AS s, avg(dec) AS a, min(dec) AS mn, max(dec) AS mx FROM {T} GROUP BY k
+grp_k_agg_l	sql	set	ALL	k,c,s,a,mn,mx	SELECT k AS k, count(l) AS c, sum(l) AS s, avg(l) AS a, min(l) AS mn, max(l) AS mx FROM {T} GROUP BY k	SELECT k AS k, count(l) AS c, coalesce(sum(l),0) AS s, avg(l) AS a, min(l) AS mn, max(l) AS mx FROM {T} GROUP BY k
+grp_k_agg_m	sql	set	ALL	k,c,s,a,mn,mx	SELECT k AS k, count(m) AS c, sum(m) AS s, avg(m) AS a, min(m) AS mn, max(m) AS mx FROM {T} GROUP BY k	SELECT k AS k, count(m) AS c, coalesce(sum(m),0) AS s, avg(m) AS a, min(m) AS mn, max(m) AS mx FROM {T} GROUP BY k
+grp_k_big	sql	set	ALL	k,s	SELECT k AS k, sum(big) AS s FROM {T} GROUP BY k	SELECT k AS k, coalesce(sum(big),0) AS s FROM {T} GROUP BY k
+grp_k_minmax_s	sql	set	ALL	k,mn,mx	SELECT k AS k, min(s) AS mn, max(s) AS mx FROM {T} GROUP BY k	SELECT k AS k, min(s) AS mn, max(s) AS mx FROM {T} GROUP BY k
+grp_k_cntd_g	sql	set	ALL	k,c	SELECT k AS k, count(DISTINCT g) AS c FROM {T} GROUP BY k	SELECT k AS k, count(DISTINCT g) AS c FROM {T} GROUP BY k
+grp_k_cntd_m	sql	set	ALL	k,c	SELECT k AS k, count(DISTINCT m) AS c FROM {T} GROUP BY k	SELECT k AS k, count(DISTINCT m) AS c FROM {T} GROUP BY k
+grp_k_cntd_dec	sql	set	ALL	k,c	SELECT k AS k, count(DISTINCT dec) AS c FROM {T} GROUP BY k	SELECT k AS k, count(DISTINCT dec) AS c FROM {T} GROUP BY k
+grp_k_cntd_d	sql	set	ALL	k,c	SELECT k AS k, count(DISTINCT d) AS c FROM {T} GROUP BY k	SELECT k AS k, count(DISTINCT d) AS c FROM {T} GROUP BY k
+grp_g_sum_i	sql	set	ALL	g,c,s,mx	SELECT g AS g, count(*) AS c, sum(i) AS s, max(d) AS mx FROM {T} GROUP BY g	SELECT g AS g, count(*) AS c, coalesce(sum(i),0) AS s, max(d) AS mx FROM {T} GROUP BY g
+grp_k_k2	sql	set	ALL	k,k2,c,s	SELECT k AS k, k2 AS k2, count(*) AS c, sum(i) AS s FROM {T} GROUP BY k, k2	SELECT k AS k, k2 AS k2, count(*) AS c, coalesce(sum(i),0) AS s FROM {T} GROUP BY k, k2
+grp_g_b	sql	set	ALL	g,b,c	SELECT g AS g, b AS b, count(*) AS c FROM {T} GROUP BY g, b	SELECT g AS g, b AS b, count(*) AS c FROM {T} GROUP BY g, b
+grp_expr_mod	sql	set	ALL	r,c	SELECT k % 3 AS r, count(*) AS c FROM {T} GROUP BY k % 3	SELECT k % 3 AS r, count(*) AS c FROM {T} GROUP BY k % 3
+grp_expr_alias	sql	set	ALL	r,c	SELECT k % 3 AS r, count(*) AS c FROM {T} GROUP BY r	SELECT k % 3 AS r, count(*) AS c FROM {T} GROUP BY 1
+grp_d_zero	sql	set	ALL	d,c	SELECT d AS d, count(*) AS c FROM {T} WHERE d >= -1 AND d <= 1 GROUP BY d	SELECT d AS d, count(*) AS c FROM {T} WHERE d >= -1 AND d <= 1 GROUP BY d
+grp_d_all	sql	set	ALL	d,c	SELECT d AS d, count(*) AS c FROM {T} GROUP BY d	SELECT d AS d, count(*) AS c FROM {T} GROUP BY d
+grp_i_div	sql	set	ALL	q,c	SELECT i / 100 AS q, count(*) AS c FROM {T} WHERE i >= 0 GROUP BY i / 100	SELECT i // 100 AS q, count(*) AS c FROM {T} WHERE i >= 0 GROUP BY i // 100
+hav_cnt	sql	set	ALL	k,c	SELECT k AS k, c AS c FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k) WHERE c > 2800	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k HAVING count(*) > 2800
+hav_sum	sql	set	ALL	k,s	SELECT k AS k, s AS s FROM (SELECT k AS k, sum(i) AS s FROM {T} GROUP BY k) WHERE s > 0	SELECT k AS k, sum(i) AS s FROM {T} GROUP BY k HAVING sum(i) > 0
+hav_key	sql	set	ALL	k,c	SELECT k AS k, c AS c FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k) WHERE k > 15	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k HAVING k > 15
+hav_key_null	sql	set	ALL	k,c	SELECT k AS k, c AS c FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k) WHERE k IS NULL	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k HAVING k IS NULL
+hav_max_null	sql	set	ALL	k,mx	SELECT k AS k, mx AS mx FROM (SELECT k AS k, max(d) AS mx FROM {T} GROUP BY k) WHERE mx IS NULL	SELECT k AS k, max(d) AS mx FROM {T} GROUP BY k HAVING max(d) IS NULL
+hav_avg	sql	set	ALL	g,a	SELECT g AS g, a AS a FROM (SELECT g AS g, avg(i) AS a FROM {T} GROUP BY g) WHERE a < 0	SELECT g AS g, avg(i) AS a FROM {T} GROUP BY g HAVING avg(i) < 0
+hav_ord	sql	ord	ALL	k,c	SELECT k AS k, c AS c FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k) WHERE c > 2000 ORDER BY c DESC, k LIMIT 4	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k HAVING count(*) > 2000 ORDER BY c DESC, k NULLS FIRST LIMIT 4
+grp_ord_cnt	sql	ord	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY c DESC, k ASC	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY c DESC, k ASC NULLS FIRST
+grp_ord_cnt_lim	sql	ord	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY c DESC, k ASC LIMIT 5	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY c DESC, k ASC NULLS FIRST LIMIT 5
+grp_ord_cnt_skip	sql	ord	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY c DESC, k ASC SKIP 3 LIMIT 4	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY c DESC, k ASC NULLS FIRST LIMIT 4 OFFSET 3
+grp_ord_key_desc	sql	ord	ALL	k,s	SELECT k AS k, sum(i) AS s FROM {T} GROUP BY k ORDER BY k DESC	SELECT k AS k, coalesce(sum(i),0) AS s FROM {T} GROUP BY k ORDER BY k DESC NULLS LAST
+grp_ord_key_asc_lim	sql	ord	ALL	k,s	SELECT k AS k, sum(i) AS s FROM {T} GROUP BY k ORDER BY k LIMIT 3	SELECT k AS k, coalesce(sum(i),0) AS s FROM {T} GROUP BY k ORDER BY k NULLS FIRST LIMIT 3
+grp_ord_sum_expr	sql	ord	ALL	k,s	SELECT k AS k, sum(i) AS s FROM {T} GROUP BY k ORDER BY sum(i) DESC LIMIT 3	SELECT k AS k, coalesce(sum(i),0) AS s FROM {T} GROUP BY k ORDER BY s DESC LIMIT 3
+grp_lim_only	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k LIMIT 7)	SELECT count(*) AS n FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k LIMIT 7)
+grp_g_ord_lim	sql	ord	ALL	g,c	SELECT g AS g, count(*) AS c FROM {T} GROUP BY g ORDER BY g DESC LIMIT 6	SELECT g AS g, count(*) AS c FROM {T} GROUP BY g ORDER BY g DESC NULLS LAST LIMIT 6
+grp_where_k	sql	set	ALL	k,c,s	SELECT k AS k, count(*) AS c, sum(i) AS s FROM {T} WHERE k > 10 GROUP BY k	SELECT k AS k, count(*) AS c, coalesce(sum(i),0) AS s FROM {T} WHERE k > 10 GROUP BY k
+grp_where_g	sql	set	ALL	g,c	SELECT g AS g, count(*) AS c FROM {T} WHERE g >= 'b' GROUP BY g	SELECT g AS g, count(*) AS c FROM {T} WHERE g >= 'b' GROUP BY g
+grp_where_d	sql	set	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} WHERE d > 500 GROUP BY k	SELECT k AS k, count(*) AS c FROM {T} WHERE d > 500 GROUP BY k
+ord_k_asc_lim	sql	ord	ALL	v	SELECT k AS v FROM {T} ORDER BY k LIMIT 40	SELECT k AS v FROM {T} ORDER BY k ASC NULLS FIRST LIMIT 40
+ord_k_desc_lim	sql	ord	ALL	v	SELECT k AS v FROM {T} ORDER BY k DESC LIMIT 40	SELECT k AS v FROM {T} ORDER BY k DESC NULLS LAST LIMIT 40
+ord_k_asc_skip	sql	ord	ALL	v	SELECT k AS v FROM {T} ORDER BY k SKIP 3000 LIMIT 30	SELECT k AS v FROM {T} ORDER BY k ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_k_desc_skip	sql	ord	ALL	v	SELECT k AS v FROM {T} ORDER BY k DESC SKIP 3000 LIMIT 30	SELECT k AS v FROM {T} ORDER BY k DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_k_full	sql	ord	ALL	v	SELECT k AS v FROM {T} ORDER BY k	SELECT k AS v FROM {T} ORDER BY k ASC NULLS FIRST
+ord_k_id_lim	sql	ord	ALL	id,v	SELECT id AS id, k AS v FROM {T} ORDER BY k DESC, id ASC LIMIT 25	SELECT id AS id, k AS v FROM {T} ORDER BY k DESC NULLS LAST, id ASC LIMIT 25
+ord_k_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY k ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY k ASC NULLS FIRST, id DESC LIMIT 25
+ord_k_where	sql	ord	ALL	v	SELECT k AS v FROM {T} WHERE k IS NOT NULL ORDER BY k LIMIT 20	SELECT k AS v FROM {T} WHERE k IS NOT NULL ORDER BY k LIMIT 20
+ord_i_asc_lim	sql	ord	ALL	v	SELECT i AS v FROM {T} ORDER BY i LIMIT 40	SELECT i AS v FROM {T} ORDER BY i ASC NULLS FIRST LIMIT 40
+ord_i_desc_lim	sql	ord	ALL	v	SELECT i AS v FROM {T} ORDER BY i DESC LIMIT 40	SELECT i AS v FROM {T} ORDER BY i DESC NULLS LAST LIMIT 40
+ord_i_asc_skip	sql	ord	ALL	v	SELECT i AS v FROM {T} ORDER BY i SKIP 3000 LIMIT 30	SELECT i AS v FROM {T} ORDER BY i ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_i_desc_skip	sql	ord	ALL	v	SELECT i AS v FROM {T} ORDER BY i DESC SKIP 3000 LIMIT 30	SELECT i AS v FROM {T} ORDER BY i DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_i_full	sql	ord	ALL	v	SELECT i AS v FROM {T} ORDER BY i	SELECT i AS v FROM {T} ORDER BY i ASC NULLS FIRST
+ord_i_id_lim	sql	ord	ALL	id,v	SELECT id AS id, i AS v FROM {T} ORDER BY i DESC, id ASC LIMIT 25	SELECT id AS id, i AS v FROM {T} ORDER BY i DESC NULLS LAST, id ASC LIMIT 25
+ord_i_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY i ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY i ASC NULLS FIRST, id DESC LIMIT 25
+ord_i_where	sql	ord	ALL	v	SELECT i AS v FROM {T} WHERE i IS NOT NULL ORDER BY i LIMIT 20	SELECT i AS v FROM {T} WHERE i IS NOT NULL ORDER BY i LIMIT 20
+ord_d_asc_lim	sql	ord	ALL	v	SELECT d AS v FROM {T} ORDER BY d LIMIT 40	SELECT d AS v FROM {T} ORDER BY d ASC NULLS FIRST LIMIT 40
+ord_d_desc_lim	sql	ord	ALL	v	SELECT d AS v FROM {T} ORDER BY d DESC LIMIT 40	SELECT d AS v FROM {T} ORDER BY d DESC NULLS LAST LIMIT 40
+ord_d_asc_skip	sql	ord	ALL	v	SELECT d AS v FROM {T} ORDER BY d SKIP 3000 LIMIT 30	SELECT d AS v FROM {T} ORDER BY d ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_d_desc_skip	sql	ord	ALL	v	SELECT d AS v FROM {T} ORDER BY d DESC SKIP 3000 LIMIT 30	SELECT d AS v FROM {T} ORDER BY d DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_d_full	sql	ord	ALL	v	SELECT d AS v FROM {T} ORDER BY d	SELECT d AS v FROM {T} ORDER BY d ASC NULLS FIRST
+ord_d_id_lim	sql	ord	ALL	id,v	SELECT id AS id, d AS v FROM {T} ORDER BY d DESC, id ASC LIMIT 25	SELECT id AS id, d AS v FROM {T} ORDER BY d DESC NULLS LAST, id ASC LIMIT 25
+ord_d_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY d ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY d ASC NULLS FIRST, id DESC LIMIT 25
+ord_d_where	sql	ord	ALL	v	SELECT d AS v FROM {T} WHERE d IS NOT NULL ORDER BY d LIMIT 20	SELECT d AS v FROM {T} WHERE d IS NOT NULL ORDER BY d LIMIT 20
+ord_dec_asc_lim	sql	ord	ALL	v	SELECT dec AS v FROM {T} ORDER BY dec LIMIT 40	SELECT dec AS v FROM {T} ORDER BY dec ASC NULLS FIRST LIMIT 40
+ord_dec_desc_lim	sql	ord	ALL	v	SELECT dec AS v FROM {T} ORDER BY dec DESC LIMIT 40	SELECT dec AS v FROM {T} ORDER BY dec DESC NULLS LAST LIMIT 40
+ord_dec_asc_skip	sql	ord	ALL	v	SELECT dec AS v FROM {T} ORDER BY dec SKIP 3000 LIMIT 30	SELECT dec AS v FROM {T} ORDER BY dec ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_dec_desc_skip	sql	ord	ALL	v	SELECT dec AS v FROM {T} ORDER BY dec DESC SKIP 3000 LIMIT 30	SELECT dec AS v FROM {T} ORDER BY dec DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_dec_full	sql	ord	ALL	v	SELECT dec AS v FROM {T} ORDER BY dec	SELECT dec AS v FROM {T} ORDER BY dec ASC NULLS FIRST
+ord_dec_id_lim	sql	ord	ALL	id,v	SELECT id AS id, dec AS v FROM {T} ORDER BY dec DESC, id ASC LIMIT 25	SELECT id AS id, dec AS v FROM {T} ORDER BY dec DESC NULLS LAST, id ASC LIMIT 25
+ord_dec_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY dec ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY dec ASC NULLS FIRST, id DESC LIMIT 25
+ord_dec_where	sql	ord	ALL	v	SELECT dec AS v FROM {T} WHERE dec IS NOT NULL ORDER BY dec LIMIT 20	SELECT dec AS v FROM {T} WHERE dec IS NOT NULL ORDER BY dec LIMIT 20
+ord_m_asc_lim	sql	ord	ALL	v	SELECT m AS v FROM {T} ORDER BY m LIMIT 40	SELECT m AS v FROM {T} ORDER BY m ASC NULLS FIRST LIMIT 40
+ord_m_desc_lim	sql	ord	ALL	v	SELECT m AS v FROM {T} ORDER BY m DESC LIMIT 40	SELECT m AS v FROM {T} ORDER BY m DESC NULLS LAST LIMIT 40
+ord_m_asc_skip	sql	ord	ALL	v	SELECT m AS v FROM {T} ORDER BY m SKIP 3000 LIMIT 30	SELECT m AS v FROM {T} ORDER BY m ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_m_desc_skip	sql	ord	ALL	v	SELECT m AS v FROM {T} ORDER BY m DESC SKIP 3000 LIMIT 30	SELECT m AS v FROM {T} ORDER BY m DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_m_full	sql	ord	ALL	v	SELECT m AS v FROM {T} ORDER BY m	SELECT m AS v FROM {T} ORDER BY m ASC NULLS FIRST
+ord_m_id_lim	sql	ord	ALL	id,v	SELECT id AS id, m AS v FROM {T} ORDER BY m DESC, id ASC LIMIT 25	SELECT id AS id, m AS v FROM {T} ORDER BY m DESC NULLS LAST, id ASC LIMIT 25
+ord_m_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY m ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY m ASC NULLS FIRST, id DESC LIMIT 25
+ord_m_where	sql	ord	ALL	v	SELECT m AS v FROM {T} WHERE m IS NOT NULL ORDER BY m LIMIT 20	SELECT m AS v FROM {T} WHERE m IS NOT NULL ORDER BY m LIMIT 20
+ord_s_asc_lim	sql	ord	ALL	v	SELECT s AS v FROM {T} ORDER BY s LIMIT 40	SELECT s AS v FROM {T} ORDER BY s ASC NULLS FIRST LIMIT 40
+ord_s_desc_lim	sql	ord	ALL	v	SELECT s AS v FROM {T} ORDER BY s DESC LIMIT 40	SELECT s AS v FROM {T} ORDER BY s DESC NULLS LAST LIMIT 40
+ord_s_asc_skip	sql	ord	ALL	v	SELECT s AS v FROM {T} ORDER BY s SKIP 3000 LIMIT 30	SELECT s AS v FROM {T} ORDER BY s ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_s_desc_skip	sql	ord	ALL	v	SELECT s AS v FROM {T} ORDER BY s DESC SKIP 3000 LIMIT 30	SELECT s AS v FROM {T} ORDER BY s DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_s_full	sql	ord	ALL	v	SELECT s AS v FROM {T} ORDER BY s	SELECT s AS v FROM {T} ORDER BY s ASC NULLS FIRST
+ord_s_id_lim	sql	ord	ALL	id,v	SELECT id AS id, s AS v FROM {T} ORDER BY s DESC, id ASC LIMIT 25	SELECT id AS id, s AS v FROM {T} ORDER BY s DESC NULLS LAST, id ASC LIMIT 25
+ord_s_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY s ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY s ASC NULLS FIRST, id DESC LIMIT 25
+ord_s_where	sql	ord	ALL	v	SELECT s AS v FROM {T} WHERE s IS NOT NULL ORDER BY s LIMIT 20	SELECT s AS v FROM {T} WHERE s IS NOT NULL ORDER BY s LIMIT 20
+ord_g_asc_lim	sql	ord	ALL	v	SELECT g AS v FROM {T} ORDER BY g LIMIT 40	SELECT g AS v FROM {T} ORDER BY g ASC NULLS FIRST LIMIT 40
+ord_g_desc_lim	sql	ord	ALL	v	SELECT g AS v FROM {T} ORDER BY g DESC LIMIT 40	SELECT g AS v FROM {T} ORDER BY g DESC NULLS LAST LIMIT 40
+ord_g_asc_skip	sql	ord	ALL	v	SELECT g AS v FROM {T} ORDER BY g SKIP 3000 LIMIT 30	SELECT g AS v FROM {T} ORDER BY g ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_g_desc_skip	sql	ord	ALL	v	SELECT g AS v FROM {T} ORDER BY g DESC SKIP 3000 LIMIT 30	SELECT g AS v FROM {T} ORDER BY g DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_g_full	sql	ord	ALL	v	SELECT g AS v FROM {T} ORDER BY g	SELECT g AS v FROM {T} ORDER BY g ASC NULLS FIRST
+ord_g_id_lim	sql	ord	ALL	id,v	SELECT id AS id, g AS v FROM {T} ORDER BY g DESC, id ASC LIMIT 25	SELECT id AS id, g AS v FROM {T} ORDER BY g DESC NULLS LAST, id ASC LIMIT 25
+ord_g_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY g ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY g ASC NULLS FIRST, id DESC LIMIT 25
+ord_g_where	sql	ord	ALL	v	SELECT g AS v FROM {T} WHERE g IS NOT NULL ORDER BY g LIMIT 20	SELECT g AS v FROM {T} WHERE g IS NOT NULL ORDER BY g LIMIT 20
+ord_b_asc_lim	sql	ord	ALL	v	SELECT b AS v FROM {T} ORDER BY b LIMIT 40	SELECT b AS v FROM {T} ORDER BY b ASC NULLS FIRST LIMIT 40
+ord_b_desc_lim	sql	ord	ALL	v	SELECT b AS v FROM {T} ORDER BY b DESC LIMIT 40	SELECT b AS v FROM {T} ORDER BY b DESC NULLS LAST LIMIT 40
+ord_b_asc_skip	sql	ord	ALL	v	SELECT b AS v FROM {T} ORDER BY b SKIP 3000 LIMIT 30	SELECT b AS v FROM {T} ORDER BY b ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_b_desc_skip	sql	ord	ALL	v	SELECT b AS v FROM {T} ORDER BY b DESC SKIP 3000 LIMIT 30	SELECT b AS v FROM {T} ORDER BY b DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_b_full	sql	ord	ALL	v	SELECT b AS v FROM {T} ORDER BY b	SELECT b AS v FROM {T} ORDER BY b ASC NULLS FIRST
+ord_b_id_lim	sql	ord	ALL	id,v	SELECT id AS id, b AS v FROM {T} ORDER BY b DESC, id ASC LIMIT 25	SELECT id AS id, b AS v FROM {T} ORDER BY b DESC NULLS LAST, id ASC LIMIT 25
+ord_b_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY b ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY b ASC NULLS FIRST, id DESC LIMIT 25
+ord_b_where	sql	ord	ALL	v	SELECT b AS v FROM {T} WHERE b IS NOT NULL ORDER BY b LIMIT 20	SELECT b AS v FROM {T} WHERE b IS NOT NULL ORDER BY b LIMIT 20
+ord_l_asc_lim	sql	ord	ALL	v	SELECT l AS v FROM {T} ORDER BY l LIMIT 40	SELECT l AS v FROM {T} ORDER BY l ASC NULLS FIRST LIMIT 40
+ord_l_desc_lim	sql	ord	ALL	v	SELECT l AS v FROM {T} ORDER BY l DESC LIMIT 40	SELECT l AS v FROM {T} ORDER BY l DESC NULLS LAST LIMIT 40
+ord_l_asc_skip	sql	ord	ALL	v	SELECT l AS v FROM {T} ORDER BY l SKIP 3000 LIMIT 30	SELECT l AS v FROM {T} ORDER BY l ASC NULLS FIRST LIMIT 30 OFFSET 3000
+ord_l_desc_skip	sql	ord	ALL	v	SELECT l AS v FROM {T} ORDER BY l DESC SKIP 3000 LIMIT 30	SELECT l AS v FROM {T} ORDER BY l DESC NULLS LAST LIMIT 30 OFFSET 3000
+ord_l_full	sql	ord	ALL	v	SELECT l AS v FROM {T} ORDER BY l	SELECT l AS v FROM {T} ORDER BY l ASC NULLS FIRST
+ord_l_id_lim	sql	ord	ALL	id,v	SELECT id AS id, l AS v FROM {T} ORDER BY l DESC, id ASC LIMIT 25	SELECT id AS id, l AS v FROM {T} ORDER BY l DESC NULLS LAST, id ASC LIMIT 25
+ord_l_noproj	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY l ASC, id DESC LIMIT 25	SELECT id AS id FROM {T} ORDER BY l ASC NULLS FIRST, id DESC LIMIT 25
+ord_l_where	sql	ord	ALL	v	SELECT l AS v FROM {T} WHERE l IS NOT NULL ORDER BY l LIMIT 20	SELECT l AS v FROM {T} WHERE l IS NOT NULL ORDER BY l LIMIT 20
+ord_multi	sql	ord	ALL	k,g,id	SELECT k AS k, g AS g, id AS id FROM {T} ORDER BY k ASC, g DESC, id ASC LIMIT 60	SELECT k AS k, g AS g, id AS id FROM {T} ORDER BY k ASC NULLS FIRST, g DESC NULLS LAST, id ASC LIMIT 60
+ord_multi2	sql	ord	ALL	g,s	SELECT g AS g, s AS s FROM {T} ORDER BY g, s DESC LIMIT 80	SELECT g AS g, s AS s FROM {T} ORDER BY g ASC NULLS FIRST, s DESC NULLS LAST LIMIT 80
+ord_where_range	sql	ord	ALL	d	SELECT d AS d FROM {T} WHERE d > 100 ORDER BY d LIMIT 15	SELECT d AS d FROM {T} WHERE d > 100 ORDER BY d LIMIT 15
+ord_where_eq	sql	ord	ALL	id	SELECT id AS id FROM {T} WHERE k = 3 ORDER BY id DESC LIMIT 15	SELECT id AS id FROM {T} WHERE k = 3 ORDER BY id DESC LIMIT 15
+ord_where_eq_s	sql	ord	ALL	s	SELECT s AS s FROM {T} WHERE k = 3 ORDER BY s DESC LIMIT 15	SELECT s AS s FROM {T} WHERE k = 3 ORDER BY s DESC NULLS LAST LIMIT 15
+ord_where_g_s	sql	ord	ALL	s	SELECT s AS s FROM {T} WHERE g = 'a' ORDER BY s LIMIT 15	SELECT s AS s FROM {T} WHERE g = 'a' ORDER BY s NULLS FIRST LIMIT 15
+ord_expr	sql	ord	ALL	id,v	SELECT id AS id, i * -1 AS v FROM {T} WHERE i IS NOT NULL ORDER BY i * -1, id LIMIT 20	SELECT id AS id, i * -1 AS v FROM {T} WHERE i IS NOT NULL ORDER BY i * -1, id LIMIT 20
+ord_alias	sql	ord	ALL	x	SELECT i AS x FROM {T} ORDER BY x DESC LIMIT 20	SELECT i AS x FROM {T} ORDER BY x DESC NULLS LAST LIMIT 20
+dist_k	sql	set	ALL	k	SELECT DISTINCT k AS k FROM {T}	SELECT DISTINCT k AS k FROM {T}
+dist_k_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT k AS k FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT k AS k FROM {T})
+dist_k_lim	sql	set	ALL	k	SELECT DISTINCT k AS k FROM {T} LIMIT 100000	SELECT DISTINCT k AS k FROM {T}
+dist_g	sql	set	ALL	g	SELECT DISTINCT g AS g FROM {T}	SELECT DISTINCT g AS g FROM {T}
+dist_g_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT g AS g FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT g AS g FROM {T})
+dist_g_lim	sql	set	ALL	g	SELECT DISTINCT g AS g FROM {T} LIMIT 100000	SELECT DISTINCT g AS g FROM {T}
+dist_m	sql	set	ALL	m	SELECT DISTINCT m AS m FROM {T}	SELECT DISTINCT m AS m FROM {T}
+dist_m_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT m AS m FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT m AS m FROM {T})
+dist_m_lim	sql	set	ALL	m	SELECT DISTINCT m AS m FROM {T} LIMIT 100000	SELECT DISTINCT m AS m FROM {T}
+dist_dec	sql	set	ALL	dec	SELECT DISTINCT dec AS dec FROM {T}	SELECT DISTINCT dec AS dec FROM {T}
+dist_dec_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT dec AS dec FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT dec AS dec FROM {T})
+dist_dec_lim	sql	set	ALL	dec	SELECT DISTINCT dec AS dec FROM {T} LIMIT 100000	SELECT DISTINCT dec AS dec FROM {T}
+dist_d	sql	set	ALL	d	SELECT DISTINCT d AS d FROM {T}	SELECT DISTINCT d AS d FROM {T}
+dist_d_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT d AS d FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT d AS d FROM {T})
+dist_d_lim	sql	set	ALL	d	SELECT DISTINCT d AS d FROM {T} LIMIT 100000	SELECT DISTINCT d AS d FROM {T}
+dist_b	sql	set	ALL	b	SELECT DISTINCT b AS b FROM {T}	SELECT DISTINCT b AS b FROM {T}
+dist_b_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT b AS b FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT b AS b FROM {T})
+dist_b_lim	sql	set	ALL	b	SELECT DISTINCT b AS b FROM {T} LIMIT 100000	SELECT DISTINCT b AS b FROM {T}
+dist_k_g	sql	set	ALL	k,g	SELECT DISTINCT k AS k, g AS g FROM {T}	SELECT DISTINCT k AS k, g AS g FROM {T}
+dist_k_g_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT k AS k, g AS g FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT k AS k, g AS g FROM {T})
+dist_k_g_lim	sql	set	ALL	k,g	SELECT DISTINCT k AS k, g AS g FROM {T} LIMIT 100000	SELECT DISTINCT k AS k, g AS g FROM {T}
+dist_g_b	sql	set	ALL	g,b	SELECT DISTINCT g AS g, b AS b FROM {T}	SELECT DISTINCT g AS g, b AS b FROM {T}
+dist_g_b_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT g AS g, b AS b FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT g AS g, b AS b FROM {T})
+dist_g_b_lim	sql	set	ALL	g,b	SELECT DISTINCT g AS g, b AS b FROM {T} LIMIT 100000	SELECT DISTINCT g AS g, b AS b FROM {T}
+dist_k_k2	sql	set	ALL	k,k2	SELECT DISTINCT k AS k, k2 AS k2 FROM {T}	SELECT DISTINCT k AS k, k2 AS k2 FROM {T}
+dist_k_k2_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT k AS k, k2 AS k2 FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT k AS k, k2 AS k2 FROM {T})
+dist_k_k2_lim	sql	set	ALL	k,k2	SELECT DISTINCT k AS k, k2 AS k2 FROM {T} LIMIT 100000	SELECT DISTINCT k AS k, k2 AS k2 FROM {T}
+dist_m_b	sql	set	ALL	m,b	SELECT DISTINCT m AS m, b AS b FROM {T}	SELECT DISTINCT m AS m, b AS b FROM {T}
+dist_m_b_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT m AS m, b AS b FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT m AS m, b AS b FROM {T})
+dist_m_b_lim	sql	set	ALL	m,b	SELECT DISTINCT m AS m, b AS b FROM {T} LIMIT 100000	SELECT DISTINCT m AS m, b AS b FROM {T}
+dist_s	sql	set	ALL	s	SELECT DISTINCT s AS s FROM {T}	SELECT DISTINCT s AS s FROM {T}
+dist_s_cnt	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT DISTINCT s AS s FROM {T})	SELECT count(*) AS n FROM (SELECT DISTINCT s AS s FROM {T})
+dist_s_lim	sql	set	ALL	s	SELECT DISTINCT s AS s FROM {T} LIMIT 100000	SELECT DISTINCT s AS s FROM {T}
+dist_plain_k	sql	set	ALL	k	SELECT DISTINCT k FROM {T}	SELECT DISTINCT k FROM {T}
+dist_plain_m	sql	set	ALL	m	SELECT DISTINCT m FROM {T}	SELECT DISTINCT m FROM {T}
+dist_plain_dec	sql	set	ALL	dec	SELECT DISTINCT dec FROM {T}	SELECT DISTINCT dec FROM {T}
+dist_fn_k	sql	set	ALL	k	SELECT distinct(k) AS k FROM {T}	SELECT DISTINCT k AS k FROM {T}
+dist_where	sql	set	ALL	g	SELECT DISTINCT g AS g FROM {T} WHERE k = 5	SELECT DISTINCT g AS g FROM {T} WHERE k = 5
+dist_ord	sql	ord	ALL	g	SELECT DISTINCT g AS g FROM {T} ORDER BY g	SELECT DISTINCT g AS g FROM {T} ORDER BY g NULLS FIRST
+dist_expr	sql	set	ALL	r	SELECT DISTINCT k % 4 AS r FROM {T}	SELECT DISTINCT k % 4 AS r FROM {T}
+in_sub	sql	set	SMALL	c	SELECT count(*) AS c FROM {T} WHERE k IN (SELECT k FROM {T} WHERE g = 'a' AND k < 5)	SELECT count(*) AS c FROM {T} WHERE k IN (SELECT k FROM {T} WHERE g = 'a' AND k < 5)
+in_sub_null	sql	set	SMALL	c	SELECT count(*) AS c FROM {T} WHERE k2 IN (SELECT k FROM {T} WHERE k IS NULL OR k = 2)	SELECT count(*) AS c FROM {T} WHERE k2 IN (SELECT k FROM {T} WHERE k IS NULL OR k = 2)
+notin_sub	sql	set	SMALL	c	SELECT count(*) AS c FROM {T} WHERE k NOT IN (SELECT k2 FROM {T} WHERE k2 IS NOT NULL)	SELECT count(*) AS c FROM {T} WHERE k NOT IN (SELECT k2 FROM {T} WHERE k2 IS NOT NULL)
+agg_of_agg_max	sql	set	ALL	mx,mn,s	SELECT max(c) AS mx, min(c) AS mn, sum(c) AS s FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k)	SELECT max(c) AS mx, min(c) AS mn, sum(c) AS s FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k)
+agg_of_agg_avg	sql	set	ALL	a,n	SELECT avg(s) AS a, count(*) AS n FROM (SELECT g AS g, sum(i) AS s FROM {T} GROUP BY g)	SELECT avg(s) AS a, count(*) AS n FROM (SELECT g AS g, coalesce(sum(i),0) AS s FROM {T} GROUP BY g)
+sub_where_agg	sql	set	ALL	n	SELECT count(*) AS n FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k) WHERE c > 2900	SELECT count(*) AS n FROM (SELECT k AS k, count(*) AS c FROM {T} GROUP BY k) WHERE c > 2900
+let_agg	sql	set	SMALL	c	SELECT $c[0].c AS c FROM {T} LET $c = (SELECT count(*) AS c FROM {T} WHERE k = 1) LIMIT 1	SELECT (SELECT count(*) FROM {T} WHERE k = 1) AS c
+w_eq_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = null	SELECT count(*) AS c FROM {T} WHERE k = NULL
+wg_eq_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k = null GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k = NULL GROUP BY k2
+w_neq_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k <> null	SELECT count(*) AS c FROM {T} WHERE k <> NULL
+wg_neq_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k <> null GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k <> NULL GROUP BY k2
+w_is_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k IS NULL	SELECT count(*) AS c FROM {T} WHERE k IS NULL
+wg_is_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IS NULL GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IS NULL GROUP BY k2
+w_is_not_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k IS NOT NULL	SELECT count(*) AS c FROM {T} WHERE k IS NOT NULL
+wg_is_not_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IS NOT NULL GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IS NOT NULL GROUP BY k2
+w_not_gt	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (k > 10)	SELECT count(*) AS c FROM {T} WHERE NOT (k > 10)
+wg_not_gt	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k > 10) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k > 10) GROUP BY k2
+w_not_gt_i	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (i > 0)	SELECT count(*) AS c FROM {T} WHERE NOT (i > 0)
+wg_not_gt_i	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (i > 0) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (i > 0) GROUP BY k2
+w_neq	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k <> 5	SELECT count(*) AS c FROM {T} WHERE k <> 5
+wg_neq	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k <> 5 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k <> 5 GROUP BY k2
+w_neq2	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k != 5	SELECT count(*) AS c FROM {T} WHERE k != 5
+wg_neq2	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k != 5 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k != 5 GROUP BY k2
+w_neq_g	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE g <> 'a'	SELECT count(*) AS c FROM {T} WHERE g <> 'a'
+wg_neq_g	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g <> 'a' GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g <> 'a' GROUP BY k2
+w_not_eq_g	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (g = 'a')	SELECT count(*) AS c FROM {T} WHERE NOT (g = 'a')
+wg_not_eq_g	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (g = 'a') GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (g = 'a') GROUP BY k2
+w_between	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k BETWEEN 3 AND 7	SELECT count(*) AS c FROM {T} WHERE k BETWEEN 3 AND 7
+wg_between	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k BETWEEN 3 AND 7 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k BETWEEN 3 AND 7 GROUP BY k2
+w_not_between	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (k BETWEEN 3 AND 7)	SELECT count(*) AS c FROM {T} WHERE NOT (k BETWEEN 3 AND 7)
+wg_not_between	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k BETWEEN 3 AND 7) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k BETWEEN 3 AND 7) GROUP BY k2
+w_between_d	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d BETWEEN -0.0 AND 0.0	SELECT count(*) AS c FROM {T} WHERE d BETWEEN -0.0 AND 0.0
+wg_between_d	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d BETWEEN -0.0 AND 0.0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d BETWEEN -0.0 AND 0.0 GROUP BY k2
+w_in_list	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k IN [1, 2, 3]	SELECT count(*) AS c FROM {T} WHERE k IN (1, 2, 3)
+wg_in_list	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IN [1, 2, 3] GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IN (1, 2, 3) GROUP BY k2
+w_in_list_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k IN [1, 2, null]	SELECT count(*) AS c FROM {T} WHERE k IN (1, 2, NULL)
+wg_in_list_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IN [1, 2, null] GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IN (1, 2, NULL) GROUP BY k2
+w_not_in_list	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (k IN [1, 2, 3])	SELECT count(*) AS c FROM {T} WHERE NOT (k IN (1, 2, 3))
+wg_not_in_list	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k IN [1, 2, 3]) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k IN (1, 2, 3)) GROUP BY k2
+w_not_in_list_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (k IN [1, 2, null])	SELECT count(*) AS c FROM {T} WHERE NOT (k IN (1, 2, NULL))
+wg_not_in_list_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k IN [1, 2, null]) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k IN (1, 2, NULL)) GROUP BY k2
+w_notin_kw	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k NOT IN [1, 2, 3]	SELECT count(*) AS c FROM {T} WHERE k NOT IN (1, 2, 3)
+wg_notin_kw	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k NOT IN [1, 2, 3] GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k NOT IN (1, 2, 3) GROUP BY k2
+w_notin_kw_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k NOT IN [1, 2, null]	SELECT count(*) AS c FROM {T} WHERE k NOT IN (1, 2, NULL)
+wg_notin_kw_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k NOT IN [1, 2, null] GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k NOT IN (1, 2, NULL) GROUP BY k2
+w_in_paren	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k IN (1, 2, 3)	SELECT count(*) AS c FROM {T} WHERE k IN (1, 2, 3)
+wg_in_paren	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IN (1, 2, 3) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k IN (1, 2, 3) GROUP BY k2
+w_gt_or_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k > 15 OR k IS NULL	SELECT count(*) AS c FROM {T} WHERE k > 15 OR k IS NULL
+wg_gt_or_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k > 15 OR k IS NULL GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k > 15 OR k IS NULL GROUP BY k2
+w_not_and	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (k > 5 AND i > 0)	SELECT count(*) AS c FROM {T} WHERE NOT (k > 5 AND i > 0)
+wg_not_and	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k > 5 AND i > 0) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k > 5 AND i > 0) GROUP BY k2
+w_not_or	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (k > 5 OR i > 0)	SELECT count(*) AS c FROM {T} WHERE NOT (k > 5 OR i > 0)
+wg_not_or	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k > 5 OR i > 0) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (k > 5 OR i > 0) GROUP BY k2
+w_d_eq0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d = 0	SELECT count(*) AS c FROM {T} WHERE d = 0
+wg_d_eq0	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d = 0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d = 0 GROUP BY k2
+w_d_eq_neg0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d = -0.0	SELECT count(*) AS c FROM {T} WHERE d = -0.0
+wg_d_eq_neg0	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d = -0.0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d = -0.0 GROUP BY k2
+w_d_ge0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d >= 0	SELECT count(*) AS c FROM {T} WHERE d >= 0
+wg_d_ge0	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d >= 0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d >= 0 GROUP BY k2
+w_d_le0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d <= 0	SELECT count(*) AS c FROM {T} WHERE d <= 0
+wg_d_le0	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d <= 0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d <= 0 GROUP BY k2
+w_d_gt0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d > 0	SELECT count(*) AS c FROM {T} WHERE d > 0
+wg_d_gt0	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d > 0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d > 0 GROUP BY k2
+w_d_lt0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d < 0	SELECT count(*) AS c FROM {T} WHERE d < 0
+wg_d_lt0	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d < 0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d < 0 GROUP BY k2
+w_d_lt_neg0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d < -0.0	SELECT count(*) AS c FROM {T} WHERE d < -0.0
+wg_d_lt_neg0	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d < -0.0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE d < -0.0 GROUP BY k2
+w_dec_eq	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE dec = 1.5	SELECT count(*) AS c FROM {T} WHERE dec = 1.5
+wg_dec_eq	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE dec = 1.5 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE dec = 1.5 GROUP BY k2
+w_dec_eq_int	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE dec = 5	SELECT count(*) AS c FROM {T} WHERE dec = 5
+wg_dec_eq_int	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE dec = 5 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE dec = 5 GROUP BY k2
+w_dec_ge	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE dec >= 5	SELECT count(*) AS c FROM {T} WHERE dec >= 5
+wg_dec_ge	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE dec >= 5 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE dec >= 5 GROUP BY k2
+w_m_eq	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE m = 3	SELECT count(*) AS c FROM {T} WHERE m = 3
+wg_m_eq	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE m = 3 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE m = 3 GROUP BY k2
+w_m_eq_d	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE m = 3.0	SELECT count(*) AS c FROM {T} WHERE m = 3.0
+wg_m_eq_d	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE m = 3.0 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE m = 3.0 GROUP BY k2
+w_m_gt	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE m > 6	SELECT count(*) AS c FROM {T} WHERE m > 6
+wg_m_gt	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE m > 6 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE m > 6 GROUP BY k2
+w_m_in	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE m IN [3, 4.0]	SELECT count(*) AS c FROM {T} WHERE m IN (3, 4.0)
+wg_m_in	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE m IN [3, 4.0] GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE m IN (3, 4.0) GROUP BY k2
+w_b_true	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE b = true	SELECT count(*) AS c FROM {T} WHERE b = true
+wg_b_true	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE b = true GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE b = true GROUP BY k2
+w_b_neq_true	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE b <> true	SELECT count(*) AS c FROM {T} WHERE b <> true
+wg_b_neq_true	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE b <> true GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE b <> true GROUP BY k2
+w_not_b	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE NOT (b = true)	SELECT count(*) AS c FROM {T} WHERE NOT (b = true)
+wg_not_b	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (b = true) GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE NOT (b = true) GROUP BY k2
+w_b_eq_false	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE b = false	SELECT count(*) AS c FROM {T} WHERE b = false
+wg_b_eq_false	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE b = false GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE b = false GROUP BY k2
+w_g_eq_empty	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE g = ''	SELECT count(*) AS c FROM {T} WHERE g = ''
+wg_g_eq_empty	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g = '' GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g = '' GROUP BY k2
+w_g_lt	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE g < 'b'	SELECT count(*) AS c FROM {T} WHERE g < 'b'
+wg_g_lt	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g < 'b' GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g < 'b' GROUP BY k2
+w_g_gt_uni	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE g > 'z'	SELECT count(*) AS c FROM {T} WHERE g > 'z'
+wg_g_gt_uni	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g > 'z' GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g > 'z' GROUP BY k2
+w_s_lt_uni	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE s < 'ｚ'	SELECT count(*) AS c FROM {T} WHERE s < 'ｚ'
+wg_s_lt_uni	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE s < 'ｚ' GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE s < 'ｚ' GROUP BY k2
+w_s_ge_emoji	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE s >= '😀'	SELECT count(*) AS c FROM {T} WHERE s >= '😀'
+wg_s_ge_emoji	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE s >= '😀' GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE s >= '😀' GROUP BY k2
+w_s_like	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE s LIKE 'a%'	SELECT count(*) AS c FROM {T} WHERE s LIKE 'a%'
+wg_s_like	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE s LIKE 'a%' GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE s LIKE 'a%' GROUP BY k2
+w_g_in_case	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE g IN ['a', 'B', null]	SELECT count(*) AS c FROM {T} WHERE g IN ('a', 'B', NULL)
+wg_g_in_case	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g IN ['a', 'B', null] GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE g IN ('a', 'B', NULL) GROUP BY k2
+w_i_range_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE i > -10 AND i < 10	SELECT count(*) AS c FROM {T} WHERE i > -10 AND i < 10
+wg_i_range_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE i > -10 AND i < 10 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE i > -10 AND i < 10 GROUP BY k2
+w_k_eq_and_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 3 AND i IS NULL	SELECT count(*) AS c FROM {T} WHERE k = 3 AND i IS NULL
+wg_k_eq_and_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k = 3 AND i IS NULL GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k = 3 AND i IS NULL GROUP BY k2
+w_k_or_k	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 3 OR k = 4	SELECT count(*) AS c FROM {T} WHERE k = 3 OR k = 4
+wg_k_or_k	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k = 3 OR k = 4 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k = 3 OR k = 4 GROUP BY k2
+w_k_or_null	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 3 OR k = null	SELECT count(*) AS c FROM {T} WHERE k = 3 OR k = NULL
+wg_k_or_null	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k = 3 OR k = null GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k = 3 OR k = NULL GROUP BY k2
+w_k_neq_or	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k <> 3 OR g = 'a'	SELECT count(*) AS c FROM {T} WHERE k <> 3 OR g = 'a'
+wg_k_neq_or	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k <> 3 OR g = 'a' GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE k <> 3 OR g = 'a' GROUP BY k2
+w_i_ge_null_k	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE i >= k	SELECT count(*) AS c FROM {T} WHERE i >= k
+wg_i_ge_null_k	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE i >= k GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE i >= k GROUP BY k2
+w_l_gt	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE l > 900000000000	SELECT count(*) AS c FROM {T} WHERE l > 900000000000
+wg_l_gt	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE l > 900000000000 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE l > 900000000000 GROUP BY k2
+w_ifnull	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE ifnull(k, -1) = -1	SELECT count(*) AS c FROM {T} WHERE coalesce(k, -1) = -1
+wg_ifnull	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE ifnull(k, -1) = -1 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE coalesce(k, -1) = -1 GROUP BY k2
+w_coalesce	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE coalesce(k, k2, -1) = 2	SELECT count(*) AS c FROM {T} WHERE coalesce(k, k2, -1) = 2
+wg_coalesce	sql	set	ALL	k2,c	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE coalesce(k, k2, -1) = 2 GROUP BY k2	SELECT k2 AS k2, count(*) AS c FROM {T} WHERE coalesce(k, k2, -1) = 2 GROUP BY k2
+cy_cnt	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(*) AS c	SELECT count(*) AS c FROM {T}
+cy_cnt_k	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(n.k) AS c	SELECT count(k) AS c FROM {T}
+cy_cntd_k	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(DISTINCT n.k) AS c	SELECT count(DISTINCT k) AS c FROM {T}
+cy_cnt_g	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(n.g) AS c	SELECT count(g) AS c FROM {T}
+cy_cntd_g	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(DISTINCT n.g) AS c	SELECT count(DISTINCT g) AS c FROM {T}
+cy_cnt_i	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(n.i) AS c	SELECT count(i) AS c FROM {T}
+cy_cntd_i	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(DISTINCT n.i) AS c	SELECT count(DISTINCT i) AS c FROM {T}
+cy_cnt_d	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(n.d) AS c	SELECT count(d) AS c FROM {T}
+cy_cntd_d	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(DISTINCT n.d) AS c	SELECT count(DISTINCT d) AS c FROM {T}
+cy_cnt_dec	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(n.dec) AS c	SELECT count(dec) AS c FROM {T}
+cy_cntd_dec	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(DISTINCT n.dec) AS c	SELECT count(DISTINCT dec) AS c FROM {T}
+cy_cnt_m	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(n.m) AS c	SELECT count(m) AS c FROM {T}
+cy_cntd_m	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(DISTINCT n.m) AS c	SELECT count(DISTINCT m) AS c FROM {T}
+cy_cnt_b	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(n.b) AS c	SELECT count(b) AS c FROM {T}
+cy_cntd_b	opencypher	set	ALL	c	MATCH (n:{T}) RETURN count(DISTINCT n.b) AS c	SELECT count(DISTINCT b) AS c FROM {T}
+cy_agg_i	opencypher	set	ALL	c,s,a,mn,mx	MATCH (n:{T}) RETURN count(n.i) AS c, sum(n.i) AS s, avg(n.i) AS a, min(n.i) AS mn, max(n.i) AS mx	SELECT count(i) AS c, coalesce(sum(i),0) AS s, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T}
+cy_grp_k_i	opencypher	set	ALL	k,c,s,a,mn,mx	MATCH (n:{T}) RETURN n.k AS k, count(n.i) AS c, sum(n.i) AS s, avg(n.i) AS a, min(n.i) AS mn, max(n.i) AS mx	SELECT k AS k, count(i) AS c, coalesce(sum(i),0) AS s, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T} GROUP BY k
+cy_agg_d	opencypher	set	ALL	c,s,a,mn,mx	MATCH (n:{T}) RETURN count(n.d) AS c, sum(n.d) AS s, avg(n.d) AS a, min(n.d) AS mn, max(n.d) AS mx	SELECT count(d) AS c, coalesce(sum(d),0) AS s, avg(d) AS a, min(d) AS mn, max(d) AS mx FROM {T}
+cy_grp_k_d	opencypher	set	ALL	k,c,s,a,mn,mx	MATCH (n:{T}) RETURN n.k AS k, count(n.d) AS c, sum(n.d) AS s, avg(n.d) AS a, min(n.d) AS mn, max(n.d) AS mx	SELECT k AS k, count(d) AS c, coalesce(sum(d),0) AS s, avg(d) AS a, min(d) AS mn, max(d) AS mx FROM {T} GROUP BY k
+cy_agg_dec	opencypher	set	ALL	c,s,a,mn,mx	MATCH (n:{T}) RETURN count(n.dec) AS c, sum(n.dec) AS s, avg(n.dec) AS a, min(n.dec) AS mn, max(n.dec) AS mx	SELECT count(dec) AS c, coalesce(sum(dec),0) AS s, avg(dec) AS a, min(dec) AS mn, max(dec) AS mx FROM {T}
+cy_grp_k_dec	opencypher	set	ALL	k,c,s,a,mn,mx	MATCH (n:{T}) RETURN n.k AS k, count(n.dec) AS c, sum(n.dec) AS s, avg(n.dec) AS a, min(n.dec) AS mn, max(n.dec) AS mx	SELECT k AS k, count(dec) AS c, coalesce(sum(dec),0) AS s, avg(dec) AS a, min(dec) AS mn, max(dec) AS mx FROM {T} GROUP BY k
+cy_agg_l	opencypher	set	ALL	c,s,a,mn,mx	MATCH (n:{T}) RETURN count(n.l) AS c, sum(n.l) AS s, avg(n.l) AS a, min(n.l) AS mn, max(n.l) AS mx	SELECT count(l) AS c, coalesce(sum(l),0) AS s, avg(l) AS a, min(l) AS mn, max(l) AS mx FROM {T}
+cy_grp_k_l	opencypher	set	ALL	k,c,s,a,mn,mx	MATCH (n:{T}) RETURN n.k AS k, count(n.l) AS c, sum(n.l) AS s, avg(n.l) AS a, min(n.l) AS mn, max(n.l) AS mx	SELECT k AS k, count(l) AS c, coalesce(sum(l),0) AS s, avg(l) AS a, min(l) AS mn, max(l) AS mx FROM {T} GROUP BY k
+cy_agg_m	opencypher	set	ALL	c,s,a,mn,mx	MATCH (n:{T}) RETURN count(n.m) AS c, sum(n.m) AS s, avg(n.m) AS a, min(n.m) AS mn, max(n.m) AS mx	SELECT count(m) AS c, coalesce(sum(m),0) AS s, avg(m) AS a, min(m) AS mn, max(m) AS mx FROM {T}
+cy_grp_k_m	opencypher	set	ALL	k,c,s,a,mn,mx	MATCH (n:{T}) RETURN n.k AS k, count(n.m) AS c, sum(n.m) AS s, avg(n.m) AS a, min(n.m) AS mn, max(n.m) AS mx	SELECT k AS k, count(m) AS c, coalesce(sum(m),0) AS s, avg(m) AS a, min(m) AS mn, max(m) AS mx FROM {T} GROUP BY k
+cy_agg_big	opencypher	set	ALL	c,s,a,mn,mx	MATCH (n:{T}) RETURN count(n.big) AS c, sum(n.big) AS s, avg(n.big) AS a, min(n.big) AS mn, max(n.big) AS mx	SELECT count(big) AS c, coalesce(sum(big),0) AS s, avg(big) AS a, min(big) AS mn, max(big) AS mx FROM {T}
+cy_grp_k_big	opencypher	set	ALL	k,c,s,a,mn,mx	MATCH (n:{T}) RETURN n.k AS k, count(n.big) AS c, sum(n.big) AS s, avg(n.big) AS a, min(n.big) AS mn, max(n.big) AS mx	SELECT k AS k, count(big) AS c, coalesce(sum(big),0) AS s, avg(big) AS a, min(big) AS mn, max(big) AS mx FROM {T} GROUP BY k
+cy_grp_k	opencypher	set	ALL	key,c	MATCH (n:{T}) RETURN n.k AS key, count(*) AS c	SELECT k AS key, count(*) AS c FROM {T} GROUP BY k
+cy_dist_k	opencypher	set	ALL	key	MATCH (n:{T}) RETURN DISTINCT n.k AS key	SELECT DISTINCT k AS key FROM {T}
+cy_grp_g	opencypher	set	ALL	key,c	MATCH (n:{T}) RETURN n.g AS key, count(*) AS c	SELECT g AS key, count(*) AS c FROM {T} GROUP BY g
+cy_dist_g	opencypher	set	ALL	key	MATCH (n:{T}) RETURN DISTINCT n.g AS key	SELECT DISTINCT g AS key FROM {T}
+cy_grp_m	opencypher	set	ALL	key,c	MATCH (n:{T}) RETURN n.m AS key, count(*) AS c	SELECT m AS key, count(*) AS c FROM {T} GROUP BY m
+cy_dist_m	opencypher	set	ALL	key	MATCH (n:{T}) RETURN DISTINCT n.m AS key	SELECT DISTINCT m AS key FROM {T}
+cy_grp_dec	opencypher	set	ALL	key,c	MATCH (n:{T}) RETURN n.dec AS key, count(*) AS c	SELECT dec AS key, count(*) AS c FROM {T} GROUP BY dec
+cy_dist_dec	opencypher	set	ALL	key	MATCH (n:{T}) RETURN DISTINCT n.dec AS key	SELECT DISTINCT dec AS key FROM {T}
+cy_grp_b	opencypher	set	ALL	key,c	MATCH (n:{T}) RETURN n.b AS key, count(*) AS c	SELECT b AS key, count(*) AS c FROM {T} GROUP BY b
+cy_dist_b	opencypher	set	ALL	key	MATCH (n:{T}) RETURN DISTINCT n.b AS key	SELECT DISTINCT b AS key FROM {T}
+cy_grp_d	opencypher	set	ALL	key,c	MATCH (n:{T}) RETURN n.d AS key, count(*) AS c	SELECT d AS key, count(*) AS c FROM {T} GROUP BY d
+cy_dist_d	opencypher	set	ALL	key	MATCH (n:{T}) RETURN DISTINCT n.d AS key	SELECT DISTINCT d AS key FROM {T}
+cy_grp_k_k2	opencypher	set	ALL	k,k2,c	MATCH (n:{T}) RETURN n.k AS k, n.k2 AS k2, count(*) AS c	SELECT k, k2, count(*) AS c FROM {T} GROUP BY k, k2
+cy_empty	opencypher	set	ALL	c,s,a,mn,mx	MATCH (n:{T}) WHERE n.id < 0 RETURN count(*) AS c, sum(n.i) AS s, avg(n.i) AS a, min(n.i) AS mn, max(n.i) AS mx	SELECT count(*) AS c, coalesce(sum(i),0) AS s, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T} WHERE id < 0
+cy_nullonly	opencypher	set	ALL	c,s,a,mn,mx	MATCH (n:{T}) WHERE n.k = 17 RETURN count(n.i) AS c, sum(n.i) AS s, avg(n.i) AS a, min(n.i) AS mn, max(n.i) AS mx	SELECT count(i) AS c, coalesce(sum(i),0) AS s, avg(i) AS a, min(i) AS mn, max(i) AS mx FROM {T} WHERE k = 17
+cy_ord_k_asc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.k AS v ORDER BY v LIMIT 40	SELECT k AS v FROM {T} ORDER BY k ASC NULLS LAST LIMIT 40
+cy_ord_k_desc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.k AS v ORDER BY v DESC LIMIT 40	SELECT k AS v FROM {T} ORDER BY k DESC NULLS FIRST LIMIT 40
+cy_ord_k_skip	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.k AS v ORDER BY v SKIP 3000 LIMIT 30	SELECT k AS v FROM {T} ORDER BY k ASC NULLS LAST LIMIT 30 OFFSET 3000
+cy_ord_d_asc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.d AS v ORDER BY v LIMIT 40	SELECT d AS v FROM {T} ORDER BY d ASC NULLS LAST LIMIT 40
+cy_ord_d_desc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.d AS v ORDER BY v DESC LIMIT 40	SELECT d AS v FROM {T} ORDER BY d DESC NULLS FIRST LIMIT 40
+cy_ord_d_skip	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.d AS v ORDER BY v SKIP 3000 LIMIT 30	SELECT d AS v FROM {T} ORDER BY d ASC NULLS LAST LIMIT 30 OFFSET 3000
+cy_ord_s_asc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.s AS v ORDER BY v LIMIT 40	SELECT s AS v FROM {T} ORDER BY s ASC NULLS LAST LIMIT 40
+cy_ord_s_desc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.s AS v ORDER BY v DESC LIMIT 40	SELECT s AS v FROM {T} ORDER BY s DESC NULLS FIRST LIMIT 40
+cy_ord_s_skip	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.s AS v ORDER BY v SKIP 3000 LIMIT 30	SELECT s AS v FROM {T} ORDER BY s ASC NULLS LAST LIMIT 30 OFFSET 3000
+cy_ord_g_asc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.g AS v ORDER BY v LIMIT 40	SELECT g AS v FROM {T} ORDER BY g ASC NULLS LAST LIMIT 40
+cy_ord_g_desc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.g AS v ORDER BY v DESC LIMIT 40	SELECT g AS v FROM {T} ORDER BY g DESC NULLS FIRST LIMIT 40
+cy_ord_g_skip	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.g AS v ORDER BY v SKIP 3000 LIMIT 30	SELECT g AS v FROM {T} ORDER BY g ASC NULLS LAST LIMIT 30 OFFSET 3000
+cy_ord_dec_asc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.dec AS v ORDER BY v LIMIT 40	SELECT dec AS v FROM {T} ORDER BY dec ASC NULLS LAST LIMIT 40
+cy_ord_dec_desc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.dec AS v ORDER BY v DESC LIMIT 40	SELECT dec AS v FROM {T} ORDER BY dec DESC NULLS FIRST LIMIT 40
+cy_ord_dec_skip	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.dec AS v ORDER BY v SKIP 3000 LIMIT 30	SELECT dec AS v FROM {T} ORDER BY dec ASC NULLS LAST LIMIT 30 OFFSET 3000
+cy_ord_m_asc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.m AS v ORDER BY v LIMIT 40	SELECT m AS v FROM {T} ORDER BY m ASC NULLS LAST LIMIT 40
+cy_ord_m_desc	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.m AS v ORDER BY v DESC LIMIT 40	SELECT m AS v FROM {T} ORDER BY m DESC NULLS FIRST LIMIT 40
+cy_ord_m_skip	opencypher	ord	ALL	v	MATCH (n:{T}) RETURN n.m AS v ORDER BY v SKIP 3000 LIMIT 30	SELECT m AS v FROM {T} ORDER BY m ASC NULLS LAST LIMIT 30 OFFSET 3000
+cy_grp_ord	opencypher	ord	ALL	k,c	MATCH (n:{T}) RETURN n.k AS k, count(*) AS c ORDER BY c DESC, k ASC LIMIT 5	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY c DESC, k ASC NULLS LAST LIMIT 5
+cyw_neq	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.k <> 5 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE k <> 5
+cyw_not_gt	opencypher	set	ALL	c	MATCH (n:{T}) WHERE NOT (n.k > 10) RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE NOT (k > 10)
+cyw_is_null	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.k IS NULL RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE k IS NULL
+cyw_in_null	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.k IN [1, 2, null] RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE k IN (1, 2, NULL)
+cyw_not_in_null	opencypher	set	ALL	c	MATCH (n:{T}) WHERE NOT (n.k IN [1, 2, null]) RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE NOT (k IN (1, 2, NULL))
+cyw_d_eq0	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.d = 0 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE d = 0
+cyw_d_eq_neg0	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.d = -0.0 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE d = -0.0
+cyw_m_eq	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.m = 3 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE m = 3
+cyw_dec_eq	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.dec = 1.5 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE dec = 1.5
+cyw_g_lt	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.g < 'b' RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE g < 'b'
+cyw_s_ge_emoji	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.s >= '😀' RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE s >= '😀'
+cyw_b_neq	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.b <> true RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE b <> true
+top1_desc_s	sql	set	ALL	v	SELECT s AS v FROM {T} WHERE s IS NOT NULL ORDER BY s DESC LIMIT 1	SELECT s AS v FROM {T} WHERE s IS NOT NULL ORDER BY s DESC LIMIT 1
+top1_asc_s	sql	set	ALL	v	SELECT s AS v FROM {T} WHERE s IS NOT NULL ORDER BY s ASC LIMIT 1	SELECT s AS v FROM {T} WHERE s IS NOT NULL ORDER BY s ASC LIMIT 1
+top1_desc_g	sql	set	ALL	v	SELECT g AS v FROM {T} WHERE g IS NOT NULL ORDER BY g DESC LIMIT 1	SELECT g AS v FROM {T} WHERE g IS NOT NULL ORDER BY g DESC LIMIT 1
+top1_asc_g	sql	set	ALL	v	SELECT g AS v FROM {T} WHERE g IS NOT NULL ORDER BY g ASC LIMIT 1	SELECT g AS v FROM {T} WHERE g IS NOT NULL ORDER BY g ASC LIMIT 1
+top1_desc_d	sql	set	ALL	v	SELECT d AS v FROM {T} WHERE d IS NOT NULL ORDER BY d DESC LIMIT 1	SELECT d AS v FROM {T} WHERE d IS NOT NULL ORDER BY d DESC LIMIT 1
+top1_asc_d	sql	set	ALL	v	SELECT d AS v FROM {T} WHERE d IS NOT NULL ORDER BY d ASC LIMIT 1	SELECT d AS v FROM {T} WHERE d IS NOT NULL ORDER BY d ASC LIMIT 1
+top1_desc_dec	sql	set	ALL	v	SELECT dec AS v FROM {T} WHERE dec IS NOT NULL ORDER BY dec DESC LIMIT 1	SELECT dec AS v FROM {T} WHERE dec IS NOT NULL ORDER BY dec DESC LIMIT 1
+top1_asc_dec	sql	set	ALL	v	SELECT dec AS v FROM {T} WHERE dec IS NOT NULL ORDER BY dec ASC LIMIT 1	SELECT dec AS v FROM {T} WHERE dec IS NOT NULL ORDER BY dec ASC LIMIT 1
+top1_desc_i	sql	set	ALL	v	SELECT i AS v FROM {T} WHERE i IS NOT NULL ORDER BY i DESC LIMIT 1	SELECT i AS v FROM {T} WHERE i IS NOT NULL ORDER BY i DESC LIMIT 1
+top1_asc_i	sql	set	ALL	v	SELECT i AS v FROM {T} WHERE i IS NOT NULL ORDER BY i ASC LIMIT 1	SELECT i AS v FROM {T} WHERE i IS NOT NULL ORDER BY i ASC LIMIT 1
+rmax_s	sql	set	ALL	mx	SELECT max(s) AS mx FROM {T} WHERE s > 'a'	SELECT max(s) AS mx FROM {T} WHERE s > 'a'
+rmin_s	sql	set	ALL	mn	SELECT min(s) AS mn FROM {T} WHERE s >= 'z'	SELECT min(s) AS mn FROM {T} WHERE s >= 'z'
+rmax_g	sql	set	ALL	mx	SELECT max(g) AS mx FROM {T} WHERE g >= 'Z'	SELECT max(g) AS mx FROM {T} WHERE g >= 'Z'
+rmax_d	sql	set	ALL	mx	SELECT max(d) AS mx FROM {T} WHERE d <= 0	SELECT max(d) AS mx FROM {T} WHERE d <= 0
+rmin_d	sql	set	ALL	mn	SELECT min(d) AS mn FROM {T} WHERE d >= 0	SELECT min(d) AS mn FROM {T} WHERE d >= 0
+rmin_d2	sql	set	ALL	mn	SELECT min(d) AS mn FROM {T} WHERE d > -0.5	SELECT min(d) AS mn FROM {T} WHERE d > -0.5
+rmax_i	sql	set	ALL	mx	SELECT max(i) AS mx FROM {T} WHERE i < 500	SELECT max(i) AS mx FROM {T} WHERE i < 500
+rmin_dec	sql	set	ALL	mn	SELECT min(dec) AS mn FROM {T} WHERE dec > 5	SELECT min(dec) AS mn FROM {T} WHERE dec > 5
+zero_cnt_range	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d >= -0.0 AND d <= 0.0	SELECT count(*) AS c FROM {T} WHERE d >= -0.0 AND d <= 0.0
+zero_minmax	sql	set	ALL	mn,mx,c	SELECT min(d) AS mn, max(d) AS mx, count(*) AS c FROM {T} WHERE d > -0.001 AND d < 0.001	SELECT min(d) AS mn, max(d) AS mx, count(*) AS c FROM {T} WHERE d > -0.001 AND d < 0.001
+ord_count_star	sql	ord	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY count(*) DESC LIMIT 3	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k ORDER BY count(*) DESC LIMIT 3
+ord_max_expr	sql	ord	ALL	g,mx	SELECT g AS g, max(i) AS mx FROM {T} GROUP BY g ORDER BY max(i) ASC LIMIT 4	SELECT g AS g, max(i) AS mx FROM {T} GROUP BY g ORDER BY max(i) ASC NULLS FIRST LIMIT 4
+cy_minmax_s	opencypher	set	ALL	mn,mx	MATCH (n:{T}) RETURN min(n.s) AS mn, max(n.s) AS mx	SELECT min(s) AS mn, max(s) AS mx FROM {T}
+cy_max_s	opencypher	set	ALL	mx	MATCH (n:{T}) RETURN max(n.s) AS mx	SELECT max(s) AS mx FROM {T}
+cy_min_s	opencypher	set	ALL	mn	MATCH (n:{T}) RETURN min(n.s) AS mn	SELECT min(s) AS mn FROM {T}
+cy_grp_minmax_s	opencypher	set	ALL	k,mn,mx	MATCH (n:{T}) RETURN n.k AS k, min(n.s) AS mn, max(n.s) AS mx	SELECT k, min(s) AS mn, max(s) AS mx FROM {T} GROUP BY k
+cy_minmax_g	opencypher	set	ALL	mn,mx	MATCH (n:{T}) RETURN min(n.g) AS mn, max(n.g) AS mx	SELECT min(g) AS mn, max(g) AS mx FROM {T}
+cy_max_g	opencypher	set	ALL	mx	MATCH (n:{T}) RETURN max(n.g) AS mx	SELECT max(g) AS mx FROM {T}
+cy_min_g	opencypher	set	ALL	mn	MATCH (n:{T}) RETURN min(n.g) AS mn	SELECT min(g) AS mn FROM {T}
+cy_grp_minmax_g	opencypher	set	ALL	k,mn,mx	MATCH (n:{T}) RETURN n.k AS k, min(n.g) AS mn, max(n.g) AS mx	SELECT k, min(g) AS mn, max(g) AS mx FROM {T} GROUP BY k
+cy_max_d	opencypher	set	ALL	mx	MATCH (n:{T}) RETURN max(n.d) AS mx	SELECT max(d) AS mx FROM {T}
+cy_min_d	opencypher	set	ALL	mn	MATCH (n:{T}) RETURN min(n.d) AS mn	SELECT min(d) AS mn FROM {T}
+cy_max_i	opencypher	set	ALL	mx	MATCH (n:{T}) RETURN max(n.i) AS mx	SELECT max(i) AS mx FROM {T}
+cy_min_i	opencypher	set	ALL	mn	MATCH (n:{T}) RETURN min(n.i) AS mn	SELECT min(i) AS mn FROM {T}
+cy_max_dec	opencypher	set	ALL	mx	MATCH (n:{T}) RETURN max(n.dec) AS mx	SELECT max(dec) AS mx FROM {T}
+cy_min_dec	opencypher	set	ALL	mn	MATCH (n:{T}) RETURN min(n.dec) AS mn	SELECT min(dec) AS mn FROM {T}
+cyw_d_ge0	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.d >= 0 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE d >= 0
+cyw_d_lt0	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.d < 0 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE d < 0
+cyw_d_range0	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.d >= 0 AND n.d <= 0 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE d >= 0 AND d <= 0
+cyw_d_in0	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.d IN [0.0] RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE d IN (0.0)
+w_d_in0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d IN [0.0]	SELECT count(*) AS c FROM {T} WHERE d IN (0.0)
+w_d_in_neg0	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE d IN [-0.0]	SELECT count(*) AS c FROM {T} WHERE d IN (-0.0)
+cy_ord_d_zero	opencypher	ord	ALL	v	MATCH (n:{T}) WHERE n.d >= -0.5 AND n.d <= 0.5 RETURN n.d AS v ORDER BY v LIMIT 60	SELECT d AS v FROM {T} WHERE d >= -0.5 AND d <= 0.5 ORDER BY d LIMIT 60
+c_eq2	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 = 1	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 = 1
+c_eq_null2	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 IS NULL	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 IS NULL
+c_null_eq	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k IS NULL AND k2 = 1	SELECT count(*) AS c FROM {T} WHERE k IS NULL AND k2 = 1
+c_eq_range	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 > 1	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 > 1
+c_eq_range2	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 >= 1 AND k2 < 4	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 >= 1 AND k2 < 4
+c_prefix	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 7	SELECT count(*) AS c FROM {T} WHERE k = 7
+c_in	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k IN [3, 7] AND k2 = 2	SELECT count(*) AS c FROM {T} WHERE k IN (3, 7) AND k2 = 2
+c_ord	sql	ord	ALL	k,k2	SELECT k AS k, k2 AS k2 FROM {T} ORDER BY k, k2 LIMIT 50	SELECT k AS k, k2 AS k2 FROM {T} ORDER BY k NULLS FIRST, k2 NULLS FIRST LIMIT 50
+c_ord_desc	sql	ord	ALL	k,k2	SELECT k AS k, k2 AS k2 FROM {T} ORDER BY k DESC, k2 DESC LIMIT 50	SELECT k AS k, k2 AS k2 FROM {T} ORDER BY k DESC NULLS LAST, k2 DESC NULLS LAST LIMIT 50
+c_ord_mixed	sql	ord	ALL	k,k2	SELECT k AS k, k2 AS k2 FROM {T} ORDER BY k ASC, k2 DESC LIMIT 50	SELECT k AS k, k2 AS k2 FROM {T} ORDER BY k ASC NULLS FIRST, k2 DESC NULLS LAST LIMIT 50
+c_eq_ord	sql	ord	ALL	k2,id	SELECT k2 AS k2, id AS id FROM {T} WHERE k = 5 ORDER BY k2 DESC, id LIMIT 30	SELECT k2 AS k2, id AS id FROM {T} WHERE k = 5 ORDER BY k2 DESC NULLS LAST, id LIMIT 30
+c_grp	sql	set	ALL	k,k2,c	SELECT k AS k, k2 AS k2, count(*) AS c FROM {T} WHERE k = 5 GROUP BY k, k2	SELECT k AS k, k2 AS k2, count(*) AS c FROM {T} WHERE k = 5 GROUP BY k, k2
+c_gs_eq	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE g = 'a' AND s = 'b'	SELECT count(*) AS c FROM {T} WHERE g = 'a' AND s = 'b'
+c_gs_range	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE g = 'a' AND s > 'b'	SELECT count(*) AS c FROM {T} WHERE g = 'a' AND s > 'b'
+c_gs_range_uni	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE g = '😀' AND s >= 'ｚ'	SELECT count(*) AS c FROM {T} WHERE g = '😀' AND s >= 'ｚ'
+c_gs_ord	sql	ord	ALL	g,s	SELECT g AS g, s AS s FROM {T} ORDER BY g, s LIMIT 60	SELECT g AS g, s AS s FROM {T} ORDER BY g NULLS FIRST, s NULLS FIRST LIMIT 60
+c_gs_eq_ord	sql	ord	ALL	s	SELECT s AS s FROM {T} WHERE g = 'B' ORDER BY s DESC LIMIT 20	SELECT s AS s FROM {T} WHERE g = 'B' ORDER BY s DESC NULLS LAST LIMIT 20
+sub_grp_lim	sql	subset:7	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k LIMIT 7	SELECT k AS k, count(*) AS c FROM {T} GROUP BY k
+sub_grp_lim_sum	sql	subset:5	ALL	g,s,mx	SELECT g AS g, sum(i) AS s, max(d) AS mx FROM {T} GROUP BY g LIMIT 5	SELECT g AS g, coalesce(sum(i),0) AS s, max(d) AS mx FROM {T} GROUP BY g
+sub_grp_skip	sql	subset:10	ALL	k,k2,c	SELECT k AS k, k2 AS k2, count(*) AS c FROM {T} GROUP BY k, k2 SKIP 3 LIMIT 10	SELECT k AS k, k2 AS k2, count(*) AS c FROM {T} GROUP BY k, k2
+sub_grp_where_lim	sql	subset:4	ALL	k,c	SELECT k AS k, count(*) AS c FROM {T} WHERE i > 0 GROUP BY k LIMIT 4	SELECT k AS k, count(*) AS c FROM {T} WHERE i > 0 GROUP BY k
+sub_dist_lim	sql	subset:5	ALL	g	SELECT DISTINCT g AS g FROM {T} LIMIT 5	SELECT DISTINCT g AS g FROM {T}
+sub_dist_skip	sql	subset:6	ALL	k,b	SELECT DISTINCT k AS k, b AS b FROM {T} SKIP 4 LIMIT 6	SELECT DISTINCT k AS k, b AS b FROM {T}
+cnt_where_idx	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE k = 4	SELECT count(*) AS c FROM {T} WHERE k = 4
+cnt_where_range_idx	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE i >= 990	SELECT count(*) AS c FROM {T} WHERE i >= 990
+cnt_where_s_prefix	sql	set	ALL	c	SELECT count(*) AS c FROM {T} WHERE s LIKE 'b%'	SELECT count(*) AS c FROM {T} WHERE s LIKE 'b%'
+cnt_k_skip	sql	set	ALL	c	SELECT count(*) AS c FROM {T} SKIP 0 LIMIT 1	SELECT count(*) AS c FROM {T}
+max_i_where	sql	set	ALL	mx,mn	SELECT max(i) AS mx, min(i) AS mn FROM {T} WHERE k = 2	SELECT max(i) AS mx, min(i) AS mn FROM {T} WHERE k = 2
+max_s_where	sql	set	ALL	mx	SELECT max(s) AS mx FROM {T} WHERE k = 2 AND s < 'z'	SELECT max(s) AS mx FROM {T} WHERE k = 2 AND s < 'z'
+sum_case	sql	set	ALL	p	SELECT sum(CASE WHEN i > 0 THEN 1 ELSE 0 END) AS p FROM {T}	SELECT sum(CASE WHEN i > 0 THEN 1 ELSE 0 END) AS p FROM {T}
+cnt_case_null	sql	set	ALL	p	SELECT count(CASE WHEN k > 10 THEN 1 END) AS p FROM {T}	SELECT count(CASE WHEN k > 10 THEN 1 END) AS p FROM {T}
+grp_case	sql	set	ALL	band,c	SELECT CASE WHEN k > 10 THEN 'hi' WHEN k IS NULL THEN 'none' ELSE 'lo' END AS band, count(*) AS c FROM {T} GROUP BY band	SELECT CASE WHEN k > 10 THEN 'hi' WHEN k IS NULL THEN 'none' ELSE 'lo' END AS band, count(*) AS c FROM {T} GROUP BY band
+grp_ifnull	sql	set	ALL	g,c	SELECT ifnull(g, '?') AS g, count(*) AS c FROM {T} GROUP BY ifnull(g, '?')	SELECT coalesce(g, '?') AS g, count(*) AS c FROM {T} GROUP BY coalesce(g, '?')
+ord_ifnull	sql	ord	ALL	id	SELECT id AS id FROM {T} ORDER BY ifnull(k, 100) DESC, id LIMIT 20	SELECT id AS id FROM {T} ORDER BY coalesce(k, 100) DESC, id LIMIT 20
+cy_cnt_where	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.k = 4 RETURN count(n) AS c	SELECT count(*) AS c FROM {T} WHERE k = 4
+cy_c_eq2	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.k = 3 AND n.k2 = 1 RETURN count(*) AS c	SELECT count(*) AS c FROM {T} WHERE k = 3 AND k2 = 1
+cy_c_ord	opencypher	ord	ALL	k,k2	MATCH (n:{T}) RETURN n.k AS k, n.k2 AS k2 ORDER BY k, k2 LIMIT 50	SELECT k AS k, k2 AS k2 FROM {T} ORDER BY k NULLS LAST, k2 NULLS LAST LIMIT 50
+cy_range_ord	opencypher	ord	ALL	i	MATCH (n:{T}) WHERE n.i > 900 RETURN n.i AS i ORDER BY i LIMIT 20	SELECT i AS i FROM {T} WHERE i > 900 ORDER BY i LIMIT 20
+cy_range_desc	opencypher	ord	ALL	i	MATCH (n:{T}) WHERE n.i < -900 RETURN n.i AS i ORDER BY i DESC LIMIT 20	SELECT i AS i FROM {T} WHERE i < -900 ORDER BY i DESC LIMIT 20
+cy_with_agg	opencypher	set	ALL	k,c	MATCH (n:{T}) WITH n.k AS k, count(*) AS c WHERE c > 2800 RETURN k, c	SELECT k, count(*) AS c FROM {T} GROUP BY k HAVING count(*) > 2800
+cy_collect_size	opencypher	set	ALL	c	MATCH (n:{T}) WHERE n.k = 3 RETURN size(collect(n.i)) AS c	SELECT count(i) AS c FROM {T} WHERE k = 3
+cy_dist_cnt	opencypher	set	ALL	c	MATCH (n:{T}) WITH DISTINCT n.k AS k RETURN count(*) AS c	SELECT count(*) AS c FROM (SELECT DISTINCT k FROM {T})

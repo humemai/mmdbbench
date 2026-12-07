@@ -1,0 +1,8 @@
+engine 26.10.1-SNAPSHOT b8ab990821c574e66ce63f9952f16e948e94fab8, java 21.0.12
+1,000,000 documents: 2,268 pages
+after deleting 90% and reopening: 2,268 pages
+chunk 0:  44,181 of 180,000 new records landed on the 2,268 pre-existing pages; bucket now 2,580 pages
+chunk 1:       0 of 180,000 new records landed on the 2,268 pre-existing pages; bucket now 2,993 pages
+chunk 2:       0 of 180,000 new records landed on the 2,268 pre-existing pages; bucket now 3,406 pages
+chunk 3:       0 of 180,000 new records landed on the 2,268 pre-existing pages; bucket now 3,818 pages
+chunk 4:       0 of 180,000 new records landed on the 2,268 pre-existing pages; bucket now 4,231 pages

@@ -1,0 +1,38 @@
+SCREENING STUDY, NOT A BENCHMARK RESULT. It says how much a lane's throughput falls when the other lanes of a placement run the same cell at once, and how much work
+a placement gets done, on this host, on this day, with these small programs. It measures no database and no figure here goes into a page, a paper or a comparison.
+
+rows: 85 finished runs, scale full
+
+=== laptop ===
+  runs 85; package throttle counter rose in 0; cool-down gate not reached in 0; a cpu the run did not use was more than 25% busy in 0; hottest package 82.0 C
+
+laptop cell w3   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement A: A/A (the first slot c1 alone twice, same cell, same cpus) = 1.004 [0.995,1.008] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    c1     6,7                   33.45        24.47          0.732 [0.723,0.739]   fail       1.36
+    c2     10,11                 33.36        24.42          0.732 [0.723,0.743]   fail       1.36
+    bulk   12,13                 32.23        23.41          0.726 [0.720,0.729] (info)       1.24
+  placement B: A/A (the first slot solo alone twice, same cell, same cpus) = 1.000 [0.998,1.004] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,6,7               22.25        15.36          0.690 [0.687,0.690]   fail       1.46
+    c1     8,9                    33.3        15.37          0.461 [0.458,0.467]   fail       2.16
+    c2     10,11                 33.25        15.36          0.462 [0.451,0.466]   fail       2.16
+    bulk   12,13                 32.57         20.6          0.633 [0.630,0.645] (info)       1.42
+  placement C: A/A (the first slot solo alone twice, same cell, same cpus) = 0.998 [0.986,1.001] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    solo   4,5,8,9               28.31        15.35          0.543 [0.527,0.544]   fail       1.85
+    c1     6,7                   33.27        15.35          0.461 [0.458,0.463]   fail       2.17
+    c2     10,11                  33.2        15.36          0.462 [0.457,0.466]   fail       2.17
+    bulk   12,13                 32.54        20.61          0.633 [0.631,0.640] (info)       1.42
+  timed work of B / timed work of A (sum of all copies of the non-bulk slots, same round): 1.26 [1.26,1.26]
+  timed work per timed cpu of B (8 cpus) / that of A (4 cpus): 0.63 [0.63,0.63]
+  timed work of C / timed work of A (sum of all copies of the non-bulk slots, same round): 1.26 [1.26,1.26]
+  timed work per timed cpu of C (8 cpus) / that of A (4 cpus): 0.63 [0.63,0.63]
+
+TYPE compute (w1) on laptop: no rows
+TYPE mixed (w3) on laptop: slot grades {'A': {'c1': 'fail', 'c2': 'fail'}, 'B': {'solo': 'fail', 'c1': 'fail', 'c2': 'fail'}, 'C': {'solo': 'fail', 'c1': 'fail', 'c2': 'fail'}}
+  candidates: none; excluded: {'A': 'slot(s) c1,c2 fail the loose bar', 'B': 'slot(s) solo,c1,c2 fail the loose bar', 'C': 'slot(s) solo,c1,c2 fail the loose bar'}
+  R3 VERDICT laptop mixed: undecided or A fails its own bar; read the tables
+  R6 lock reading laptop mixed: the lanes of no placement may run this job type at once at the loose bar; a lock of max 1 per host stays for this type
+TYPE bandwidth (w2) on laptop: no rows
+TYPE io (w4i) on laptop: no rows

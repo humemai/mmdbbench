@@ -1,0 +1,41 @@
+SCREENING STUDY, NOT A BENCHMARK RESULT. It says how much a lane's throughput falls when the other lanes of a placement run the same cell at once, and how much work
+a placement gets done, on this host, on this day, with these small programs. It measures no database and no figure here goes into a page, a paper or a comparison.
+
+rows: 65 finished runs, scale full
+
+=== laptop ===
+  runs 65; package throttle counter rose in 4; cool-down gate not reached in 0; a cpu the run did not use was more than 25% busy in 9; hottest package 98.0 C
+  H1 C4: 5 all-slots runs, package throttle counter rose in 1 (20%), hottest package 98.0 C; bar at most 10% and below 99.0 C: NOT MET
+  H1 CTL: 5 all-slots runs, package throttle counter rose in 2 (40%), hottest package 96.0 C; bar at most 10% and below 99.0 C: NOT MET
+
+laptop cell w1   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement C4: A/A (the first slot compare2 alone twice, same cell, same cpus) = 0.986 [0.889,1.003] over 5 rounds  gate NOT met (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    compare2 6,7               1.022e+05     8.27e+04          0.810 [0.808,0.841]   fail       1.24
+    compare1 4,5               1.019e+05    8.272e+04          0.814 [0.807,0.912]   fail       1.24
+    compare3 8,9               1.013e+05    8.251e+04          0.811 [0.804,0.877]   fail       1.24
+    compare4 10,11             1.009e+05    8.259e+04          0.821 [0.809,0.853]   fail       1.22
+    bulk   12,13             7.757e+04    7.608e+04          0.978 [0.960,1.007] (info)       0.88
+  placement CTL: A/A (the first slot now1 alone twice, same cell, same cpus) = 1.006 [0.990,1.024] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    now1   6,7               1.014e+05    8.282e+04          0.817 [0.807,0.841]   fail       1.23
+    now2   10,11             9.974e+04    8.231e+04          0.824 [0.803,0.841]   fail       1.22
+    solo   4,5,8,9           9.081e+04    8.255e+04          0.909 [0.901,0.965]  loose       1.11
+    bulk   12,13             7.559e+04      7.6e+04          1.008 [0.964,1.054] (info)       0.88
+  compare-lane work of C4 / that of CTL (sum of all copies of the compare slots, solo and bulk not counted, same round): 2.00 [1.97,2.03]
+  compare-lane work per compare cpu of C4 (8 cpus) / that of CTL (4 cpus): 1.00 [0.98,1.02]
+
+TYPE compute (w1) on laptop: slot grades {'C4': {'compare2': 'fail', 'compare1': 'fail', 'compare3': 'fail', 'compare4': 'fail'}, 'CTL': {'now1': 'fail', 'now2': 'fail', 'solo': 'loose'}}
+  candidates: none; excluded: {'C4': 'A/A gate not met (undecided)', 'CTL': 'heat bar H1 not met'}
+  R3 VERDICT laptop compute: undecided or CTL fails its own bar; read the tables
+  R6 lock reading laptop compute: the lanes of no placement may run this job type at once at the loose bar; a lock of max 1 per host stays for this type
+TYPE mixed (w3) on laptop: no rows
+TYPE bandwidth (w2) on laptop: no rows
+TYPE io (w4i) on laptop: no rows
+NOWORSE laptop compute (w1) C4 slot compare2 vs CTL slot now1: ratio quotient 0.995 [0.988,1.005] tight over 5 rounds
+NOWORSE laptop compute (w1) C4 slot compare4 vs CTL slot now2: ratio quotient 1.000 [0.995,1.032] tight over 5 rounds
+NOWORSE laptop compute (w1) C4 slot compare1 vs CTL slot now1: ratio quotient 1.005 [0.991,1.085] tight over 5 rounds
+NOWORSE laptop compute (w1) C4 slot compare3 vs CTL slot now2: ratio quotient 0.997 [0.972,1.043] tight over 5 rounds
+NOWORSE VERDICT laptop compute C4: UNDECIDED (the A/A gate is not met for CTL or for it)
+NOWORSE SUMMARY laptop C4: not worse than CTL in job types []; worse or undecided in ['compute']
+C4 SUMMARY laptop C4: a candidate (valid A/A, every slot at least loose, heat bar H1 met) and not worse than CTL in job types [] of ['compute', 'mixed', 'bandwidth', 'io']; NOT usable in every job type: read the lines above

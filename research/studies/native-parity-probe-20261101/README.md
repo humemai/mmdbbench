@@ -1,0 +1,20 @@
+# native-parity-probe-20261101
+
+Eight behaviour scenarios, each run on the pre-fix native wheel (`native-e353330c5c`) and on the JVM wheel (`jvm-e353330c5c`) of arcadedb-python. The audit of ArcadeData/arcadedb-python (origin/main `dd45b53947`) suspected these differences between the native build (`src/arcadedb/_native/`) and the JVM build (`src/arcadedb/*.py`). The probe settles them. The two confirmed differences (drop_type of a populated graph type, reads of a dropped vector index) are not in it. Written, not run: it runs as the queued untimed job `parity-probe`.
+
+Files: `probe.py` (scenarios, public API only), `run.sh` (both wheels, then compare), `compare.py` (called by `run.sh`). Output: `native.out`, `jvm.out`, `compare.out` (and `*.err`, the stderr of each run). Per-scenario logs and databases are under `~/build-scratch/native-parity-probe-20261101/<native|jvm>/`.
+
+| id | what it checks | source (origin/main) |
+| --- | --- | --- |
+| P3 | PRODUCT quantization readiness guard. `CREATE VERTEX TYPE T BUCKETS 4`, 20 distinct 8-d vectors, `pq_clusters=16`, `build_graph_now=False`, then `build_graph_now()`. JVM checks each bucket index, native the whole type. The line also holds the row count per bucket (`bucket:T_0` to `T_3`) and an approximate search after the build. | `vector.py` `_ensure_product_quantization_ready` (~:342), `_native/schema_objects.py` `_resolve_lsm_indexes` |
+| P4 | `graph_batch()` default commit size. 6,000 vertices, a default batch buffers 5,000 edges, the last to a RID that does not exist, `flush()` (an error is expected), then the committed edge count after flush and after `close()`. Native sends `commit_every=1000`, JVM leaves the engine default. | `_native/extras.py` ~:127 and ~:144 |
+| P5 | `insert_many` default `commit_every`. A generator raises at row 5,000, no `commit_every` argument, count of committed rows. Native 1000, JVM 10000. | `_native/database.py:26`, `core.py:691` |
+| P6 | `schema.drop_index("Nope", force=True)`. Native ignores `force`. | `_native/database.py` ~:1366, `schema.py` ~:589 to :614 |
+| P7 | `save()` of a record object whose stored record changed after the read. Read into a Python object (`lookup_by_rid`, `modify()`), set `b` of the stored record by SQL in its own transaction, set `a` on the object, `save()` in a transaction. Outcome (with the stage that raised) and the stored `a` and `b`. Native does `UPDATE <rid> MERGE` with its snapshot. | `_native/records.py` ~:103 to :116, JVM `MutableDocument.save()` |
+| P8 | `insert_many` into an EDGE type. A plain row as control, then a row with a `datetime` value (native falls back to `INSERT INTO <type> CONTENT`). Outcome and the edge count after each. | `_native/database.py` ~:766 to :792 |
+| P9 | `create_index(T, [p], unique=True, index_type=IndexType.FULL_TEXT)`. The `type` and `unique` columns from `schema:indexes`, then two inserts of the same value, each in its own transaction. Native drops `unique` for any type but LSM_TREE and HASH. | `_native/database.py` ~:1350 |
+| P10 | Delete a vertex with an edge through the record API (`lookup_by_rid(...).delete()`). Edge and vertex counts after, and the other vertex's in-edges and both-edges (API) and `inE`/`outE` sizes (SQL). Not covered by the audit. | `_native/records.py`, JVM `MutableVertex.delete()` |
+
+Reading `compare.out`: one line per id. `SAME <id>` means the outcomes are equal once the exception texts (`msg`) are dropped; `SAME <id> (messages differ)` means only the text differs. `DIFF <id> native=<json> jvm=<json>` is a behaviour difference: compare the two JSON objects. `MISSING` means a run did not print that id. An outcome with `crash` (exit code of a child that died without a result) or `timeout_s` (900 s limit) is a finding too. `run.sh` exits 0 when both runs printed every id, even if outcomes differ, and 1 otherwise.
+
+Queue line: `parity-probe | 1 | 3 | 3 | 14,15 | bash $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/native-parity-probe-20261101/run.sh > $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/native-parity-probe-20261101/run.log 2>&1`

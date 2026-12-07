@@ -1,0 +1,26 @@
+SCREENING STUDY, NOT A BENCHMARK RESULT. It says how much a lane's throughput falls when the other lanes of a placement run the same cell at once, and how much work
+a placement gets done, on this host, on this day, with these small programs. It measures no database and no figure here goes into a page, a paper or a comparison.
+
+rows: 40 finished runs, scale full
+
+=== laptop ===
+  runs 40; package throttle counter rose in 0; cool-down gate not reached in 0; a cpu the run did not use was more than 25% busy in 0; hottest package 69.0 C
+
+laptop cell w4l   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement D: A/A (the first slot a alone twice, same cell, same cpus) = 1.003 [0.994,1.017] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    a      6                       183        97.07          0.531 [0.529,0.533]   fail       1.70
+    b      10                      183        97.07          0.531 [0.529,0.532]   fail       1.70
+
+laptop cell w4s   [per-copy throughput; ratio = all slots running / that slot alone, the same round]
+  placement D: A/A (the first slot a alone twice, same cell, same cpus) = 0.996 [0.989,1.015] over 5 rounds  gate ok (0.95 to 1.05)
+    slot   cpus             alone/copy     all/copy     ratio all/alone [95% CI]  grade  p99 ratio
+    a      6                     193.8        98.11          0.506 [0.505,0.511]   fail       1.80
+    b      10                    194.3        98.11          0.506 [0.499,0.510]   fail       1.81
+
+TYPE compute (w1) on laptop: no rows
+TYPE mixed (w3) on laptop: no rows
+TYPE bandwidth (w2) on laptop: no rows
+TYPE io (w4i) on laptop: no rows
+R5 disk laptop w4s: a copy beside a second copy keeps 0.506 [0.505,0.511] of its alone throughput; A/A 0.996 [0.989,1.015]; io_heavy stays a lane rule for this shape
+R5 disk laptop w4l: a copy beside a second copy keeps 0.531 [0.529,0.533] of its alone throughput; A/A 1.003 [0.994,1.017]; io_heavy stays a lane rule for this shape

@@ -1,0 +1,17 @@
+PROBE $REPOS/humemai/arcadedb-embedded-python/.notes/bench/repros/jvm-crossings-concurrency-probe-20261104/out-smoke: valid runs 2; problems 0
+
+### ops/s and lock share per unit (median over reps; range in brackets; ops/s under the sampler; lock share = share of the worker threads' CPU samples)
+
+| unit | threads | arm | reps | ops/s | lock / futex % | lock CPU us/op | GIL-any % (info) | engine % | java glue % | JNI/libjvm % | JPype C++ % | CPython rest % |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| cut_t2 | 2 | A | 1 | 16144 [16143.8-16143.8] | 11.6 [11.6-11.6] | 11.95 | 12.1 | 47.7 | 0.2 | 9.5 | 7.8 | 23.1 |
+| cut_t2 | 2 | B | 1 | 30789 [30789.4-30789.4] | 8.8 [8.8-8.8] | 4.53 | 10.2 | 52.9 | 0.0 | 8.1 | 7.6 | 21.9 |
+
+### drop rule per unit (lock / futex share, B against A; gating units are marked)
+
+| unit | gating | A median | B median | A - B (pp) | B / A | max(B) < min(A) | margin met |
+|---|---|---|---|---|---|---|---|
+| cut_t2 | yes | 11.6 | 8.8 | 2.8 | 0.76 | yes | yes |
+
+rule: at EACH gating unit ['cut_t2', 'cut_t4']: A - B >= 2.0 pp AND B <= 0.9 x A AND max(B reps) < min(A reps); valid = >= 3 valid runs per arm and gating unit.
+VERDICT smoke (plumbing only, not a verdict): cut_t2: A 11.6% B 8.8%

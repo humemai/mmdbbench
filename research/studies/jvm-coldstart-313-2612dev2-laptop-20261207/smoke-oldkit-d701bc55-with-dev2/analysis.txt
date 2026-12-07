@@ -1,0 +1,148 @@
+# Cold start of the JVM wheel: smoke
+
+Ratio = compared arm / reference arm, median of the per-round ratios [95% interval]; below 1 the compared arm is faster or smaller. Each round's value is the median of 5 fresh processes. Round 0 is dropped by ab.py. WIN = upper end below 0.90; NO CHANGE = the interval inside [0.97, 1.03]; WORSE = lower end above 1.10; GRAY = anything in between. A figure is read only if its A/A control is clean (interval inside the band) or, for WIN and WORSE, the interval lies wholly outside the A/A interval.
+
+| pair | figure | gate | clean pairs | ratio [95% CI] | verdict | A/A control [95% CI] | why not read |
+|---|---|---|---|---|---|---|---|
+| B/A | first_query_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | import_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | open_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | q10_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | q20_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | rss_open_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | rssanon_open_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | close_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | peak_rss_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | pss_idle_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | q02_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | q05_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | q_med_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | ready_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | rss_idle_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | rss_q20_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/A | rssanon_idle_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | first_query_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | import_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | open_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | q10_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | q20_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | rss_open_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | rssanon_open_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | close_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | peak_rss_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | pss_idle_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | q02_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | q05_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | q_med_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | ready_s |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | rss_idle_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | rss_q20_mib |  | 1 | - | not read (rehearsal) | - |  |
+| B/C | rssanon_idle_mib |  | 1 | - | not read (rehearsal) | - |  |
+| D/A | first_query_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | import_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | open_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | q10_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | q20_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | rss_open_mib |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | rssanon_open_mib |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | close_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | peak_rss_mib |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | pss_idle_mib |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | q02_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | q05_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | q_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | ready_s |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | rss_idle_mib |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | rss_q20_mib |  | 0 | - | not read (rehearsal) | - |  |
+| D/A | rssanon_idle_mib |  | 0 | - | not read (rehearsal) | - |  |
+
+## What a user pays: median over the rounds after 0 (absolute; seconds and MiB; descriptive)
+
+| figure | A | B | C | D | Y | Z |
+|---|---|---|---|---|---|---|
+| import_s | 0.0947 | 0.096 | 0.0968 | 0.0975 | 0.0976 | 0.0962 |
+| open_s | 1.1 | 0.928 | 1.07 | 1.11 | 0.921 | 1.08 |
+| first_query_s | 0.599 | 0.597 | 0.575 | 0.581 | 0.584 | 0.592 |
+| q02_s | 0.00116 | 0.0012 | 0.00157 | 0.00116 | 0.0012 | 0.00125 |
+| q05_s | 0.000669 | 0.000684 | 0.000909 | 0.000638 | 0.000679 | 0.000713 |
+| q10_s | 0.000593 | 0.000637 | 0.000591 | 0.000627 | 0.000574 | 0.000615 |
+| q20_s | 0.000817 | 0.000813 | 0.000774 | 0.000791 | 0.00084 | 0.000801 |
+| q_med_s | 0.000528 | 0.000516 | 0.00053 | 0.000528 | 0.000519 | 0.000543 |
+| ready_s | 1.78 | 1.63 | 1.74 | 1.8 | 1.6 | 1.75 |
+| close_s | 0.0684 | 0.0646 | 0.0639 | 0.0724 | 0.0642 | 0.064 |
+| total_s | 2.99 | 2.83 | 2.97 | 3.01 | 2.82 | 2.98 |
+| rss_import_mib | 26.5 | 26.6 | 26.6 | 26.6 | 26.6 | 26.5 |
+| rss_open_mib | 107 | 108 | 108 | 108 | 108 | 107 |
+| rssanon_open_mib | 66.7 | 66.8 | 67.7 | 68 | 67.4 | 67.2 |
+| rssfile_open_mib | 40.4 | 41 | 40.4 | 40.4 | 41 | 40.3 |
+| pss_open_mib | 94.6 | 95.2 | 95.5 | 95.7 | 95.4 | 94.5 |
+| rss_q20_mib | 135 | 139 | 145 | 146 | 140 | 143 |
+| rssanon_q20_mib | 93.8 | 97.2 | 104 | 105 | 97.6 | 102 |
+| rss_idle_mib | 135 | 140 | 143 | 144 | 140 | 130 |
+| rssanon_idle_mib | 94.4 | 97.7 | 102 | 103 | 98.4 | 89.5 |
+| pss_idle_mib | 122 | 127 | 130 | 132 | 127 | 117 |
+| peak_rss_mib | 147 | 144 | 150 | 149 | 142 | 149 |
+| cds_rss_mib | 0 | 13.2 | 0 | 0 | 13.2 | 0 |
+| cds_pss_mib | 0 | 13.2 | 0 | 0 | 13.2 | 0 |
+
+Arms: A = W1 as shipped, no archive in the wheel (the reference of the issue); B = W2 as shipped, archive in the wheel, JVM default -Xshare:auto; C = W2 with -Xshare:off: the same wheel without the archive; D = W3 as shipped (no archive in the wheel); Y = W2 again: A/A control of B against C; Z = W1 again: A/A control of the pairs against A
+
+## Class-data-sharing archive evidence: runs with a .jsa file mapped / good runs, per arm
+
+| arm | runs mapped / runs | archive resident MiB (median) |
+|---|---|---|
+| A | 0 / 10 | 0 |
+| B | 10 / 10 | 13.2 |
+| C | 0 / 10 | 0 |
+| D | 0 / 10 | 0 |
+| Y | 10 / 10 | 13.2 |
+| Z | 0 / 10 | 0 |
+
+## Differences in absolute terms (compared minus reference, median over the rounds after 0; descriptive)
+
+| pair | figure | reference | compared | difference |
+|---|---|---|---|---|
+| B/A | first_query_s | 0.599 | 0.597 | -0.00217 |
+| B/A | q10_s | 0.000593 | 0.000637 | 4.48e-05 |
+| B/A | q20_s | 0.000817 | 0.000813 | -3.97e-06 |
+| B/A | open_s | 1.1 | 0.928 | -0.167 |
+| B/A | rss_open_mib | 107 | 108 | 0.703 |
+| B/A | rssanon_open_mib | 66.7 | 66.8 | 0.109 |
+| B/A | rss_idle_mib | 135 | 140 | 4.57 |
+| B/A | pss_idle_mib | 122 | 127 | 4.76 |
+| B/A | peak_rss_mib | 147 | 144 | -3.01 |
+| B/C | first_query_s | 0.575 | 0.597 | 0.0219 |
+| B/C | q10_s | 0.000591 | 0.000637 | 4.61e-05 |
+| B/C | q20_s | 0.000774 | 0.000813 | 3.9e-05 |
+| B/C | open_s | 1.07 | 0.928 | -0.144 |
+| B/C | rss_open_mib | 108 | 108 | -0.246 |
+| B/C | rssanon_open_mib | 67.7 | 66.8 | -0.832 |
+| B/C | rss_idle_mib | 143 | 140 | -2.79 |
+| B/C | pss_idle_mib | 130 | 127 | -2.76 |
+| B/C | peak_rss_mib | 150 | 144 | -6.6 |
+| D/A | first_query_s | 0.599 | 0.581 | -0.0183 |
+| D/A | q10_s | 0.000593 | 0.000627 | 3.47e-05 |
+| D/A | q20_s | 0.000817 | 0.000791 | -2.63e-05 |
+| D/A | open_s | 1.1 | 1.11 | 0.0097 |
+| D/A | rss_open_mib | 107 | 108 | 1.26 |
+| D/A | rssanon_open_mib | 66.7 | 68 | 1.25 |
+| D/A | rss_idle_mib | 135 | 144 | 9.19 |
+| D/A | pss_idle_mib | 122 | 132 | 9.05 |
+| D/A | peak_rss_mib | 147 | 149 | 2.87 |
+
+## Checks
+
+No unit check failed.
+
+c1 PASS
+
+Identity, first finished run of each arm:
+
+- A: {"arm": "A", "backend": "jvm", "dist_version": "26.11.1", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1", "xshare_args": []}, cpus [6, 7]
+- B: {"arm": "B", "backend": "jvm", "dist_version": "26.11.1.post4", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1.post4", "xshare_args": []}, cpus [6, 7]
+- C: {"arm": "C", "backend": "jvm", "dist_version": "26.11.1.post4", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1.post4", "xshare_args": ["-Xshare:off"]}, cpus [6, 7]
+- D: {"arm": "D", "backend": "jvm", "dist_version": "26.12.1.dev2", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "version": "26.12.1.dev2", "xshare_args": []}, cpus [6, 7]
+- Y: {"arm": "Y", "backend": "jvm", "dist_version": "26.11.1.post4", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1.post4", "xshare_args": []}, cpus [6, 7]
+- Z: {"arm": "Z", "backend": "jvm", "dist_version": "26.11.1", "engine": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)", "from_tree": true, "version": "26.11.1", "xshare_args": []}, cpus [6, 7]
+
+Decision: READ

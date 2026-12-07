@@ -1,0 +1,16 @@
+3.10	1.7.1	repro_proxy.py	1	StopIteration
+3.10	1.7.1	repro_conversion.py	1	StopIteration
+3.10	1.8.0	repro_proxy.py	139	Fatal Python error: Segmentation fault
+3.10	1.8.0	repro_conversion.py	139	Fatal Python error: Segmentation fault
+3.11	1.7.1	repro_proxy.py	1	StopIteration
+3.11	1.7.1	repro_conversion.py	1	StopIteration
+3.11	1.8.0	repro_proxy.py	139	Fatal Python error: Segmentation fault
+3.11	1.8.0	repro_conversion.py	139	Fatal Python error: Segmentation fault
+3.12	1.8.0	repro_proxy.py	1	StopIteration
+3.12	1.8.0	repro_conversion.py	1	StopIteration
+3.13	1.8.0	repro_proxy.py	1	StopIteration
+3.13	1.8.0	repro_conversion.py	1	StopIteration
+3.14	1.8.0	repro_proxy.py	1	StopIteration
+3.14	1.8.0	repro_conversion.py	1	StopIteration
+3.15	1.8.0	repro_proxy.py	1	StopIteration
+3.15	1.8.0	repro_conversion.py	1	StopIteration

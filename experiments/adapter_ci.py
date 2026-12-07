@@ -47,7 +47,7 @@ LANES = {
     # the data is the stand-in of table_standin.py (DuckDB's own dbgen, answers checked against DuckDB's expected ones): the official dbgen and qgen cannot be fetched
     "table": {
         "dir": "table_lanes", "cli": "table_cli.py", "registry": "table_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0", "pymongo==4.20.2"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0", "pymongo==4.20.2", "python-arango==8.3.8"],
     },
     "text_search": {
         "dir": "text_search_lane", "cli": "text_search_cli.py", "registry": "text_search_engines",

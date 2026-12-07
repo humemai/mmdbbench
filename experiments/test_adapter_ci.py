@@ -17,7 +17,7 @@ def test_full_matrix_has_the_served_adapters_of_every_lane():
     jobs, skipped = ci.build_matrix()
     n = names(jobs)
     for want in ("document/postgresql", "document/arangodb", "document/mongodb", "document/elasticsearch", "document/cratedb", "document/surrealdb",
-                 "key_value/redis", "key_value/arcadedb_server", "document/reference", "key_value/reference", "table/postgresql", "table/cratedb", "table/mongodb", "table/reference", "time_series/reference"):
+                 "key_value/redis", "key_value/arcadedb_server", "document/reference", "key_value/reference", "table/postgresql", "table/cratedb", "table/mongodb", "table/arangodb", "table/reference", "time_series/reference"):
         assert want in n, want
     assert skipped == []
 
@@ -101,7 +101,7 @@ def test_the_key_value_arcadedb_server_image_is_pulled_by_digest():
 
 def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_engines():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "table"]
-    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "reference"}
+    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "arangodb", "reference"}
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
     # the table lane's own files bring it into a pull request's matrix
     assert "table" in {j["lane"] for j in ci.build_matrix(["experiments/table_lanes/table_standin.py"])[0]}

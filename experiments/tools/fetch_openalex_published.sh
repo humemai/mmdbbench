@@ -10,7 +10,7 @@ curl -sSfL --retry 5 --retry-all-errors -o "$dir/SHA256SUMS" "$base/SHA256SUMS"
 awk '{print $2}' "$dir/SHA256SUMS" | grep -v '^SHA256SUMS$' | LC_ALL=C sort > "$dir/.all"
 case "$what" in
   all) cp "$dir/.all" "$dir/.want" ;;
-  small) { grep -E '^(small|ids)/' "$dir/.all"; grep '^large/' "$dir/.all" | head -12; } > "$dir/.want" ;;
+  small) { grep -E '^(small|ids)/' "$dir/.all"; grep '^large/' "$dir/.all" | sed -n '1,12p'; } > "$dir/.want" ;;
   large) { grep -E '^(large|ids)/' "$dir/.all"; } > "$dir/.want" ;;
   *) echo "unknown: $what" >&2; exit 2 ;;
 esac

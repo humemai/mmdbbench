@@ -1,0 +1,171 @@
+# Checks the public data manifest (datasets/manifest.json) against the sources it names (humemai/mmdbbench#337 to #342), with experiments/tools/verify_datasets.py.
+# The repository tests read only files of the repository; this reads the network, so a file replaced at its source, a link that rotted, a Hugging Face
+# upload that no longer matches its SHA256SUMS, or a generator that stopped being deterministic is seen. Every failure names the file.
+#
+# Pull request (a change to the manifest, the pin or the tool, about 6 minutes): every URL answers with the pinned size (a one-byte Range request, so the
+# 107 GB and 45 GB files are not read), the host MD5 and the 8-byte header of every vector file, the files up to 100 MB hashed in full (322 MB), and the
+# Hugging Face dataset humemai/mmdbbench-openalex against datasets/hf-openalex.json (SHA256SUMS, the Hub's own hash of every file, the id lists).
+# Weekly and by hand (Monday 05:17 UTC): the files from 100 MB to 1 GB hashed in full (2.2 GB), every file of the Hugging Face dataset downloaded and
+# hashed (7.7 GB) with the works counted, and the TSBS data file and 42 query files regenerated with the pinned commit and hashed.
+# Not covered: TPC-H. Its tool is behind a registration form with a single-use link and may not be re-hosted, so a runner cannot fetch it.
+# No key and no token: every source is public. Nothing is uploaded and no dataset is changed. Run by hand: see experiments/tools/CHECKS.md.
+name: Verify Datasets
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  pull_request:
+    paths:
+      - 'datasets/**'
+      - 'experiments/tools/verify_datasets.py'
+      - '.github/workflows/verify-datasets.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'datasets/**'
+      - 'experiments/tools/verify_datasets.py'
+      - '.github/workflows/verify-datasets.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VERIFY: uv run --no-project python experiments/tools/verify_datasets.py
+
+jobs:
+  manifest:
+    name: manifest, URLs, small files, Hugging Face listing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          # The uv version is pinned in the install URL, with a retry, as in test-experiments.yml.
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Size of every vector file is its header plus rows x columns
+        run: $VERIFY layout
+
+      - name: Every URL answers with the pinned size, host MD5 and header
+        run: $VERIFY urls
+
+      - name: Files up to 100 MB, downloaded and hashed in full
+        run: $VERIFY hash --max-bytes 100000000
+
+      - name: Hugging Face dataset against its pin, id lists hashed
+        run: $VERIFY hf --hash ids
+
+  hash-large-files:
+    name: files from 100 MB to 1 GB, hashed in full
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download and hash
+        run: $VERIFY hash --min-bytes 100000001 --max-bytes 1000000000
+
+  hugging-face-all:
+    name: every file of the Hugging Face dataset, hashed
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download, hash and count the works of small and large
+        run: $VERIFY hf --hash all
+
+  tsbs:
+    name: TSBS regenerated with the pinned commit
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # The data page says go 1.23.4. The commit is read from the manifest, not typed here, so a changed pin is followed.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.23.4'
+          cache: false
+
+      - name: Build the generators at the pinned commit
+        run: |
+          set -euo pipefail
+          commit="$(uv run --no-project python -c "import json,re; d=[x for x in json.load(open('datasets/manifest.json'))['datasets'] if x['id']=='tsbs-devops-s100'][0]; print(re.search(r'git checkout ([0-9a-f]{40})', ' '.join(d['generate'])).group(1))")"
+          git clone --quiet https://github.com/timescale/tsbs.git "$RUNNER_TEMP/tsbs"
+          git -C "$RUNNER_TEMP/tsbs" checkout --quiet "$commit"
+          cd "$RUNNER_TEMP/tsbs"
+          go build ./cmd/tsbs_generate_data
+          go build ./cmd/tsbs_generate_queries
+          ls -la tsbs_generate_data tsbs_generate_queries
+
+      - name: Regenerate and compare (the 10 GB data file is hashed as it streams, never stored)
+        run: $VERIFY tsbs --bin "$RUNNER_TEMP/tsbs" --commit-dir "$RUNNER_TEMP/tsbs"
+
+  # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
+  # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.
+  report-failure:
+    name: open or comment on the failure issue
+    needs: [manifest, hash-large-files, hugging-face-all, tsbs]
+    if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or comment on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "slow CI: ${{ github.workflow }} failed"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WHAT: ${{ github.event_name }} on ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          number=$(gh issue list --state open --limit 100 --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again ($WHAT): $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --label bug --body "The workflow failed ($WHAT): $RUN_URL. This issue is opened by the workflow itself and stays the one issue for it while it is open."
+          fi

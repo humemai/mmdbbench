@@ -1,0 +1,159 @@
+"""Test of verify_datasets.py with a local HTTP server and a fake generator: a wrong size, a wrong hash, a wrong header and a dead link fail and name the file."""
+import hashlib
+import http.server
+import json
+import struct
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import verify_datasets as V  # noqa: E402
+
+VEC = struct.pack("<II", 3, 2) + b"\x00" * (3 * 2 * 4)  # a 3 x 2 float32 file of 32 bytes
+BLOB = b"hello dataset\n" * 100
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    files = {"/vec.bin": VEC, "/blob.txt": BLOB}
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        body = self.files.get(self.path)
+        if body is None:
+            self.send_error(404)
+            return
+        rng = self.headers.get("Range")
+        if rng:
+            a, b = rng.removeprefix("bytes=").split("-")
+            a, b = int(a), min(int(b), len(body) - 1)
+            part = body[a:b + 1]
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {a}-{b}/{len(body)}")
+        else:
+            part = body
+            self.send_response(200)
+        self.send_header("Content-Length", str(len(part)))
+        self.end_headers()
+        self.wfile.write(part)
+
+    def do_HEAD(self):
+        self.send_error(403)
+
+
+@pytest.fixture(scope="module")
+def base():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+def vec_entry(base, **kw):
+    f = {"path": "ds/vec.bin", "kind": "download", "url": base + "/vec.bin", "bytes": len(VEC), "sha256": hashlib.sha256(VEC).hexdigest(),
+         "role": "query", "count": 3, "dim": 2}
+    f.update(kw)
+    return f
+
+
+def blob_entry(base, **kw):
+    f = {"path": "ds/blob.txt", "kind": "download", "url": base + "/blob.txt", "bytes": len(BLOB), "sha256": hashlib.sha256(BLOB).hexdigest(),
+         "md5": hashlib.md5(BLOB).hexdigest()}  # noqa: S324
+    f.update(kw)
+    return f
+
+
+def run(check, f):
+    rep = V.Report()
+    check(rep, f)
+    return rep
+
+
+def test_a_correct_entry_passes_every_check(base):
+    for check, f in ((V.check_url, vec_entry(base)), (V.check_hash, blob_entry(base)), (V.check_hash, vec_entry(base))):
+        assert run(check, f).failures == []
+
+
+def test_a_wrong_size_names_the_file(base):
+    rep = run(V.check_url, vec_entry(base, bytes=33))
+    assert [n for n, _ in rep.failures] == ["ds/vec.bin"] and "announces 32" in rep.failures[0][1]
+
+
+def test_a_wrong_header_names_the_file(base):
+    rep = run(V.check_url, vec_entry(base, count=4, bytes=8 + 4 * 2 * 4))
+    assert len(rep.failures) >= 1 and all(n == "ds/vec.bin" for n, _ in rep.failures)
+    rep = run(V.check_url, vec_entry(base, dim=3))
+    assert any("header says 3 x 2" in w for _, w in rep.failures)
+
+
+def test_a_replaced_file_fails_the_hash_and_names_it(base):
+    rep = run(V.check_hash, blob_entry(base, sha256="0" * 64))
+    assert [n for n, _ in rep.failures] == ["ds/blob.txt"] and "SHA-256" in rep.failures[0][1]
+    rep = run(V.check_hash, blob_entry(base, md5="0" * 32))
+    assert [n for n, _ in rep.failures] == ["ds/blob.txt"] and "MD5" in rep.failures[0][1]
+
+
+def test_a_dead_link_names_the_file(base):
+    rep = run(V.check_url, blob_entry(base, url=base + "/gone.txt"))
+    assert rep.failures == [("ds/blob.txt", f"{base}/gone.txt answers HTTP 404")]
+    rep = run(V.check_hash, blob_entry(base, url=base + "/gone.txt"))
+    assert "HTTP 404" in rep.failures[0][1]
+
+
+def test_a_prefix_is_asked_for_its_last_byte(base):
+    f = vec_entry(base, kind="range", range="0-31", whole_file_bytes=32, header_count_on_disk=3)
+    assert run(V.check_url, f).failures == []
+    f = vec_entry(base, kind="range", range="0-63", bytes=64, whole_file_bytes=32, header_count_on_disk=3, count=7)
+    assert run(V.check_url, f).failures  # 64 bytes are asked for, the file has 32
+
+
+def test_layout_is_header_plus_rows_times_width():
+    f = {"path": "p", "role": "gt", "count": 5000, "dim": 100, "bytes": 4000008}
+    assert V.layout_problems(f) == []
+    assert V.layout_problems({**f, "bytes": 4000009})
+    assert V.layout_problems({"path": "x", "kind": "download"}) == []
+
+
+def test_every_vector_file_of_the_manifest_has_its_layout():
+    rep = V.Report()
+    for _, f in V.manifest_files(V.load_manifest(), ("download", "range")):
+        for what in V.layout_problems(f):
+            rep.fail(f["path"], what)
+    assert rep.failures == []
+
+
+def test_sha256sums_lines_parse_and_a_bad_line_is_refused():
+    assert V.parse_sums(("a" * 64) + "  small/x.gz\n") == {"small/x.gz": "a" * 64}
+    with pytest.raises(ValueError):
+        V.parse_sums("not a line\n")
+
+
+def test_the_hugging_face_pin_agrees_with_itself_and_holds_no_secret():
+    raw = (HERE.parent.parent / "datasets" / "hf-openalex.json").read_text(encoding="utf-8")
+    pin = json.loads(raw)
+    assert sum(d["files"] for d in pin["folders"].values()) == pin["sha256sums_lines"]
+    assert pin["id_list_lines"]["ids/ids_small.txt.gz"] == 1000000 and pin["id_list_lines"]["ids/ids_large.txt.gz"] == 4197423
+    assert pin["folders"]["small"]["files"] == 10 and pin["folders"]["large"]["files"] == 1898
+    assert "token" not in raw.lower() and "/home/" not in raw
+
+
+def test_a_generated_file_is_hashed_as_it_streams_and_a_change_fails(tmp_path):
+    gen = tmp_path / "gen"
+    gen.write_text("#!/bin/sh\nprintf 'a\\nb\\nc\\n'\n")
+    gen.chmod(0o755)
+    text = b"a\nb\nc\n"
+    f = {"path": "ds/out.txt", "kind": "generated", "command": "gen --x=1", "bytes": len(text), "sha256": hashlib.sha256(text).hexdigest(), "rows": 3}
+    assert run(lambda r, f: V.check_generated(r, f, str(tmp_path)), f).failures == []
+    for change, word in (({"sha256": "0" * 64}, "SHA-256"), ({"bytes": 7}, "bytes"), ({"rows": 4}, "lines")):
+        rep = run(lambda r, f: V.check_generated(r, f, str(tmp_path)), {**f, **change})
+        assert [n for n, _ in rep.failures] == ["ds/out.txt"] and word in rep.failures[0][1]
+    failing = tmp_path / "bad"
+    failing.write_text("#!/bin/sh\nexit 3\n")
+    failing.chmod(0o755)
+    rep = run(lambda r, f: V.check_generated(r, f, str(tmp_path)), {**f, "command": "bad"})
+    assert "exited 3" in rep.failures[0][1]

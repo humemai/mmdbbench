@@ -8,6 +8,8 @@
 
 MMDBBench re-hosts no data. Every file comes from its source, and the [manifest](https://github.com/humemai/mmdbbench/blob/main/datasets/manifest.json) says where. A file that we generate (TPC-H, TPC-C, TSBS) is generated with the pinned tool or our own seeded program and the command below, and its hash is the one in the manifest. The tables on this page, `datasets/small.sha256` and `datasets/fetch-small.sh` are all written by one script from the manifest, and a test fails when one of them differs from it. Two versions of the same fact cannot exist.
 
+A workflow (`verify-datasets.yml`) checks the manifest against the sources: on a change to it, every URL, the files up to 100 MB hashed in full and the Hugging Face listing; weekly, the larger files, every file of the Hugging Face dataset and the TSBS files regenerated with the pinned commit. TPC-H is the exception: its tool is behind a registration form, so a runner cannot regenerate it. To run a check yourself: `uv run --no-project python experiments/tools/verify_datasets.py urls`.
+
 ## What you need
 
 - A Linux machine with `git`, `curl` and the GNU `sha256sum` (the `--ignore-missing` flag is used below).

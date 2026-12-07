@@ -69,8 +69,8 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
     wanted = [re.sub(r" \(embedded and server\)", "", x) for x in named]
     assert set(wanted) == set(ROSTER_NAMES), wanted
     keys = {k for ks in ROSTER_NAMES.values() for k in ks}
-    assert keys == set(ge.STUBS) | {"neo4j", "memgraph"}       # every engine of the roster has a class, real or a stub
-    assert set(ge.ENGINES) == {"sqlite", "duckdb", "neo4j", "memgraph"} and not (set(ge.ENGINES) & set(ge.STUBS))
+    assert keys == set(ge.STUBS) | {"neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq"}       # every engine of the roster has a class, real or a stub
+    assert set(ge.ENGINES) == {"sqlite", "duckdb", "neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq"} and not (set(ge.ENGINES) & set(ge.STUBS))
 
 
 def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
@@ -208,7 +208,7 @@ def test_every_engine_of_the_registry_has_a_complete_option_entry():
 
 def test_the_registration_file_holds_the_table_of_the_code():
     assert options.markdown() in PREREG
-    assert set(options.pending()) == set(options.OPTIONS) - {"sqlite", "duckdb", "arcadedb_embedded", "arcadedb_server"}
+    assert set(options.pending()) == set(options.OPTIONS) - {"sqlite", "duckdb", "arcadedb_embedded", "arcadedb_server", "arangodb", "ladybugdb", "duckdb_duckpgq"}
     for k in options.pending():       # a row that is not read yet is not in the registration
         assert f"| {k} |" not in PREREG
 
@@ -221,7 +221,7 @@ def test_the_five_things_an_option_needs_are_the_issues_two():
 
 def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
     jobs, skipped = adapter_ci.build_matrix(only_lanes={"graph"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("reference", "sqlite,duckdb")] and not skipped
+    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("arangodb", "arangodb"), ("ladybugdb", "ladybugdb"), ("duckdb_duckpgq", "duckdb_duckpgq"), ("reference", "sqlite,duckdb")] and not skipped
     assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE and "sha256:" in bolt.MEMGRAPH_IMAGE
     changed, _ = adapter_ci.build_matrix(["experiments/graph_lanes/graph_cells.py"])
     assert {j["lane"] for j in changed} == {"graph"}

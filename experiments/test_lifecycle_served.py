@@ -25,6 +25,9 @@ import lifecycle_kill as kill  # noqa: E402
 import lifecycle_served as served  # noqa: E402
 import table_engines as tl  # noqa: E402
 
+sys.path.insert(0, HERE)
+import adapter_ci as ci  # noqa: E402
+
 FAKE = '''#!{python}
 import json, os, sys
 d = os.environ["FAKE_DOCKER_DIR"]
@@ -215,3 +218,26 @@ def test_the_settings_of_the_class_agree_with_the_table_of_design_66():
     assert le.BOUNDED_BY_KEY["postgresql"]["setting"] == "synchronous_commit=off, fsync=on"
     assert le.WINDOWS["postgresql"] == ("time", 600)
     assert "synchronous_commit=on" in le.BY_KEY["postgresql"]["strict"]
+
+
+# ---------------------------------------------------------------- the Redis class
+
+def test_redis_is_a_served_class_at_the_pin_of_the_other_lanes():
+    cls = le.ENGINES["redis"]
+    assert cls.served and "redis" not in le.STUBS and cls.IMAGE == le.REDIS_IMAGE == ci.REDIS_IMAGE
+    assert le.classes_of("redis") == ("bounded", "strict") and le.WINDOWS["redis"] == ("time", 1000)
+
+
+@pytest.mark.parametrize("klass,fsync", [("bounded", "everysec"), ("strict", "always")])
+def test_redis_class_is_the_append_only_file_flags_and_is_read_back(tmp_path, klass, fsync):
+    cls = le.ENGINES["redis"]
+    spec = cls.container(klass, 2)
+    args = spec["args"]
+    assert args[0] == "redis-server" and args[args.index("--appendonly") + 1] == "yes" and args[args.index("--appendfsync") + 1] == fsync
+    assert cls.expected_settings(klass) == {"appendonly": "yes", "appendfsync": fsync}
+    assert spec["mount"] == "/data" and "--dir" in args and args[args.index("--dir") + 1] == "/data"
+
+
+def test_redis_score_orders_dates_as_the_text_does():
+    sc = le.RedisLife.score
+    assert sc("2001-02-03") == 20010203 and sc("1999-12-31") < sc("2000-01-01")

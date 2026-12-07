@@ -113,8 +113,8 @@ def measurements_md(rows, ser=None):
             if m:
                 lines.append(f"| {r['backend']} | {r['durability_class']} | {s['step']} | {m['form']} | {fmt(m['size_before'], 0)} | {fmt(m['size_after'], 0)} | {fmt(m['time_s'], 4)} |")
     lines += ["", "### Clean restart and memory after restart", "",
-              "| engine | class | step | stop s | warm first answer s | cold first answer s | cold verified | resident share | answers equal | RssAnon before MiB | after first MiB | idle MiB | RssFile after first MiB |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| engine | class | step | stop s | warm first answer s | cold first answer s | cold verified | resident share | answers equal | RssAnon before MiB | after first MiB | idle MiB | RssFile after first MiB | memory is of |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     mib = lambda x: None if x is None else x / 2 ** 20
     for r in data_rows:
         for s in r["steps"]:
@@ -123,7 +123,7 @@ def measurements_md(rows, ser=None):
                 w, c = rs["warm"], rs["cold"]
                 lines.append(f"| {r['backend']} | {r['durability_class']} | {s['step']} | {fmt(rs['stop_s'], 4)} | {fmt(w['first_answer_s'], 4)} | {fmt(c['first_answer_s'], 4)} | "
                              f"{c.get('verified_cold')} | {fmt(c.get('resident_fraction'), 3)} | {w['answer_equal'] and c['answer_equal']} | {fmt(mib(rs['mem_before'].get('RssAnon')), 1)} | "
-                             f"{fmt(mib(c['mem_after_first'].get('RssAnon')), 1)} | {fmt(mib(c['mem_idle'].get('RssAnon')), 1)} | {fmt(mib(c['mem_after_first'].get('RssFile')), 1)} |")
+                             f"{fmt(mib(c['mem_after_first'].get('RssAnon')), 1)} | {fmt(mib(c['mem_idle'].get('RssAnon')), 1)} | {fmt(mib(c['mem_after_first'].get('RssFile')), 1)} | {rs.get('mem_of', 'the engine process')} |")
     lines += ["", "### Ratio of step 10 to step 1", "", "| engine | class | load rate | size per live row | point get | count by court | runs |", "|---|---|---|---|---|---|---|"]
     seen = set()
     for r in data_rows:

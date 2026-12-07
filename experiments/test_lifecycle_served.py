@@ -1,0 +1,217 @@
+"""The served-engine path of the lifecycle lane (humemai/mmdbbench#336): the harness starts the container of a served engine, kills it with
+`docker kill --signal KILL`, starts the same container again and checks recovery against the oracle (design 3.11).
+
+Offline: a fake `docker` first on the PATH records every call and keeps a running flag per container, and the served test double holds SQLite in the worker on the data
+directory the container would have mounted. The real engine (PostgreSQL) runs in the adapter smoke job of CI, on the pinned image.
+"""
+import json
+import os
+import stat
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LL = os.path.join(HERE, "lifecycle_lane")
+TL = os.path.join(HERE, "table_lanes")
+for p_ in (LL, TL):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import lifecycle_cells as lc  # noqa: E402
+import lifecycle_data as data  # noqa: E402
+import lifecycle_engines as le  # noqa: E402
+import lifecycle_kill as kill  # noqa: E402
+import lifecycle_served as served  # noqa: E402
+import table_engines as tl  # noqa: E402
+
+FAKE = '''#!{python}
+import json, os, sys
+d = os.environ["FAKE_DOCKER_DIR"]
+a = sys.argv[1:]
+with open(os.path.join(d, "calls.jsonl"), "a") as fh:
+    fh.write(json.dumps(a) + "\\n")
+def state(n): return os.path.join(d, n + ".state")
+def put(n, v): open(state(n), "w").write(v)
+def get(n): return open(state(n)).read() if os.path.exists(state(n)) else None
+if os.environ.get("FAKE_DOCKER_FAIL") == a[0]:
+    sys.stderr.write("Error response from daemon: injected failure\\n"); sys.exit(1)
+if a[0] == "run":
+    put(a[a.index("--name") + 1], "running"); print("deadbeef")
+elif a[0] == "start":
+    if get(a[1]) is None: sys.stderr.write("no such container\\n"); sys.exit(1)
+    put(a[1], "running")
+elif a[0] == "kill":
+    put(a[-1], "exited")
+elif a[0] == "stop":
+    put(a[-1], "exited")
+elif a[0] == "rm":
+    if get(a[-1]) is not None: os.remove(state(a[-1]))
+elif a[0] == "inspect":
+    v = get(a[-1])
+    if v is None: sys.stderr.write("no such container\\n"); sys.exit(1)
+    print("true" if v == "running" else "false")
+'''
+
+
+@pytest.fixture
+def fake_docker(tmp_path, monkeypatch):
+    d = tmp_path / "fake"
+    d.mkdir()
+    exe = d / "docker"
+    exe.write_text(FAKE.format(python=sys.executable))
+    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("FAKE_DOCKER_DIR", str(d))
+    monkeypatch.setenv("PATH", str(d) + os.pathsep + os.environ["PATH"])
+    monkeypatch.delenv("FAKE_DOCKER_FAIL", raising=False)
+
+    def calls():
+        p = d / "calls.jsonl"
+        return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+    calls.dir = d
+    return calls
+
+
+def points(s, kinds_at):
+    out = []
+    for kind, nth, frac in kinds_at:
+        ops = [o["n"] for o in s.ops if o["k"] == kind]
+        out.append(kill.KillPoint(data.WINDOW_OF[kind], ops[nth], frac))
+    return sorted(out, key=lambda k: k.op_no)
+
+
+def life(tmp_path, pts, s, klass="strict"):
+    return kill.run_life(s, "double-served", klass, str(tmp_path / "life"), pts, dim=8, delay_floor_s=0.02, cpus="0-1", mem_gb=2)
+
+
+# ---------------------------------------------------------------- the kill and restart path
+
+def test_a_served_engine_is_killed_with_docker_kill_signal_kill_and_started_again(tmp_path, fake_docker):
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    pts, _ = kill.plan_kills(s, 5)
+    r = life(tmp_path, pts, s)
+    ks = r["kills"]
+    assert r["completed"] and len(ks) == 5 and r["final"]["state_equal"] and all(k["failures"] == [] and k["invariants"]["INV2"]["lost_writes"] == 0 for k in ks)
+    calls = fake_docker()
+    run = [c for c in calls if c[0] == "run"]
+    assert len(run) == 1
+    name = run[0][run[0].index("--name") + 1]
+    assert name.startswith("mmdb-life-double-served-")
+    # every kill is exactly `docker kill --signal KILL <name>`, followed by `docker start <name>` of the same container: nothing else signals or restarts it
+    assert [c for c in calls if c[0] in ("kill", "stop", "restart", "pause")] == [["kill", "--signal", "KILL", name]] * 5
+    verbs = [c[0] for c in calls if c[0] in ("run", "kill", "start")]
+    assert verbs == ["run"] + ["kill", "start"] * 5
+    assert all(c[-1] == name for c in calls if c[0] in ("kill", "start", "rm")) and calls[-1][:3] == ["rm", "-f", "-v"]
+    assert not (fake_docker.dir / (name + ".state")).exists(), "the container is removed at the end of the life"
+    assert all(k["recovery_s"] is not None and k["reopen_s"] is not None for k in ks)
+
+
+def test_the_run_command_carries_the_mount_the_port_the_caps_and_the_labels(tmp_path, fake_docker):
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    run = [c for c in fake_docker() if c[0] == "run"][0]
+    store = str(tmp_path / "life" / "store")
+    assert run[run.index("-v") + 1] == f"{store}:/data"                       # a bind mount of the lane's own directory, never a named volume
+    port = run[run.index("-p") + 1]
+    assert port.startswith("127.0.0.1:") and port.endswith(":5555")
+    assert run[run.index("--cpuset-cpus") + 1] == "0-1" and run[run.index("--memory") + 1] == "2g"
+    assert served.LABEL in run and any(x.startswith(served.RUN_LABEL_KEY + "=") for x in run)
+    assert run[-2:] == ["fake/served-double:1", "serve"] and "DOUBLE=1" in run
+
+
+def test_the_worker_that_holds_the_client_gets_the_endpoint_and_a_dead_client_is_ended(tmp_path, fake_docker, monkeypatch):
+    seen, killed = [], []
+    orig_init, orig_kill = kill.WorkerProc.__init__, kill.WorkerProc.kill9
+
+    def init(self, *a, **kw):
+        seen.append((kw.get("env") or {}).get(served.ENDPOINT_ENV))
+        return orig_init(self, *a, **kw)
+
+    def rec(self):
+        killed.append(self.pid)
+        return orig_kill(self)
+    monkeypatch.setattr(kill.WorkerProc, "__init__", init)
+    monkeypatch.setattr(kill.WorkerProc, "kill9", rec)
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    life(tmp_path, points(s, [("insert", 2, 0.5), ("delete", 4, 0.5)]), s)
+    assert len(seen) == 3 and len(set(seen)) == 1 and seen[0].startswith("127.0.0.1:")      # the same published port for the first start and each restart
+    assert len(killed) >= 2 and all(not os.path.exists(f"/proc/{p_}") or open(f"/proc/{p_}/stat").read().split()[2] == "Z" for p_ in killed)
+
+
+def test_a_failed_docker_kill_is_an_error_and_the_container_is_still_removed(tmp_path, fake_docker, monkeypatch):
+    monkeypatch.setenv("FAKE_DOCKER_FAIL", "kill")
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    with pytest.raises(served.DockerError, match="injected failure"):
+        life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    assert fake_docker()[-1][:3] == ["rm", "-f", "-v"]
+
+
+def test_an_engine_that_does_not_open_after_a_kill_fails_inv1_instead_of_crashing_the_harness(tmp_path, fake_docker, monkeypatch):
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    real = kill.WorkerProc.call
+    state = {"opens": 0}
+
+    def call(self, msg, timeout=kill.OP_TIMEOUT_S):
+        if msg["cmd"] == "open" and not msg.get("create"):
+            state["opens"] += 1
+            return {"ok": False, "error": "OperationalError: the database system is in recovery mode"}
+        return real(self, msg, timeout)
+    monkeypatch.setattr(kill.WorkerProc, "call", call)
+    r = life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    assert not r["completed"] and r["kills"][0]["invariants"]["INV1"]["status"] == "fail" and "recovery mode" in r["kills"][0]["invariants"]["INV1"]["note"]
+
+
+# ---------------------------------------------------------------- the handle of a clean restart
+
+def test_a_clean_restart_stops_and_starts_the_same_container(tmp_path, fake_docker):
+    h = lc.LifeHandle("double-served", cpus="0-1", mem_gb=2, dim=8)
+    h.open(None, str(tmp_path / "run"), True)
+    assert h.klass == "served" and h.box is not None
+    name = h.box.name
+    assert h.stop() >= 0
+    assert not h.box.running()
+    h.spawn(False)
+    assert h.box.running()
+    h.close()
+    verbs = [(c[0], c[-1]) for c in fake_docker() if c[0] != "inspect"]
+    assert verbs == [("run", "serve"), ("stop", name), ("start", name), ("rm", name)]
+    assert h.box is None
+
+
+def test_the_restart_row_says_whose_memory_it_is(tmp_path, fake_docker):
+    h = lc.LifeHandle("double-served", cpus="0-1", mem_gb=2, dim=8)
+    h.open(None, str(tmp_path / "run"), True)
+    try:
+        out = lc.measure_restart(h, [], lc.Cfg(idle_s=0.0, drop_cache=False))
+    finally:
+        h.close()
+    assert "client process" in out["mem_of"] and out["warm"]["answer_equal"] and out["cold"]["answer_equal"]
+
+
+# ---------------------------------------------------------------- the PostgreSQL class
+
+def test_postgresql_is_a_served_class_at_the_pinned_image():
+    cls = le.ENGINES["postgresql"]
+    assert cls.served and cls.klass == "served" and "postgresql" not in le.STUBS and cls.IMAGE == le.PG_IMAGE
+    assert le.PG_IMAGE == tl.PG_IMAGE and "@sha256:" in le.PG_IMAGE and "latest" not in le.PG_IMAGE
+    assert le.classes_of("postgresql") == ("bounded", "strict")
+
+
+@pytest.mark.parametrize("klass,flags", [("bounded", ["synchronous_commit=off", "fsync=on", "wal_writer_delay=200ms"]), ("strict", ["synchronous_commit=on", "fsync=on"])])
+def test_postgresql_class_is_a_server_flag_and_is_read_back(tmp_path, klass, flags):
+    cls = le.ENGINES["postgresql"]
+    spec = cls.container(klass, 4)
+    args = spec["args"]
+    assert args[0] == "postgres" and [args[i + 1] for i, a in enumerate(args) if a == "-c"] == flags
+    assert cls.expected_settings(klass) == dict(f.split("=") for f in flags)
+    box = served.ServedContainer("postgresql", spec, str(tmp_path / "store"), "0-3", 4)
+    run = box.run_args()
+    assert run[run.index("--user") + 1] == f"{os.getuid()}:{os.getgid()}" and run[run.index("--memory") + 1] == "4g"
+    assert run[run.index("-v") + 1] == f"{tmp_path / 'store'}:/var/lib/postgresql"
+    assert le.PG_IMAGE in run and run.index(le.PG_IMAGE) < run.index("postgres")
+
+
+def test_the_settings_of_the_class_agree_with_the_table_of_design_66():
+    assert le.BOUNDED_BY_KEY["postgresql"]["setting"] == "synchronous_commit=off, fsync=on"
+    assert le.WINDOWS["postgresql"] == ("time", 600)
+    assert "synchronous_commit=on" in le.BY_KEY["postgresql"]["strict"]

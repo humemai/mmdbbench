@@ -3,6 +3,10 @@
 The fault is SIGKILL of the worker process that holds the embedded engine, sent from outside at a seeded point inside one of five windows of the churn: a batch
 insert, an update, a delete batch, the maintenance command, and a checkpoint (the vector index build where the engine has one). The harness keeps the model and the
 acknowledgement log; after every restart it checks INV1 to INV8 and continues with the unacknowledged operations reissued. It kills only the pid of a worker it started.
+
+A served engine is killed the way the design says (3.11): `docker kill --signal KILL` of the container the harness started (`lifecycle_served.ServedContainer`), then the
+same container is started again on the same data directory and a new worker reconnects. The old worker holds only a dead connection: it is ended with its own SIGKILL
+after the container is gone, which is housekeeping, not the fault.
 """
 import json
 import os
@@ -22,6 +26,7 @@ if HERE not in sys.path:
 import lifecycle_data as data  # noqa: E402
 import lifecycle_engines as engines  # noqa: E402
 import lifecycle_oracle as oracle  # noqa: E402
+import lifecycle_served as served_mod  # noqa: E402
 
 WORKER = os.path.join(HERE, "lifecycle_worker.py")
 OP_TIMEOUT_S = 600
@@ -129,16 +134,27 @@ def state_of(rep):
     return {i: v for i, v in rep["pairs"]}
 
 
-def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env=None, nice=None, taskset=None, log=lambda *_: None, model=None, expect=None, delay_floor_s=0.0):
-    """Run the schedule on one engine in one class and kill the worker at `kills` (a list of KillPoint). Returns {"kills": [...], "final": {...}, "completed": bool}.
+def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env=None, nice=None, taskset=None, log=lambda *_: None, model=None, expect=None, delay_floor_s=0.0,
+             cpus=None, mem_gb=None):
+    """Run the schedule on one engine in one class and kill the engine at `kills` (a list of KillPoint): the worker process for an embedded engine, the container for a served
+    one (`cpus` and `mem_gb` are its cpuset and memory cap). Returns {"kills": [...], "final": {...}, "completed": bool}.
     `expect` is the settings dict to check at open (the class as read back). The data directory is `root/store`, the acknowledgement log `root/ack.log`."""
     model = model or data.Model(sched)
     ops, n_ops = sched.ops, len(sched.ops)
     store, ackpath = os.path.join(root, "store"), os.path.join(root, "ack.log")
     os.makedirs(root, exist_ok=True)
     log_ = oracle.AckLog(ackpath)
+    cls = engines.engine_class(engine)
+    box = served_mod.ServedContainer(engine, cls.container(durability, mem_gb), store, cpus, mem_gb) if cls.served else None
+    if box is not None:
+        env = {**(env or {}), served_mod.ENDPOINT_ENV: box.endpoint}
 
     def spawn(create):
+        if box is not None and not box.running():
+            if not box.created:
+                box.start()
+            else:
+                box.restart()
         w = WorkerProc(engine, store, durability, seed, dim, env=env, nice=nice, taskset=taskset, stderr_path=os.path.join(root, "worker.err"))
         try:
             rep = w.call({"cmd": "open", "create": create}, 300)
@@ -147,6 +163,7 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             return None, {"ok": False, "error": f"{type(e).__name__}: {e}"}
         if not rep.get("ok"):
             w.kill9()
+            return None, rep        # the engine did not open: INV1 fails with its error (the worker is gone, so nothing is sent to it)
         return w, rep
 
     w, info = spawn(True)
@@ -183,6 +200,8 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             else:
                 raise RuntimeError(f"operation {nxt} failed: {rep}")
             t_kill = time.perf_counter()
+            if box is not None:
+                box.kill()          # the fault: SIGKILL of the container, from outside
             w.kill9()
             acked = oracle.acked_count(ackpath)
             w, info = spawn(False)
@@ -222,6 +241,8 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
     finally:
         if w is not None:
             w.kill9() if w.alive() and not completed else w.stop()
+        if box is not None:
+            box.remove()
         log_.close()
 
 

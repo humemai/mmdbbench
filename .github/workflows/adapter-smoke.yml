@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       lanes:
-        description: 'Comma list of lanes (cross_model, document, graph, key_value, table, text_search, time_series, vector); empty is every lane'
+        description: 'Comma list of lanes (cross_model, document, graph, key_value, lifecycle, table, text_search, time_series, vector); empty is every lane'
         required: false
         default: ''
       backends:

@@ -10,7 +10,7 @@
 # it is a result row, and nothing is written to `experiments/results/`.
 #
 # Pull requests: only when `experiments/vector_crash/**` or this file changes, and then only `fetch_jars.sh`, `prep.sh` (compile and seed) and the compile of the repro, no dry run.
-# Schedule and dispatch: the whole rehearsal. About 25 minutes (measured numbers are in the pull request that added this file); a dry-run failure or a prep failure fails the job.
+# Schedule and dispatch: the whole rehearsal. About 11 minutes (10 min 38 s measured on a GitHub-hosted ubuntu-24.04 runner; the pull-request tier takes about 35 s). A prep failure or a dry-run stage failure fails the job; a verdict of the scorer does not.
 # The engine jars are of `ENGINE_VERSION` in `env.sh`; a dispatch can set `engine_version`, `engine_jar_sha` and `engine_build` for a rehearsal of another release (they are the
 # three values of the pin and change together). By hand, from `experiments/vector_crash/`:
 #   export JDKBASE=$HOME/jdks   # holds jdk21/ and jdk25/

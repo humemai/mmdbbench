@@ -267,11 +267,49 @@ jobs:
       - name: Load into DuckDB, count the rows, run q1 to q9
         run: uv run --no-project --with duckdb==2.0.1 python -I experiments/tools/check_lsqb.py --archive "$RUNNER_TEMP/lsqb.tar.zst" --lsqb "$RUNNER_TEMP/lsqb" --sf ${{ matrix.sf }}
 
+  tpch-standin:
+    name: TPC-H SF10 DuckDB stand-in regenerated
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Regenerate the stand-in and compare it with the manifest and, at SF1, with the official files
+        run: uv run --no-project --with duckdb==2.0.1 python -I experiments/tools/check_tpch_standin.py --out "$RUNNER_TEMP/tpch"
+
+  tpcc:
+    name: TPC-C data regenerated and checked (10 warehouses)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Generate, compare with the manifest, check the twelve conditions
+        run: uv run --no-project python -I experiments/tools/check_tpcc_data.py --out "$RUNNER_TEMP/tpcc"
+
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.
   report-failure:
     name: open or comment on the failure issue
-    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw, lsqb, beir]
+    needs: [manifest, hash-large-files, hugging-face-all, tsbs, openalex-stats, openalex-draw, lsqb, beir, tpch-standin, tpcc]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

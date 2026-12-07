@@ -5,7 +5,7 @@
 # Pull request (a change to the manifest, the pin or the tool, under a minute): every URL answers with the pinned size (a one-byte Range request, so the
 # 107 GB and 45 GB files are not read), the host MD5 and the 8-byte header of every vector file, the files up to 100 MB hashed in full (322 MB), and the
 # Hugging Face dataset humemai/mmdbbench-openalex against datasets/hf-openalex.json (SHA256SUMS, the Hub's own hash of every file, the id lists).
-# Weekly and by hand (Monday 05:17 UTC; about 3 minutes in the measured run, the jobs run in parallel): the files from 100 MB up hashed in full (2.2 GB, and the two vector prefixes, 9.2 GB, by byte range), every file of the Hugging Face dataset downloaded and
+# Weekly and by hand (a dispatch takes `jobs`, a comma-separated list such as `snb,lsqb`, to run only those; Monday 05:17 UTC; about 3 minutes in the measured run, the jobs run in parallel): the files from 100 MB up hashed in full (2.2 GB, and the two vector prefixes, 9.2 GB, by byte range), every file of the Hugging Face dataset downloaded and
 # hashed (7.7 GB) with the works counted, and the TSBS data file and 42 query files regenerated with the pinned commit and hashed.
 # Also weekly and by hand: the published OpenAlex files are measured (experiments/tools/check_openalex_published.py): works, JSON bytes and bytes per work against the pin, the values per
 # binding that reach 20 works, and the harness's own draw (draw_params) on the small and the large size, which stops when a drawn binding matches fewer than 20 works (humemai/mmdbbench#337).
@@ -29,6 +29,12 @@ on:
       - 'experiments/tools/verify_datasets.py'
       - '.github/workflows/verify-datasets.yml'
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: 'comma-separated slow jobs to run (for example snb,lsqb); empty runs all of them. The pull request job always runs.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -80,7 +86,7 @@ jobs:
 
   hash-large-files:
     name: files from 100 MB up, hashed in full
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',hash-large-files,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -105,7 +111,7 @@ jobs:
 
   hugging-face-all:
     name: every file of the Hugging Face dataset, hashed
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',hugging-face-all,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -124,7 +130,7 @@ jobs:
 
   tsbs:
     name: TSBS regenerated with the pinned commit
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tsbs,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -161,7 +167,7 @@ jobs:
 
   openalex-stats:
     name: OpenAlex published files, bytes per work and value spaces
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',openalex-stats,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -183,7 +189,7 @@ jobs:
 
   openalex-draw:
     name: OpenAlex bindings drawn by the harness on the ${{ matrix.size }} size
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',openalex-draw,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -209,7 +215,7 @@ jobs:
 
   beir:
     name: BEIR NQ and HotpotQA zips, members and test queries
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',beir,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -236,7 +242,7 @@ jobs:
 
   lsqb:
     name: LSQB SF${{ matrix.sf }} answers against expected-output.csv
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',lsqb,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -269,7 +275,7 @@ jobs:
 
   snb:
     name: LDBC SNB SF${{ matrix.sf }} row counts of the Interactive, update and BI archives
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',snb,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -322,7 +328,7 @@ jobs:
 
   tpch-standin:
     name: TPC-H SF10 DuckDB stand-in regenerated
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tpch-standin,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -341,7 +347,7 @@ jobs:
 
   tpcc:
     name: TPC-C data regenerated and checked (10 warehouses)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tpcc,'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

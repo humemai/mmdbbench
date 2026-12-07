@@ -105,8 +105,9 @@ def cmd_matrix(a):
     if stale:
         print(f"EXPECTED_RED names jobs that do not exist: {stale}", file=sys.stderr)
         return 1
-    out = {"include": jobs, "count": len(names), "skipped_lanes": skipped}
-    print(json.dumps(out))
+    # only `include` goes to the matrix: GitHub rejects a matrix with any other key that is not a list
+    print(json.dumps({"include": jobs}))
+    print(f"{len(names)} job(s); lanes without an adapter, no job: {skipped}", file=sys.stderr)
     return 0
 
 

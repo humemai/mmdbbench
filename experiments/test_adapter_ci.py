@@ -88,4 +88,4 @@ def test_matrix_json_is_valid(capsys):
         changed_from, lanes, backends = "", "document", "postgresql"
     assert ci.cmd_matrix(A) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["count"] == 1 and out["include"][0]["name"] == "postgresql"
+    assert len(out["include"]) == 1 and out["include"][0]["name"] == "postgresql"

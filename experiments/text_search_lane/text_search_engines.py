@@ -22,6 +22,7 @@ reference adapters. Engines of the roster that this harness does not run are stu
 """
 import csv
 import importlib.util
+import json
 import os
 import shutil
 import sys
@@ -543,6 +544,182 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         return n in ("ParserException", "BinderException", "CatalogException") or "syntax error" in str(exc).lower()
 
 
+# ---------------------------------------------------------------- PostgreSQL tsvector
+
+class TextPostgres(TextMixin, tl.PostgresEngine):
+    """PostgreSQL full text search: a `tsvector` column with a GIN index, ranked by `ts_rank` (not BM25: the roster shows it as `partial`; a BM25 extension is a later,
+    labelled arm). The image is the table lanes' pinned digest. The index is a generated stored column plus a GIN index, both built after the bulk load, so that the
+    analysis cost is in the index step as it is for the other engines. The index follows every insert (GIN pending list), so T09 has a form.
+    The aligned analyzer is the `simple` configuration over the text with every character that is not a letter or digit replaced by a space (lowercase, no stop words, no
+    stemming); the qualification checks its match counts against the oracle's."""
+    name = "postgresql"
+    DBNAME = "textlane"
+    DESIGN_ROW = "postgresql"
+    FILE = "store.json"
+    ANALYZER = {
+        "aligned": {"analyzer": "`to_tsvector('simple', regexp_replace(contents, '[^[:alnum:]]+', ' ', 'g'))`: lowercase, letters and digits as tokens, no stop words, no stemming",
+                    "bm25": "none: `ts_rank` (term frequency and weights, no document length normalisation by default); BM25 is not built in", "fields": "one indexed column `contents`",
+                    "index": "tsv tsvector GENERATED ALWAYS AS (to_tsvector('simple', regexp_replace(contents, '[^[:alnum:]]+', ' ', 'g'))) STORED; CREATE INDEX ... USING gin (tsv)"},
+        "vendor": {"analyzer": "`to_tsvector('english', title || ' ' || text)`: the documented English configuration (Snowball stemmer, English stop words)",
+                   "bm25": "none: `ts_rank` at its defaults", "fields": "two columns `title` and `text`, indexed as one `tsvector`",
+                   "index": "tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', title || ' ' || text)) STORED; CREATE INDEX ... USING gin (tsv)"},
+    }
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
+        super().__init__(cpus, mem_gb, durability)
+        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol = config, dataset, None, False, None
+
+    @property
+    def regconfig(self):
+        return "simple" if self.config == "aligned" else "english"
+
+    def _ddl(self):
+        if self.config == "aligned":
+            return "CREATE TABLE docs (id text PRIMARY KEY, share integer NOT NULL, contents text NOT NULL)"
+        return "CREATE TABLE docs (id text PRIMARY KEY, share integer NOT NULL, title text NOT NULL, text text NOT NULL)"
+
+    def _tsv_expr(self):
+        if self.config == "aligned":
+            return "to_tsvector('simple', regexp_replace(contents, '[^[:alnum:]]+', ' ', 'g'))"
+        return "to_tsvector('english', title || ' ' || text)"
+
+    # state ------------------------------------------------------------
+    def open(self, store, run_dir, writable):
+        if not self.fresh:
+            return super().open(store, run_dir, writable)      # clone of the loaded volume, started with the class's `synchronous_commit`
+        os.makedirs(run_dir, exist_ok=True)
+        self.store_dir = run_dir
+        self.golden_vol = f"tl_pg_golden_{tl.uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
+        cx = self._start(self.golden_vol, None, ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}"))
+        cx.execute(f"CREATE DATABASE {self.DBNAME}")
+        cx.close()
+        self.cx = self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+        self.cx.execute(self._ddl())
+
+    def prepare_rows(self, prep, run_dir):
+        return [(i, share, data.flat_text(t, x)) for i, share, t, x in prep] if self.config == "aligned" else [(i, share, t, x) for i, share, t, x in prep]
+
+    def ingest_rows(self, rows, run_dir):
+        """The documented bulk path, `COPY FROM STDIN`; then the index step: the generated `tsvector` column and the GIN index."""
+        cols = "(id, share, contents)" if self.config == "aligned" else "(id, share, title, text)"
+        t0 = time.perf_counter()
+        with self.cx.cursor() as cur, cur.copy(f"COPY docs {cols} FROM STDIN") as cp:
+            for r in rows:
+                cp.write_row(r)
+        t1 = time.perf_counter()
+        self.cx.execute(f"ALTER TABLE docs ADD COLUMN tsv tsvector GENERATED ALWAYS AS ({self._tsv_expr()}) STORED")
+        self.cx.execute("CREATE INDEX docs_tsv ON docs USING gin (tsv)")
+        self.cx.execute("ANALYZE docs")
+        t2 = time.perf_counter()
+        return {"path": "`COPY FROM STDIN`, then a generated tsvector column and a GIN index", "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+
+    def finish_store(self):
+        self.cx.execute("CHECKPOINT")
+        self._loaded = True
+
+    def close(self):
+        if self.fresh and self._loaded and self.cx is not None:
+            self.cx.close()
+            self.cx = None
+            tl._sh("docker", "stop", "-t", "120", self.cname)
+            with open(os.path.join(self.store_dir, self.FILE), "w") as fh:
+                json.dump({"volume": self.golden_vol, "image": tl.PG_IMAGE}, fh)
+            self._loaded = False
+        super().close()
+
+    def store_bytes(self):
+        return int(self.cx.execute("SELECT pg_database_size(current_database())").fetchone()[0])
+
+    def count(self):
+        return int(self.cx.execute("SELECT count(*) FROM docs").fetchone()[0])
+
+    def digest(self):
+        flat = "contents" if self.config == "aligned" else "CASE WHEN title = '' THEN text ELSE title || chr(10) || text END"
+        return data.table_digest(self.cx.execute(f"SELECT id, share, {flat} FROM docs").fetchall())
+
+    def durability_readback(self):
+        s = self.settings()
+        return {k: s[k] for k in ("synchronous_commit", "fsync", "wal_writer_delay")}
+
+    def run_stats(self):
+        return {**tl.PostgresEngine.run_stats(self), **TextMixin.run_stats(self)}
+
+    # queries ----------------------------------------------------------
+    @staticmethod
+    def _lex(t):
+        return "'" + t.replace("'", "''").replace("\\", "\\\\") + "'"
+
+    def _tsq(self, b):
+        """The tsquery text of a binding: every term quoted as a lexeme, so that no term is read as an operator."""
+        op, terms = b["op"], b["terms"]
+        if op == "phrase":
+            return " <-> ".join(self._lex(t) for t in terms)
+        if op == "prefix":
+            return self._lex(terms[0]) + ":*"
+        return (" & " if op == "and" else " | ").join(self._lex(t) for t in terms)
+
+    def _where(self, b):
+        flt, fp = (" AND share < %s", (b["filter"]["share_lt"],)) if b.get("filter") else ("", ())
+        return f"tsv @@ to_tsquery('{self.regconfig}', %s){flt}", (self._tsq(b), *fp)
+
+    def _top(self, b, k):
+        if not b["terms"]:
+            return {"ids": [], "total": None}
+        where, params = self._where(b)
+        q = f"to_tsquery('{self.regconfig}', %s)"
+        rows = self.cx.execute(f"SELECT id FROM docs WHERE {where} ORDER BY ts_rank(tsv, {q}) DESC, id LIMIT %s", (*params, self._tsq(b), k)).fetchall()
+        return {"ids": [r[0] for r in rows], "total": None}
+
+    def q_term(self, b):
+        return self._top(b, b["k"])
+
+    q_or = q_and = q_phrase = q_prefix = q_filtered = q_term
+
+    def q_count(self, b):
+        r = self._top(b, b["k"])
+        r["total"] = self.count_hits(b)
+        return r
+
+    def count_hits(self, b):
+        if not b["terms"]:
+            return 0
+        where, params = self._where(b)
+        return int(self.cx.execute(f"SELECT count(*) FROM docs WHERE {where}", params).fetchone()[0])
+
+    def match_all(self, b):
+        if not b["terms"]:
+            return []
+        where, params = self._where(b)
+        return [r[0] for r in self.cx.execute(f"SELECT id FROM docs WHERE {where}", params).fetchall()]
+
+    # writes -----------------------------------------------------------
+    def _doc_row(self, d):
+        return (d["id"], d["share"], data.flat_text(d["title"], d["text"])) if self.config == "aligned" else (d["id"], d["share"], d["title"], d["text"])
+
+    def _insert_sql(self):
+        return ("INSERT INTO docs (id, share, contents) VALUES (%s, %s, %s)" if self.config == "aligned" else
+                "INSERT INTO docs (id, share, title, text) VALUES (%s, %s, %s, %s)")
+
+    def insert_batch(self, docs):
+        with self.cx.transaction(), self.cx.cursor() as cur:
+            cur.executemany(self._insert_sql(), [self._doc_row(d) for d in docs])
+
+    def insert_one(self, doc):
+        self.cx.execute(self._insert_sql(), self._doc_row(doc))       # autocommit: one commit per document, in the engine's class
+
+    def vector_top(self, qvec, k):
+        raise NotImplementedError("the pinned PostgreSQL image has no vector type: `pgvector` is an extension that the image does not ship (PostgreSQL documentation, Full Text Search)")
+
+    def cap_bm25_params(self):
+        raise NotImplementedError("`ts_rank` and `ts_rank_cd` take weights and a normalisation flag, not k1 and b; BM25 is not built into PostgreSQL (PostgreSQL documentation, Controlling Text Search, 12.3.3)")
+
+    def cap_analyzer_choice(self):
+        self.cx.execute("SELECT to_tsvector('simple', 'a b'), to_tsvector('english', 'a b')")
+        return "to_tsvector(regconfig, text) with 'simple' or 'english'; CREATE TEXT SEARCH CONFIGURATION for a custom chain"
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -577,8 +754,8 @@ def _stub(name, klass, note=""):
                                                 "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]})
 
 
-ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB)}
+ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres)}
 STUBS = {n: _stub(n, k, note) for n, k, note in (
     ("elasticsearch", "served", ""), ("arcadedb", "in-process", "embedded and server"), ("arangodb", "served", "ArangoSearch"),
     ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"), ("neo4j", "served", "fulltext index"),
-    ("cratedb", "served", ""), ("surrealdb", "served", ""), ("postgresql", "served", "`tsvector` with `ts_rank`, shown as `partial`; a BM25 extension is a later labelled arm"))}
+    ("cratedb", "served", ""), ("surrealdb", "served", ""))}

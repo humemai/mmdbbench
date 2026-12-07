@@ -552,7 +552,7 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("elasticsearch", "arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j", "cratedb", "surrealdb", "postgresql"):
+    for name in ("elasticsearch", "arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j", "cratedb", "surrealdb"):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
     a = argparse.Namespace(work=str(tmp_path), backends="elasticsearch,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
@@ -855,3 +855,38 @@ def test_unverified_items_are_listed_in_the_registration():
 def test_run_script_parses():
     import subprocess
     assert subprocess.run(["bash", "-n", os.path.join(TX, "run_ab.sh")]).returncode == 0
+
+
+# ---------------------------------------------------------------- PostgreSQL tsvector (no docker here: the statements and settings, the running engine is the adapter smoke's)
+
+def test_postgres_text_class_is_real_and_not_a_stub():
+    assert "postgresql" in te.ENGINES and "postgresql" not in te.STUBS and te.TextPostgres.klass == "served" and not te.TextPostgres.STUB
+    assert te.TextPostgres.unavailable_reason() is None and set(te.TextPostgres.ANALYZER) == set(data.CONFIGS)
+    assert te.TextPostgres.DESIGN_ROW == data.ENGINE_DESIGN_ROW["postgresql"]
+
+
+def test_postgres_text_applies_the_class_settings_and_reads_them_back():
+    b, s = te.TextPostgres(durability="bounded"), te.TextPostgres(durability="strict")
+    assert b.expected_settings()["synchronous_commit"] == "off" and b.expected_settings()["fsync"] == "on"
+    assert s.expected_settings()["synchronous_commit"] == "on" and s.expected_settings()["fsync"] == "on"
+    assert b.class_flag() is None and bc.has_check_cell("postgresql")
+
+
+def test_postgres_text_statements():
+    e = te.TextPostgres(config="aligned")
+    assert e._tsq({"op": "or", "terms": ["a", "b"]}) == "'a' | 'b'"
+    assert e._tsq({"op": "and", "terms": ["a", "b"]}) == "'a' & 'b'"
+    assert e._tsq({"op": "phrase", "terms": ["a", "b"]}) == "'a' <-> 'b'"
+    assert e._tsq({"op": "prefix", "terms": ["ab"]}) == "'ab':*"
+    assert e._tsq({"op": "term", "terms": ["o'x"]}) == "'o''x'"      # a term is a quoted lexeme, never an operator
+    where, params = e._where({"op": "filtered", "terms": ["a", "b"], "filter": {"share_lt": 10}})
+    assert where == "tsv @@ to_tsquery('simple', %s) AND share < %s" and params == ("'a' | 'b'", 10)
+    assert te.TextPostgres(config="vendor")._where({"op": "and", "terms": ["a"]})[0] == "tsv @@ to_tsquery('english', %s)"
+    assert "regexp_replace(contents, '[^[:alnum:]]+'" in e._tsv_expr() and "'english'" in te.TextPostgres(config="vendor")._tsv_expr()
+
+
+def test_postgres_text_says_what_it_cannot_express():
+    e = te.TextPostgres()
+    for f in (lambda: e.vector_top([0.0], 3), e.cap_bm25_params):
+        with pytest.raises(NotImplementedError):
+            f()

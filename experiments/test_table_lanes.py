@@ -750,7 +750,7 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
 # ---------------------------------------------------------------- durability: the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
-DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB", "arangodb": "ArangoDB"}
+DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB", "arangodb": "ArangoDB", "surrealdb": "SurrealDB served"}
 
 
 def _design_rows(header_word):
@@ -800,7 +800,7 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         assert cls.has_check_cell() == (bc.flag_of(cls.DESIGN_ROW) is None), name
     for token in ("synchronous=NORMAL", "synchronous_commit=off", "txWalFlush=0"):
         assert any(token in row[1] for row in settings.values()), token
-    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True, "arangodb": True}
+    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True, "arangodb": True, "surrealdb": True}
 
 
 def test_a_write_row_says_the_class_the_setting_as_read_back_the_window_and_the_flag(sqlite_engine):
@@ -1125,3 +1125,23 @@ def test_arangodb_class_is_registered_served_reads_the_class_back_and_has_an_aql
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_arangodb.py"), encoding="utf-8").read()
     assert re.search(r'"(arangodb@sha256:[0-9a-f]{64})"', doc).group(1) == ta.ARANGO_IMAGE
     assert mq.QUERIES[1][4]      # the parameters the AQL texts rely on are those of the MQL translation
+
+
+def test_surrealdb_class_is_registered_served_reads_the_class_back_and_has_a_surrealql_text_for_every_query():
+    import table_engine_surrealdb as ts
+    import table_surreal_queries as sq
+    c = engines.ENGINES["surrealdb"]
+    assert c.klass == "served" and not c.has_txn and c.has_check_cell() and c.FORM == "surrealql"
+    assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}
+    assert c.CLASS_SETTINGS[engines.CLASS_STRICT] == {"sync_mode": "every transaction commit"}
+    e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
+    assert e.forms() == ["surrealql"] and e.expected_settings() == {"sync_mode": "every transaction commit"}
+    assert sorted(sq.SURREALQL) == list(range(1, 23))
+    for n, text in sq.SURREALQL.items():
+        assert text.lstrip().startswith(("SELECT", "RETURN")) and "JOIN" not in text.upper().replace("JOINED", ""), n
+        assert text.count("(") == text.count(")") and text.count("{") == text.count("}"), n
+    # the record id of a row is its primary key: the value, or the array of both columns
+    assert ts.record_key("orders", {"o_orderkey": 7}) == 7 and ts.record_key("lineitem", {"l_orderkey": 7, "l_linenumber": 2}) == [7, 2]
+    # the image is the pin of the document lanes, by digest
+    doc = open(os.path.join(HERE, "document_lanes", "document_engine_surrealdb.py"), encoding="utf-8").read()
+    assert re.search(r'"(surrealdb/surrealdb@sha256:[0-9a-f]{64})"', doc).group(1) == ts.SURREAL_IMAGE

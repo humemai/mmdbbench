@@ -2,6 +2,8 @@
 # The study folder of the vector lane, small size (humemai/mmdbbench#265, rules in ../PREREG-vector-lane.md). The host's job runner starts it as
 # `bash ./run_ab.sh` with OUT=<phase> in the environment, one claim per phase, in this order:
 #   plan        writes schedule.json from the fixed seed (seconds, nothing timed)
+#   build       (a `bulk` claim, untimed, needs VECLANE_STORES) load and index every cell whose engine has a store copy, once, into $VECLANE_STORES; `store.json` of each
+#               carries the SHA-256 of the logical state and of the stored bytes (humemai/mmdbbench#326, vector_lane/store.py). The timed claims below then measure on a copy.
 #   smoke       every arm on a 10,000-vector prefix with brute-force answers (minutes, no result)
 #   solo        3 solo repetitions of every cell on cpus 0-11; repetition 1 finds the operating point
 #   topup1, topup2   the solo runs with no valid row yet, repeated (PREREG section 7: an invalid run is repeated at most twice), in schedule order
@@ -10,7 +12,8 @@
 #               QUEUE_MARGIN_MB (no defaults, set after humem-ops#771) and QUEUE_PEAKS (JSON of measured solo peaks in MiB per cell)
 #   verdict     the verdict per cell and per arm, from ./run/rows.jsonl and ./run/queue.jsonl (seconds)
 # Needed in the environment: MMDB_DATA (the directory of the data files; see docs/reproduce-vector.md). Optional: ARCADEDB_VERSION (default 26.12.1),
-# VECLANE_WORKDIR (engine files, default ./work). Everything else is written below ./run and ./$OUT.
+# VECLANE_WORKDIR (engine files, default ./work), VECLANE_STORES (the folder of built stores: set, every timed claim below measures on a copy of the store of its cell and
+# only a cell whose engine has no copy loads and builds in its own claim; unset, every claim loads and builds, as before). Everything else is written below ./run and ./$OUT.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE"
@@ -21,6 +24,8 @@ AVER="${ARCADEDB_VERSION:-26.12.1}"
 WORK="${VECLANE_WORKDIR:-$HERE/work}"
 export PYTHONPATH="$HERE/../.."
 mkdir -p "$HERE/$OUT" "$HERE/run" "$WORK"
+SA=()
+if [ -n "${VECLANE_STORES:-}" ]; then mkdir -p "$VECLANE_STORES"; SA=(--store-root "$VECLANE_STORES"); fi
 
 # numpy is imported at module top (datasets, scoring, engines), so every subcommand needs it, also plan and verdict, which read no data.
 # The host has no numpy in its Python and this folder is no project. Per-arm dependencies come from cell_argv (run-plan) and the smoke loop.
@@ -29,6 +34,9 @@ vl() { uv run --no-project --with numpy python -m vector_lane "$@"; }
 case "$OUT" in
   plan)
     vl plan --out "$HERE/schedule.json" ;;
+  build)
+    [ -n "${VECLANE_STORES:-}" ] || { echo "OUT=build needs VECLANE_STORES, the folder of built stores" >&2; exit 2; }
+    vl build --schedule "$HERE/schedule.json" --store-root "$VECLANE_STORES" --data-root "$DATA" --workdir "$WORK" --arcadedb "$AVER" ;;
   smoke)
     for arm in arcadedb_native arcadedb_jvm duckdb_vss sqlite_vec pgvector; do
       case "$arm" in
@@ -43,14 +51,14 @@ case "$OUT" in
     done ;;
   solo)
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
-      --phase "$OUT" --arcadedb "$AVER" ;;
+      --phase "$OUT" --arcadedb "$AVER" "${SA[@]}" ;;
   anchors|queue)
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
       --phase "$OUT" --arcadedb "$AVER" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} \
-      ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} ${QUEUE_PEAKS:+--peaks "$QUEUE_PEAKS"} ;;
+      ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} ${QUEUE_PEAKS:+--peaks "$QUEUE_PEAKS"} "${SA[@]}" ;;
   topup[12])
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
-      --phase topup --arcadedb "$AVER" ;;
+      --phase topup --arcadedb "$AVER" "${SA[@]}" ;;
   verdict)
     vl verdict --out-dir "$HERE/run" | tee "$HERE/$OUT/verdict.json" ;;
   *)

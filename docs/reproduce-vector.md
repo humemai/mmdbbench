@@ -70,6 +70,15 @@ The first solo repetition of a cell finds its operating point (the smallest brea
 
 The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `smoke`, `solo`, `topup1`, `topup2`, `anchors`, `queue`, `verdict`; the top-ups repeat the solo runs that have no valid row, at most twice, PREREG section 7) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
 
+Build once, measure on a copy ([#326](https://github.com/humemai/mmdbbench/issues/326)): load and index build need no quiet host, so they can run as their own claim and the timed claims only measure. Set `VECLANE_STORES` (a folder of built stores) in the study's environment, run `OUT=build` as a `bulk` claim, and queue the timed claims with `after` set to that build claim (the Tower queue's `after` is how a claim declares the store it needs; a `bulk` claim does not hold the solo lane). The build writes `<VECLANE_STORES>/<arm>/<dataset>/{db,store.json}`; each timed claim copies it to a fresh path, checks the copy against the SHA-256 in `store.json`, and its row records the build time apart from the timed figures. The same by hand for one cell:
+
+```
+uv run --no-project --with numpy --with sqlite-vec --with h5py python -m vector_lane build --one --arm sqlite_vec --dataset sift1m --store-root stores --data-root DATA --workdir work
+uv run --no-project --with numpy --with sqlite-vec --with h5py python -m vector_lane cell --arm sqlite_vec --dataset sift1m --store-root stores --data-root DATA --workdir work --calibrate --oppoints op.json --out rows.jsonl
+```
+
+An engine with no copy (pgvector, until a volume snapshot is built) keeps building inside its own claim, and the build phase says so. Rules: section 10 of `PREREG-vector-lane.md`. The other lane kits (key-value, document, time series, text search) already load once into a store and copy it per run; what this pattern adds, and they take over, is the two SHA-256 of the store, the build time on the row and the `after` ordering.
+
 ## Reading the verdicts
 
 A cell is PASS when the 90 percent interval of the parallel-over-solo ratio lies inside its bound, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the solo runs are too noisy for a bound under 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95, cannot express the metric or fails has no speed to compare (NOT-TIMED). The rules and the constants are in the pre-registration, and the tests in `experiments/test_vector_lane_*.py` hold the code to them.

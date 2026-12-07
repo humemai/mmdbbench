@@ -1,4 +1,4 @@
-"""Command line of the vector lane: plan, check-data, cell, run-plan, verdict, smoke. See docs/reproduce.md and PREREG-vector-lane.md."""
+"""Command line of the vector lane: plan, check-data, build, cell, run-plan, verdict, smoke. See docs/reproduce.md and PREREG-vector-lane.md."""
 import argparse
 import hashlib
 import json
@@ -72,7 +72,7 @@ def cmd_cell(a):
     cpus = cellmod.parse_cpus(a.cpus or os.environ.get("VECLANE_CPUS", "")) or None
     row = cellmod.run_cell(a.arm, a.dataset, a.rep, a.mode, a.data_root, a.workdir, cpus, mem_gib=a.mem_gib, heap=a.heap,
                            calibrate=a.calibrate, oppoints_path=a.oppoints, smoke_base=a.smoke_base, n_base=a.n_base,
-                           n_queries=a.n_queries, verify_sha=a.verify_sha)
+                           n_queries=a.n_queries, verify_sha=a.verify_sha, store_root=a.store_root)
     if a.out and os.environ.get("VECLANE_ROLE", "data") == "data":
         cellmod.append_row(a.out, row)
     print(json.dumps({k: row.get(k) for k in ("backend", "dataset", "rep", "outcome", "recall10", "operating_breadth", "p50_ms", "qps",
@@ -83,6 +83,47 @@ def cmd_cell(a):
 def common_cell_args(a, out_dir):
     return ["--data-root", a.data_root, "--workdir", a.workdir, "--mem-gib", str(a.mem_gib), "--heap", a.heap,
             "--oppoints", os.path.join(out_dir, "oppoints.json"), "--out", os.path.join(out_dir, "rows.jsonl")]
+
+
+def store_args(a, arm):
+    """`--store-root` for the cells of an arm that has a store copy; an arm with none (a served engine) runs as one claim, and says so in its row (`store_phase` single)."""
+    return ["--store-root", a.store_root] if getattr(a, "store_root", None) and engines.ENGINES[arm].COPY_KIND else []
+
+
+def build_argv(arm, ds, args_list, arcadedb_spec=""):
+    """The command of the build phase of one cell, with the same dependencies as its measure runs."""
+    argv = cell_argv(arm, ds, args_list, arcadedb_spec)
+    argv[argv.index("cell")] = "build"
+    return argv
+
+
+def cmd_build(a):
+    """Build the store of every copyable cell of the plan (or of --arm and --dataset) into --store-root: untimed, a `bulk` claim, never on the solo lane. A cell whose
+    engine has no store copy is listed with the reason and stays one claim."""
+    import subprocess
+    containers.install_term_handlers()
+    if a.one:
+        cpus = cellmod.parse_cpus(a.cpus or "") or None
+        meta = cellmod.build_cell(a.arm, a.dataset, a.store_root, a.data_root, a.workdir, cpus, mem_gib=a.mem_gib, heap=a.heap, smoke_base=a.smoke_base,
+                                  n_base=a.n_base, n_queries=a.n_queries, verify_sha=a.verify_sha)
+        print(json.dumps({k: meta.get(k) for k in ("arm", "dataset", "n", "logical_sha256", "store_sha256", "copy_kind", "ingest_s", "index_s", "build_s", "skipped")}))
+        return 0
+    if not a.schedule:
+        raise SystemExit("build needs --schedule (every copyable cell of the plan) or --one with --arm and --dataset")
+    s = json.load(open(a.schedule, encoding="utf-8"))
+    spec = f"=={a.arcadedb}" if a.arcadedb else ""
+    rc = 0
+    for cid in s["cells"]:
+        arm, ds = schedule.split_cell(cid)
+        if engines.ENGINES[arm].COPY_KIND is None:
+            print(f"{cid}: no store built, one claim: {engines.ENGINES[arm].COPY_NOTE}", flush=True)
+            continue
+        if cellmod.store.read_meta(cellmod.store.store_dir(a.store_root, arm, ds)) is not None:
+            print(f"{cid}: store already built", flush=True)
+            continue
+        extra = ["--one", "--store-root", a.store_root, "--data-root", a.data_root, "--workdir", a.workdir, "--mem-gib", str(a.mem_gib), "--heap", a.heap]
+        rc |= subprocess.run(build_argv(arm, ds, extra, spec), check=False).returncode != 0
+    return int(rc)
 
 
 def cmd_run_plan(a):
@@ -105,7 +146,7 @@ def run_plan(a):
             print(f"topup: {len(todo)} solo runs: " + ", ".join(f"{r['cell']} rep {r['rep']}" for r in todo), flush=True)
         for r in todo:
             arm, ds = schedule.split_cell(r["cell"])
-            extra = ["--rep", str(r["rep"]), "--mode", "solo", "--cpus", "0-11"] + (["--calibrate"] if r["rep"] == 1 else [])
+            extra = ["--rep", str(r["rep"]), "--mode", "solo", "--cpus", "0-11"] + (["--calibrate"] if r["rep"] == 1 else []) + store_args(a, arm)
             env = dict(os.environ, VECLANE_CPUS="0-11")
             subprocess.run(["taskset", "-c", "0-11"] + cell_argv(arm, ds, base + extra, spec), env=env, check=False)
     elif a.phase == "anchors":
@@ -114,7 +155,7 @@ def run_plan(a):
         for r in s["anchors"]:
             arm, ds = schedule.split_cell(r["cell"])
             env = dict(os.environ, VECLANE_CPUS=cpus, VECLANE_WORKER="0", VECLANE_ROLE="data")
-            subprocess.run(["taskset", "-c", cpus] + cell_argv(arm, ds, base + ["--rep", "1", "--mode", "anchor", "--cpus", cpus], spec),
+            subprocess.run(["taskset", "-c", cpus] + cell_argv(arm, ds, base + ["--rep", "1", "--mode", "anchor", "--cpus", cpus] + store_args(a, arm), spec),
                            env=env, check=False)
     else:
         run_queue(a, s, base, spec)
@@ -146,7 +187,7 @@ def run_queue(a, s, base, spec):
 
     def argv_for(job):
         arm, ds = schedule.split_cell(job["cell"])
-        return cell_argv(arm, ds, base + ["--rep", str(job["rep"]), "--mode", "parallel"], spec)
+        return cell_argv(arm, ds, base + ["--rep", str(job["rep"]), "--mode", "parallel"] + store_args(a, arm), spec)
 
     have = {}
     for r in read_rows(rows_path):
@@ -259,7 +300,15 @@ def main(argv=None):
     s.add_argument("--rep", type=int, default=1); s.add_argument("--mode", default="solo"); s.add_argument("--cpus")
     s.add_argument("--calibrate", action="store_true"); s.add_argument("--oppoints"); s.add_argument("--out")
     s.add_argument("--smoke-base"); s.add_argument("--n-base", type=int); s.add_argument("--n-queries", type=int)
-    s.add_argument("--verify-sha", action="store_true"); s.set_defaults(f=cmd_cell)
+    s.add_argument("--verify-sha", action="store_true")
+    s.add_argument("--store-root", help="measure on a copy of the store built there (`build`), never load or build in this run"); s.set_defaults(f=cmd_cell)
+    s = sub.add_parser("build"); cellopts(s)
+    s.add_argument("--store-root", required=True, help="where stores are kept: <root>/<arm>/<dataset>/{db,store.json}")
+    s.add_argument("--schedule", help="build every copyable cell of this plan"); s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels")
+    s.add_argument("--one", action="store_true", help="(internal) build the cell of --arm and --dataset in this process")
+    s.add_argument("--arm", choices=sorted(engines.ENGINES)); s.add_argument("--dataset", choices=sorted(datasets.SPECS)); s.add_argument("--cpus")
+    s.add_argument("--smoke-base"); s.add_argument("--n-base", type=int); s.add_argument("--n-queries", type=int); s.add_argument("--verify-sha", action="store_true")
+    s.set_defaults(f=cmd_build)
     s = sub.add_parser("run-plan"); cellopts(s)
     s.add_argument("--schedule", required=True); s.add_argument("--out-dir", required=True)
     s.add_argument("--phase", choices=("solo", "topup", "anchors", "queue"), required=True)
@@ -269,6 +318,7 @@ def main(argv=None):
     s.add_argument("--peaks", default=None, help="queue: JSON {cell: measured solo peak in MiB}; a cell without a figure stays solo")
     s.add_argument("--no-cgroup", action="store_true", help="queue: no cgroup memory limit per run (smoke only)")
     s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels, for example 26.12.1")
+    s.add_argument("--store-root", help="measure every cell that has a store copy on a copy of its built store (`build`); a cell with no copy runs as one claim")
     s.set_defaults(f=cmd_run_plan)
     s = sub.add_parser("verdict"); s.add_argument("--out-dir", required=True); s.set_defaults(f=cmd_verdict)
     s = sub.add_parser("smoke"); cellopts(s)

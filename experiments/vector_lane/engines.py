@@ -42,8 +42,9 @@ class CannotExpress(Exception):
 
 
 class Config:
-    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir=bench_common.workdir_path("vector_lane"), heap="16g", run_id=None, durability=bc.DEFAULT_CLASS):
+    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir=bench_common.workdir_path("vector_lane"), heap="16g", run_id=None, durability=bc.DEFAULT_CLASS, path=None):
         self.durability = bc.check_class(durability)
+        self.path = path        # the file or directory of an in-process engine's store; None: a fresh name under `workdir` (a monolithic run)
         self.dim, self.metric, self.n_cpus, self.mem_gib = dim, metric, n_cpus, mem_gib
         self.cpuset, self.workdir, self.heap = cpuset, workdir, heap
         self.run_id = run_id or uuid.uuid4().hex[:8]
@@ -57,6 +58,8 @@ class Engine:
     engine_backend = None
     container_image = None
     DESIGN_ROW = None        # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: no row there
+    COPY_KIND = None         # how a built store is copied for a measure run (store.py): "file", "directory", or None = it cannot be (the cell stays one claim)
+    COPY_NOTE = "no copy of the built state is defined for this engine: its cells build and measure in one claim"
 
     def __init__(self, cfg):
         self.cfg = cfg
@@ -71,7 +74,12 @@ class Engine:
         if metric not in cls.metrics:
             raise CannotExpress(f"{cls.arm} offers no {metric} distance in its documented interface")
 
-    def open(self):
+    def open(self, existing=False):
+        """Start the engine on a new store (`existing` False: the data is loaded next) or on a built store that is already at `cfg.path` (`existing` True: nothing is loaded)."""
+        raise NotImplementedError
+
+    def row_count(self):
+        """The number of vectors the open store holds, read back from the engine (a measure run checks it against the build's record)."""
         raise NotImplementedError
 
     def load(self, base):
@@ -134,8 +142,10 @@ class ArcadeDB(Engine):
     want_backend = None
     DESIGN_ROW = "arcadedb"
     TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}     # design 6.6: `txWalFlush=0` is bounded (no flush at commit), `1` is strict (a data-only sync at every commit)
+    COPY_KIND = "directory"
+    COPY_NOTE = "the database directory, copied whole after a clean close"
 
-    def open(self):
+    def open(self, existing=False):
         sys.path.insert(0, os.path.dirname(HERE))
         import _arcadedb_import
         self._imp = _arcadedb_import
@@ -145,13 +155,17 @@ class ArcadeDB(Engine):
             raise NotInstalled(f"{self.arm} needs the {self.want_backend} build, this environment loaded {have}")
         self.engine_backend = have
         self.version = _arcadedb_import.dist_version()
-        path = os.path.join(self.cfg.workdir, f"arcade-{self.cfg.run_id}")
-        os.makedirs(self.cfg.workdir, exist_ok=True)
+        path = self.cfg.path or os.path.join(self.cfg.workdir, f"arcade-{self.cfg.run_id}")
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.path = path
         # txWalFlush is a system property read when the engine starts: set explicitly as a JVM argument (the native build turns the same argument into an isolate
         # argument of ARCADEDB_NATIVE_ISOLATE_ARGS, `_arcadedb_import`), never left at the engine's default, and read back below after the database exists
-        self.db = self._a.create_database(path, jvm_kwargs={"heap_size": self.cfg.heap, "jvm_args": f"-Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]}"})
+        opener = self._a.open_database if existing else self._a.create_database
+        self.db = opener(path, jvm_kwargs={"heap_size": self.cfg.heap, "jvm_args": f"-Darcadedb.txWalFlush={self.TX_WAL_FLUSH[self.durability]}"})
         self.verify_durability()
+
+    def row_count(self):
+        return int(self.db.query("sql", "SELECT count(*) AS n FROM Article").first().to_dict()["n"])
 
     def durability_readback(self):
         import bench_common
@@ -219,23 +233,30 @@ class DuckVSS(Engine):
     OPS = {"ip": ("ip", "array_negative_inner_product"), "l2": ("l2sq", "array_distance"),
            "cosine": ("cosine", "array_cosine_distance")}
     DESIGN_ROW = "duckdb"      # flagged `stricter` by design 6.6: no setting that loosens the commit, a sync at every commit; one cell, at its only setting
+    COPY_KIND = "file"
+    COPY_NOTE = "the database file with its persisted HNSW index, copied after a clean close (a checkpoint)"
 
     def durability_readback(self):
         rows = self.cx.execute("SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name").fetchall()
         return {"fsync": "at commit, not configurable", "duckdb_settings": {n: v for n, v in rows}}
 
-    def open(self):
+    def open(self, existing=False):
         import duckdb
         if duckdb.__version__ != DUCKDB_VERSION:
             raise NotInstalled(f"duckdb {duckdb.__version__} loaded, {DUCKDB_VERSION} is pinned")
         self.version = f"duckdb {duckdb.__version__} + vss"
         os.makedirs(self.cfg.workdir, exist_ok=True)
-        self.cx = duckdb.connect(os.path.join(self.cfg.workdir, f"duck-{self.cfg.run_id}.db"))
+        self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"duck-{self.cfg.run_id}.db")
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        self.cx = duckdb.connect(self.path)
         self.cx.execute(f"SET threads={self.cfg.n_cpus}")
         self.cx.execute(f"SET memory_limit='{int(self.cfg.mem_gib * 0.8)}GB'")
         self.cx.execute("INSTALL vss; LOAD vss;")
         self.cx.execute("SET hnsw_enable_experimental_persistence=true;")
         self.verify_durability()
+
+    def row_count(self):
+        return int(self.cx.execute("SELECT count(*) FROM t").fetchone()[0])
 
     def load(self, base):
         import pyarrow as pa
@@ -277,6 +298,8 @@ class SqliteVec(Engine):
     DESIGN_ROW = "sqlite"
     SYNCHRONOUS = {bc.BOUNDED: "NORMAL", bc.STRICT: "FULL"}     # design 6.6: WAL with `synchronous=NORMAL` is bounded, `synchronous=FULL` is strict
     NAMES = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
+    COPY_KIND = "file"
+    COPY_NOTE = "the database file, copied after a clean close (the WAL is checkpointed and removed)"
 
     def durability_readback(self):
         return {"journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0].upper(), "synchronous": self.NAMES[self.cx.execute("PRAGMA synchronous").fetchone()[0]]}
@@ -284,19 +307,24 @@ class SqliteVec(Engine):
     def expected_readback(self):
         return {"journal_mode": "WAL", "synchronous": self.SYNCHRONOUS[self.durability]}
 
-    def open(self):
+    def open(self, existing=False):
         import sqlite3
         import sqlite_vec
         from importlib.metadata import version
         self.version = f"sqlite-vec {version('sqlite-vec')} on SQLite {sqlite3.sqlite_version}"
         os.makedirs(self.cfg.workdir, exist_ok=True)
-        self.cx = sqlite3.connect(os.path.join(self.cfg.workdir, f"sqlitevec-{self.cfg.run_id}.db"))
+        self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"sqlitevec-{self.cfg.run_id}.db")
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
+        self.cx = sqlite3.connect(self.path)
         self.cx.enable_load_extension(True)
         sqlite_vec.load(self.cx)
         self.cx.enable_load_extension(False)
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute(f"PRAGMA synchronous={self.SYNCHRONOUS[self.durability]}")       # the class, set explicitly
         self.verify_durability()
+
+    def row_count(self):
+        return int(self.cx.execute("SELECT count(*) FROM v").fetchone()[0])
 
     def load(self, base):
         opt = " distance_metric=cosine" if self.cfg.metric == "cosine" else ""
@@ -328,6 +356,8 @@ class PgVector(Engine):
     OPS = {"ip": ("vector_ip_ops", "<#>"), "l2": ("vector_l2_ops", "<->"), "cosine": ("vector_cosine_ops", "<=>")}
     DESIGN_ROW = "postgresql"
     SYNC_COMMIT = {bc.BOUNDED: "off", bc.STRICT: "on"}      # design 6.6: `synchronous_commit=off` with `fsync=on` is bounded, `on` is strict
+    COPY_NOTE = ("served: the copy would be a snapshot of the container's data volume (a `pg_dump` restore rebuilds the HNSW index, so it would be a second build); "
+                 "not built yet, so its cells build and measure in one claim")
 
     def durability_readback(self):
         with self.cx.cursor() as c:     # SELECT current_setting('synchronous_commit'), current_setting('wal_writer_delay') (design 6.6), and fsync
@@ -356,7 +386,9 @@ class PgVector(Engine):
               "-c", f"synchronous_commit={self.SYNC_COMMIT[self.durability]}", "-c", "fsync=on"]      # the class, set explicitly (not left at the image default)
         return a
 
-    def open(self):
+    def open(self, existing=False):
+        if existing:
+            raise NotInstalled("pgvector has no store copy yet (see COPY_NOTE)")
         import psycopg
         self.name = f"vector_lane-{self.cfg.run_id}"
         subprocess.run(self.docker_args(), check=True, capture_output=True, text=True)
@@ -381,6 +413,11 @@ class PgVector(Engine):
         self.verify_durability()
         self.version = f"pgvector {ev} on PostgreSQL {pv}"
         self.extra["image_id"] = subprocess.run(["docker", "inspect", "--format", "{{.Image}}", self.name], capture_output=True, text=True).stdout.strip()
+
+    def row_count(self):
+        with self.cx.cursor() as c:
+            c.execute("SELECT count(*) FROM t")
+            return int(c.fetchone()[0])
 
     def load(self, base):
         with self.cx.cursor() as c:
@@ -722,7 +759,7 @@ class Tiervec(Engine):
     arm = "tiervec"
     metrics = frozenset()
 
-    def open(self):
+    def open(self, existing=False):
         raise NotInstalled("tiervec has no installable release in this harness yet (extension point)")
 
 

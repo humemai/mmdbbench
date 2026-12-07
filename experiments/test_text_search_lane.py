@@ -912,5 +912,44 @@ def test_elasticsearch_text_class_settings_and_requests():
     assert "similarity" not in v._index_body(refresh=False)[0] and v._index_body(refresh=False)[1]["properties"]["title"]["analyzer"] == "english"
 
 
+def test_elasticsearch_hybrid_class_uses_dense_vector_and_knn(monkeypatch):
+    """T08 for Elasticsearch: the vector side is the engine's own `dense_vector` field with HNSW and the `knn` search, not a declared `cannot express` (#332)."""
+    calls = []
+
+    class Indices:
+        def put_mapping(self, **kw):
+            calls.append(("put_mapping", kw))
+
+        def refresh(self, **kw):
+            calls.append(("refresh", kw))
+
+    class ES:
+        indices = Indices()
+
+        def search(self, **kw):
+            calls.append(("search", kw))
+            return {"hits": {"hits": [{"_id": "d2"}, {"_id": "d1"}]}}
+
+    import sys
+    import types
+    helpers = types.ModuleType("elasticsearch.helpers")      # the client is not a CI dependency: a stub carries `bulk`
+    pkg = types.ModuleType("elasticsearch")
+    pkg.helpers = helpers
+    monkeypatch.setitem(sys.modules, "elasticsearch", pkg)
+    monkeypatch.setitem(sys.modules, "elasticsearch.helpers", helpers)
+    bulk = []
+    monkeypatch.setattr(helpers, "bulk", lambda es, actions, **kw: bulk.extend(actions), raising=False)
+    e = te.TextElasticsearch()
+    e.es = ES()
+    e.attach_vectors(["d1", "d2"], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    e.attach_vectors(["d1", "d2"], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])      # the same store again: the field is there, nothing is indexed twice
+    put = [c for c in calls if c[0] == "put_mapping"]
+    assert len(put) == 1 and put[0][1]["properties"]["vec"] == {"type": "dense_vector", "dims": 3, "index": True, "similarity": "cosine", "index_options": {"type": "hnsw"}}
+    assert [a["_id"] for a in bulk] == ["d1", "d2"] and bulk[0]["doc"] == {"vec": [1.0, 0.0, 0.0]} and all(a["_op_type"] == "update" for a in bulk)
+    assert e.vector_top([0.0, 1.0, 0.0], 60) == ["d2", "d1"]
+    kw = [c for c in calls if c[0] == "search"][0][1]
+    assert kw["knn"] == {"field": "vec", "query_vector": [0.0, 1.0, 0.0], "k": 60, "num_candidates": 600} and kw["size"] == 60
+
+
 def test_settle_is_a_noop_for_engines_without_a_refresh_interval():
     assert te.TextPostgres().settle() is None and te.TextSQLite().settle() is None

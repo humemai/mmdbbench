@@ -954,8 +954,24 @@ class TextElasticsearch(TextMixin, tl.Engine):
     def insert_one(self, doc):
         self.es.index(index=ES_INDEX, id=doc["id"], document=self._source(self._doc_row(doc)), refresh=False)      # visible after the next refresh: T09 polls for it
 
+    def attach_vectors(self, ids, matrix):
+        """The vector side of the hybrid class (T08): a `dense_vector` field `vec` (cosine, HNSW) is added to the index mapping and every document gets its vector by a bulk
+        partial update, then one refresh. This is outside the clock: it runs when the cell attaches its vectors, once per store (the same call again finds the field)."""
+        from elasticsearch import helpers
+        super().attach_vectors(ids, matrix)
+        dim = len(matrix[0])
+        if getattr(self, "_vec_dim", None) == dim:
+            return
+        self.es.indices.put_mapping(index=ES_INDEX, properties={"vec": {"type": "dense_vector", "dims": dim, "index": True, "similarity": "cosine", "index_options": {"type": "hnsw"}}})
+        helpers.bulk(self.es, ({"_op_type": "update", "_index": ES_INDEX, "_id": i, "doc": {"vec": [float(x) for x in row]}} for i, row in zip(ids, matrix)), refresh=False)
+        self.es.indices.refresh(index=ES_INDEX)
+        self._vec_dim = dim
+
     def vector_top(self, qvec, k):
-        raise NotImplementedError("not implemented in this class yet: the engine has `dense_vector` and `knn` search (Elasticsearch documentation), the hybrid class is the next change of #332")
+        """The k nearest documents by the `knn` search of the `_search` API on `vec` (Elasticsearch documentation, k-nearest neighbor search): `num_candidates` is 10 times k, at
+        least 100, the vendor's own guidance for a recall near the exact answer; the cell compares the set with the brute-force top k."""
+        r = self.es.search(index=ES_INDEX, knn={"field": "vec", "query_vector": [float(x) for x in qvec], "k": k, "num_candidates": min(10000, max(100, 10 * k))}, size=k, source=False)
+        return [h["_id"] for h in r["hits"]["hits"]]
 
     def cap_bm25_params(self):
         body = {"similarity": {"default": {"type": "BM25", "k1": 0.9, "b": 0.4}}, "number_of_shards": 1, "number_of_replicas": 0}

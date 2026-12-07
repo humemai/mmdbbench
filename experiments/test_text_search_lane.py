@@ -930,9 +930,15 @@ def test_elasticsearch_hybrid_class_uses_dense_vector_and_knn(monkeypatch):
             calls.append(("search", kw))
             return {"hits": {"hits": [{"_id": "d2"}, {"_id": "d1"}]}}
 
-    import elasticsearch.helpers as helpers
+    import sys
+    import types
+    helpers = types.ModuleType("elasticsearch.helpers")      # the client is not a CI dependency: a stub carries `bulk`
+    pkg = types.ModuleType("elasticsearch")
+    pkg.helpers = helpers
+    monkeypatch.setitem(sys.modules, "elasticsearch", pkg)
+    monkeypatch.setitem(sys.modules, "elasticsearch.helpers", helpers)
     bulk = []
-    monkeypatch.setattr(helpers, "bulk", lambda es, actions, **kw: bulk.extend(actions))
+    monkeypatch.setattr(helpers, "bulk", lambda es, actions, **kw: bulk.extend(actions), raising=False)
     e = te.TextElasticsearch()
     e.es = ES()
     e.attach_vectors(["d1", "d2"], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])

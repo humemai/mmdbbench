@@ -62,7 +62,7 @@
   "per_commit": 0.001,
   "reading": "none: no durability call at commit"
  },
- "version_pinned": "8.12.0",
+ "version_pinned": "8.10.2",
  "windows": {
   "commits": {
    "counts": {

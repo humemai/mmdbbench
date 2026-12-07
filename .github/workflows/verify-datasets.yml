@@ -38,7 +38,7 @@ concurrency:
 env:
   VERIFY: uv run --no-project python experiments/tools/verify_datasets.py
   # A host that does not answer at all is a warning, not a failure: repository.surf.nl (three LDBC files) timed out on GitHub's runners in 2 of 5 runs and
-  # answers from other networks, and a red run for that would be noise. An HTTP error (404, 410, 403) and a name that no longer resolves still fail,
+  # answers from other networks, and a red run for that would be noise. An HTTP error below 500 (404, 410, 403) and a name that no longer resolves still fail (a 5xx or a 429 after the retries counts as the host being down: the same host answered HTTP 504 for 2 minutes in one run),
   # and the warning is an annotation and a line of the step summary. By hand the tool fails on a host that does not answer.
   NETERR: warn
 

@@ -6,7 +6,7 @@ rotted, or a generator that stopped being deterministic is seen before a run use
 library only and no key: every source it reads is public (the Hugging Face dataset is not private and not gated).
 
     uv run --no-project python experiments/tools/verify_datasets.py [--network-errors warn] urls
-        (--network-errors warn: a host that does not answer at all is a warning and the retry is shorter; an HTTP error and a name that does not resolve are always failures)
+        (--network-errors warn: a host that does not answer at all is a warning and the retry is shorter; an HTTP error below 500 and a name that does not resolve are always failures)
         every file with a URL: the server answers, the size it announces is the size in the manifest (a Range request of one byte, so a
         prefix of a 107 GB file is checked without reading it; the last byte of a prefix is asked for as well), the Content-MD5 of the
         host when it sends one equals the host MD5 of the manifest, and the 8-byte header of every vector file says the count and the
@@ -83,6 +83,13 @@ class Report:
         print(f"WARN {name}: {what}", flush=True)
         if os.environ.get("GITHUB_ACTIONS"):
             print(f"::warning title=dataset check::{name}: {what}".replace("\n", " "), flush=True)
+
+    def http_error(self, name, what, exc):
+        """An HTTP error is a failure (404, 410, 403: the file is gone or closed). A 429 or a 5xx, after the retries, is the host being down, so it
+        is handled as a host that does not answer."""
+        if exc.code == 429 or exc.code >= 500:
+            return self.unreachable(name, what)
+        return self.fail(name, what)
 
     def fail(self, name, what):
         self.failures.append((name, what))
@@ -201,7 +208,7 @@ def check_url(rep, f):
     try:
         total, status, md5, head = probe(url)
     except urllib.error.HTTPError as e:
-        return rep.fail(name, f"{url} answers HTTP {e.code}")
+        return rep.http_error(name, f"{url} answers HTTP {e.code}", e)
     except Exception as e:  # noqa: BLE001 - any network failure is a finding for this file, not a crash of the run
         return rep.unreachable(name, f"{url} could not be read ({type(e).__name__}: {e})", e)
     rep.ok("url answers")
@@ -280,7 +287,7 @@ def check_hash(rep, f):
             n, sha, md5 = stream_hash(f["url"], f.get("range"))
             break
         except urllib.error.HTTPError as e:
-            return rep.fail(name, f"{f['url']} answers HTTP {e.code}")
+            return rep.http_error(name, f"{f['url']} answers HTTP {e.code}", e)
         except Exception as e:  # noqa: BLE001
             if attempt == 2:
                 return rep.unreachable(name, f"the download failed ({type(e).__name__}: {e})", e)
@@ -390,7 +397,7 @@ def hf_hash_one(rep, repo, path, want):
             n, sha, lines = count_lines_gz(hf_resolve(repo, path))
             break
         except urllib.error.HTTPError as e:
-            return rep.fail(f"hf:{path}", f"download answers HTTP {e.code}")
+            return rep.http_error(f"hf:{path}", f"download answers HTTP {e.code}", e)
         except Exception as e:  # noqa: BLE001
             if attempt == 2:
                 return rep.unreachable(f"hf:{path}", f"the download failed ({type(e).__name__}: {e})", e)

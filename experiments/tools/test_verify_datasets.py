@@ -214,3 +214,17 @@ def test_an_http_429_is_retried_after_the_wait(base, monkeypatch):
     with V.opener(base + "/blob.txt") as r:
         assert r.status == 200
     assert calls["n"] == 3 and waits == [4, 4]
+
+
+def test_a_5xx_after_the_retries_is_the_host_being_down_and_a_4xx_is_a_failure(monkeypatch):
+    err = lambda code: V.urllib.error.HTTPError("u", code, "x", {}, None)  # noqa: E731
+    monkeypatch.setitem(V.NET, "warn", True)
+    rep = V.Report()
+    rep.http_error("a", "504", err(504))
+    rep.http_error("b", "429", err(429))
+    rep.http_error("c", "404", err(404))
+    assert [n for n, _ in rep.warnings] == ["a", "b"] and [n for n, _ in rep.failures] == ["c"]
+    monkeypatch.setitem(V.NET, "warn", False)
+    rep = V.Report()
+    rep.http_error("a", "504", err(504))
+    assert [n for n, _ in rep.failures] == ["a"]

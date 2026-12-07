@@ -1,29 +1,54 @@
-# The guard of the "Run it yourself" guide (docs/reproduce.md, humemai/mmdbbench#102): it runs the smallest cell of the e2 lane exactly as the
-# guide says, on a clean runner, and fails when a command of the guide fails. The commands are not copied here: the workflow extracts the
-# blocks that the guide marks `<!-- runnable: NAME -->` with experiments/tools/guide_blocks.py and runs them, so the guide is the one place
-# the commands live. `experiments/test_reproduce_guide.py` (test-experiments.yml) checks the same blocks statically on every change.
+# The guard of the "Run it yourself" guide (docs/reproduce.md, humemai/mmdbbench#102, #181, #179): it runs the cells of the guide exactly as the guide
+# says, on a clean runner, and fails when a command of the guide fails. The commands are not copied here: the workflow extracts the blocks that the guide
+# marks `<!-- runnable: NAME -->` with experiments/tools/guide_blocks.py and runs them, so the guide is the one place the commands live.
+# `experiments/test_reproduce_guide.py` (test-experiments.yml) checks the same blocks statically on every change.
 #
-# Daily, so a change outside this repository is seen within a day: a new release of a library the unpinned parts of the guide use, the PyPI
-# wheel, the DuckDB extension server. Also on a change to the guide, the runner, the lane scripts, the pins and this file.
+# Two jobs:
+#   e2     the e2 cell, every day, so a change outside this repository is seen within a day: a new release of a library the unpinned parts of the guide use,
+#          the PyPI wheel, the DuckDB extension server. About 3 minutes, no Docker image, no dataset download (the lane is synthetic).
+#   cells  one job per cell of the other lanes (the matrix below): l1tpc, l3d, l2 (hop3f and the analytics cell), l3s, l4, lifecycle, and the e2 cell against
+#          the release ArcadeDB server image. Every week (Monday), on a change of the guide, the runner, the lane scripts or this file, and by hand. A cell
+#          with a comparison of its row with the published rows also fails when one answer digest is DIFFERENT. Timings are in the step summary of each
+#          run (wall time and peak memory of the largest process, from /usr/bin/time) and are not a claim about the benchmark: the runner is 4 shared cores.
+# The cells that are not here: the two lanes that need a server container (l6, e4), and the sizes above the smallest (TPC-H SF10, the ten-million-vector
+# cells, the 1,000-host time series), which need the benchmark host.
 #
-# Cost: about 3 minutes on the free runner (4 cores, 16 GB), no Docker image, no dataset download; the e2 lane is synthetic. The larger
-# cells of the guide (TPC-H SF1, SIFT1M, LDBC SF1) are not run here: their downloads and run times are in the guide, and the clean-room
-# run that wrote them is on the pull request that added this file.
+# By hand, one cell on one machine: take its blocks from the matrix and run them with the extractor, for example
+#   uv run --no-project python experiments/tools/guide_blocks.py docs/reproduce.md --name enter --name clean --name lc10k-arcadedb | bash -eux
+# or dispatch the whole workflow: `gh workflow run reproduce-smoke.yml --ref <branch>`.
 name: Reproduce Smoke
 
 on:
   schedule:
+    # daily: the e2 job; Monday: the e2 job is skipped and the cells job runs (the `if` of each job names the cron it answers)
     - cron: '23 4 * * *'
+    - cron: '23 5 * * 1'
   pull_request:
     paths:
       - 'docs/reproduce.md'
       - 'experiments/tools/guide_blocks.py'
+      - 'experiments/tools/compare_published.py'
+      - 'experiments/tools/walks_per_start.py'
       - 'experiments/e2_hybrid.py'
+      - 'experiments/lean_http.py'
       - 'experiments/bench_common.py'
       - 'experiments/_arcadedb_import.py'
       - 'experiments/runner.py'
       - 'experiments/build_images.sh'
       - 'experiments/engine_pin.py'
+      - 'experiments/l1_tpc.py'
+      - 'experiments/gen_tpch_parquet.py'
+      - 'experiments/l3d_dense.py'
+      - 'experiments/gen_dense_npy.py'
+      - 'experiments/l2_graph.py'
+      - 'experiments/graph_common.py'
+      - 'experiments/ldbc_snb.py'
+      - 'experiments/l3_sparse.py'
+      - 'experiments/sparse_common.py'
+      - 'experiments/bigann_sparse.py'
+      - 'experiments/sparse_multipass_driver.py'
+      - 'experiments/l4_tsbs.py'
+      - 'experiments/l5_lifecycle.py'
       - '.python-version'
       - '.github/workflows/reproduce-smoke.yml'
   push:
@@ -32,12 +57,28 @@ on:
     paths:
       - 'docs/reproduce.md'
       - 'experiments/tools/guide_blocks.py'
+      - 'experiments/tools/compare_published.py'
+      - 'experiments/tools/walks_per_start.py'
       - 'experiments/e2_hybrid.py'
+      - 'experiments/lean_http.py'
       - 'experiments/bench_common.py'
       - 'experiments/_arcadedb_import.py'
       - 'experiments/runner.py'
       - 'experiments/build_images.sh'
       - 'experiments/engine_pin.py'
+      - 'experiments/l1_tpc.py'
+      - 'experiments/gen_tpch_parquet.py'
+      - 'experiments/l3d_dense.py'
+      - 'experiments/gen_dense_npy.py'
+      - 'experiments/l2_graph.py'
+      - 'experiments/graph_common.py'
+      - 'experiments/ldbc_snb.py'
+      - 'experiments/l3_sparse.py'
+      - 'experiments/sparse_common.py'
+      - 'experiments/bigann_sparse.py'
+      - 'experiments/sparse_multipass_driver.py'
+      - 'experiments/l4_tsbs.py'
+      - 'experiments/l5_lifecycle.py'
       - '.python-version'
       - '.github/workflows/reproduce-smoke.yml'
   workflow_dispatch:
@@ -52,6 +93,7 @@ concurrency:
 jobs:
   e2:
     name: e2 cell from the guide
+    if: ${{ github.event.schedule != '23 5 * * 1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -86,14 +128,55 @@ jobs:
         if: always()
         run: ls -la experiments/*.json || true
 
-  # The clean-room run of a larger cell of the guide, by hand (`gh workflow run reproduce-smoke.yml --ref <branch>`): the download, the cell as
-  # the guide says, and the comparison, with the wall time, the peak memory of the process tree's largest process, and the size of the database.
-  # Not weekly and not on pull requests: it downloads the LDBC data and runs for much longer than the e2 job.
-  l2olap:
-    name: l2 analytics cell from the guide (by hand)
-    if: github.event_name == 'workflow_dispatch'
+  # One job per cell of the other lanes. `blocks` are the runnable blocks of the guide in the order the guide gives them (`enter` is the `cd experiments`,
+  # `clean` removes the databases of an earlier run); `prefix` is shell that runs before them, only where the guide itself names a smoke setting.
+  # A step writes the wall time and the peak memory of the largest process of the cell to the step summary.
+  cells:
+    name: ${{ matrix.cell }} cell from the guide
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '23 5 * * 1' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # TPC-H SF1 from DuckDB's own generator: the SQLite transaction mix, and the ArcadeDB analytics cell at the five runs per query that the guide
+          # names for a smoke run (the row records olap_iters and is not comparable with a published row).
+          - cell: l1tpc
+            blocks: enter clean tpch1-data tpch1-sqlite tpch1-arcadedb
+            prefix: export BENCH_OLAP_ITER=5
+          # SIFT1M from ann-benchmarks (525 MB, checked by SHA-256 in the block), ArcadeDB embedded.
+          - cell: l3d
+            blocks: enter clean sift-data l3d-arcadedb
+            prefix: ''
+          # LDBC SF1 (211 MB, SHA-256 in the block): the filtered 3-hop read, then the per-start report of the guide.
+          - cell: l2
+            blocks: enter clean sf1-data hop3f-arcadedb walks-per-start
+            prefix: ''
+          # The analytics half of the graph lane on the same download, and the comparison with the published rows.
+          - cell: l2olap
+            blocks: enter clean sf1-data l2olap-arcadedb l2olap-compare
+            prefix: ''
+          # Big-ANN SPLADE `tiny` (70 MB, SHA-256 in the block): the lane cell and the multipass driver.
+          - cell: l3s
+            blocks: enter clean sparse-data l3s-arcadedb l3s-multipass
+            prefix: ''
+          # TSBS `ts100` from the generator at its pinned commit (the runner's Go builds it): ArcadeDB native time series and DuckDB.
+          - cell: l4
+            blocks: enter clean tsbs-data l4-arcadedb l4-duckdb
+            prefix: ''
+          # Open and close of 10,000 rows, generated; the database goes under $HOME, which is a disk (the cell refuses tmpfs).
+          - cell: lifecycle
+            blocks: enter clean lc10k-arcadedb
+            prefix: ''
+          # The e2 cell against the ArcadeDB server of the release image (humemai/mmdbbench#179); the container is stopped by the last block, and again
+          # by the last step of the job when a block before it failed.
+          - cell: e2-served
+            blocks: enter e2-served-start e2-served-arcadedb e2-served-mark e2-served-compare e2-served-stop
+            prefix: ''
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,28 +189,50 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Extract the guide's commands
+        env:
+          BLOCKS: ${{ matrix.blocks }}
+          PREFIX: ${{ matrix.prefix }}
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          uv run --no-project python experiments/tools/guide_blocks.py docs/reproduce.md \
-            --name enter --name sf1-data --name l2olap-arcadedb --name l2olap-compare > "$RUNNER_TEMP/guide-l2olap.sh"
-          cat "$RUNNER_TEMP/guide-l2olap.sh"
-          bash -n "$RUNNER_TEMP/guide-l2olap.sh"
+          args=()
+          for b in $BLOCKS; do args+=(--name "$b"); done
+          { printf '%s\n' "$PREFIX"; uv run --no-project python experiments/tools/guide_blocks.py docs/reproduce.md "${args[@]}"; } > "$RUNNER_TEMP/guide-cell.sh"
+          cat "$RUNNER_TEMP/guide-cell.sh"
+          bash -n "$RUNNER_TEMP/guide-cell.sh"
 
-      - name: Run the analytics cell as the guide says
+      - name: Run the cell as the guide says
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          nproc; free -g; df -h /tmp
-          /usr/bin/time -v bash -eux "$RUNNER_TEMP/guide-l2olap.sh"
+          nproc; free -g; df -h /tmp "$HOME"
+          /usr/bin/time -v -o "$RUNNER_TEMP/time.txt" bash -eux "$RUNNER_TEMP/guide-cell.sh" 2>&1 | tee "$RUNNER_TEMP/cell.log"
 
-      - name: Size of the database the cell built
-        if: always()
-        run: du -sh /tmp/l2_arcade || true
+      - name: Answer digests match the published rows
+        run: |
+          # The comparison prints `DIFFERENT` for a digest that the published rows do not hold: another answer from the same cell is a failure, whatever the time.
+          if grep -n 'DIFFERENT' "$RUNNER_TEMP/cell.log"; then
+            echo "::error::an answer digest of ${{ matrix.cell }} is DIFFERENT from the published rows"
+            exit 1
+          fi
+
+      - name: Wall time and peak memory
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### ${{ matrix.cell }}"
+            grep -E 'Elapsed \(wall clock\)|Maximum resident set size' "$RUNNER_TEMP/time.txt" | sed 's/^[[:space:]]*/- /' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rows the cell wrote
+        if: ${{ !cancelled() }}
+        run: ls -la experiments/*.json || true
+
+      - name: Stop the served container
+        if: ${{ always() }}
+        run: docker rm -f arcadedb-served 2>/dev/null || true
 
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.
   report-failure:
     name: open or comment on the failure issue
-    needs: [e2, l2olap]
+    needs: [e2, cells]
     if: ${{ failure() && github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

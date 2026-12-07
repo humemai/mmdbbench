@@ -90,3 +90,34 @@ def test_the_semantic_scholar_access_is_stated_without_a_key():
     pend = {p["id"]: p["state"] for p in MANIFEST["pending"]}
     assert "429" in pend["semantic-scholar"]
     assert "key" not in pend["semantic-scholar"].lower()
+
+
+LARGE = [d for d in MANIFEST["datasets"] if d.get("size") == "large"]
+
+
+def test_the_large_size_has_its_own_sums_and_fetch_script():
+    assert LARGE
+    for path, size in ((bdm.SUMS, "small"), (bdm.LARGE_SUMS, "large")):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        want = [f["path"] for d in MANIFEST["datasets"] if d.get("size", "small") == size for f in d["files"]]
+        assert [ln.split("  ", 1)[1] for ln in lines] == want
+    subprocess.run(["bash", "-n", bdm.LARGE_FETCH], check=True)
+
+
+def test_every_dataset_path_starts_with_its_id():
+    for d in MANIFEST["datasets"]:
+        for f in d["files"]:
+            assert f["path"].startswith(d["id"] + "/"), f["path"]
+
+
+def test_the_openalex_files_are_those_of_the_hugging_face_listing_pin():
+    pin = json.load(open(os.path.join(REPO, "datasets", "hf-openalex.json"), encoding="utf-8"))
+    mine = [f for d in MANIFEST["datasets"] if d["id"].startswith("openalex-works") for f in d["files"]]
+    small = [f for f in mine if "/small/" in f["path"]]
+    large = [f for f in mine if "/large/" in f["path"]]
+    ids = [f for f in mine if "/ids/" in f["path"]]
+    assert (len(small), len(large), len(ids)) == (pin["folders"]["small"]["files"], pin["folders"]["large"]["files"], pin["folders"]["ids"]["files"])
+    assert sum(f["bytes"] for f in small) == pin["folders"]["small"]["bytes"]
+    assert sum(f["bytes"] for f in large) == pin["folders"]["large"]["bytes"]
+    assert [f["sha256"] for f in mine if f["path"].endswith("/SHA256SUMS")] == [pin["sha256sums_sha256"]]

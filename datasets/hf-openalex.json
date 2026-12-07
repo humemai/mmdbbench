@@ -19,5 +19,13 @@
   "id_list_lines": {
     "ids/ids_small.txt.gz": 1000000,
     "ids/ids_large.txt.gz": 4197423
+  },
+  "works": {
+    "small": 1000000,
+    "large": 4197423
+  },
+  "json_bytes": {
+    "small": 10838512187,
+    "large": 45465726433
   }
 }

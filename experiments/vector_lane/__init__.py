@@ -7,7 +7,7 @@ The rules are in PREREG-vector-lane.md and were committed before this code. Modu
     engines    one loader, index build and search per engine
     cell       one repetition of one cell, as rows
     schedule   the solo, anchor and permuted two-slot parallel schedule
-    pair       the two-slot driver
+    queue_run  the parallel pass: the shared queue over cells (experiments/shared_queue.py)
     containers labels, signal handlers and the sweep that remove a cell's container on every exit path
     verdict    parallel against solo, per cell
 """

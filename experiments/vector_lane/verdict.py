@@ -172,32 +172,15 @@ def arm_class(cell_verdicts):
     return "UNDECIDED"
 
 
-def neighbour_coverage(run, windows):
-    """Share of the run's wall time [start, end] that the windows (the neighbour's runs and repeats) cover."""
-    s, e = run
-    if e <= s:
-        return 0.0
-    covered = 0.0
-    cur = s
-    for ws, we in sorted(windows):
-        ws, we = max(ws, cur), min(we, e)
-        if we > ws:
-            covered += we - ws
-            cur = we
-    return covered / (e - s)
-
-
-def run_valid(row, pair, other_windows, foreign_busy_cores=0.0):
-    """PREREG section 7. `pair` is the driver's record of this run (start skew); returns (valid, reason)."""
+def run_valid(row, rec, foreign_busy_cores=0.0):
+    """PREREG section 7, with the shared queue (#378). `rec` is the driver's record of this run (None for a solo or anchor run); returns (valid, reason).
+    A queued run is invalid unless all workers were busy for at least 90 percent of it (`rec["busy_fraction"]`)."""
     if row.get("error") or row.get("outcome") in ("error", None):
         return False, "error"
     if row.get("cpus_ok") is False:
         return False, "wrong cpus"
-    if pair is not None:
-        if pair.get("start_skew_s", 0.0) > 5.0:
-            return False, "pair started more than 5 s apart"
-        if other_windows is not None and neighbour_coverage((row["started_at"], row["ended_at"]), other_windows) < 0.9:
-            return False, "neighbour ran less than 90 percent of the run"
+    if rec is not None and rec.get("busy_fraction", 0.0) < 0.9:
+        return False, f"workers not all busy for 90 percent of the run ({rec.get('busy_fraction', 0.0):.1%})"
     if foreign_busy_cores > 1.0:
         return False, "foreign load above 1.0 busy core"
     return True, ""

@@ -337,7 +337,7 @@ def study_cells(a):
 
 
 def mkctx(a):
-    return {"work": a.work, "data_root": a.data_root, "mem_gb": a.mem_gb, "nice": a.nice, "solo_cpus": a.solo_cpus, "slots": {"measured": a.slot_a, "code": a.slot_b},
+    return {"work": a.work, "data_root": a.data_root, "mem_gb": a.mem_gb, "nice": a.nice, "solo_cpus": a.solo_cpus, "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb}, "no_cgroup": getattr(a, "no_cgroup", False),
             "claim_cpus": a.solo_cpus, "run_name": a.run_name, "allow_foreign": a.allow_foreign, "gate_c": 70.0, "gate_wait_s": a.gate_wait_s}
 
 
@@ -367,12 +367,7 @@ def cmd_parallel(a):
     sched = read_json(p(a.work, "schedule.json"))
     cs = [c for c, f in study_cells(a) if not tc.is_check_cell(c)]
     ctx = mkctx(a)
-    ctx["claim_cpus"] = f"{a.slot_a},{a.slot_b}"
-    rounds = None
-    if a.rounds:
-        lo, _, hi = a.rounds.partition("-")
-        rounds = (int(lo), int(hi or lo))
-    driver.parallel_pass(ctx, sched, cs, rounds=rounds)
+    driver.parallel_pass(ctx, sched, cs)
     return 0
 
 
@@ -428,8 +423,8 @@ def cmd_smoke(a):
     os.makedirs(work)
     root = p(work, "data")
     data.write_synthetic(root, "smoke", n_docs=a.n_docs)
-    sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, profile="smoke", solo_cpus=a.cpus, slot_a=a.slot_a, slot_b=a.slot_b,
-                             nice=19, run_name="smoke", allow_foreign=True, gate_wait_s=1, backends=a.backends, only=a.only, reps=1, rounds="", allow_problems=True,
+    sub = argparse.Namespace(data_root=root, work=p(work, "study"), cpus=a.cpus, mem_gb=a.mem_gb, profile="smoke", solo_cpus=a.cpus, workers=a.workers, budget_gb=a.budget_gb, margin_mb=a.margin_mb, no_cgroup=getattr(a, "no_cgroup", False),
+                             nice=19, run_name="smoke", allow_foreign=True, gate_wait_s=1, backends=a.backends, only=a.only, reps=1, allow_problems=True,
                              datasets=",".join(DATASET_KEYS), configs=a.configs, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq", commits=300)
     os.makedirs(sub.work)
     cmd_check_data(sub)
@@ -483,13 +478,14 @@ def parser():
             sp.add_argument("--configs", default="", help="comma list of configurations (aligned, vendor); default both")
             sp.add_argument("--only", default="", help="comma list of classes to keep (smoke)")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument("--slot-a", default="0-5")
-            sp.add_argument("--slot-b", default="6-11")
+            sp.add_argument("--workers", default=None, help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)")
+            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
+            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
+            sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
             sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
             sp.add_argument("--gate-wait-s", type=int, default=900)
-            sp.add_argument("--rounds", default="", help="parallel only: the rounds A-B of the schedule (default all)")
 
     def target(sp):
         sp.add_argument("--backend", required=True, choices=list(te.ENGINES))

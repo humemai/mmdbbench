@@ -7,7 +7,7 @@
   qualify      untimed: pick each query's form per engine and check its answer (writes forms_<engine>.json)
   solo         the solo pass, n runs per cell
   plan         schedule of the parallel pass and the bounds, from the solo rows
-  parallel     the two-slot parallel pass
+  parallel     the shared-queue parallel pass (--workers, --budget-gb, --margin-mb: no default)
   analyze      verdict per cell, class verdicts, the A/A control, a markdown table
   run-one      (internal) one run in this process, prints one ROW line
   durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
@@ -203,7 +203,7 @@ def study_cells(a):
 
 def mkctx(a):
     return {"work": a.work, "data_root": a.data_root, "mem_gb": a.mem_gb, "nice": a.nice, "solo_cpus": a.solo_cpus,
-            "slots": {"A": a.slot_a, "B": a.slot_b}, "claim_cpus": a.solo_cpus, "run_name": a.run_name, "allow_foreign": a.allow_foreign,
+            "queue": {"workers": a.workers, "budget_gb": a.budget_gb, "margin_mb": a.margin_mb}, "no_cgroup": getattr(a, "no_cgroup", False), "claim_cpus": a.solo_cpus, "run_name": a.run_name, "allow_foreign": a.allow_foreign,
             "gate_c": 70.0, "gate_wait_s": a.gate_wait_s}
 
 
@@ -232,12 +232,7 @@ def cmd_parallel(a):
     sched = json.load(open(p(a.work, "schedule.json")))
     cs = [c for c, _ in study_cells(a)]
     ctx = mkctx(a)
-    ctx["claim_cpus"] = f"{a.slot_a},{a.slot_b}"
-    rounds = None
-    if a.rounds:
-        lo, _, hi = a.rounds.partition("-")
-        rounds = (int(lo), int(hi or lo))
-    driver.parallel_pass(ctx, sched, cs, rounds=rounds)
+    driver.parallel_pass(ctx, sched, cs)
     return 0
 
 
@@ -320,13 +315,14 @@ def parser():
             sp.add_argument("--backends", default=",".join(BACKENDS))
             sp.add_argument("--only", default="", help="comma list of workloads to keep (smoke)")
             sp.add_argument("--solo-cpus", default="0-11")
-            sp.add_argument("--slot-a", default="0-5")
-            sp.add_argument("--slot-b", default="6-11")
+            sp.add_argument("--workers", default=None, help="parallel: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: set after humem-ops#771)")
+            sp.add_argument("--budget-gb", type=float, default=None, help="parallel: the memory budget of the host in GiB, no default")
+            sp.add_argument("--margin-mb", type=int, default=None, help="parallel: MiB added to the solo peak of a cell for its memory need, no default")
+            sp.add_argument("--no-cgroup", action="store_true", help="smoke only: no cgroup memory limit per run")
             sp.add_argument("--nice", type=int, default=None)
             sp.add_argument("--run-name", default="unnamed")
             sp.add_argument("--allow-foreign", action="store_true", help="smoke only: do not void runs for containers of other users")
             sp.add_argument("--gate-wait-s", type=int, default=900)
-            sp.add_argument("--rounds", default="", help="parallel only: run the rounds A-B of the schedule (default all); the start drift checks go with round 1, the end ones with the last round")
     s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("load"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.set_defaults(f=cmd_load)

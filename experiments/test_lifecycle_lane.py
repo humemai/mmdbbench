@@ -632,7 +632,7 @@ def test_no_pass_logic_is_copied():
 
 def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
     cells = lc.cell_list(["sqlite", "duckdb", "neo4j", "chroma"], "smoke")      # four engines: sqlite has the kill workload at both classes, the three engines flagged `stricter` have the bounded cells only
-    stats = [{"id": core.cell_id(c), "rss": float(i % 7), "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
+    stats = [{"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == [] and len(cells) == 9
     rows, t = [], 0.0

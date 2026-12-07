@@ -644,15 +644,10 @@ def _fake_rows(cells, anchors=6):
 
 def test_schedule_and_verdicts_over_text_cells(lanes):
     cells = tc.cell_list(["sqlite", "duckdb"], "cohere_text")
-    stats = [{"id": core.cell_id(c), "rss": float(i % 7), "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
+    stats = [{"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
-    rounds = {}
-    for u in sched["units"]:
-        if u["kind"] == "pair":
-            for s in "AB":
-                if u[s]["data"]:
-                    rounds.setdefault(u[s]["cell"], set()).add(u["round"])
+    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
     for c in cells:
         assert len(rounds[core.cell_id(c)]) == (core.N_RUNS_OLTP if c["lane"] == tc.LANE_WRITE else core.N_RUNS), core.cell_id(c)
     v = analyze.verdicts(_fake_rows(cells), sched["classes"])
@@ -779,7 +774,7 @@ def test_the_check_cells_are_solo_only_with_three_repetitions(study, tmp_path, l
     seen = {"solo": [], "static": []}
     monkeypatch.setattr(text_search_cli.driver, "static_rows", lambda ctx, cells: seen["static"].extend(cells))
     monkeypatch.setattr(text_search_cli.driver, "solo_pass", lambda ctx, cells, reps=None, **k: seen["solo"].append((reps, [c["durability_class"] for c, ok in cells])))
-    a2 = argparse.Namespace(work=work, backends="sqlite", only="T09", datasets="nq", configs="aligned", reps=5, data_root=root, nice=None, solo_cpus="0", slot_a="0", slot_b="0",
+    a2 = argparse.Namespace(work=work, backends="sqlite", only="T09", datasets="nq", configs="aligned", reps=5, data_root=root, nice=None, solo_cpus="0", workers=None, budget_gb=None, margin_mb=None,
                             run_name="t", allow_foreign=True, gate_wait_s=1, mem_gb=1)
     forms = {"T09": {"form": "insert_visible", "outcome": "answered"}}
     monkeypatch.setattr(text_search_cli, "read_json", lambda path: forms)

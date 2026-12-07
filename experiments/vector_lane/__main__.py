@@ -1,4 +1,4 @@
-"""Command line of the vector lane: plan, check-data, cell, pair, run-plan, verdict, smoke. See docs/reproduce.md and PREREG-vector-lane.md."""
+"""Command line of the vector lane: plan, check-data, cell, run-plan, verdict, smoke. See docs/reproduce.md and PREREG-vector-lane.md."""
 import argparse
 import hashlib
 import json
@@ -6,9 +6,10 @@ import os
 import sys
 
 from . import cell as cellmod
-from . import containers, datasets, engines, pair, schedule, verdict
+from . import containers, datasets, engines, queue_run, schedule, verdict
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
+import shared_queue as sq  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPERIMENTS = os.path.dirname(HERE)
@@ -43,7 +44,7 @@ def cmd_plan(a):
     schedule.check_schedule(s)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(s, f, indent=1)
-    print(f"{len(s['cells'])} cells, {len(s['solo'])} solo runs, {len(s['pairs'])} pair runs, {len(s['anchors'])} anchors; seed {s['seed']} variant {s['variant']}")
+    print(f"{len(s['cells'])} cells, {len(s['solo'])} solo runs, {len(s['anchors'])} anchors, {s['needed']} valid queue runs per cell; seed {s['seed']}")
 
 
 def cmd_check_data(a):
@@ -98,7 +99,7 @@ def run_plan(a):
     if a.phase in ("solo", "topup"):
         todo = s["solo"]
         if a.phase == "topup":
-            todo = schedule.solo_topups(todo, read_rows(os.path.join(a.out_dir, "rows.jsonl")), lambda x: verdict.run_valid(x, None, None)[0])
+            todo = schedule.solo_topups(todo, read_rows(os.path.join(a.out_dir, "rows.jsonl")), lambda x: verdict.run_valid(x, None)[0])
             print(f"topup: {len(todo)} solo runs: " + ", ".join(f"{r['cell']} rep {r['rep']}" for r in todo), flush=True)
         for r in todo:
             arm, ds = schedule.split_cell(r["cell"])
@@ -106,45 +107,74 @@ def run_plan(a):
             env = dict(os.environ, VECLANE_CPUS="0-11")
             subprocess.run(["taskset", "-c", "0-11"] + cell_argv(arm, ds, base + extra, spec), env=env, check=False)
     elif a.phase == "anchors":
+        cfg = queue_config(a)
+        cpus = cfg.workers[0]                      # an anchor is the cell alone on the cpus of one worker
         for r in s["anchors"]:
             arm, ds = schedule.split_cell(r["cell"])
-            cpus = pair.SLOT_CPUS[r["slot"]]
-            env = dict(os.environ, VECLANE_CPUS=cpus, VECLANE_SLOT=r["slot"], VECLANE_ROLE="data")
+            env = dict(os.environ, VECLANE_CPUS=cpus, VECLANE_WORKER="0", VECLANE_ROLE="data")
             subprocess.run(["taskset", "-c", cpus] + cell_argv(arm, ds, base + ["--rep", "1", "--mode", "anchor", "--cpus", cpus], spec),
                            env=env, check=False)
     else:
-        for e in [p for p in s["pairs"] if p["round"] == a.round]:
-            def argv_for(side, role, e=e):
-                arm, ds = schedule.split_cell(e[side]["cell"])
-                data = ["--rep", str(e["round"]), "--mode", "parallel"]
-                return cell_argv(arm, ds, base + data, spec)
-            pair.run_pair(e, argv_for, log_path=os.path.join(a.out_dir, "pairs.jsonl"))
+        run_queue(a, s, base, spec)
     return 0
+
+
+def queue_config(a):
+    """The workers config of the shared queue: no default; without it the pass does not start (humem-ops#771)."""
+    try:
+        return sq.QueueConfig.from_args(a.workers, a.budget_gb, a.margin_mb)
+    except sq.QueueError as e:
+        sys.exit(f"QUEUE_CONFIG: {e}")
+
+
+def run_queue(a, s, base, spec):
+    cfg = queue_config(a)
+    peaks = json.load(open(a.peaks, encoding="utf-8")) if a.peaks else {}
+    queued, solo_only = sq.split_by_peak(s["cells"], peaks, cfg)
+    q = sq.build_queue(queued, cfg.n, needed=s["needed"], seed=s["seed"])
+    probs = sq.check_queue(q)
+    qpath = os.path.join(a.out_dir, "queue.json")
+    with open(qpath, "w", encoding="utf-8") as f:
+        json.dump(dict(q, config=cfg.as_dict(), solo_only=solo_only, problems=probs), f, indent=1)
+    print(f"queue: {len(q['jobs'])} runs of {len(queued)} cells on {cfg.n} workers {cfg.workers}, score {q['score']}, {len(solo_only)} cells stay solo", flush=True)
+    if probs:
+        sys.exit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
+    rows_path = os.path.join(a.out_dir, "rows.jsonl")
+    jobs = {j["job"]: j for j in q["jobs"]}
+
+    def argv_for(job):
+        arm, ds = schedule.split_cell(job["cell"])
+        return cell_argv(arm, ds, base + ["--rep", str(job["rep"]), "--mode", "parallel"], spec)
+
+    have = {}
+    for r in read_rows(rows_path):
+        if r.get("mode") == "parallel" and r.get("job") in jobs:
+            ok, _ = verdict.run_valid(r, next((x for x in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl")) if x["job"] == r["job"]), None))
+            if ok:
+                have[jobs[r["job"]]["cell"]] = have.get(jobs[r["job"]]["cell"], 0) + 1
+    res = queue_run.run_queue_phase(cfg, q, peaks, argv_for, lambda: read_rows(rows_path), os.path.join(a.out_dir, "queue.jsonl"),
+                                    cgroup=not a.no_cgroup, have=have)
+    print(f"queue done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, never started {len(res['dropped'])}")
 
 
 def cmd_verdict(a):
     rows = read_rows(os.path.join(a.out_dir, "rows.jsonl"))
-    plog = read_rows(os.path.join(a.out_dir, "pairs.jsonl"))
-    windows = {}
-    for r in plog:
-        windows.setdefault((r["pair"], r["side"]), []).append((r["start"], r["end"]))
-    pairs_by = {(r["pair"], r["cell"]): r for r in plog if r["role"] == "data"}
+    by_job = {r["job"]: r for r in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl"))}
     by = {}
-    for r in rows:
+    for r in sorted(rows, key=lambda r: (r.get("job") or "")):
         cid = f"{r['backend']}/{r['dataset']}"
         by.setdefault(cid, {"solo": [], "parallel": [], "anchor": []})
         if r["mode"] == "solo":
-            ok, _ = verdict.run_valid(r, None, None)
+            ok, _ = verdict.run_valid(r, None)
             if ok:
                 by[cid]["solo"].append(r)
         elif r["mode"] == "parallel" and r.get("role", "data") == "data":
-            rec = pairs_by.get((r["pair"], f"{r['backend']}/{r['dataset']}"))
-            other = None
-            if rec:
-                other = windows.get((r["pair"], "b" if rec["side"] == "a" else "a"))
-            ok, _ = verdict.run_valid(r, rec, other, rec["foreign_busy_cores"] if rec else 0.0)
+            rec = by_job.get(r.get("job"))
+            ok, _ = verdict.run_valid(r, rec, rec["foreign_busy_cores"] if rec else 0.0) if rec else (False, "no queue record")
             if ok:
                 by[cid]["parallel"].append(r)
+    for d in by.values():
+        d["parallel"] = d["parallel"][:schedule.NEEDED]      # a cell with more valid runs than needed is read by its first ones in queue order
     fam = {}
     for cid, d in by.items():
         sdv = verdict.sd([x for x in (verdict.run_index(r) for r in d["solo"]) if x is not None])
@@ -228,7 +258,12 @@ def main(argv=None):
     s.add_argument("--verify-sha", action="store_true"); s.set_defaults(f=cmd_cell)
     s = sub.add_parser("run-plan"); cellopts(s)
     s.add_argument("--schedule", required=True); s.add_argument("--out-dir", required=True)
-    s.add_argument("--phase", choices=("solo", "topup", "anchors", "pairs"), required=True); s.add_argument("--round", type=int)
+    s.add_argument("--phase", choices=("solo", "topup", "anchors", "queue"), required=True)
+    s.add_argument("--workers", default=None, help="anchors, queue: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: humem-ops#771)")
+    s.add_argument("--budget-gb", type=float, default=None, help="queue: the memory budget of the host in GiB, no default")
+    s.add_argument("--margin-mb", type=int, default=None, help="queue: MiB added to the solo peak of a cell for its memory need, no default")
+    s.add_argument("--peaks", default=None, help="queue: JSON {cell: measured solo peak in MiB}; a cell without a figure stays solo")
+    s.add_argument("--no-cgroup", action="store_true", help="queue: no cgroup memory limit per run (smoke only)")
     s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels, for example 26.12.1")
     s.set_defaults(f=cmd_run_plan)
     s = sub.add_parser("verdict"); s.add_argument("--out-dir", required=True); s.set_defaults(f=cmd_verdict)
@@ -241,8 +276,6 @@ def main(argv=None):
     s = sub.add_parser("make-smoke-data"); s.add_argument("--data-root", required=True)
     s.add_argument("--datasets", nargs="+", default=["wiki768", "caselaw1536"]); s.set_defaults(f=cmd_make_smoke_data)
     a = p.parse_args(argv)
-    if a.cmd == "run-plan" and a.phase == "pairs" and not a.round:
-        p.error("--phase pairs needs --round")
     return a.f(a)
 
 

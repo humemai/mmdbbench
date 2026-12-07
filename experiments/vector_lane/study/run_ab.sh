@@ -5,9 +5,10 @@
 #   smoke       every arm on a 10,000-vector prefix with brute-force answers (minutes, no result)
 #   solo        3 solo repetitions of every cell on cpus 0-11; repetition 1 finds the operating point
 #   topup1, topup2   the solo runs with no valid row yet, repeated (PREREG section 7: an invalid run is repeated at most twice), in schedule order
-#   anchors     one run of every cell alone in one slot
-#   pairs-r1 .. pairs-r5   round r of the permuted two-slot pass (cpus 0-5 and 6-11)
-#   verdict     the verdict per cell and per arm, from ./run/rows.jsonl and ./run/pairs.jsonl (seconds)
+#   anchors     one run of every cell alone on the cpus of the first worker
+#   queue       the parallel pass: one shared queue on N equal pinned workers (humemai/mmdbbench#378); needs QUEUE_WORKERS, QUEUE_BUDGET_GB,
+#               QUEUE_MARGIN_MB (no defaults, set after humem-ops#771) and QUEUE_PEAKS (JSON of measured solo peaks in MiB per cell)
+#   verdict     the verdict per cell and per arm, from ./run/rows.jsonl and ./run/queue.jsonl (seconds)
 # Needed in the environment: MMDB_DATA (the directory of the data files; see docs/reproduce-vector.md). Optional: ARCADEDB_VERSION (default 26.12.1),
 # VECLANE_WORKDIR (engine files, default ./work). Everything else is written below ./run and ./$OUT.
 set -euo pipefail
@@ -40,15 +41,16 @@ case "$OUT" in
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \
         --out-dir "$HERE/$OUT" --arms "$arm" --heap 4g --mem-gib 6
     done ;;
-  solo|anchors)
+  solo)
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
       --phase "$OUT" --arcadedb "$AVER" ;;
+  anchors|queue)
+    vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
+      --phase "$OUT" --arcadedb "$AVER" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} \
+      ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} ${QUEUE_PEAKS:+--peaks "$QUEUE_PEAKS"} ;;
   topup[12])
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
       --phase topup --arcadedb "$AVER" ;;
-  pairs-r[1-5])
-    vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
-      --phase pairs --round "${OUT#pairs-r}" --arcadedb "$AVER" ;;
   verdict)
     vl verdict --out-dir "$HERE/run" | tee "$HERE/$OUT/verdict.json" ;;
   *)

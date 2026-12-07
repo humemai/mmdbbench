@@ -16,7 +16,7 @@ def test_the_ladder_is_the_listed_one():
 
 def test_target_k_seed_and_bound_constants():
     assert "recall@10 is at least 0.95" in TEXT and (scoring.K, scoring.TARGET) == (10, 0.95)
-    assert f"seed ({schedule.SEED})" in TEXT and schedule.ROUNDS == 5 and schedule.SOLO_REPS == 3
+    assert f"seed ({schedule.SEED})" in TEXT and schedule.NEEDED == 5 and schedule.SOLO_REPS == 3
     assert f"constant {verdict.K_BOUND}" in TEXT and f"{int(verdict.FLOOR * 100)} percent floor" in TEXT
     assert f"above {int(verdict.UNDECIDABLE * 100)} percent" in TEXT
 
@@ -31,8 +31,6 @@ def test_tolerances_and_sizes_are_the_listed_ones():
 def test_the_pinned_versions_and_slots_are_the_listed_ones():
     assert "DuckDB 2.0.1" in TEXT and engines.DUCKDB_VERSION == "2.0.1" and "pgvector 0.8.7" in TEXT
     assert "cpus 0 to 5" in TEXT and "cpus 6 to 11" in TEXT and "24 GiB" in TEXT
-    from vector_lane import pair
-    assert pair.SLOT_CPUS == {"A": "0-5", "B": "6-11"}
 
 
 def test_no_em_dash_and_no_private_path_in_the_public_text():

@@ -48,6 +48,11 @@ LANES = {
         "dir": "text_search_lane", "cli": "text_search_cli.py", "registry": "text_search_engines",
         "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "elasticsearch==9.5.1"],
     },
+    # the data is the stand-in of time_series_data.py (the pinned TSBS generator is not run here; the data root says `standin` and no row of a figure comes from it)
+    "time_series": {
+        "dir": "time_series_lane", "cli": "time_series_cli.py", "registry": "time_series_engines",
+        "deps": ["duckdb==2.0.1"],
+    },
 }
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
 SHARED = ["experiments/table_lanes/table_*.py", "experiments/bounded_class.py", "experiments/adapter_ci.py", ".github/workflows/adapter-smoke.yml"]
@@ -151,6 +156,9 @@ def lane_steps(lane, work, cpus, mem_gb):
     if lane == "text_search":
         smoke = ["--profile", "smoke"]
         return [["make-inputs", "--data-root", data, "--synthetic", *smoke], ["check-data", *common, *smoke], ["prepare", *common, *smoke]], common + smoke
+    if lane == "time_series":
+        prof = ["--profile", "smoke"]
+        return [["generate", "--data-root", data, "--scale", "10", "--log-interval", "600s", "--standin"], ["check-data", *common, *prof, "--deep"], ["prepare", *common, *prof]], common + prof
     raise SystemExit(f"no steps for lane {lane}")
 
 
@@ -158,7 +166,7 @@ def engine_steps(lane, backend):
     """(step, extra arguments) in order. The text lane loads and qualifies each engine in both configurations on both datasets and reads the class settings back once."""
     if lane == "document":
         return [(st, []) for st in ("load", "qualify", "capabilities")]
-    if lane == "table":
+    if lane in ("table", "time_series"):
         return [(st, []) for st in ("load", "qualify")]
     if lane == "text_search":
         out = []

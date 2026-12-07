@@ -17,7 +17,7 @@ def test_full_matrix_has_the_served_adapters_of_both_lanes():
     jobs, skipped = ci.build_matrix()
     n = names(jobs)
     for want in ("document/postgresql", "document/arangodb", "document/mongodb", "document/elasticsearch", "document/cratedb", "document/surrealdb",
-                 "key_value/redis", "key_value/arcadedb_server", "document/reference", "key_value/reference", "table/postgresql", "table/reference"):
+                 "key_value/redis", "key_value/arcadedb_server", "document/reference", "key_value/reference", "table/postgresql", "table/reference", "time_series/reference"):
         assert want in n, want
     assert skipped == []
 

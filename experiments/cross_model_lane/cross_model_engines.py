@@ -492,6 +492,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
                 + " image " + self.IMAGE.split("@")[-1][:19])
 
     def settings(self):
+        self.cx.execute("SELECT '[1]'::vector")      # the extension's settings exist once its library is loaded in the session
         return {**super().settings(), "hnsw.iterative_scan": self.cx.execute("SHOW hnsw.iterative_scan").fetchone()[0], "hnsw.ef_search": self.cx.execute("SHOW hnsw.ef_search").fetchone()[0]}
 
     def expected_settings(self):

@@ -662,10 +662,11 @@ def test_shared_pieces_are_imported_not_copied():
 # ---------------------------------------------------------------- the registration and the code agree
 
 def test_prereg_states_the_constants_and_the_kill_limit():
-    for needle in ("`kind: standin`", "PLACEHOLDER", "10 : 2 : 1", "batches of 100", "default class", "`strict`", "`stricter`", "`class unreachable`", "`does not apply`",
+    for needle in ("`kind: standin`", "decided 2026-12-07", "10 : 2 : 1", "batches of 100", "default class", "`strict`", "`stricter`", "`class unreachable`", "`does not apply`",
                    "INV1", "INV2", "INV3", "INV4", "INV5", "INV6", "INV7", "INV8", "SIGKILL", "acknowledgement log", "no loss in N kills", "a process kill cannot show the fsync difference",
                    "never `durable`", "`double-`", "10 seeded points", "five windows", "`W=3`", "bootstrap"):
         assert needle in PREREG, needle
+    assert "PLACEHOLDER" not in PREREG and "UNVERIFIED" not in PREREG      # the freeze: every open value is decided (#343)
     assert lc.KILLS_SMALL == 10 and oracle.TORN_WINDOW == 8 and f"{oracle.INV6_RECALL_FLOOR}" in PREREG and f"{lc.COLD_MAX_RESIDENT}" in PREREG
     for w in data.WINDOWS:
         assert w in PREREG, w

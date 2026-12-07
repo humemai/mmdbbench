@@ -301,7 +301,7 @@ def parser():
         sp.add_argument("--work", required=True, help="the study folder: params, rows, series, schedule, verdicts")
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
-        sp.add_argument("--settle-s", type=float, default=0.0, help="the wait before size and memory are read (a PLACEHOLDER until measured)")
+        sp.add_argument("--settle-s", type=float, default=0.0, help="the wait before size and memory are read (0 s, decided in PREREG section 6)")
         sp.add_argument("--kills", type=int, default=lc.KILLS_SMALL)
         sp.add_argument("--nice", type=int, default=None)
         sp.add_argument("--allow-doubles", action="store_true", help="smoke and tests only: run the test doubles")

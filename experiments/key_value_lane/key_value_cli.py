@@ -414,7 +414,7 @@ def parser():
         sp.add_argument("--work", required=True, help="the study folder: stores, forms, params, rows, schedule, verdicts")
         sp.add_argument("--cpus", default="0-5")
         sp.add_argument("--mem-gb", type=int, default=24)
-        sp.add_argument("--clients", default=",".join(str(c) for c in kc.CLIENT_COUNTS), help="the client counts of the cells (a placeholder until registered)")
+        sp.add_argument("--clients", default=",".join(str(c) for c in kc.CLIENT_COUNTS), help="the client counts of the cells (the registered counts of PREREG section 5)")
         client_mode_arg(sp)
         if study:
             sp.add_argument("--backends", default=",".join(BACKENDS))

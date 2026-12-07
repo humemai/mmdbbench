@@ -35,7 +35,7 @@ import bounded_class as bc  # noqa: E402
 
 HARNESS = "text_search_lane/1"
 LANE_QUERY, LANE_LOAD, LANE_WRITE = "text_search_query", "text_search_load", "text_search_write"
-INGEST_CAP_S = 3600        # one load; the cap of one query execution is the shared 300 s. Equal for every engine; a decision to confirm (PREREG section 12)
+INGEST_CAP_S = 3600        # one load; the cap of one query execution is the shared 300 s. Equal for every engine; decided 2026-12-07 (PREREG section 6)
 LOAD_BULK, INSERT_BATCH, T09 = "bulk-load", "insert-batch", "T09"
 BOUNDED, STRICT = bc.BOUNDED, bc.STRICT      # the class of every timed write, and the check cell's class (design 3.0)
 CHECK_CELL = T09           # the smallest write operation of the lane

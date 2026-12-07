@@ -684,8 +684,9 @@ def test_prereg_states_the_constants():
     assert data.PROFILES["small"] == {"recordcount": 1_000_000, "operationcount": 1_000_000} and data.WARM_SHARE == 0.10 and data.SEED == core.SEED == 20261203
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms",
                    "1,000,000 records", "10 fields of 100 bytes", "10 percent of the number of operations", "A, B, C, F, D, E", "dataintegrity", "`strict`", "`synchronous=NORMAL`", "appendfsync everysec", "`arcadedb.txWalFlush=0`", "HumemDB 0.2.0", "sync-check",
-                   "bulk-load path", "`ingest_path`", "PLACEHOLDER"):
+                   "bulk-load path", "`ingest_path`", "decided on 2026-12-07"):
         assert needle in PREREG, needle
+    assert "PLACEHOLDER" not in PREREG and "UNVERIFIED" not in PREREG      # the freeze: every open value is decided (#343)
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
     assert kc.CLIENT_COUNTS == (1, 8, 32) and "1, 8 and 32" in PREREG
     assert "client mode is processes" in PREREG and "not used for registered numbers" in PREREG and "n=20 per side" in PREREG

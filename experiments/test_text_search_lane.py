@@ -676,9 +676,10 @@ def test_setup_names_the_lanes_and_the_driver(lanes):
 def test_prereg_states_the_constants():
     assert data.SEED == core.SEED == 20261203 and data.WARM_SHARE == 0.10
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms",
-                   "nDCG@10", "recall@100", "`strict`", "`bounded`", "one class", "bulk-load path", "PLACEHOLDER", "UNVERIFIED", "## 12. Placeholders and unverified statements",
+                   "nDCG@10", "recall@100", "`strict`", "`bounded`", "one class", "bulk-load path", "decided on 2026-12-07", "## 12. Placeholders and unverified statements",
                    "aligned", "vendor idiom", "`cannot express`", "reciprocal rank fusion", "[^\\W_]+", "pytrec_eval", "`stricter`"):
         assert needle in PREREG, needle
+    assert "PLACEHOLDER" not in PREREG and "UNVERIFIED" not in PREREG      # the freeze: every open value is decided (#343)
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
     assert data.TOKEN_RE.pattern == r"[^\W_]+" and tc.INGEST_CAP_S == 3600 and "3,600 s" in PREREG
     for c, row in tc.BY_ID.items():

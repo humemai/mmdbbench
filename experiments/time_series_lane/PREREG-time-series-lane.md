@@ -132,7 +132,7 @@ Applied by the harness before any timing (at `qualify`) and again from every tim
 
 No figure here is a row of a run until its own registration says so. Nothing about sizes above the small size. A PASS says that the baseline figure was recovered within the bound beside a neighbour in this layout. Nothing about engines that are stubs. No figure of a stand-in data root is a result. The time-series features of each engine at its pinned version (design 8.2, item 16) are not probed here. Cache state: a fresh process per run; the page cache is not dropped.
 
-## 11. Decisions of the harness author, to confirm before the freeze
+## 11. Decisions of the harness author, confirmed 2026-12-07
 
 1. n per side is 5 for every cell (the design page says n=5 for every cell; the document lanes' 20 for their OLTP cells does not apply, because a load is one long run).
 2. Bindings: 5 per query type (1 for `lastpoint`), as the document lanes' 5 per read cell; windows start on a multiple of the log interval; the readings of a query are a seeded choice of the 10 cpu readings.
@@ -141,3 +141,5 @@ No figure here is a row of a run until its own registration says so. Nothing abo
 5. The layout is denormalised, one table per measurement; indexes as in section 3.
 6. The reference is the agreement of SQLite and DuckDB with the oracle, until a PostgreSQL adapter exists.
 7. The tolerance for averages is a relative 1e-8, read from the design's "eight significant digits".
+
+Confirmed on 2026-12-07 with the engine list of section 3: the engines that run are SQLite and DuckDB, and the engines named there as stubs are those of `STUBS` in `time_series_engines.py`.

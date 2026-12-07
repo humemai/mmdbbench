@@ -9,7 +9,7 @@ import os
 import lifecycle_data as data
 
 TORN_WINDOW = 8          # a torn operation is looked for among the last operations issued
-INV6_RECALL_FLOOR = 0.90   # PLACEHOLDER: the tolerance "fixed beforehand" of INV6 (recall of the filtered top-10 against the exact answer over the present set)
+INV6_RECALL_FLOOR = 0.90   # decided 2026-12-07 (PREREG section 5): the tolerance "fixed beforehand" of INV6 (recall of the filtered top-10 against the exact answer over the present set)
 
 
 class AckLog:

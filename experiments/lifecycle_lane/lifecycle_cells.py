@@ -27,13 +27,13 @@ import table_engines as tl  # noqa: E402
 HARNESS = "lifecycle_lane/1"
 LANE = "lifecycle"
 WORKLOADS = ("growth", "kill")
-COLD_MAX_RESIDENT = 0.10     # PLACEHOLDER: the share of the data files that may be resident in the page cache for a reopen to count as cold (design 3.11: "verified cold")
+COLD_MAX_RESIDENT = 0.10     # decided 2026-12-07 (PREREG section 6): the share of the data files that may be resident in the page cache for a reopen to count as cold (design 3.11: "verified cold")
 KILLS_SMALL = 10             # kills of one life (design 3.11: 10 seeded points; the plan is 5 lives at the small size, 1 life at the large size, per engine and class)
 
 
 @dataclass
 class Cfg:
-    settle_s: float = 0.0        # PLACEHOLDER: the wait before size and memory are read ("after the engine settles"); the study sets it from a measurement
+    settle_s: float = 0.0        # decided 0 s on 2026-12-07 (PREREG section 6): the wait before size and memory are read ("after the engine settles")
     idle_s: float = 1.0          # the idle point of the memory after restart
     kills: int = KILLS_SMALL
     verify_state: bool = True    # read the whole state back at the end of every step and compare it with the model (untimed)

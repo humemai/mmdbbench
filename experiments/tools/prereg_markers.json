@@ -4,11 +4,11 @@
     "UNVERIFIED": 0
   },
   "key_value_lane/PREREG-key-value-lane.md": {
-    "PLACEHOLDER": 3,
+    "PLACEHOLDER": 0,
     "UNVERIFIED": 0
   },
   "lifecycle_lane/PREREG-lifecycle-lane.md": {
-    "PLACEHOLDER": 11,
+    "PLACEHOLDER": 0,
     "UNVERIFIED": 0
   },
   "table_lanes/PREREG-pass-1.md": {
@@ -24,8 +24,8 @@
     "UNVERIFIED": 0
   },
   "text_search_lane/PREREG-text-search-lane.md": {
-    "PLACEHOLDER": 13,
-    "UNVERIFIED": 2
+    "PLACEHOLDER": 0,
+    "UNVERIFIED": 0
   },
   "time_series_lane/PREREG-time-series-lane.md": {
     "PLACEHOLDER": 0,

@@ -10,8 +10,8 @@
 #          the release ArcadeDB server image. Every week (Monday), on a change of the guide, the runner, the lane scripts or this file, and by hand. A cell
 #          with a comparison of its row with the published rows also fails when one answer digest is DIFFERENT. Timings are in the step summary of each
 #          run (wall time and peak memory of the largest process, from /usr/bin/time) and are not a claim about the benchmark: the runner is 4 shared cores.
-# The cells that are not here: the two lanes that need a server container (l6, e4), and the sizes above the smallest (TPC-H SF10, the ten-million-vector
-# cells, the 1,000-host time series), which need the benchmark host.
+# The cells that are not here: the sizes above the smallest (TPC-H SF10, the ten-million-vector cells, the 1,000-host time series), and the l6 and e4 models
+# other than the graph one, which need the benchmark host.
 #
 # By hand, one cell on one machine: take its blocks from the matrix and run them with the extractor, for example
 #   uv run --no-project python experiments/tools/guide_blocks.py docs/reproduce.md --name enter --name clean --name lc10k-arcadedb | bash -eux
@@ -49,6 +49,10 @@ on:
       - 'experiments/sparse_multipass_driver.py'
       - 'experiments/l4_tsbs.py'
       - 'experiments/l5_lifecycle.py'
+      - 'experiments/l6_restart.py'
+      - 'experiments/e4_decomp.py'
+      - 'experiments/deployment_decomp_probe.py'
+      - 'experiments/docker_api.py'
       - '.python-version'
       - '.github/workflows/reproduce-smoke.yml'
   push:
@@ -79,6 +83,10 @@ on:
       - 'experiments/sparse_multipass_driver.py'
       - 'experiments/l4_tsbs.py'
       - 'experiments/l5_lifecycle.py'
+      - 'experiments/l6_restart.py'
+      - 'experiments/e4_decomp.py'
+      - 'experiments/deployment_decomp_probe.py'
+      - 'experiments/docker_api.py'
       - '.python-version'
       - '.github/workflows/reproduce-smoke.yml'
   workflow_dispatch:
@@ -177,6 +185,15 @@ jobs:
           - cell: e2-served
             blocks: enter e2-served-start e2-served-arcadedb e2-served-mark e2-served-compare e2-served-stop
             prefix: ''
+          # The lanes that need a server container (humemai/mmdbbench#181): e4 (embedded, over HTTP in the process, over HTTP to the release image) and l6 (stop and
+          # start of the release image holding the LDBC persons and friendships). Each starts and removes its own container; the last step of the job removes both
+          # again when a block before it failed.
+          - cell: e4
+            blocks: enter e4-start e4-arcadedb e4-stop
+            prefix: ''
+          - cell: l6
+            blocks: enter clean sf1-data l6-start l6-arcadedb l6-stop
+            prefix: ''
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -226,7 +243,7 @@ jobs:
 
       - name: Stop the served container
         if: ${{ always() }}
-        run: docker rm -f arcadedb-served 2>/dev/null || true
+        run: docker rm -f arcadedb-served arcadedb-e4 arcadedb-restart 2>/dev/null || true
 
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.

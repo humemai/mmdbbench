@@ -1042,6 +1042,7 @@ def test_postgresql_class_settings_follow_the_class(monkeypatch):
     assert b.expected_settings()["synchronous_commit"] == "off" and b.expected_settings()["fsync"] == "on" and b.expected_settings()["wal_writer_delay"] == "200ms"
     assert s.expected_settings()["synchronous_commit"] == "on" and "wal_writer_delay" not in s.expected_settings()
     assert kd.window_of("postgresql") == ("600 ms (3 x wal_writer_delay of 200 ms, read back)", "yes")
+    assert ke.KVPostgres.IMAGE.startswith("postgres@sha256:")        # the smoke job pulls it: the adapter reports the engine unavailable while the image is absent
     assert 'COLLATE "C"' in ke.KVPostgres.TABLE_DDL and "COPY" in ke.KVPostgres.INGEST_PATH
     with pytest.raises(ValueError, match="bounded, strict"):
         ke.KVPostgres(durability="relaxed")

@@ -1120,6 +1120,7 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
     name = "postgresql"
     klass = "served"
     DBNAME = PG_DB
+    IMAGE = tl.PG_IMAGE          # `unavailable_reason` wants it on the host: the smoke job pulls the digest first (`adapter_ci.py` reads this attribute)
     MULTI_PROCESS_WRITERS = True
     TABLE_DDL = (f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT COLLATE \"C\" PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})")
     INGEST_PATH = "`COPY FROM STDIN` (PostgreSQL's documented bulk-load path), the primary key built by the table's own index during the load"
@@ -1135,8 +1136,8 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
             return "the psycopg package is not installed in this environment"
         if not shutil.which("docker"):
             return "docker is not available"
-        r = subprocess.run(["docker", "image", "inspect", tl.PG_IMAGE], capture_output=True, text=True)
-        return None if r.returncode == 0 else f"the image {tl.PG_IMAGE} is not present (docker pull it)"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
     def index_plan(self):
         return [f"{data.TABLE}({data.KEY_COLUMN}) primary key (COLLATE \"C\")"]

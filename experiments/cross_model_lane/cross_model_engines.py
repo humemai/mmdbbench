@@ -21,20 +21,25 @@ THE ADAPTER INTERFACE (what the harness calls; `CmBase` documents the defaults):
 Layout: records(id, title, year, court, cites, views, valid), edges(src, dst) with an index on dst, vectors(id, v). The layout is the same for the SQL engines and is written down;
 an engine that stores the corpus in its own best form (a graph, a document) says so in its own class.
 """
+import json
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import time
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
-for p_ in (HERE, TL):
+DL = os.path.join(os.path.dirname(HERE), "document_lanes")
+for p_ in (HERE, TL, DL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
 import cross_model_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -503,6 +508,237 @@ class CmPostgres(CmBase, tl.PostgresEngine):
             cur.executemany(sql, rows)
 
 
+# ---------------------------------------------------------------- ArangoDB (a container)
+
+class CmArango(DocArango):
+    """ArangoDB 3.12.14 served (the image of the document lanes, by digest), `python-arango` over HTTP. The corpus in its own best form: a document collection `records` (the case
+    as a document, its vector in the attribute `embedding`, so the record and its vector are one write) and an edge collection `edges` (`_from`, `_to`). The vector step is the
+    documented index form, `APPROX_NEAR_L2` over the vector index (FAISS IVF, `--vector-index true`, built after the load, `nLists` and `defaultNProbe` as the other lanes' ArangoDB arms
+    set them, `arango_common.ivf_params`); L2 and the inner product rank unit vectors alike. The filtered cell is the exact form (a `FILTER`, then a sort by `L2_DISTANCE`), because a
+    filter between the index and the sort takes the index out of the plan. The hop is an AQL traversal. Writes run in a stream transaction over the collections they touch; CM07 first
+    tries the whole operation, the vector search included, in the transaction and, when the server refuses that, the update alone (`glue`, the form the 26.12 arms used). The class is
+    `waitForSync` on both collections, set explicitly and read back. One container per run on a clone of the loaded volume."""
+    name = "arangodb"
+    MODELS = {"vector": "built in", "graph": "built in", "record": "document"}
+    KIND = {**READ_KIND, **TXN_KIND}
+    KIND_OF = {"cm07_update_only": "glue"}
+    FORMS = {"CM07": ["cm07", "cm07_update_only"]}
+    DBNAME = "crossmodel"
+    TOP = "FOR d IN records LET s = APPROX_NEAR_L2(d.embedding, @q) SORT s LIMIT 10"
+    FIELDS = "[d.id, d.title, d.year, d.court, d.cites]"
+    dim = 0
+
+    def _connect(self):
+        self.db = self.client.db(self.DBNAME, username="root", password=PASSWORD, verify=True)
+        self.col = self.db.collection("records")
+        self.edges = self.db.collection("edges")
+
+    def index_plan(self):
+        return ["records: primary index on _key (the case id as text)", "records: persistent index on year (the CM02 filter)", "edges: the edge index on _from and _to (automatic)",
+                "records.embedding: vector index (FAISS IVF, metric L2, nLists and defaultNProbe from arango_common.ivf_params), created after the load"]
+
+    def load(self, data_dir, store):
+        import arango_common
+        os.makedirs(store, exist_ok=True)
+        rec, edges, vec = CmBase.load_rows(self, data_dir)
+        self.dim = len(vec[0][1])
+        vol = f"cm_arango_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0 = time.time()
+        self._start(vol, ("--vector-index", "true"))
+        try:
+            self.sysdb.create_database(self.DBNAME)
+            self._connect()
+            sync = self.CLASS_SETTINGS[tl.CLASS_BOUNDED]["waitForSync"]
+            col = self.db.create_collection("records", sync=sync)
+            ecol = self.db.create_collection("edges", edge=True, sync=sync)
+            vmap = {i: v for i, v in vec}
+            docs = [{"_key": str(r[0]), "id": r[0], "title": r[1], "year": r[2], "court": r[3], "cites": r[4], "views": r[5], "valid": r[6], "embedding": vmap[r[0]]} for r in rec]
+            for i in range(0, len(docs), LOAD_BATCH):
+                arango_common.imported(col.import_bulk(docs[i:i + LOAD_BATCH], halt_on_error=True, details=False, sync=False), len(docs[i:i + LOAD_BATCH]))
+            es = [{"_from": f"records/{a}", "_to": f"records/{b}"} for a, b in edges]
+            for i in range(0, len(es), LOAD_BATCH):
+                arango_common.imported(ecol.import_bulk(es[i:i + LOAD_BATCH], halt_on_error=True, details=False, sync=False), len(es[i:i + LOAD_BATCH]))
+            t_load = time.time() - t0
+            t1 = time.time()
+            col.add_persistent_index(fields=["year"], name="ix_year")
+            nlists, nprobe = arango_common.vector_index(col, "embedding", self.dim, len(docs))
+            index_s = time.time() - t1
+            rows = {"records": col.count(), "edges": ecol.count(), "vectors": col.count()}
+        finally:
+            try:
+                self._stop()
+            except Exception:      # noqa: BLE001
+                tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
+        return {"build_s": time.time() - t0, "load_s": t_load, "index_s": index_s, "rows": rows, "volume": vol, "store_bytes": self._volume_bytes(vol), "indexes": self.index_plan(),
+                "ivf_nlists": nlists, "ivf_default_nprobe": nprobe, "bulk_path": f"`POST /_api/import` through `import_bulk`, batches of {LOAD_BATCH}, `waitForSync=false`, the indexes after the load"}
+
+    BULK_PATH = "`POST /_api/import` through `import_bulk` (the endpoint `arangoimport` uses), indexes after the load"
+
+    def open(self, store, run_dir, writable):
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        self.run_vol = f"cm_arango_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            ARANGO_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol, ("--vector-index", "true"))
+        self._connect()
+        sync = self.CLASS_SETTINGS[self.durability]["waitForSync"]
+        self.col.configure(sync=sync)
+        self.edges.configure(sync=sync)
+        self.cx = self.db
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        if importlib.util.find_spec("arango") is None:
+            return "the python-arango package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", ARANGO_IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {ARANGO_IMAGE} is not present (docker pull it)"
+
+    IMAGE = ARANGO_IMAGE
+
+    # -- reads
+    def cm01(self, b):
+        rows = self.aql(f"{self.TOP} RETURN {self.FIELDS}", q=[float(x) for x in b["q"]])
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02(self, b):
+        rows = self.aql(f"FOR d IN records FILTER d.year >= @y0 AND d.year <= @y1 LET s = L2_DISTANCE(d.embedding, @q) SORT s, d.id LIMIT 10 RETURN {self.FIELDS}",
+                        q=[float(x) for x in b["q"]], y0=b["year"][0], y1=b["year"][1])
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm03(self, b):
+        res = self.aql(f"{self.TOP} LET hop = (FOR v IN 1..1 OUTBOUND d edges RETURN [d.id, v.id, v.title, v.year, v.court, v.cites]) RETURN {{seed: d.id, hop: hop}}",
+                       q=[float(x) for x in b["q"]])
+        return {"seeds": sorted(r["seed"] for r in res), "rows": sorted(h for r in res for h in r["hop"])}
+
+    def cm04(self, b):
+        res = self.aql(f"LET top = ({self.TOP} RETURN d) LET reach = UNIQUE((FOR d IN top FOR v IN 1..2 OUTBOUND d edges RETURN v)) "
+                       "LET picked = (FOR v IN reach FILTER v.year >= @ym AND v._key NOT IN top[*]._key SORT v.cites DESC, v.id ASC LIMIT 10 RETURN [v.id, v.title, v.year, v.court, v.cites]) "
+                       "RETURN {seeds: top[*].id, rows: picked}", q=[float(x) for x in b["q"]], ym=b["year_min"])[0]
+        return {"seeds": res["seeds"], "rows": res["rows"]}
+
+    # -- transactions (a stream transaction over the collections it touches)
+    def _txn(self, read, write, fn):
+        t = self.db.begin_transaction(read=read, write=write, allow_implicit=False)
+        try:
+            out = fn(t)
+        except BaseException:
+            t.abort_transaction()
+            raise
+        t.commit_transaction()
+        return out
+
+    def cm06(self, b):
+        k = str(b["id"])
+
+        def body(t):
+            d = list(t.aql.execute("RETURN DOCUMENT('records', @k)", bind_vars={"k": k}))[0]
+            refs = sorted(t.aql.execute("FOR v IN 1..1 OUTBOUND CONCAT('records/', @k) edges RETURN v.id", bind_vars={"k": k}))
+            t.aql.execute("UPDATE @k WITH {views: @v + 1, valid: 1} IN records", bind_vars={"k": k, "v": d["views"]})
+            return {"paper": [d["id"], d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]], "refs": refs}
+        return self._txn(["records", "edges"], ["records"], body)
+
+    def cm07(self, b):
+        def body(t):
+            seeds = list(t.aql.execute(f"{self.TOP} RETURN d.id", bind_vars={"q": [float(x) for x in b["q"]]}))
+            hop = list(t.aql.execute("FOR s IN @seeds FOR v IN 1..1 OUTBOUND CONCAT('records/', s) edges RETURN DISTINCT v.id", bind_vars={"seeds": [str(i) for i in seeds]}))
+            touched = sorted(set(seeds) | set(hop))
+            t.aql.execute("FOR k IN @keys LET d = DOCUMENT('records', k) UPDATE d WITH {views: d.views + 1} IN records", bind_vars={"keys": [str(i) for i in touched]})
+            return {"seeds": seeds}
+        return self._txn(["records", "edges"], ["records"], body)
+
+    def cm07_update_only(self, b):
+        seeds = self.aql(f"{self.TOP} RETURN d.id", q=[float(x) for x in b["q"]])
+        hop = self.aql("FOR s IN @seeds FOR v IN 1..1 OUTBOUND CONCAT('records/', s) edges RETURN DISTINCT v.id", seeds=[str(i) for i in seeds])
+        touched = sorted(set(seeds) | set(hop))
+        self._txn([], ["records"], lambda t: t.aql.execute("FOR k IN @keys LET d = DOCUMENT('records', k) UPDATE d WITH {views: d.views + 1} IN records",
+                                                            bind_vars={"keys": [str(i) for i in touched]}))
+        return {"seeds": seeds}
+
+    def cm08(self, b):
+        doc = {"_key": str(b["id"]), "id": b["id"], "title": b["record"][0], "year": b["record"][1], "court": b["record"][2], "cites": b["record"][3], "views": b["record"][4],
+               "valid": b["record"][5], "embedding": [float(x) for x in b["vector"]]}
+
+        def body(t):
+            t.collection("records").insert(doc)
+            t.aql.execute("FOR r IN @refs INSERT {_from: @f, _to: CONCAT('records/', r)} INTO edges", bind_vars={"refs": [str(r) for r in b["refs"]], "f": f"records/{b['id']}"})
+            return {}
+        return self._txn([], ["records", "edges"], body)
+
+    def cm09(self, b):
+        k = str(b["id"])
+
+        def body(t):
+            t.aql.execute("FOR e IN edges FILTER e._from == CONCAT('records/', @k) OR e._to == CONCAT('records/', @k) REMOVE e IN edges", bind_vars={"k": k})
+            t.aql.execute("REMOVE @k IN records", bind_vars={"k": k})
+            return {}
+        return self._txn([], ["records", "edges"], body)
+
+    # -- state
+    def state_of(self, ids):
+        out = {}
+        for i in ids:
+            k = str(i)
+            d = self.aql("RETURN DOCUMENT('records', @k)", k=k)[0]
+            out[k] = {"rec": [d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]] if d else None,
+                      "out": sorted(self.aql("FOR e IN edges FILTER e._from == CONCAT('records/', @k) RETURN TO_NUMBER(PARSE_IDENTIFIER(e._to).key)", k=k)),
+                      "in": sorted(self.aql("FOR e IN edges FILTER e._to == CONCAT('records/', @k) RETURN TO_NUMBER(PARSE_IDENTIFIER(e._from).key)", k=k)),
+                      "vec": bool(d and d.get("embedding"))}
+        return out
+
+    def totals(self):
+        r = self.aql("FOR d IN records COLLECT AGGREGATE n = COUNT(1), v = SUM(d.views), a = SUM(d.valid), e = SUM(d.embedding ? 1 : 0) RETURN {n: n, v: v, a: a, e: e}")[0]
+        return {"records": int(r["n"]), "edges": int(self.edges.count()), "vectors": int(r["e"] or 0), "views_sum": int(r["v"] or 0), "valid_sum": int(r["a"] or 0)}
+
+    def state_digests(self):
+        out = {}
+        for m, q in (("records", "FOR d IN records RETURN [d.id, d.title, d.year, d.court, d.cites, d.views, d.valid]"),
+                     ("edges", "FOR e IN edges RETURN [TO_NUMBER(PARSE_IDENTIFIER(e._from).key), TO_NUMBER(PARSE_IDENTIFIER(e._to).key)]"),
+                     ("vectors", "FOR d IN records FILTER d.embedding != null RETURN d.id")):
+            d = data.Digest()
+            for r in self.aql(q):
+                d.add(r)
+            out[m] = d.to_json()
+        return out
+
+    def counts(self):
+        t = self.totals()
+        return {"records": t["records"], "edges": t["edges"], "vectors": t["vectors"]}
+
+    def trial_atomicity(self, n, id0, dim):
+        """CM10. The vector is an attribute of the record and the vector index refuses a document without it (`vector field not present`, measured on 3.12.14), so the two
+        are one write: the failure is injected after that one write, inside the stream transaction, which is then aborted; the state is read after. A control commits one whole write."""
+        torn = 0
+        for t_ in range(n):
+            i = str(id0 + t_)
+            t = self.db.begin_transaction(write=["records"], allow_implicit=False)
+            try:
+                t.collection("records").insert({"_key": i, "id": id0 + t_, "title": "trial", "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1,
+                                                  "embedding": [0.0] * dim})
+                raise InjectedFailure(f"failure between the record write and the vector write, trial {t_}")
+            except InjectedFailure:
+                t.abort_transaction()
+            torn += 1 if self.aql("RETURN DOCUMENT('records', @k)", k=i)[0] else 0
+        c = id0 + n
+        self._txn([], ["records"], lambda t: t.collection("records").insert({"_key": str(c), "id": c, "title": "control", "year": 2000, "court": "scotus", "cites": 0, "views": 0,
+                                                                              "valid": 1, "embedding": [0.0] * dim}))
+        st = self.state_of([c])[str(c)]
+        if st["rec"] is None or not st["vec"]:
+            raise RuntimeError("the control write of the atomicity trial is not visible: the trial proves nothing")
+        return torn
+
+    def is_syntax_error(self, exc):
+        return getattr(exc, "error_code", None) in SYNTAX_ERRORS
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -523,8 +759,8 @@ def _stub(name, klass, design_row):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "DESIGN_ROW": design_row})
 
 
-ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres)}
+ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango)}
 STUBS = {n: _stub(n, k, None) for n, k in (
-    ("arangodb", "served"), ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"), ("mongodb", "served"), ("neo4j", "served"),
+    ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"), ("mongodb", "served"), ("neo4j", "served"),
     ("memgraph", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("ladybugdb", "in-process"),
     ("composed_qdrant_neo4j_sqlite", "composed"), ("composed_sqlite_lance_ladybug", "composed"))}

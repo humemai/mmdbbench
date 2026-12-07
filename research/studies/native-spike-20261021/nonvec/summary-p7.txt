@@ -1,0 +1,16 @@
+untimed, laptop cores 12-13, img1 bytes (phase 7) vs JPype 26.11.1.dev0 venv, 2 alternating runs each; ratio = native / jpype (>1 = native slower)
+| workload | figure | jpype s | native s | native/jpype |
+|---|---|---|---|---|
+| graph | edges_500k_s | 26.884 | 53.791 | 2.00 |
+| graph | two_hop_cypher_1000_s | 0.582 | 0.155 | 0.27 |
+| graph | two_hop_sql_match_1000_s | 0.843 | 0.227 | 0.27 |
+| graph | vertices_100k_s | 2.663 | 3.200 | 1.20 |
+| oltp | insert_100k_s | 2.502 | 3.067 | 1.23 |
+| oltp | lookup_10k_s | 0.627 | 0.293 | 0.47 |
+| oltp | update_10k_s | 1.014 | 0.534 | 0.53 |
+| sql | filter_count_s | 0.520 | 0.272 | 0.52 |
+| sql | groupby_grp_s | 0.490 | 0.307 | 0.63 |
+| sql | groupby_two_orderby_sum_s | 0.391 | 0.347 | 0.89 |
+| sql | load_1M_s | 11.351 | 28.399 | 2.50 |
+| sql | orderby_val_limit_s | 0.223 | 0.320 | 1.44 |
+| sql | query_total_s | 1.624 | 1.246 | 0.77 |

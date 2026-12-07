@@ -1,0 +1,8 @@
+point	role	figure	clean_pairs	ratio	lo	hi	class
+e150	gating	lookup	12	1.143	1.119	1.165	slow
+e150	gating	vector	18	1.206	1.145	1.287	slow
+e150	control	lookup-sql	12	0.983	0.976	1.0	in-band
+e150	info	lookup-first	12	1.144	1.09	1.191	info
+e150	info	lookup-passes	12	1.146	1.13	1.17	info
+e150	info	vector-total	18	1.084	1.041	1.178	info
+e150	info	vector-build	18	0.937	0.931	0.953	info

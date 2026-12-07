@@ -1,0 +1,71 @@
+file	passed	failed	error	notyet	na_jvm	skipped	status	failing_tests
+test_async_executor.py	17	0	0	0	0	0
+test_bridge_fixes.py	1	3	0	0	0	0		test_to_json_list_writes_a_date_as_midnight_utc_in_any_jvm_zone[UTC];test_to_json_list_writes_a_date_as_midnight_utc_in_any_jvm_zone[Asia/Seoul];test_to_json_list_writes_a_date_as_midnight_utc_in_any_jvm_zone[America/Los_Angeles]
+test_bulk_insert.py	38	0	0	0	0	0
+test_bulk_json_paths.py	53	0	0	0	0	0
+test_check_test_skips.py	11	0	0	0	0	0
+test_collection_equality_known_issues.py	3	0	0	0	0	3
+test_columnar_readers.py	31	0	0	0	0	0
+test_concurrency.py	5	0	0	0	0	0
+test_conversion_fixes.py	9	0	0	2	6	0
+test_core.py	39	0	0	0	0	0
+test_count_pushdown_known_issues.py	35	0	0	0	0	0
+test_cross_model_atomicity.py	1	0	0	0	0	0
+test_cypher.py	30	0	0	0	0	0
+test_database_utils.py	5	0	0	0	0	0
+test_dataframe_ingest.py	49	20	0	0	0	0		test_uint64_past_the_signed_range_is_refused;test_pandas_nan_is_a_null_and_polars_nan_stays_nan;test_a_kind_that_would_lose_or_guess_is_refused_before_a_row_is_written[INTEGER-column0];test_a_kind_that_would_lose_or_guess_is_refused_before_a_row_is_written[LONG-column1];test_a_kind_that_would_lose_or_guess_is_refused_before_a_row_is_written[DATE-column2];test_a_kind_that_would_lose_or_guess_is_refused_before_a_row_is_written[BOOLEAN-column3];test_a_kind_that_would_lose_or_guess_is_refused_before_a_row_is_written[STRING-column4];test_a_kind_that_would_lose_or_guess_is_refused_before_a_row_is_written[DOUBLE-column5];test_declared_property_of_a_parent_type_applies;test_pandas_polars_and_arrow_inputs_store_the_same_records;test_insert_dataframe_takes_an_arrow_capsule_object;test_missing_type_and_edge_type_are_refused;test_bad_frames_are_refused_before_anything_is_written;test_missing_pyarrow_is_an_import_error_with_the_fix;test_a_failure_rolls_back_its_batch_and_says_what_was_committed;test_the_failure_message_tells_committed_from_written_in_your_transaction;test_declared_types_apply_to_vertices_too;test_parallel_is_for_documents_only;test_missing_polars_is_an_import_error_with_the_fix;test_missing_pyarrow_is_an_import_error_with_the_fix
+test_declared_type_known_issues.py	11	0	0	0	0	0
+test_dml_plan_cache_known_issues.py	6	0	0	0	0	0
+test_docs_examples.py	6	1	0	0	0	0		test_docs_installation_examples
+test_equivalence.py	17	0	0	0	0	0
+test_equivalence_ladybug.py	15	0	0	0	0	0
+test_example11_degree_matching.py	3	0	0	0	0	0
+test_exporter.py	17	0	0	0	0	0
+test_geo_predicate_sql.py	2	0	0	0	0	0
+test_graph.py	3	0	0	0	0	0
+test_graph_algorithms_sql.py	5	0	0	0	0	0
+test_graph_api.py	17	0	0	0	1	0
+test_graph_batch.py	32	0	0	0	11	0
+test_guide_graph_analytics.py	13	0	0	0	0	0
+test_guide_timeseries.py	14	0	0	0	0	0
+test_hash_index_schema.py	4	0	0	0	0	0
+test_import_database.py	10	0	0	0	0	0
+test_importer_api.py	17	0	0	0	0	0
+test_insert_columns.py	27	0	0	0	0	0
+test_interrupt_hygiene.py	17	0	0	0	0	0
+test_legacy_temporal_implementations.py	16	0	0	0	2	0
+test_light_edge_and_view_known_issues.py	16	0	0	4	0	0
+test_logging_helper.py	2	0	0	0	0	0
+test_materialized_view_sql.py	3	0	0	0	0	0
+test_native_udf.py	8	0	0	0	0	0
+test_null_index_known_issues.py	35	0	0	0	0	0
+test_numpy_support.py	3	0	0	0	0	0
+test_open_read_only.py	2	0	0	0	0	0
+test_parameter_binding.py	23	0	0	0	5	0
+test_percall_calls.py	30	0	0	8	5	0
+test_restore_sql.py	5	0	0	0	0	0
+test_results_after_close.py	7	0	0	0	0	0
+test_resultset.py	18	0	0	0	9	0
+test_resultset_arrow.py	10	0	0	0	0	0
+test_resultset_read_errors.py	0	0	0	0	60	0
+test_run_in_transaction_retry.py	3	0	0	0	9	0
+test_schema.py	55	0	0	0	0	0
+test_schema_batching.py	2	0	0	0	0	0
+test_server.py	6	0	0	0	0	0
+test_server_http_endpoints.py	4	0	0	0	0	0
+test_server_patterns.py	6	0	0	0	0	0
+test_server_wire_protocols.py	6	1	0	0	3	0		test_the_host_reaches_exactly_the_listener_bind_settings
+test_sigint.py	0	3	0	0	0	0		test_ctrl_c_raises_keyboard_interrupt_and_runs_cleanup[python];test_ctrl_c_raises_keyboard_interrupt_and_runs_cleanup[java];test_interrupt_true_keeps_the_jvm_handling_sigint
+test_sparse_quantization_compact.py	1	0	0	0	3	0
+test_sql_constraints_and_maintenance.py	4	0	0	0	1	0
+test_timeseries_sql.py	3	0	0	0	0	0
+test_transaction_config.py	9	0	0	0	1	0
+test_transaction_context_interrupt.py	5	0	0	0	0	0
+test_type_conversion.py	15	0	0	0	4	0
+test_typed_rows.py	19	0	0	0	12	0
+test_vector.py	34	0	0	7	6	0
+test_vector_delta_visibility.py	2	0	0	0	0	0
+test_vector_params_verification.py	2	0	0	0	11	0
+test_vector_second_pass.py	1	0	0	0	0	0
+test_vector_sql.py	35	0	0	5	5	0
+TOTAL	953	28	0	26	154	3	timeouts=0

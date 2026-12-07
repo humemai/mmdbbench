@@ -1,0 +1,15 @@
+# figures.tsv: one row per figure set, TAB separated, '-' = empty. Columns: set, mode (short|full|both), jdks, program (path relative to repros/; @/ = this study folder), args, envs (KEY=VAL;KEY=VAL), runner (run1|wrap), rounds0 (rounds 0..n0), want (clean pairs for every keyed figure), max round, timeout s, -Xmx, container cap, ok regex (a run without a match is EMPTY), key regex (figures scored), ab_jsonl --cols (0|1)
+traversecost	both	25	traverse-cost/TraverseCost.java	200000 5 100	-	run1	12	10	22	900	2g	3g	^RESULT	Cypher \[\*|SQL MATCH	0
+watch-sql	both	25	@/WatchProbe.java	sql 500000	-	run1	12	10	22	600	2g	3g	^RESULT	RESULT	0
+watch-lookup	both	25	@/LookupProbe.java	200000	-	run1	12	10	22	600	2g	3g	^RESULT	RESULT	0
+watch-insert	both	25	@/WatchProbe.java	insert 300000	-	run1	12	10	22	600	2g	3g	^RESULT	RESULT	0
+watch-vector	both	25	@/WatchProbe.java	vector 20000	-	run1	12	10	22	900	2g	3g	^RESULT	RESULT	0
+cypherindexedcount	full	25,21	regression-sweep-66e6cadca0-20261021/src/CypherIndexedCount.java	-	-	run1	12	10	22	900	2g	3g	answer|ms	.	0
+minmaxsql	full	25,21	minmax-sql/MinMaxSql.java	1000000	-	run1	12	10	22	1800	2g	3g	^RESULT	RESULT	0
+tslastpoint	full	25	TsLastPointVsDocument.java	-	NODB=1	run1	12	10	22	1800	2g	3g	TIMESERIES	TIMESERIES type, last point|DOCUMENT type . index, same row|ingest	0
+tsfieldpredicate	full	25	ts-field-predicate-20261010/TsFieldPredicate.java	300 7	-	run1	12	10	22	1500	2g	3g	^RESULT	RESULT	0
+cypherpointlookupparams	full	25	CypherPointLookupParams.java	-	NODB=1;JVMFLAGS=-Drepro.dir=/w/disk -Drepro.n=20000	run1	12	10	22	900	2g	3g	Cypher|SQL	, 0,	1
+lsqbq4q7	full	25,21	rehearsal-2611-20261009/lsqb-q4q7/LsqbQ4Q7.java	30000 20	-	wrap	7	10	22	900	2g	3g	ms	.	0
+gavlifecycle	full	25	gav-lifecycle-20261010/GavLifecycle.java	50000 8	-	run1	7	10	20	1500	2g	3g	SUMMARY	OFF mutated after reopen|SYNCHRONOUS mutated READY	0
+gavlsqbshape	full	25	gav-lsqb-shape-20261009/GavLsqbShape.java	-	-	run1	7	10	20	1800	2g	3g	TIME|ms	knows|replyknows	0
+gavplancache	full	25	gav-lifecycle-20261010/GavPlanCache.java	-	-	wrap	7	10	22	900	2g	3g	ms	after READY again	0

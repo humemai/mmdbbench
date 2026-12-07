@@ -1,0 +1,1081 @@
+set	jdk	sha	round	figure	value_ms_or_unit	kept
+minmaxsql	21	4971f09ce2	1	min(a) index pN N ms N check N ok	0.173	1
+minmaxsql	21	4971f09ce2	1	max(a) index pN N ms N check N ok	0.416	1
+minmaxsql	21	4971f09ce2	1	count(*) WHERE a = N index pN N ms N check N ok	0.572	1
+minmaxsql	21	4971f09ce2	1	count(*) WHERE a < N index pN N ms N check N ok	3.412	1
+minmaxsql	21	4971f09ce2	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.648	1
+minmaxsql	21	4971f09ce2	1	min(a) WHERE a > N index pN N ms N check N ok	0.264	1
+minmaxsql	21	4971f09ce2	1	max(a) WHERE a < N index pN N ms N check N ok	0.261	1
+minmaxsql	21	4971f09ce2	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.081	1
+minmaxsql	21	4971f09ce2	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.078	1
+minmaxsql	21	4971f09ce2	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.238	1
+minmaxsql	21	4971f09ce2	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.199	1
+minmaxsql	21	4971f09ce2	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.092	1
+minmaxsql	21	4971f09ce2	1	Cypher min(a) index pN N ms N check N ok	0.05	1
+minmaxsql	21	4971f09ce2	1	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	21	4971f09ce2	1	Cypher count WHERE a = N index pN N ms N check N ok	0.094	1
+minmaxsql	21	4971f09ce2	1	Cypher count WHERE a < N index pN N ms N check N ok	2.303	1
+minmaxsql	21	4971f09ce2	1	index API entries p50	12.336	1
+minmaxsql	21	4971f09ce2	1	index API first key p50	0.08	1
+minmaxsql	21	4971f09ce2	2	min(a) index pN N ms N check N ok	0.166	1
+minmaxsql	21	4971f09ce2	2	max(a) index pN N ms N check N ok	0.44	1
+minmaxsql	21	4971f09ce2	2	count(*) WHERE a = N index pN N ms N check N ok	0.502	1
+minmaxsql	21	4971f09ce2	2	count(*) WHERE a < N index pN N ms N check N ok	3.911	1
+minmaxsql	21	4971f09ce2	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	30.775	1
+minmaxsql	21	4971f09ce2	2	min(a) WHERE a > N index pN N ms N check N ok	0.26	1
+minmaxsql	21	4971f09ce2	2	max(a) WHERE a < N index pN N ms N check N ok	0.25	1
+minmaxsql	21	4971f09ce2	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.08	1
+minmaxsql	21	4971f09ce2	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.092	1
+minmaxsql	21	4971f09ce2	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.29	1
+minmaxsql	21	4971f09ce2	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.195	1
+minmaxsql	21	4971f09ce2	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.085	1
+minmaxsql	21	4971f09ce2	2	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	4971f09ce2	2	Cypher max(a) index pN N ms N check N ok	0.044	1
+minmaxsql	21	4971f09ce2	2	Cypher count WHERE a = N index pN N ms N check N ok	0.096	1
+minmaxsql	21	4971f09ce2	2	Cypher count WHERE a < N index pN N ms N check N ok	1.983	1
+minmaxsql	21	4971f09ce2	2	index API entries p50	11.92	1
+minmaxsql	21	4971f09ce2	2	index API first key p50	0.093	1
+minmaxsql	21	4971f09ce2	3	min(a) index pN N ms N check N ok	0.182	1
+minmaxsql	21	4971f09ce2	3	max(a) index pN N ms N check N ok	0.17	1
+minmaxsql	21	4971f09ce2	3	count(*) WHERE a = N index pN N ms N check N ok	0.509	1
+minmaxsql	21	4971f09ce2	3	count(*) WHERE a < N index pN N ms N check N ok	3.101	1
+minmaxsql	21	4971f09ce2	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.908	1
+minmaxsql	21	4971f09ce2	3	min(a) WHERE a > N index pN N ms N check N ok	0.282	1
+minmaxsql	21	4971f09ce2	3	max(a) WHERE a < N index pN N ms N check N ok	0.272	1
+minmaxsql	21	4971f09ce2	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.093	1
+minmaxsql	21	4971f09ce2	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.088	1
+minmaxsql	21	4971f09ce2	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.231	1
+minmaxsql	21	4971f09ce2	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.245	1
+minmaxsql	21	4971f09ce2	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.101	1
+minmaxsql	21	4971f09ce2	3	Cypher min(a) index pN N ms N check N ok	0.045	1
+minmaxsql	21	4971f09ce2	3	Cypher max(a) index pN N ms N check N ok	0.054	1
+minmaxsql	21	4971f09ce2	3	Cypher count WHERE a = N index pN N ms N check N ok	0.098	1
+minmaxsql	21	4971f09ce2	3	Cypher count WHERE a < N index pN N ms N check N ok	1.991	1
+minmaxsql	21	4971f09ce2	3	index API entries p50	12.055	1
+minmaxsql	21	4971f09ce2	3	index API first key p50	0.07	1
+minmaxsql	21	4971f09ce2	4	min(a) index pN N ms N check N ok	0.175	1
+minmaxsql	21	4971f09ce2	4	max(a) index pN N ms N check N ok	0.166	1
+minmaxsql	21	4971f09ce2	4	count(*) WHERE a = N index pN N ms N check N ok	0.493	1
+minmaxsql	21	4971f09ce2	4	count(*) WHERE a < N index pN N ms N check N ok	1.979	1
+minmaxsql	21	4971f09ce2	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	30.657	1
+minmaxsql	21	4971f09ce2	4	min(a) WHERE a > N index pN N ms N check N ok	0.257	1
+minmaxsql	21	4971f09ce2	4	max(a) WHERE a < N index pN N ms N check N ok	0.265	1
+minmaxsql	21	4971f09ce2	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.099	1
+minmaxsql	21	4971f09ce2	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.074	1
+minmaxsql	21	4971f09ce2	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.313	1
+minmaxsql	21	4971f09ce2	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.202	1
+minmaxsql	21	4971f09ce2	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.087	1
+minmaxsql	21	4971f09ce2	4	Cypher min(a) index pN N ms N check N ok	0.047	1
+minmaxsql	21	4971f09ce2	4	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	21	4971f09ce2	4	Cypher count WHERE a = N index pN N ms N check N ok	0.101	1
+minmaxsql	21	4971f09ce2	4	Cypher count WHERE a < N index pN N ms N check N ok	1.838	1
+minmaxsql	21	4971f09ce2	4	index API entries p50	11.988	1
+minmaxsql	21	4971f09ce2	4	index API first key p50	0.069	1
+minmaxsql	21	4971f09ce2	5	min(a) index pN N ms N check N ok	0.165	1
+minmaxsql	21	4971f09ce2	5	max(a) index pN N ms N check N ok	0.348	1
+minmaxsql	21	4971f09ce2	5	count(*) WHERE a = N index pN N ms N check N ok	0.508	1
+minmaxsql	21	4971f09ce2	5	count(*) WHERE a < N index pN N ms N check N ok	2.681	1
+minmaxsql	21	4971f09ce2	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	28.127	1
+minmaxsql	21	4971f09ce2	5	min(a) WHERE a > N index pN N ms N check N ok	0.262	1
+minmaxsql	21	4971f09ce2	5	max(a) WHERE a < N index pN N ms N check N ok	0.253	1
+minmaxsql	21	4971f09ce2	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.086	1
+minmaxsql	21	4971f09ce2	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.096	1
+minmaxsql	21	4971f09ce2	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.221	1
+minmaxsql	21	4971f09ce2	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.199	1
+minmaxsql	21	4971f09ce2	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.091	1
+minmaxsql	21	4971f09ce2	5	Cypher min(a) index pN N ms N check N ok	0.046	1
+minmaxsql	21	4971f09ce2	5	Cypher max(a) index pN N ms N check N ok	0.044	1
+minmaxsql	21	4971f09ce2	5	Cypher count WHERE a = N index pN N ms N check N ok	0.099	1
+minmaxsql	21	4971f09ce2	5	Cypher count WHERE a < N index pN N ms N check N ok	1.738	1
+minmaxsql	21	4971f09ce2	5	index API entries p50	12.046	1
+minmaxsql	21	4971f09ce2	5	index API first key p50	0.059	1
+minmaxsql	21	4971f09ce2	6	min(a) index pN N ms N check N ok	0.166	1
+minmaxsql	21	4971f09ce2	6	max(a) index pN N ms N check N ok	0.336	1
+minmaxsql	21	4971f09ce2	6	count(*) WHERE a = N index pN N ms N check N ok	0.518	1
+minmaxsql	21	4971f09ce2	6	count(*) WHERE a < N index pN N ms N check N ok	4.983	1
+minmaxsql	21	4971f09ce2	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	48.847	1
+minmaxsql	21	4971f09ce2	6	min(a) WHERE a > N index pN N ms N check N ok	0.258	1
+minmaxsql	21	4971f09ce2	6	max(a) WHERE a < N index pN N ms N check N ok	0.265	1
+minmaxsql	21	4971f09ce2	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.093	1
+minmaxsql	21	4971f09ce2	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.086	1
+minmaxsql	21	4971f09ce2	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.233	1
+minmaxsql	21	4971f09ce2	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.208	1
+minmaxsql	21	4971f09ce2	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.085	1
+minmaxsql	21	4971f09ce2	6	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	4971f09ce2	6	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	4971f09ce2	6	Cypher count WHERE a = N index pN N ms N check N ok	0.101	1
+minmaxsql	21	4971f09ce2	6	Cypher count WHERE a < N index pN N ms N check N ok	1.658	1
+minmaxsql	21	4971f09ce2	6	index API entries p50	12.168	1
+minmaxsql	21	4971f09ce2	6	index API first key p50	0.053	1
+minmaxsql	21	bc35db341d	1	min(a) index pN N ms N check N ok	0.182	1
+minmaxsql	21	bc35db341d	1	max(a) index pN N ms N check N ok	0.366	1
+minmaxsql	21	bc35db341d	1	count(*) WHERE a = N index pN N ms N check N ok	0.507	1
+minmaxsql	21	bc35db341d	1	count(*) WHERE a < N index pN N ms N check N ok	4.171	1
+minmaxsql	21	bc35db341d	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	30.972	1
+minmaxsql	21	bc35db341d	1	min(a) WHERE a > N index pN N ms N check N ok	0.252	1
+minmaxsql	21	bc35db341d	1	max(a) WHERE a < N index pN N ms N check N ok	0.263	1
+minmaxsql	21	bc35db341d	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.095	1
+minmaxsql	21	bc35db341d	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.108	1
+minmaxsql	21	bc35db341d	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.242	1
+minmaxsql	21	bc35db341d	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.201	1
+minmaxsql	21	bc35db341d	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.08	1
+minmaxsql	21	bc35db341d	1	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	bc35db341d	1	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	bc35db341d	1	Cypher count WHERE a = N index pN N ms N check N ok	0.1	1
+minmaxsql	21	bc35db341d	1	Cypher count WHERE a < N index pN N ms N check N ok	1.683	1
+minmaxsql	21	bc35db341d	1	index API entries p50	12.017	1
+minmaxsql	21	bc35db341d	1	index API first key p50	0.065	1
+minmaxsql	21	bc35db341d	2	min(a) index pN N ms N check N ok	0.175	1
+minmaxsql	21	bc35db341d	2	max(a) index pN N ms N check N ok	0.162	1
+minmaxsql	21	bc35db341d	2	count(*) WHERE a = N index pN N ms N check N ok	1.117	1
+minmaxsql	21	bc35db341d	2	count(*) WHERE a < N index pN N ms N check N ok	1.962	1
+minmaxsql	21	bc35db341d	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	30.178	1
+minmaxsql	21	bc35db341d	2	min(a) WHERE a > N index pN N ms N check N ok	0.265	1
+minmaxsql	21	bc35db341d	2	max(a) WHERE a < N index pN N ms N check N ok	0.269	1
+minmaxsql	21	bc35db341d	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.096	1
+minmaxsql	21	bc35db341d	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.093	1
+minmaxsql	21	bc35db341d	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.243	1
+minmaxsql	21	bc35db341d	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.232	1
+minmaxsql	21	bc35db341d	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.09	1
+minmaxsql	21	bc35db341d	2	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	bc35db341d	2	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	21	bc35db341d	2	Cypher count WHERE a = N index pN N ms N check N ok	0.1	1
+minmaxsql	21	bc35db341d	2	Cypher count WHERE a < N index pN N ms N check N ok	1.847	1
+minmaxsql	21	bc35db341d	2	index API entries p50	12.088	1
+minmaxsql	21	bc35db341d	2	index API first key p50	0.069	1
+minmaxsql	21	bc35db341d	3	min(a) index pN N ms N check N ok	0.159	1
+minmaxsql	21	bc35db341d	3	max(a) index pN N ms N check N ok	0.385	1
+minmaxsql	21	bc35db341d	3	count(*) WHERE a = N index pN N ms N check N ok	0.498	1
+minmaxsql	21	bc35db341d	3	count(*) WHERE a < N index pN N ms N check N ok	2.633	1
+minmaxsql	21	bc35db341d	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	47.451	1
+minmaxsql	21	bc35db341d	3	min(a) WHERE a > N index pN N ms N check N ok	0.257	1
+minmaxsql	21	bc35db341d	3	max(a) WHERE a < N index pN N ms N check N ok	0.259	1
+minmaxsql	21	bc35db341d	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.094	1
+minmaxsql	21	bc35db341d	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.13	1
+minmaxsql	21	bc35db341d	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.207	1
+minmaxsql	21	bc35db341d	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.215	1
+minmaxsql	21	bc35db341d	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	21	bc35db341d	3	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	bc35db341d	3	Cypher max(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	bc35db341d	3	Cypher count WHERE a = N index pN N ms N check N ok	0.101	1
+minmaxsql	21	bc35db341d	3	Cypher count WHERE a < N index pN N ms N check N ok	1.996	1
+minmaxsql	21	bc35db341d	3	index API entries p50	12.248	1
+minmaxsql	21	bc35db341d	3	index API first key p50	0.073	1
+minmaxsql	21	bc35db341d	4	min(a) index pN N ms N check N ok	0.176	1
+minmaxsql	21	bc35db341d	4	max(a) index pN N ms N check N ok	0.156	1
+minmaxsql	21	bc35db341d	4	count(*) WHERE a = N index pN N ms N check N ok	0.559	1
+minmaxsql	21	bc35db341d	4	count(*) WHERE a < N index pN N ms N check N ok	2.112	1
+minmaxsql	21	bc35db341d	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	31.525	1
+minmaxsql	21	bc35db341d	4	min(a) WHERE a > N index pN N ms N check N ok	0.267	1
+minmaxsql	21	bc35db341d	4	max(a) WHERE a < N index pN N ms N check N ok	0.26	1
+minmaxsql	21	bc35db341d	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.094	1
+minmaxsql	21	bc35db341d	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.091	1
+minmaxsql	21	bc35db341d	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.25	1
+minmaxsql	21	bc35db341d	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.202	1
+minmaxsql	21	bc35db341d	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.088	1
+minmaxsql	21	bc35db341d	4	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	bc35db341d	4	Cypher max(a) index pN N ms N check N ok	0.046	1
+minmaxsql	21	bc35db341d	4	Cypher count WHERE a = N index pN N ms N check N ok	0.097	1
+minmaxsql	21	bc35db341d	4	Cypher count WHERE a < N index pN N ms N check N ok	1.848	1
+minmaxsql	21	bc35db341d	4	index API entries p50	12.185	1
+minmaxsql	21	bc35db341d	4	index API first key p50	0.068	1
+minmaxsql	21	bc35db341d	5	min(a) index pN N ms N check N ok	0.173	1
+minmaxsql	21	bc35db341d	5	max(a) index pN N ms N check N ok	0.156	1
+minmaxsql	21	bc35db341d	5	count(*) WHERE a = N index pN N ms N check N ok	0.594	1
+minmaxsql	21	bc35db341d	5	count(*) WHERE a < N index pN N ms N check N ok	3.44	1
+minmaxsql	21	bc35db341d	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	31.244	1
+minmaxsql	21	bc35db341d	5	min(a) WHERE a > N index pN N ms N check N ok	0.26	1
+minmaxsql	21	bc35db341d	5	max(a) WHERE a < N index pN N ms N check N ok	0.267	1
+minmaxsql	21	bc35db341d	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.089	1
+minmaxsql	21	bc35db341d	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.081	1
+minmaxsql	21	bc35db341d	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.38	1
+minmaxsql	21	bc35db341d	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.189	1
+minmaxsql	21	bc35db341d	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.084	1
+minmaxsql	21	bc35db341d	5	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	bc35db341d	5	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	bc35db341d	5	Cypher count WHERE a = N index pN N ms N check N ok	0.098	1
+minmaxsql	21	bc35db341d	5	Cypher count WHERE a < N index pN N ms N check N ok	1.719	1
+minmaxsql	21	bc35db341d	5	index API entries p50	12.004	1
+minmaxsql	21	bc35db341d	5	index API first key p50	0.063	1
+minmaxsql	21	bc35db341d	6	min(a) index pN N ms N check N ok	0.173	1
+minmaxsql	21	bc35db341d	6	max(a) index pN N ms N check N ok	0.416	1
+minmaxsql	21	bc35db341d	6	count(*) WHERE a = N index pN N ms N check N ok	0.507	1
+minmaxsql	21	bc35db341d	6	count(*) WHERE a < N index pN N ms N check N ok	2.896	1
+minmaxsql	21	bc35db341d	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	26.075	1
+minmaxsql	21	bc35db341d	6	min(a) WHERE a > N index pN N ms N check N ok	0.292	1
+minmaxsql	21	bc35db341d	6	max(a) WHERE a < N index pN N ms N check N ok	0.276	1
+minmaxsql	21	bc35db341d	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.098	1
+minmaxsql	21	bc35db341d	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.091	1
+minmaxsql	21	bc35db341d	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.239	1
+minmaxsql	21	bc35db341d	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.218	1
+minmaxsql	21	bc35db341d	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.084	1
+minmaxsql	21	bc35db341d	6	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	bc35db341d	6	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	21	bc35db341d	6	Cypher count WHERE a = N index pN N ms N check N ok	0.102	1
+minmaxsql	21	bc35db341d	6	Cypher count WHERE a < N index pN N ms N check N ok	1.665	1
+minmaxsql	21	bc35db341d	6	index API entries p50	11.75	1
+minmaxsql	21	bc35db341d	6	index API first key p50	0.047	1
+minmaxsql	21	f9d9942762	1	min(a) index pN N ms N check N ok	0.177	1
+minmaxsql	21	f9d9942762	1	max(a) index pN N ms N check N ok	0.407	1
+minmaxsql	21	f9d9942762	1	count(*) WHERE a = N index pN N ms N check N ok	0.532	1
+minmaxsql	21	f9d9942762	1	count(*) WHERE a < N index pN N ms N check N ok	3.678	1
+minmaxsql	21	f9d9942762	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	32.421	1
+minmaxsql	21	f9d9942762	1	min(a) WHERE a > N index pN N ms N check N ok	0.264	1
+minmaxsql	21	f9d9942762	1	max(a) WHERE a < N index pN N ms N check N ok	0.273	1
+minmaxsql	21	f9d9942762	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.099	1
+minmaxsql	21	f9d9942762	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.103	1
+minmaxsql	21	f9d9942762	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.223	1
+minmaxsql	21	f9d9942762	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.197	1
+minmaxsql	21	f9d9942762	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.091	1
+minmaxsql	21	f9d9942762	1	Cypher min(a) index pN N ms N check N ok	0.047	1
+minmaxsql	21	f9d9942762	1	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	21	f9d9942762	1	Cypher count WHERE a = N index pN N ms N check N ok	0.095	1
+minmaxsql	21	f9d9942762	1	Cypher count WHERE a < N index pN N ms N check N ok	1.711	1
+minmaxsql	21	f9d9942762	1	index API entries p50	12.246	1
+minmaxsql	21	f9d9942762	1	index API first key p50	0.083	1
+minmaxsql	21	f9d9942762	2	min(a) index pN N ms N check N ok	0.171	1
+minmaxsql	21	f9d9942762	2	max(a) index pN N ms N check N ok	0.445	1
+minmaxsql	21	f9d9942762	2	count(*) WHERE a = N index pN N ms N check N ok	0.537	1
+minmaxsql	21	f9d9942762	2	count(*) WHERE a < N index pN N ms N check N ok	2.471	1
+minmaxsql	21	f9d9942762	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	32.565	1
+minmaxsql	21	f9d9942762	2	min(a) WHERE a > N index pN N ms N check N ok	0.263	1
+minmaxsql	21	f9d9942762	2	max(a) WHERE a < N index pN N ms N check N ok	0.261	1
+minmaxsql	21	f9d9942762	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.099	1
+minmaxsql	21	f9d9942762	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.107	1
+minmaxsql	21	f9d9942762	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.241	1
+minmaxsql	21	f9d9942762	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.203	1
+minmaxsql	21	f9d9942762	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.081	1
+minmaxsql	21	f9d9942762	2	Cypher min(a) index pN N ms N check N ok	0.047	1
+minmaxsql	21	f9d9942762	2	Cypher max(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	f9d9942762	2	Cypher count WHERE a = N index pN N ms N check N ok	0.104	1
+minmaxsql	21	f9d9942762	2	Cypher count WHERE a < N index pN N ms N check N ok	1.863	1
+minmaxsql	21	f9d9942762	2	index API entries p50	11.961	1
+minmaxsql	21	f9d9942762	2	index API first key p50	0.065	1
+minmaxsql	21	f9d9942762	3	min(a) index pN N ms N check N ok	0.177	1
+minmaxsql	21	f9d9942762	3	max(a) index pN N ms N check N ok	0.388	1
+minmaxsql	21	f9d9942762	3	count(*) WHERE a = N index pN N ms N check N ok	0.541	1
+minmaxsql	21	f9d9942762	3	count(*) WHERE a < N index pN N ms N check N ok	3.234	1
+minmaxsql	21	f9d9942762	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.615	1
+minmaxsql	21	f9d9942762	3	min(a) WHERE a > N index pN N ms N check N ok	0.28	1
+minmaxsql	21	f9d9942762	3	max(a) WHERE a < N index pN N ms N check N ok	0.262	1
+minmaxsql	21	f9d9942762	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	21	f9d9942762	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.082	1
+minmaxsql	21	f9d9942762	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.227	1
+minmaxsql	21	f9d9942762	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.205	1
+minmaxsql	21	f9d9942762	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.074	1
+minmaxsql	21	f9d9942762	3	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	f9d9942762	3	Cypher max(a) index pN N ms N check N ok	0.046	1
+minmaxsql	21	f9d9942762	3	Cypher count WHERE a = N index pN N ms N check N ok	0.111	1
+minmaxsql	21	f9d9942762	3	Cypher count WHERE a < N index pN N ms N check N ok	1.897	1
+minmaxsql	21	f9d9942762	3	index API entries p50	11.762	1
+minmaxsql	21	f9d9942762	3	index API first key p50	0.078	1
+minmaxsql	21	f9d9942762	4	min(a) index pN N ms N check N ok	0.171	1
+minmaxsql	21	f9d9942762	4	max(a) index pN N ms N check N ok	0.256	1
+minmaxsql	21	f9d9942762	4	count(*) WHERE a = N index pN N ms N check N ok	0.538	1
+minmaxsql	21	f9d9942762	4	count(*) WHERE a < N index pN N ms N check N ok	6.228	1
+minmaxsql	21	f9d9942762	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	46.126	1
+minmaxsql	21	f9d9942762	4	min(a) WHERE a > N index pN N ms N check N ok	0.295	1
+minmaxsql	21	f9d9942762	4	max(a) WHERE a < N index pN N ms N check N ok	0.28	1
+minmaxsql	21	f9d9942762	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.094	1
+minmaxsql	21	f9d9942762	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.078	1
+minmaxsql	21	f9d9942762	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.253	1
+minmaxsql	21	f9d9942762	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.198	1
+minmaxsql	21	f9d9942762	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.074	1
+minmaxsql	21	f9d9942762	4	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	f9d9942762	4	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	f9d9942762	4	Cypher count WHERE a = N index pN N ms N check N ok	0.109	1
+minmaxsql	21	f9d9942762	4	Cypher count WHERE a < N index pN N ms N check N ok	1.964	1
+minmaxsql	21	f9d9942762	4	index API entries p50	12.107	1
+minmaxsql	21	f9d9942762	4	index API first key p50	0.091	1
+minmaxsql	21	f9d9942762	5	min(a) index pN N ms N check N ok	0.176	1
+minmaxsql	21	f9d9942762	5	max(a) index pN N ms N check N ok	0.426	1
+minmaxsql	21	f9d9942762	5	count(*) WHERE a = N index pN N ms N check N ok	0.574	1
+minmaxsql	21	f9d9942762	5	count(*) WHERE a < N index pN N ms N check N ok	2.1	1
+minmaxsql	21	f9d9942762	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	27.073	1
+minmaxsql	21	f9d9942762	5	min(a) WHERE a > N index pN N ms N check N ok	0.266	1
+minmaxsql	21	f9d9942762	5	max(a) WHERE a < N index pN N ms N check N ok	0.277	1
+minmaxsql	21	f9d9942762	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	21	f9d9942762	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.076	1
+minmaxsql	21	f9d9942762	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.269	1
+minmaxsql	21	f9d9942762	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.198	1
+minmaxsql	21	f9d9942762	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.079	1
+minmaxsql	21	f9d9942762	5	Cypher min(a) index pN N ms N check N ok	0.045	1
+minmaxsql	21	f9d9942762	5	Cypher max(a) index pN N ms N check N ok	0.045	1
+minmaxsql	21	f9d9942762	5	Cypher count WHERE a = N index pN N ms N check N ok	0.094	1
+minmaxsql	21	f9d9942762	5	Cypher count WHERE a < N index pN N ms N check N ok	1.639	1
+minmaxsql	21	f9d9942762	5	index API entries p50	12.267	1
+minmaxsql	21	f9d9942762	5	index API first key p50	0.071	1
+minmaxsql	21	f9d9942762	6	min(a) index pN N ms N check N ok	0.177	1
+minmaxsql	21	f9d9942762	6	max(a) index pN N ms N check N ok	0.341	1
+minmaxsql	21	f9d9942762	6	count(*) WHERE a = N index pN N ms N check N ok	0.544	1
+minmaxsql	21	f9d9942762	6	count(*) WHERE a < N index pN N ms N check N ok	4.195	1
+minmaxsql	21	f9d9942762	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	35.097	1
+minmaxsql	21	f9d9942762	6	min(a) WHERE a > N index pN N ms N check N ok	0.259	1
+minmaxsql	21	f9d9942762	6	max(a) WHERE a < N index pN N ms N check N ok	0.274	1
+minmaxsql	21	f9d9942762	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.101	1
+minmaxsql	21	f9d9942762	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.091	1
+minmaxsql	21	f9d9942762	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.244	1
+minmaxsql	21	f9d9942762	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.218	1
+minmaxsql	21	f9d9942762	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.091	1
+minmaxsql	21	f9d9942762	6	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	f9d9942762	6	Cypher max(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	f9d9942762	6	Cypher count WHERE a = N index pN N ms N check N ok	0.099	1
+minmaxsql	21	f9d9942762	6	Cypher count WHERE a < N index pN N ms N check N ok	1.827	1
+minmaxsql	21	f9d9942762	6	index API entries p50	11.694	1
+minmaxsql	21	f9d9942762	6	index API first key p50	0.068	1
+minmaxsql	21	d955107174	1	min(a) index pN N ms N check N ok	0.176	1
+minmaxsql	21	d955107174	1	max(a) index pN N ms N check N ok	0.201	1
+minmaxsql	21	d955107174	1	count(*) WHERE a = N index pN N ms N check N ok	0.562	1
+minmaxsql	21	d955107174	1	count(*) WHERE a < N index pN N ms N check N ok	3.084	1
+minmaxsql	21	d955107174	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.595	1
+minmaxsql	21	d955107174	1	min(a) WHERE a > N index pN N ms N check N ok	0.27	1
+minmaxsql	21	d955107174	1	max(a) WHERE a < N index pN N ms N check N ok	0.261	1
+minmaxsql	21	d955107174	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.096	1
+minmaxsql	21	d955107174	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.079	1
+minmaxsql	21	d955107174	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.258	1
+minmaxsql	21	d955107174	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.216	1
+minmaxsql	21	d955107174	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.078	1
+minmaxsql	21	d955107174	1	Cypher min(a) index pN N ms N check N ok	0.051	1
+minmaxsql	21	d955107174	1	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	21	d955107174	1	Cypher count WHERE a = N index pN N ms N check N ok	0.1	1
+minmaxsql	21	d955107174	1	Cypher count WHERE a < N index pN N ms N check N ok	1.947	1
+minmaxsql	21	d955107174	1	index API entries p50	12.105	1
+minmaxsql	21	d955107174	1	index API first key p50	0.07	1
+minmaxsql	21	d955107174	2	min(a) index pN N ms N check N ok	0.193	1
+minmaxsql	21	d955107174	2	max(a) index pN N ms N check N ok	0.154	1
+minmaxsql	21	d955107174	2	count(*) WHERE a = N index pN N ms N check N ok	0.904	1
+minmaxsql	21	d955107174	2	count(*) WHERE a < N index pN N ms N check N ok	3.397	1
+minmaxsql	21	d955107174	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.958	1
+minmaxsql	21	d955107174	2	min(a) WHERE a > N index pN N ms N check N ok	0.273	1
+minmaxsql	21	d955107174	2	max(a) WHERE a < N index pN N ms N check N ok	0.27	1
+minmaxsql	21	d955107174	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	21	d955107174	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.081	1
+minmaxsql	21	d955107174	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.23	1
+minmaxsql	21	d955107174	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.206	1
+minmaxsql	21	d955107174	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.078	1
+minmaxsql	21	d955107174	2	Cypher min(a) index pN N ms N check N ok	0.051	1
+minmaxsql	21	d955107174	2	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	21	d955107174	2	Cypher count WHERE a = N index pN N ms N check N ok	0.101	1
+minmaxsql	21	d955107174	2	Cypher count WHERE a < N index pN N ms N check N ok	1.759	1
+minmaxsql	21	d955107174	2	index API entries p50	12.181	1
+minmaxsql	21	d955107174	2	index API first key p50	0.073	1
+minmaxsql	21	d955107174	3	min(a) index pN N ms N check N ok	0.18	1
+minmaxsql	21	d955107174	3	max(a) index pN N ms N check N ok	0.294	1
+minmaxsql	21	d955107174	3	count(*) WHERE a = N index pN N ms N check N ok	0.855	1
+minmaxsql	21	d955107174	3	count(*) WHERE a < N index pN N ms N check N ok	2.274	1
+minmaxsql	21	d955107174	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	31.699	1
+minmaxsql	21	d955107174	3	min(a) WHERE a > N index pN N ms N check N ok	0.271	1
+minmaxsql	21	d955107174	3	max(a) WHERE a < N index pN N ms N check N ok	0.265	1
+minmaxsql	21	d955107174	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.084	1
+minmaxsql	21	d955107174	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.079	1
+minmaxsql	21	d955107174	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.228	1
+minmaxsql	21	d955107174	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.218	1
+minmaxsql	21	d955107174	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.089	1
+minmaxsql	21	d955107174	3	Cypher min(a) index pN N ms N check N ok	0.053	1
+minmaxsql	21	d955107174	3	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	d955107174	3	Cypher count WHERE a = N index pN N ms N check N ok	0.194	1
+minmaxsql	21	d955107174	3	Cypher count WHERE a < N index pN N ms N check N ok	1.84	1
+minmaxsql	21	d955107174	3	index API entries p50	12.293	1
+minmaxsql	21	d955107174	3	index API first key p50	0.103	1
+minmaxsql	21	d955107174	4	min(a) index pN N ms N check N ok	0.165	1
+minmaxsql	21	d955107174	4	max(a) index pN N ms N check N ok	0.233	1
+minmaxsql	21	d955107174	4	count(*) WHERE a = N index pN N ms N check N ok	0.624	1
+minmaxsql	21	d955107174	4	count(*) WHERE a < N index pN N ms N check N ok	1.95	1
+minmaxsql	21	d955107174	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	32.512	1
+minmaxsql	21	d955107174	4	min(a) WHERE a > N index pN N ms N check N ok	0.265	1
+minmaxsql	21	d955107174	4	max(a) WHERE a < N index pN N ms N check N ok	0.258	1
+minmaxsql	21	d955107174	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.085	1
+minmaxsql	21	d955107174	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.078	1
+minmaxsql	21	d955107174	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.235	1
+minmaxsql	21	d955107174	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.218	1
+minmaxsql	21	d955107174	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.08	1
+minmaxsql	21	d955107174	4	Cypher min(a) index pN N ms N check N ok	0.052	1
+minmaxsql	21	d955107174	4	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	21	d955107174	4	Cypher count WHERE a = N index pN N ms N check N ok	0.111	1
+minmaxsql	21	d955107174	4	Cypher count WHERE a < N index pN N ms N check N ok	1.673	1
+minmaxsql	21	d955107174	4	index API entries p50	12.209	1
+minmaxsql	21	d955107174	4	index API first key p50	0.065	1
+minmaxsql	21	d955107174	5	min(a) index pN N ms N check N ok	0.182	1
+minmaxsql	21	d955107174	5	max(a) index pN N ms N check N ok	0.163	1
+minmaxsql	21	d955107174	5	count(*) WHERE a = N index pN N ms N check N ok	0.613	1
+minmaxsql	21	d955107174	5	count(*) WHERE a < N index pN N ms N check N ok	3.564	1
+minmaxsql	21	d955107174	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	31.051	1
+minmaxsql	21	d955107174	5	min(a) WHERE a > N index pN N ms N check N ok	0.258	1
+minmaxsql	21	d955107174	5	max(a) WHERE a < N index pN N ms N check N ok	0.269	1
+minmaxsql	21	d955107174	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.102	1
+minmaxsql	21	d955107174	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.087	1
+minmaxsql	21	d955107174	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.237	1
+minmaxsql	21	d955107174	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.211	1
+minmaxsql	21	d955107174	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.082	1
+minmaxsql	21	d955107174	5	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	d955107174	5	Cypher max(a) index pN N ms N check N ok	0.046	1
+minmaxsql	21	d955107174	5	Cypher count WHERE a = N index pN N ms N check N ok	0.097	1
+minmaxsql	21	d955107174	5	Cypher count WHERE a < N index pN N ms N check N ok	2.096	1
+minmaxsql	21	d955107174	5	index API entries p50	12.047	1
+minmaxsql	21	d955107174	5	index API first key p50	0.063	1
+minmaxsql	21	d955107174	6	min(a) index pN N ms N check N ok	0.175	1
+minmaxsql	21	d955107174	6	max(a) index pN N ms N check N ok	0.407	1
+minmaxsql	21	d955107174	6	count(*) WHERE a = N index pN N ms N check N ok	0.612	1
+minmaxsql	21	d955107174	6	count(*) WHERE a < N index pN N ms N check N ok	2.853	1
+minmaxsql	21	d955107174	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	27.136	1
+minmaxsql	21	d955107174	6	min(a) WHERE a > N index pN N ms N check N ok	0.261	1
+minmaxsql	21	d955107174	6	max(a) WHERE a < N index pN N ms N check N ok	0.251	1
+minmaxsql	21	d955107174	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.093	1
+minmaxsql	21	d955107174	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.091	1
+minmaxsql	21	d955107174	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.237	1
+minmaxsql	21	d955107174	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.205	1
+minmaxsql	21	d955107174	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	21	d955107174	6	Cypher min(a) index pN N ms N check N ok	0.051	1
+minmaxsql	21	d955107174	6	Cypher max(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	d955107174	6	Cypher count WHERE a = N index pN N ms N check N ok	0.098	1
+minmaxsql	21	d955107174	6	Cypher count WHERE a < N index pN N ms N check N ok	1.857	1
+minmaxsql	21	d955107174	6	index API entries p50	11.975	1
+minmaxsql	21	d955107174	6	index API first key p50	0.056	1
+minmaxsql	21	195354fd74	1	min(a) index pN N ms N check N ok	0.175	1
+minmaxsql	21	195354fd74	1	max(a) index pN N ms N check N ok	0.384	1
+minmaxsql	21	195354fd74	1	count(*) WHERE a = N index pN N ms N check N ok	0.567	1
+minmaxsql	21	195354fd74	1	count(*) WHERE a < N index pN N ms N check N ok	2.033	1
+minmaxsql	21	195354fd74	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	32.034	1
+minmaxsql	21	195354fd74	1	min(a) WHERE a > N index pN N ms N check N ok	0.262	1
+minmaxsql	21	195354fd74	1	max(a) WHERE a < N index pN N ms N check N ok	0.252	1
+minmaxsql	21	195354fd74	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.099	1
+minmaxsql	21	195354fd74	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.088	1
+minmaxsql	21	195354fd74	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.231	1
+minmaxsql	21	195354fd74	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.206	1
+minmaxsql	21	195354fd74	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.085	1
+minmaxsql	21	195354fd74	1	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	195354fd74	1	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	21	195354fd74	1	Cypher count WHERE a = N index pN N ms N check N ok	0.105	1
+minmaxsql	21	195354fd74	1	Cypher count WHERE a < N index pN N ms N check N ok	1.668	1
+minmaxsql	21	195354fd74	1	index API entries p50	12.119	1
+minmaxsql	21	195354fd74	1	index API first key p50	0.091	1
+minmaxsql	21	195354fd74	2	min(a) index pN N ms N check N ok	0.178	1
+minmaxsql	21	195354fd74	2	max(a) index pN N ms N check N ok	0.15	1
+minmaxsql	21	195354fd74	2	count(*) WHERE a = N index pN N ms N check N ok	0.559	1
+minmaxsql	21	195354fd74	2	count(*) WHERE a < N index pN N ms N check N ok	5.135	1
+minmaxsql	21	195354fd74	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.256	1
+minmaxsql	21	195354fd74	2	min(a) WHERE a > N index pN N ms N check N ok	0.274	1
+minmaxsql	21	195354fd74	2	max(a) WHERE a < N index pN N ms N check N ok	0.248	1
+minmaxsql	21	195354fd74	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.085	1
+minmaxsql	21	195354fd74	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.083	1
+minmaxsql	21	195354fd74	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.304	1
+minmaxsql	21	195354fd74	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.198	1
+minmaxsql	21	195354fd74	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.078	1
+minmaxsql	21	195354fd74	2	Cypher min(a) index pN N ms N check N ok	0.05	1
+minmaxsql	21	195354fd74	2	Cypher max(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	195354fd74	2	Cypher count WHERE a = N index pN N ms N check N ok	0.096	1
+minmaxsql	21	195354fd74	2	Cypher count WHERE a < N index pN N ms N check N ok	1.928	1
+minmaxsql	21	195354fd74	2	index API entries p50	11.895	1
+minmaxsql	21	195354fd74	2	index API first key p50	0.058	1
+minmaxsql	21	195354fd74	3	min(a) index pN N ms N check N ok	0.185	1
+minmaxsql	21	195354fd74	3	max(a) index pN N ms N check N ok	0.181	1
+minmaxsql	21	195354fd74	3	count(*) WHERE a = N index pN N ms N check N ok	0.874	1
+minmaxsql	21	195354fd74	3	count(*) WHERE a < N index pN N ms N check N ok	2.982	1
+minmaxsql	21	195354fd74	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	26.82	1
+minmaxsql	21	195354fd74	3	min(a) WHERE a > N index pN N ms N check N ok	0.281	1
+minmaxsql	21	195354fd74	3	max(a) WHERE a < N index pN N ms N check N ok	0.268	1
+minmaxsql	21	195354fd74	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.091	1
+minmaxsql	21	195354fd74	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.089	1
+minmaxsql	21	195354fd74	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.239	1
+minmaxsql	21	195354fd74	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.233	1
+minmaxsql	21	195354fd74	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.08	1
+minmaxsql	21	195354fd74	3	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	21	195354fd74	3	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	21	195354fd74	3	Cypher count WHERE a = N index pN N ms N check N ok	0.095	1
+minmaxsql	21	195354fd74	3	Cypher count WHERE a < N index pN N ms N check N ok	1.969	1
+minmaxsql	21	195354fd74	3	index API entries p50	11.717	1
+minmaxsql	21	195354fd74	3	index API first key p50	0.057	1
+minmaxsql	21	195354fd74	4	min(a) index pN N ms N check N ok	0.173	1
+minmaxsql	21	195354fd74	4	max(a) index pN N ms N check N ok	0.15	1
+minmaxsql	21	195354fd74	4	count(*) WHERE a = N index pN N ms N check N ok	0.605	1
+minmaxsql	21	195354fd74	4	count(*) WHERE a < N index pN N ms N check N ok	2.47	1
+minmaxsql	21	195354fd74	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	31.203	1
+minmaxsql	21	195354fd74	4	min(a) WHERE a > N index pN N ms N check N ok	0.27	1
+minmaxsql	21	195354fd74	4	max(a) WHERE a < N index pN N ms N check N ok	0.256	1
+minmaxsql	21	195354fd74	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.087	1
+minmaxsql	21	195354fd74	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.08	1
+minmaxsql	21	195354fd74	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.226	1
+minmaxsql	21	195354fd74	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.234	1
+minmaxsql	21	195354fd74	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	21	195354fd74	4	Cypher min(a) index pN N ms N check N ok	0.051	1
+minmaxsql	21	195354fd74	4	Cypher max(a) index pN N ms N check N ok	0.048	1
+minmaxsql	21	195354fd74	4	Cypher count WHERE a = N index pN N ms N check N ok	0.101	1
+minmaxsql	21	195354fd74	4	Cypher count WHERE a < N index pN N ms N check N ok	1.953	1
+minmaxsql	21	195354fd74	4	index API entries p50	11.877	1
+minmaxsql	21	195354fd74	4	index API first key p50	0.084	1
+minmaxsql	21	195354fd74	5	min(a) index pN N ms N check N ok	0.172	1
+minmaxsql	21	195354fd74	5	max(a) index pN N ms N check N ok	0.159	1
+minmaxsql	21	195354fd74	5	count(*) WHERE a = N index pN N ms N check N ok	0.558	1
+minmaxsql	21	195354fd74	5	count(*) WHERE a < N index pN N ms N check N ok	1.975	1
+minmaxsql	21	195354fd74	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	26.952	1
+minmaxsql	21	195354fd74	5	min(a) WHERE a > N index pN N ms N check N ok	0.26	1
+minmaxsql	21	195354fd74	5	max(a) WHERE a < N index pN N ms N check N ok	0.263	1
+minmaxsql	21	195354fd74	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.096	1
+minmaxsql	21	195354fd74	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.087	1
+minmaxsql	21	195354fd74	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.241	1
+minmaxsql	21	195354fd74	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.205	1
+minmaxsql	21	195354fd74	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.075	1
+minmaxsql	21	195354fd74	5	Cypher min(a) index pN N ms N check N ok	0.051	1
+minmaxsql	21	195354fd74	5	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	21	195354fd74	5	Cypher count WHERE a = N index pN N ms N check N ok	0.095	1
+minmaxsql	21	195354fd74	5	Cypher count WHERE a < N index pN N ms N check N ok	1.935	1
+minmaxsql	21	195354fd74	5	index API entries p50	11.931	1
+minmaxsql	21	195354fd74	5	index API first key p50	0.056	1
+minmaxsql	21	195354fd74	6	min(a) index pN N ms N check N ok	0.18	1
+minmaxsql	21	195354fd74	6	max(a) index pN N ms N check N ok	0.19	1
+minmaxsql	21	195354fd74	6	count(*) WHERE a = N index pN N ms N check N ok	0.79	1
+minmaxsql	21	195354fd74	6	count(*) WHERE a < N index pN N ms N check N ok	3.777	1
+minmaxsql	21	195354fd74	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	34.298	1
+minmaxsql	21	195354fd74	6	min(a) WHERE a > N index pN N ms N check N ok	0.257	1
+minmaxsql	21	195354fd74	6	max(a) WHERE a < N index pN N ms N check N ok	0.282	1
+minmaxsql	21	195354fd74	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.098	1
+minmaxsql	21	195354fd74	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.089	1
+minmaxsql	21	195354fd74	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.239	1
+minmaxsql	21	195354fd74	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.228	1
+minmaxsql	21	195354fd74	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.082	1
+minmaxsql	21	195354fd74	6	Cypher min(a) index pN N ms N check N ok	0.053	1
+minmaxsql	21	195354fd74	6	Cypher max(a) index pN N ms N check N ok	0.051	1
+minmaxsql	21	195354fd74	6	Cypher count WHERE a = N index pN N ms N check N ok	0.108	1
+minmaxsql	21	195354fd74	6	Cypher count WHERE a < N index pN N ms N check N ok	1.893	1
+minmaxsql	21	195354fd74	6	index API entries p50	12.78	1
+minmaxsql	21	195354fd74	6	index API first key p50	0.051	1
+minmaxsql	25	4971f09ce2	1	min(a) index pN N ms N check N ok	0.173	1
+minmaxsql	25	4971f09ce2	1	max(a) index pN N ms N check N ok	0.153	1
+minmaxsql	25	4971f09ce2	1	count(*) WHERE a = N index pN N ms N check N ok	0.567	1
+minmaxsql	25	4971f09ce2	1	count(*) WHERE a < N index pN N ms N check N ok	2.65	1
+minmaxsql	25	4971f09ce2	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	26.824	1
+minmaxsql	25	4971f09ce2	1	min(a) WHERE a > N index pN N ms N check N ok	0.269	1
+minmaxsql	25	4971f09ce2	1	max(a) WHERE a < N index pN N ms N check N ok	0.26	1
+minmaxsql	25	4971f09ce2	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.095	1
+minmaxsql	25	4971f09ce2	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.089	1
+minmaxsql	25	4971f09ce2	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.233	1
+minmaxsql	25	4971f09ce2	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.225	1
+minmaxsql	25	4971f09ce2	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.09	1
+minmaxsql	25	4971f09ce2	1	Cypher min(a) index pN N ms N check N ok	0.046	1
+minmaxsql	25	4971f09ce2	1	Cypher max(a) index pN N ms N check N ok	0.046	1
+minmaxsql	25	4971f09ce2	1	Cypher count WHERE a = N index pN N ms N check N ok	0.106	1
+minmaxsql	25	4971f09ce2	1	Cypher count WHERE a < N index pN N ms N check N ok	1.943	1
+minmaxsql	25	4971f09ce2	1	index API entries p50	11.275	1
+minmaxsql	25	4971f09ce2	1	index API first key p50	0.043	1
+minmaxsql	25	4971f09ce2	2	min(a) index pN N ms N check N ok	0.176	1
+minmaxsql	25	4971f09ce2	2	max(a) index pN N ms N check N ok	0.367	1
+minmaxsql	25	4971f09ce2	2	count(*) WHERE a = N index pN N ms N check N ok	0.557	1
+minmaxsql	25	4971f09ce2	2	count(*) WHERE a < N index pN N ms N check N ok	3.552	1
+minmaxsql	25	4971f09ce2	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	38.625	1
+minmaxsql	25	4971f09ce2	2	min(a) WHERE a > N index pN N ms N check N ok	0.257	1
+minmaxsql	25	4971f09ce2	2	max(a) WHERE a < N index pN N ms N check N ok	0.27	1
+minmaxsql	25	4971f09ce2	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.098	1
+minmaxsql	25	4971f09ce2	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.087	1
+minmaxsql	25	4971f09ce2	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.269	1
+minmaxsql	25	4971f09ce2	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.214	1
+minmaxsql	25	4971f09ce2	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.096	1
+minmaxsql	25	4971f09ce2	2	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	4971f09ce2	2	Cypher max(a) index pN N ms N check N ok	0.051	1
+minmaxsql	25	4971f09ce2	2	Cypher count WHERE a = N index pN N ms N check N ok	0.165	1
+minmaxsql	25	4971f09ce2	2	Cypher count WHERE a < N index pN N ms N check N ok	2.138	1
+minmaxsql	25	4971f09ce2	2	index API entries p50	11.823	1
+minmaxsql	25	4971f09ce2	2	index API first key p50	0.061	1
+minmaxsql	25	4971f09ce2	3	min(a) index pN N ms N check N ok	0.178	1
+minmaxsql	25	4971f09ce2	3	max(a) index pN N ms N check N ok	0.154	1
+minmaxsql	25	4971f09ce2	3	count(*) WHERE a = N index pN N ms N check N ok	0.515	1
+minmaxsql	25	4971f09ce2	3	count(*) WHERE a < N index pN N ms N check N ok	3.152	1
+minmaxsql	25	4971f09ce2	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	28.194	1
+minmaxsql	25	4971f09ce2	3	min(a) WHERE a > N index pN N ms N check N ok	0.272	1
+minmaxsql	25	4971f09ce2	3	max(a) WHERE a < N index pN N ms N check N ok	0.258	1
+minmaxsql	25	4971f09ce2	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.096	1
+minmaxsql	25	4971f09ce2	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.099	1
+minmaxsql	25	4971f09ce2	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.23	1
+minmaxsql	25	4971f09ce2	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.202	1
+minmaxsql	25	4971f09ce2	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.101	1
+minmaxsql	25	4971f09ce2	3	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	25	4971f09ce2	3	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	4971f09ce2	3	Cypher count WHERE a = N index pN N ms N check N ok	0.1	1
+minmaxsql	25	4971f09ce2	3	Cypher count WHERE a < N index pN N ms N check N ok	1.987	1
+minmaxsql	25	4971f09ce2	3	index API entries p50	11.604	1
+minmaxsql	25	4971f09ce2	3	index API first key p50	0.067	1
+minmaxsql	25	4971f09ce2	4	min(a) index pN N ms N check N ok	0.202	1
+minmaxsql	25	4971f09ce2	4	max(a) index pN N ms N check N ok	0.263	1
+minmaxsql	25	4971f09ce2	4	count(*) WHERE a = N index pN N ms N check N ok	0.581	1
+minmaxsql	25	4971f09ce2	4	count(*) WHERE a < N index pN N ms N check N ok	2.078	1
+minmaxsql	25	4971f09ce2	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	25.098	1
+minmaxsql	25	4971f09ce2	4	min(a) WHERE a > N index pN N ms N check N ok	0.275	1
+minmaxsql	25	4971f09ce2	4	max(a) WHERE a < N index pN N ms N check N ok	0.273	1
+minmaxsql	25	4971f09ce2	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.096	1
+minmaxsql	25	4971f09ce2	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.081	1
+minmaxsql	25	4971f09ce2	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.242	1
+minmaxsql	25	4971f09ce2	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.203	1
+minmaxsql	25	4971f09ce2	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.086	1
+minmaxsql	25	4971f09ce2	4	Cypher min(a) index pN N ms N check N ok	0.059	1
+minmaxsql	25	4971f09ce2	4	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	25	4971f09ce2	4	Cypher count WHERE a = N index pN N ms N check N ok	0.103	1
+minmaxsql	25	4971f09ce2	4	Cypher count WHERE a < N index pN N ms N check N ok	1.893	1
+minmaxsql	25	4971f09ce2	4	index API entries p50	11.539	1
+minmaxsql	25	4971f09ce2	4	index API first key p50	0.05	1
+minmaxsql	25	4971f09ce2	5	min(a) index pN N ms N check N ok	0.161	1
+minmaxsql	25	4971f09ce2	5	max(a) index pN N ms N check N ok	0.282	1
+minmaxsql	25	4971f09ce2	5	count(*) WHERE a = N index pN N ms N check N ok	0.865	1
+minmaxsql	25	4971f09ce2	5	count(*) WHERE a < N index pN N ms N check N ok	2.661	1
+minmaxsql	25	4971f09ce2	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	30.965	1
+minmaxsql	25	4971f09ce2	5	min(a) WHERE a > N index pN N ms N check N ok	0.261	1
+minmaxsql	25	4971f09ce2	5	max(a) WHERE a < N index pN N ms N check N ok	0.273	1
+minmaxsql	25	4971f09ce2	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.096	1
+minmaxsql	25	4971f09ce2	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.077	1
+minmaxsql	25	4971f09ce2	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.221	1
+minmaxsql	25	4971f09ce2	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.199	1
+minmaxsql	25	4971f09ce2	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.09	1
+minmaxsql	25	4971f09ce2	5	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	4971f09ce2	5	Cypher max(a) index pN N ms N check N ok	0.048	1
+minmaxsql	25	4971f09ce2	5	Cypher count WHERE a = N index pN N ms N check N ok	0.1	1
+minmaxsql	25	4971f09ce2	5	Cypher count WHERE a < N index pN N ms N check N ok	2.071	1
+minmaxsql	25	4971f09ce2	5	index API entries p50	11.678	1
+minmaxsql	25	4971f09ce2	5	index API first key p50	0.058	1
+minmaxsql	25	4971f09ce2	6	min(a) index pN N ms N check N ok	0.178	1
+minmaxsql	25	4971f09ce2	6	max(a) index pN N ms N check N ok	0.164	1
+minmaxsql	25	4971f09ce2	6	count(*) WHERE a = N index pN N ms N check N ok	0.514	1
+minmaxsql	25	4971f09ce2	6	count(*) WHERE a < N index pN N ms N check N ok	3.13	1
+minmaxsql	25	4971f09ce2	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	26.737	1
+minmaxsql	25	4971f09ce2	6	min(a) WHERE a > N index pN N ms N check N ok	0.258	1
+minmaxsql	25	4971f09ce2	6	max(a) WHERE a < N index pN N ms N check N ok	0.25	1
+minmaxsql	25	4971f09ce2	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.1	1
+minmaxsql	25	4971f09ce2	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.093	1
+minmaxsql	25	4971f09ce2	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.232	1
+minmaxsql	25	4971f09ce2	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.206	1
+minmaxsql	25	4971f09ce2	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.092	1
+minmaxsql	25	4971f09ce2	6	Cypher min(a) index pN N ms N check N ok	0.05	1
+minmaxsql	25	4971f09ce2	6	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	25	4971f09ce2	6	Cypher count WHERE a = N index pN N ms N check N ok	0.105	1
+minmaxsql	25	4971f09ce2	6	Cypher count WHERE a < N index pN N ms N check N ok	1.908	1
+minmaxsql	25	4971f09ce2	6	index API entries p50	11.812	1
+minmaxsql	25	4971f09ce2	6	index API first key p50	0.06	1
+minmaxsql	25	bc35db341d	1	min(a) index pN N ms N check N ok	0.172	1
+minmaxsql	25	bc35db341d	1	max(a) index pN N ms N check N ok	0.316	1
+minmaxsql	25	bc35db341d	1	count(*) WHERE a = N index pN N ms N check N ok	0.561	1
+minmaxsql	25	bc35db341d	1	count(*) WHERE a < N index pN N ms N check N ok	2.554	1
+minmaxsql	25	bc35db341d	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	28.825	1
+minmaxsql	25	bc35db341d	1	min(a) WHERE a > N index pN N ms N check N ok	0.267	1
+minmaxsql	25	bc35db341d	1	max(a) WHERE a < N index pN N ms N check N ok	0.279	1
+minmaxsql	25	bc35db341d	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.093	1
+minmaxsql	25	bc35db341d	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.094	1
+minmaxsql	25	bc35db341d	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.242	1
+minmaxsql	25	bc35db341d	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.202	1
+minmaxsql	25	bc35db341d	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	25	bc35db341d	1	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	25	bc35db341d	1	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	25	bc35db341d	1	Cypher count WHERE a = N index pN N ms N check N ok	0.101	1
+minmaxsql	25	bc35db341d	1	Cypher count WHERE a < N index pN N ms N check N ok	2.082	1
+minmaxsql	25	bc35db341d	1	index API entries p50	11.923	1
+minmaxsql	25	bc35db341d	1	index API first key p50	0.069	1
+minmaxsql	25	bc35db341d	2	min(a) index pN N ms N check N ok	0.155	1
+minmaxsql	25	bc35db341d	2	max(a) index pN N ms N check N ok	0.321	1
+minmaxsql	25	bc35db341d	2	count(*) WHERE a = N index pN N ms N check N ok	0.593	1
+minmaxsql	25	bc35db341d	2	count(*) WHERE a < N index pN N ms N check N ok	2.259	1
+minmaxsql	25	bc35db341d	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	26.801	1
+minmaxsql	25	bc35db341d	2	min(a) WHERE a > N index pN N ms N check N ok	0.27	1
+minmaxsql	25	bc35db341d	2	max(a) WHERE a < N index pN N ms N check N ok	0.269	1
+minmaxsql	25	bc35db341d	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.094	1
+minmaxsql	25	bc35db341d	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.094	1
+minmaxsql	25	bc35db341d	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.227	1
+minmaxsql	25	bc35db341d	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.21	1
+minmaxsql	25	bc35db341d	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.085	1
+minmaxsql	25	bc35db341d	2	Cypher min(a) index pN N ms N check N ok	0.052	1
+minmaxsql	25	bc35db341d	2	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	25	bc35db341d	2	Cypher count WHERE a = N index pN N ms N check N ok	0.102	1
+minmaxsql	25	bc35db341d	2	Cypher count WHERE a < N index pN N ms N check N ok	1.891	1
+minmaxsql	25	bc35db341d	2	index API entries p50	11.516	1
+minmaxsql	25	bc35db341d	2	index API first key p50	0.04	1
+minmaxsql	25	bc35db341d	3	min(a) index pN N ms N check N ok	0.171	1
+minmaxsql	25	bc35db341d	3	max(a) index pN N ms N check N ok	0.154	1
+minmaxsql	25	bc35db341d	3	count(*) WHERE a = N index pN N ms N check N ok	0.63	1
+minmaxsql	25	bc35db341d	3	count(*) WHERE a < N index pN N ms N check N ok	3.6	1
+minmaxsql	25	bc35db341d	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	28.526	1
+minmaxsql	25	bc35db341d	3	min(a) WHERE a > N index pN N ms N check N ok	0.274	1
+minmaxsql	25	bc35db341d	3	max(a) WHERE a < N index pN N ms N check N ok	0.262	1
+minmaxsql	25	bc35db341d	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.084	1
+minmaxsql	25	bc35db341d	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.099	1
+minmaxsql	25	bc35db341d	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.228	1
+minmaxsql	25	bc35db341d	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.224	1
+minmaxsql	25	bc35db341d	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.086	1
+minmaxsql	25	bc35db341d	3	Cypher min(a) index pN N ms N check N ok	0.077	1
+minmaxsql	25	bc35db341d	3	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	25	bc35db341d	3	Cypher count WHERE a = N index pN N ms N check N ok	0.23	1
+minmaxsql	25	bc35db341d	3	Cypher count WHERE a < N index pN N ms N check N ok	1.816	1
+minmaxsql	25	bc35db341d	3	index API entries p50	11.491	1
+minmaxsql	25	bc35db341d	3	index API first key p50	0.059	1
+minmaxsql	25	bc35db341d	4	min(a) index pN N ms N check N ok	0.182	1
+minmaxsql	25	bc35db341d	4	max(a) index pN N ms N check N ok	0.349	1
+minmaxsql	25	bc35db341d	4	count(*) WHERE a = N index pN N ms N check N ok	0.561	1
+minmaxsql	25	bc35db341d	4	count(*) WHERE a < N index pN N ms N check N ok	3.058	1
+minmaxsql	25	bc35db341d	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	33.779	1
+minmaxsql	25	bc35db341d	4	min(a) WHERE a > N index pN N ms N check N ok	0.253	1
+minmaxsql	25	bc35db341d	4	max(a) WHERE a < N index pN N ms N check N ok	0.268	1
+minmaxsql	25	bc35db341d	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.092	1
+minmaxsql	25	bc35db341d	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.104	1
+minmaxsql	25	bc35db341d	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.224	1
+minmaxsql	25	bc35db341d	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.209	1
+minmaxsql	25	bc35db341d	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.095	1
+minmaxsql	25	bc35db341d	4	Cypher min(a) index pN N ms N check N ok	0.047	1
+minmaxsql	25	bc35db341d	4	Cypher max(a) index pN N ms N check N ok	0.044	1
+minmaxsql	25	bc35db341d	4	Cypher count WHERE a = N index pN N ms N check N ok	0.109	1
+minmaxsql	25	bc35db341d	4	Cypher count WHERE a < N index pN N ms N check N ok	2.167	1
+minmaxsql	25	bc35db341d	4	index API entries p50	11.847	1
+minmaxsql	25	bc35db341d	4	index API first key p50	0.052	1
+minmaxsql	25	bc35db341d	5	min(a) index pN N ms N check N ok	0.173	1
+minmaxsql	25	bc35db341d	5	max(a) index pN N ms N check N ok	0.17	1
+minmaxsql	25	bc35db341d	5	count(*) WHERE a = N index pN N ms N check N ok	0.568	1
+minmaxsql	25	bc35db341d	5	count(*) WHERE a < N index pN N ms N check N ok	1.996	1
+minmaxsql	25	bc35db341d	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	28.716	1
+minmaxsql	25	bc35db341d	5	min(a) WHERE a > N index pN N ms N check N ok	0.267	1
+minmaxsql	25	bc35db341d	5	max(a) WHERE a < N index pN N ms N check N ok	0.258	1
+minmaxsql	25	bc35db341d	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.1	1
+minmaxsql	25	bc35db341d	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.083	1
+minmaxsql	25	bc35db341d	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.22	1
+minmaxsql	25	bc35db341d	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.2	1
+minmaxsql	25	bc35db341d	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.088	1
+minmaxsql	25	bc35db341d	5	Cypher min(a) index pN N ms N check N ok	0.055	1
+minmaxsql	25	bc35db341d	5	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	bc35db341d	5	Cypher count WHERE a = N index pN N ms N check N ok	0.102	1
+minmaxsql	25	bc35db341d	5	Cypher count WHERE a < N index pN N ms N check N ok	1.682	1
+minmaxsql	25	bc35db341d	5	index API entries p50	12.34	1
+minmaxsql	25	bc35db341d	5	index API first key p50	0.065	1
+minmaxsql	25	bc35db341d	6	min(a) index pN N ms N check N ok	0.175	1
+minmaxsql	25	bc35db341d	6	max(a) index pN N ms N check N ok	0.284	1
+minmaxsql	25	bc35db341d	6	count(*) WHERE a = N index pN N ms N check N ok	0.616	1
+minmaxsql	25	bc35db341d	6	count(*) WHERE a < N index pN N ms N check N ok	2.509	1
+minmaxsql	25	bc35db341d	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	32.853	1
+minmaxsql	25	bc35db341d	6	min(a) WHERE a > N index pN N ms N check N ok	0.264	1
+minmaxsql	25	bc35db341d	6	max(a) WHERE a < N index pN N ms N check N ok	0.251	1
+minmaxsql	25	bc35db341d	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.091	1
+minmaxsql	25	bc35db341d	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.13	1
+minmaxsql	25	bc35db341d	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.239	1
+minmaxsql	25	bc35db341d	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.27	1
+minmaxsql	25	bc35db341d	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	25	bc35db341d	6	Cypher min(a) index pN N ms N check N ok	0.05	1
+minmaxsql	25	bc35db341d	6	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	bc35db341d	6	Cypher count WHERE a = N index pN N ms N check N ok	0.109	1
+minmaxsql	25	bc35db341d	6	Cypher count WHERE a < N index pN N ms N check N ok	1.898	1
+minmaxsql	25	bc35db341d	6	index API entries p50	11.711	1
+minmaxsql	25	bc35db341d	6	index API first key p50	0.04	1
+minmaxsql	25	f9d9942762	1	min(a) index pN N ms N check N ok	0.155	1
+minmaxsql	25	f9d9942762	1	max(a) index pN N ms N check N ok	0.325	1
+minmaxsql	25	f9d9942762	1	count(*) WHERE a = N index pN N ms N check N ok	0.677	1
+minmaxsql	25	f9d9942762	1	count(*) WHERE a < N index pN N ms N check N ok	3.882	1
+minmaxsql	25	f9d9942762	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	36.36	1
+minmaxsql	25	f9d9942762	1	min(a) WHERE a > N index pN N ms N check N ok	0.367	1
+minmaxsql	25	f9d9942762	1	max(a) WHERE a < N index pN N ms N check N ok	0.26	1
+minmaxsql	25	f9d9942762	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.095	1
+minmaxsql	25	f9d9942762	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.124	1
+minmaxsql	25	f9d9942762	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.222	1
+minmaxsql	25	f9d9942762	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.205	1
+minmaxsql	25	f9d9942762	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.077	1
+minmaxsql	25	f9d9942762	1	Cypher min(a) index pN N ms N check N ok	0.051	1
+minmaxsql	25	f9d9942762	1	Cypher max(a) index pN N ms N check N ok	0.051	1
+minmaxsql	25	f9d9942762	1	Cypher count WHERE a = N index pN N ms N check N ok	0.097	1
+minmaxsql	25	f9d9942762	1	Cypher count WHERE a < N index pN N ms N check N ok	1.654	1
+minmaxsql	25	f9d9942762	1	index API entries p50	12.337	1
+minmaxsql	25	f9d9942762	1	index API first key p50	0.064	1
+minmaxsql	25	f9d9942762	2	min(a) index pN N ms N check N ok	0.176	1
+minmaxsql	25	f9d9942762	2	max(a) index pN N ms N check N ok	0.158	1
+minmaxsql	25	f9d9942762	2	count(*) WHERE a = N index pN N ms N check N ok	0.511	1
+minmaxsql	25	f9d9942762	2	count(*) WHERE a < N index pN N ms N check N ok	3.371	1
+minmaxsql	25	f9d9942762	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	34.057	1
+minmaxsql	25	f9d9942762	2	min(a) WHERE a > N index pN N ms N check N ok	0.476	1
+minmaxsql	25	f9d9942762	2	max(a) WHERE a < N index pN N ms N check N ok	0.272	1
+minmaxsql	25	f9d9942762	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.102	1
+minmaxsql	25	f9d9942762	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.09	1
+minmaxsql	25	f9d9942762	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.241	1
+minmaxsql	25	f9d9942762	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.209	1
+minmaxsql	25	f9d9942762	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.078	1
+minmaxsql	25	f9d9942762	2	Cypher min(a) index pN N ms N check N ok	0.054	1
+minmaxsql	25	f9d9942762	2	Cypher max(a) index pN N ms N check N ok	0.05	1
+minmaxsql	25	f9d9942762	2	Cypher count WHERE a = N index pN N ms N check N ok	0.108	1
+minmaxsql	25	f9d9942762	2	Cypher count WHERE a < N index pN N ms N check N ok	2.111	1
+minmaxsql	25	f9d9942762	2	index API entries p50	11.999	1
+minmaxsql	25	f9d9942762	2	index API first key p50	0.049	1
+minmaxsql	25	f9d9942762	3	min(a) index pN N ms N check N ok	0.181	1
+minmaxsql	25	f9d9942762	3	max(a) index pN N ms N check N ok	0.162	1
+minmaxsql	25	f9d9942762	3	count(*) WHERE a = N index pN N ms N check N ok	0.557	1
+minmaxsql	25	f9d9942762	3	count(*) WHERE a < N index pN N ms N check N ok	2.77	1
+minmaxsql	25	f9d9942762	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	35.479	1
+minmaxsql	25	f9d9942762	3	min(a) WHERE a > N index pN N ms N check N ok	0.247	1
+minmaxsql	25	f9d9942762	3	max(a) WHERE a < N index pN N ms N check N ok	0.242	1
+minmaxsql	25	f9d9942762	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.095	1
+minmaxsql	25	f9d9942762	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.109	1
+minmaxsql	25	f9d9942762	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.218	1
+minmaxsql	25	f9d9942762	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.227	1
+minmaxsql	25	f9d9942762	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.087	1
+minmaxsql	25	f9d9942762	3	Cypher min(a) index pN N ms N check N ok	0.046	1
+minmaxsql	25	f9d9942762	3	Cypher max(a) index pN N ms N check N ok	0.046	1
+minmaxsql	25	f9d9942762	3	Cypher count WHERE a = N index pN N ms N check N ok	0.101	1
+minmaxsql	25	f9d9942762	3	Cypher count WHERE a < N index pN N ms N check N ok	1.903	1
+minmaxsql	25	f9d9942762	3	index API entries p50	12.126	1
+minmaxsql	25	f9d9942762	3	index API first key p50	0.052	1
+minmaxsql	25	f9d9942762	4	min(a) index pN N ms N check N ok	0.191	1
+minmaxsql	25	f9d9942762	4	max(a) index pN N ms N check N ok	0.159	1
+minmaxsql	25	f9d9942762	4	count(*) WHERE a = N index pN N ms N check N ok	0.554	1
+minmaxsql	25	f9d9942762	4	count(*) WHERE a < N index pN N ms N check N ok	2.119	1
+minmaxsql	25	f9d9942762	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	27.221	1
+minmaxsql	25	f9d9942762	4	min(a) WHERE a > N index pN N ms N check N ok	0.275	1
+minmaxsql	25	f9d9942762	4	max(a) WHERE a < N index pN N ms N check N ok	0.26	1
+minmaxsql	25	f9d9942762	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.084	1
+minmaxsql	25	f9d9942762	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.079	1
+minmaxsql	25	f9d9942762	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.241	1
+minmaxsql	25	f9d9942762	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.208	1
+minmaxsql	25	f9d9942762	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.079	1
+minmaxsql	25	f9d9942762	4	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	25	f9d9942762	4	Cypher max(a) index pN N ms N check N ok	0.046	1
+minmaxsql	25	f9d9942762	4	Cypher count WHERE a = N index pN N ms N check N ok	0.107	1
+minmaxsql	25	f9d9942762	4	Cypher count WHERE a < N index pN N ms N check N ok	1.943	1
+minmaxsql	25	f9d9942762	4	index API entries p50	11.83	1
+minmaxsql	25	f9d9942762	4	index API first key p50	0.052	1
+minmaxsql	25	f9d9942762	5	min(a) index pN N ms N check N ok	0.172	1
+minmaxsql	25	f9d9942762	5	max(a) index pN N ms N check N ok	0.166	1
+minmaxsql	25	f9d9942762	5	count(*) WHERE a = N index pN N ms N check N ok	0.562	1
+minmaxsql	25	f9d9942762	5	count(*) WHERE a < N index pN N ms N check N ok	2.725	1
+minmaxsql	25	f9d9942762	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	25.893	1
+minmaxsql	25	f9d9942762	5	min(a) WHERE a > N index pN N ms N check N ok	0.269	1
+minmaxsql	25	f9d9942762	5	max(a) WHERE a < N index pN N ms N check N ok	0.257	1
+minmaxsql	25	f9d9942762	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.097	1
+minmaxsql	25	f9d9942762	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.074	1
+minmaxsql	25	f9d9942762	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.264	1
+minmaxsql	25	f9d9942762	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.213	1
+minmaxsql	25	f9d9942762	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.074	1
+minmaxsql	25	f9d9942762	5	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	f9d9942762	5	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	f9d9942762	5	Cypher count WHERE a = N index pN N ms N check N ok	0.093	1
+minmaxsql	25	f9d9942762	5	Cypher count WHERE a < N index pN N ms N check N ok	1.929	1
+minmaxsql	25	f9d9942762	5	index API entries p50	12.05	1
+minmaxsql	25	f9d9942762	5	index API first key p50	0.037	1
+minmaxsql	25	f9d9942762	6	min(a) index pN N ms N check N ok	0.178	1
+minmaxsql	25	f9d9942762	6	max(a) index pN N ms N check N ok	0.183	1
+minmaxsql	25	f9d9942762	6	count(*) WHERE a = N index pN N ms N check N ok	0.579	1
+minmaxsql	25	f9d9942762	6	count(*) WHERE a < N index pN N ms N check N ok	3.698	1
+minmaxsql	25	f9d9942762	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	32.267	1
+minmaxsql	25	f9d9942762	6	min(a) WHERE a > N index pN N ms N check N ok	0.258	1
+minmaxsql	25	f9d9942762	6	max(a) WHERE a < N index pN N ms N check N ok	0.255	1
+minmaxsql	25	f9d9942762	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.093	1
+minmaxsql	25	f9d9942762	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.088	1
+minmaxsql	25	f9d9942762	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.23	1
+minmaxsql	25	f9d9942762	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.198	1
+minmaxsql	25	f9d9942762	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.096	1
+minmaxsql	25	f9d9942762	6	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	f9d9942762	6	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	f9d9942762	6	Cypher count WHERE a = N index pN N ms N check N ok	0.096	1
+minmaxsql	25	f9d9942762	6	Cypher count WHERE a < N index pN N ms N check N ok	1.866	1
+minmaxsql	25	f9d9942762	6	index API entries p50	11.605	1
+minmaxsql	25	f9d9942762	6	index API first key p50	0.054	1
+minmaxsql	25	d955107174	1	min(a) index pN N ms N check N ok	0.176	1
+minmaxsql	25	d955107174	1	max(a) index pN N ms N check N ok	0.153	1
+minmaxsql	25	d955107174	1	count(*) WHERE a = N index pN N ms N check N ok	0.688	1
+minmaxsql	25	d955107174	1	count(*) WHERE a < N index pN N ms N check N ok	2.487	1
+minmaxsql	25	d955107174	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	27.481	1
+minmaxsql	25	d955107174	1	min(a) WHERE a > N index pN N ms N check N ok	0.276	1
+minmaxsql	25	d955107174	1	max(a) WHERE a < N index pN N ms N check N ok	0.266	1
+minmaxsql	25	d955107174	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.093	1
+minmaxsql	25	d955107174	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.102	1
+minmaxsql	25	d955107174	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.234	1
+minmaxsql	25	d955107174	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.228	1
+minmaxsql	25	d955107174	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.086	1
+minmaxsql	25	d955107174	1	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	25	d955107174	1	Cypher max(a) index pN N ms N check N ok	0.043	1
+minmaxsql	25	d955107174	1	Cypher count WHERE a = N index pN N ms N check N ok	0.097	1
+minmaxsql	25	d955107174	1	Cypher count WHERE a < N index pN N ms N check N ok	2.201	1
+minmaxsql	25	d955107174	1	index API entries p50	11.878	1
+minmaxsql	25	d955107174	1	index API first key p50	0.052	1
+minmaxsql	25	d955107174	2	min(a) index pN N ms N check N ok	0.174	1
+minmaxsql	25	d955107174	2	max(a) index pN N ms N check N ok	0.155	1
+minmaxsql	25	d955107174	2	count(*) WHERE a = N index pN N ms N check N ok	0.562	1
+minmaxsql	25	d955107174	2	count(*) WHERE a < N index pN N ms N check N ok	6.036	1
+minmaxsql	25	d955107174	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	27.121	1
+minmaxsql	25	d955107174	2	min(a) WHERE a > N index pN N ms N check N ok	0.266	1
+minmaxsql	25	d955107174	2	max(a) WHERE a < N index pN N ms N check N ok	0.268	1
+minmaxsql	25	d955107174	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.094	1
+minmaxsql	25	d955107174	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.087	1
+minmaxsql	25	d955107174	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.272	1
+minmaxsql	25	d955107174	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.228	1
+minmaxsql	25	d955107174	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.084	1
+minmaxsql	25	d955107174	2	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	d955107174	2	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	25	d955107174	2	Cypher count WHERE a = N index pN N ms N check N ok	0.096	1
+minmaxsql	25	d955107174	2	Cypher count WHERE a < N index pN N ms N check N ok	1.892	1
+minmaxsql	25	d955107174	2	index API entries p50	11.69	1
+minmaxsql	25	d955107174	2	index API first key p50	0.059	1
+minmaxsql	25	d955107174	3	min(a) index pN N ms N check N ok	0.181	1
+minmaxsql	25	d955107174	3	max(a) index pN N ms N check N ok	0.376	1
+minmaxsql	25	d955107174	3	count(*) WHERE a = N index pN N ms N check N ok	0.644	1
+minmaxsql	25	d955107174	3	count(*) WHERE a < N index pN N ms N check N ok	2.937	1
+minmaxsql	25	d955107174	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.458	1
+minmaxsql	25	d955107174	3	min(a) WHERE a > N index pN N ms N check N ok	0.267	1
+minmaxsql	25	d955107174	3	max(a) WHERE a < N index pN N ms N check N ok	0.259	1
+minmaxsql	25	d955107174	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.095	1
+minmaxsql	25	d955107174	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.125	1
+minmaxsql	25	d955107174	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.241	1
+minmaxsql	25	d955107174	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.216	1
+minmaxsql	25	d955107174	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.078	1
+minmaxsql	25	d955107174	3	Cypher min(a) index pN N ms N check N ok	0.047	1
+minmaxsql	25	d955107174	3	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	d955107174	3	Cypher count WHERE a = N index pN N ms N check N ok	0.1	1
+minmaxsql	25	d955107174	3	Cypher count WHERE a < N index pN N ms N check N ok	1.926	1
+minmaxsql	25	d955107174	3	index API entries p50	11.88	1
+minmaxsql	25	d955107174	3	index API first key p50	0.07	1
+minmaxsql	25	d955107174	4	min(a) index pN N ms N check N ok	0.18	1
+minmaxsql	25	d955107174	4	max(a) index pN N ms N check N ok	0.19	1
+minmaxsql	25	d955107174	4	count(*) WHERE a = N index pN N ms N check N ok	0.587	1
+minmaxsql	25	d955107174	4	count(*) WHERE a < N index pN N ms N check N ok	2.77	1
+minmaxsql	25	d955107174	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	26.97	1
+minmaxsql	25	d955107174	4	min(a) WHERE a > N index pN N ms N check N ok	0.268	1
+minmaxsql	25	d955107174	4	max(a) WHERE a < N index pN N ms N check N ok	0.279	1
+minmaxsql	25	d955107174	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.093	1
+minmaxsql	25	d955107174	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.08	1
+minmaxsql	25	d955107174	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.224	1
+minmaxsql	25	d955107174	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.216	1
+minmaxsql	25	d955107174	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.086	1
+minmaxsql	25	d955107174	4	Cypher min(a) index pN N ms N check N ok	0.048	1
+minmaxsql	25	d955107174	4	Cypher max(a) index pN N ms N check N ok	0.051	1
+minmaxsql	25	d955107174	4	Cypher count WHERE a = N index pN N ms N check N ok	0.1	1
+minmaxsql	25	d955107174	4	Cypher count WHERE a < N index pN N ms N check N ok	2.226	1
+minmaxsql	25	d955107174	4	index API entries p50	11.477	1
+minmaxsql	25	d955107174	4	index API first key p50	0.048	1
+minmaxsql	25	d955107174	5	min(a) index pN N ms N check N ok	0.161	1
+minmaxsql	25	d955107174	5	max(a) index pN N ms N check N ok	0.153	1
+minmaxsql	25	d955107174	5	count(*) WHERE a = N index pN N ms N check N ok	0.597	1
+minmaxsql	25	d955107174	5	count(*) WHERE a < N index pN N ms N check N ok	2.844	1
+minmaxsql	25	d955107174	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	26.478	1
+minmaxsql	25	d955107174	5	min(a) WHERE a > N index pN N ms N check N ok	0.263	1
+minmaxsql	25	d955107174	5	max(a) WHERE a < N index pN N ms N check N ok	0.27	1
+minmaxsql	25	d955107174	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.095	1
+minmaxsql	25	d955107174	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.08	1
+minmaxsql	25	d955107174	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.238	1
+minmaxsql	25	d955107174	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.22	1
+minmaxsql	25	d955107174	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.083	1
+minmaxsql	25	d955107174	5	Cypher min(a) index pN N ms N check N ok	0.061	1
+minmaxsql	25	d955107174	5	Cypher max(a) index pN N ms N check N ok	0.054	1
+minmaxsql	25	d955107174	5	Cypher count WHERE a = N index pN N ms N check N ok	0.108	1
+minmaxsql	25	d955107174	5	Cypher count WHERE a < N index pN N ms N check N ok	1.968	1
+minmaxsql	25	d955107174	5	index API entries p50	12.282	1
+minmaxsql	25	d955107174	5	index API first key p50	0.064	1
+minmaxsql	25	d955107174	6	min(a) index pN N ms N check N ok	0.163	1
+minmaxsql	25	d955107174	6	max(a) index pN N ms N check N ok	0.163	1
+minmaxsql	25	d955107174	6	count(*) WHERE a = N index pN N ms N check N ok	0.687	1
+minmaxsql	25	d955107174	6	count(*) WHERE a < N index pN N ms N check N ok	4.344	1
+minmaxsql	25	d955107174	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	24.869	1
+minmaxsql	25	d955107174	6	min(a) WHERE a > N index pN N ms N check N ok	0.264	1
+minmaxsql	25	d955107174	6	max(a) WHERE a < N index pN N ms N check N ok	0.271	1
+minmaxsql	25	d955107174	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.095	1
+minmaxsql	25	d955107174	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.09	1
+minmaxsql	25	d955107174	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.241	1
+minmaxsql	25	d955107174	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.225	1
+minmaxsql	25	d955107174	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.082	1
+minmaxsql	25	d955107174	6	Cypher min(a) index pN N ms N check N ok	0.05	1
+minmaxsql	25	d955107174	6	Cypher max(a) index pN N ms N check N ok	0.048	1
+minmaxsql	25	d955107174	6	Cypher count WHERE a = N index pN N ms N check N ok	0.097	1
+minmaxsql	25	d955107174	6	Cypher count WHERE a < N index pN N ms N check N ok	2.034	1
+minmaxsql	25	d955107174	6	index API entries p50	11.562	1
+minmaxsql	25	d955107174	6	index API first key p50	0.048	1
+minmaxsql	25	195354fd74	1	min(a) index pN N ms N check N ok	0.165	1
+minmaxsql	25	195354fd74	1	max(a) index pN N ms N check N ok	0.251	1
+minmaxsql	25	195354fd74	1	count(*) WHERE a = N index pN N ms N check N ok	0.977	1
+minmaxsql	25	195354fd74	1	count(*) WHERE a < N index pN N ms N check N ok	3.557	1
+minmaxsql	25	195354fd74	1	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.299	1
+minmaxsql	25	195354fd74	1	min(a) WHERE a > N index pN N ms N check N ok	0.273	1
+minmaxsql	25	195354fd74	1	max(a) WHERE a < N index pN N ms N check N ok	0.259	1
+minmaxsql	25	195354fd74	1	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.098	1
+minmaxsql	25	195354fd74	1	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.082	1
+minmaxsql	25	195354fd74	1	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.22	1
+minmaxsql	25	195354fd74	1	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.209	1
+minmaxsql	25	195354fd74	1	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.078	1
+minmaxsql	25	195354fd74	1	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	195354fd74	1	Cypher max(a) index pN N ms N check N ok	0.047	1
+minmaxsql	25	195354fd74	1	Cypher count WHERE a = N index pN N ms N check N ok	0.101	1
+minmaxsql	25	195354fd74	1	Cypher count WHERE a < N index pN N ms N check N ok	1.85	1
+minmaxsql	25	195354fd74	1	index API entries p50	11.457	1
+minmaxsql	25	195354fd74	1	index API first key p50	0.066	1
+minmaxsql	25	195354fd74	2	min(a) index pN N ms N check N ok	0.178	1
+minmaxsql	25	195354fd74	2	max(a) index pN N ms N check N ok	0.158	1
+minmaxsql	25	195354fd74	2	count(*) WHERE a = N index pN N ms N check N ok	0.783	1
+minmaxsql	25	195354fd74	2	count(*) WHERE a < N index pN N ms N check N ok	2.98	1
+minmaxsql	25	195354fd74	2	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	28.824	1
+minmaxsql	25	195354fd74	2	min(a) WHERE a > N index pN N ms N check N ok	0.268	1
+minmaxsql	25	195354fd74	2	max(a) WHERE a < N index pN N ms N check N ok	0.272	1
+minmaxsql	25	195354fd74	2	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.093	1
+minmaxsql	25	195354fd74	2	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.082	1
+minmaxsql	25	195354fd74	2	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.225	1
+minmaxsql	25	195354fd74	2	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.214	1
+minmaxsql	25	195354fd74	2	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.077	1
+minmaxsql	25	195354fd74	2	Cypher min(a) index pN N ms N check N ok	0.052	1
+minmaxsql	25	195354fd74	2	Cypher max(a) index pN N ms N check N ok	0.051	1
+minmaxsql	25	195354fd74	2	Cypher count WHERE a = N index pN N ms N check N ok	0.108	1
+minmaxsql	25	195354fd74	2	Cypher count WHERE a < N index pN N ms N check N ok	1.928	1
+minmaxsql	25	195354fd74	2	index API entries p50	11.897	1
+minmaxsql	25	195354fd74	2	index API first key p50	0.057	1
+minmaxsql	25	195354fd74	3	min(a) index pN N ms N check N ok	0.169	1
+minmaxsql	25	195354fd74	3	max(a) index pN N ms N check N ok	0.441	1
+minmaxsql	25	195354fd74	3	count(*) WHERE a = N index pN N ms N check N ok	0.688	1
+minmaxsql	25	195354fd74	3	count(*) WHERE a < N index pN N ms N check N ok	3.185	1
+minmaxsql	25	195354fd74	3	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	29.951	1
+minmaxsql	25	195354fd74	3	min(a) WHERE a > N index pN N ms N check N ok	0.26	1
+minmaxsql	25	195354fd74	3	max(a) WHERE a < N index pN N ms N check N ok	0.258	1
+minmaxsql	25	195354fd74	3	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.097	1
+minmaxsql	25	195354fd74	3	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.096	1
+minmaxsql	25	195354fd74	3	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.228	1
+minmaxsql	25	195354fd74	3	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.226	1
+minmaxsql	25	195354fd74	3	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.079	1
+minmaxsql	25	195354fd74	3	Cypher min(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	195354fd74	3	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	195354fd74	3	Cypher count WHERE a = N index pN N ms N check N ok	0.099	1
+minmaxsql	25	195354fd74	3	Cypher count WHERE a < N index pN N ms N check N ok	2.195	1
+minmaxsql	25	195354fd74	3	index API entries p50	11.666	1
+minmaxsql	25	195354fd74	3	index API first key p50	0.07	1
+minmaxsql	25	195354fd74	4	min(a) index pN N ms N check N ok	0.178	0
+minmaxsql	25	195354fd74	4	max(a) index pN N ms N check N ok	0.163	0
+minmaxsql	25	195354fd74	4	count(*) WHERE a = N index pN N ms N check N ok	0.884	0
+minmaxsql	25	195354fd74	4	count(*) WHERE a < N index pN N ms N check N ok	4.355	0
+minmaxsql	25	195354fd74	4	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	33.088	0
+minmaxsql	25	195354fd74	4	min(a) WHERE a > N index pN N ms N check N ok	0.262	0
+minmaxsql	25	195354fd74	4	max(a) WHERE a < N index pN N ms N check N ok	0.261	0
+minmaxsql	25	195354fd74	4	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.092	0
+minmaxsql	25	195354fd74	4	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.091	0
+minmaxsql	25	195354fd74	4	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.234	0
+minmaxsql	25	195354fd74	4	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.185	0
+minmaxsql	25	195354fd74	4	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.084	0
+minmaxsql	25	195354fd74	4	Cypher min(a) index pN N ms N check N ok	0.049	0
+minmaxsql	25	195354fd74	4	Cypher max(a) index pN N ms N check N ok	0.049	0
+minmaxsql	25	195354fd74	4	Cypher count WHERE a = N index pN N ms N check N ok	0.101	0
+minmaxsql	25	195354fd74	4	Cypher count WHERE a < N index pN N ms N check N ok	1.962	0
+minmaxsql	25	195354fd74	4	index API entries p50	11.711	0
+minmaxsql	25	195354fd74	4	index API first key p50	0.049	0
+minmaxsql	25	195354fd74	5	min(a) index pN N ms N check N ok	0.174	1
+minmaxsql	25	195354fd74	5	max(a) index pN N ms N check N ok	0.259	1
+minmaxsql	25	195354fd74	5	count(*) WHERE a = N index pN N ms N check N ok	0.546	1
+minmaxsql	25	195354fd74	5	count(*) WHERE a < N index pN N ms N check N ok	3.462	1
+minmaxsql	25	195354fd74	5	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	27.62	1
+minmaxsql	25	195354fd74	5	min(a) WHERE a > N index pN N ms N check N ok	0.268	1
+minmaxsql	25	195354fd74	5	max(a) WHERE a < N index pN N ms N check N ok	0.277	1
+minmaxsql	25	195354fd74	5	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.091	1
+minmaxsql	25	195354fd74	5	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.121	1
+minmaxsql	25	195354fd74	5	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.233	1
+minmaxsql	25	195354fd74	5	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.207	1
+minmaxsql	25	195354fd74	5	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.08	1
+minmaxsql	25	195354fd74	5	Cypher min(a) index pN N ms N check N ok	0.054	1
+minmaxsql	25	195354fd74	5	Cypher max(a) index pN N ms N check N ok	0.049	1
+minmaxsql	25	195354fd74	5	Cypher count WHERE a = N index pN N ms N check N ok	0.102	1
+minmaxsql	25	195354fd74	5	Cypher count WHERE a < N index pN N ms N check N ok	1.941	1
+minmaxsql	25	195354fd74	5	index API entries p50	12.209	1
+minmaxsql	25	195354fd74	5	index API first key p50	0.042	1
+minmaxsql	25	195354fd74	6	min(a) index pN N ms N check N ok	0.174	1
+minmaxsql	25	195354fd74	6	max(a) index pN N ms N check N ok	0.301	1
+minmaxsql	25	195354fd74	6	count(*) WHERE a = N index pN N ms N check N ok	0.598	1
+minmaxsql	25	195354fd74	6	count(*) WHERE a < N index pN N ms N check N ok	3.279	1
+minmaxsql	25	195354fd74	6	count(*) WHERE a BETWEEN N AND N index pN N ms N check N ok	37.538	1
+minmaxsql	25	195354fd74	6	min(a) WHERE a > N index pN N ms N check N ok	0.27	1
+minmaxsql	25	195354fd74	6	max(a) WHERE a < N index pN N ms N check N ok	0.345	1
+minmaxsql	25	195354fd74	6	Cypher min(a) WHERE a > N index pN N ms N check N ok	0.091	1
+minmaxsql	25	195354fd74	6	Cypher max(a) WHERE a < N index pN N ms N check N ok	0.128	1
+minmaxsql	25	195354fd74	6	SQL ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.217	1
+minmaxsql	25	195354fd74	6	SQL a ORDER BY a LIMIT N WHERE a > N index pN N ms N check N ok	0.202	1
+minmaxsql	25	195354fd74	6	Cypher ORDER BY LIMIT N WHERE a > N index pN N ms N check N ok	0.079	1
+minmaxsql	25	195354fd74	6	Cypher min(a) index pN N ms N check N ok	0.046	1
+minmaxsql	25	195354fd74	6	Cypher max(a) index pN N ms N check N ok	0.046	1
+minmaxsql	25	195354fd74	6	Cypher count WHERE a = N index pN N ms N check N ok	0.094	1
+minmaxsql	25	195354fd74	6	Cypher count WHERE a < N index pN N ms N check N ok	2.108	1
+minmaxsql	25	195354fd74	6	index API entries p50	11.795	1
+minmaxsql	25	195354fd74	6	index API first key p50	0.048	1

@@ -1,0 +1,25 @@
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.570 s -- in com.arcadedb.index.vector.EfSearch100IsRequestableTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.661 s -- in com.arcadedb.index.vector.LSMVectorIndexBoundedBuildMemoryTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.405 s -- in com.arcadedb.index.vector.LSMVectorIndexCompactionTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.188 s -- in com.arcadedb.index.vector.LSMVectorIndexPersistenceTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.565 s -- in com.arcadedb.index.vector.Issue5607VectorIndexMetadataTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.329 s -- in com.arcadedb.index.vector.Issue7931AbortedTransactionVectorLeakTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.817 s -- in com.arcadedb.index.vector.LSMVectorIndexIncrementalIngestScalingTest
+2026-10-22 01:59:04.819 SEVER [LSMVectorIndex] Vector index 'Doc_0_5189350401532628' could not read every entry of its pages (1 page(s) of file 2 could not be read to the end): new vectors are refused (an insert, or an update that changes a vector), since their ids could collide with the unread ones. Rebuild the index (REBUILD INDEX or CHECK DATABASE FIX)
+2026-10-22 01:59:04.978 SEVER [LSMVectorIndex] Vector index 'Doc_0_5189350535108613' could not read every entry of its pages (1 page(s) of file 2 could not be read to the end): new vectors are refused (an insert, or an update that changes a vector), since their ids could collide with the unread ones. Rebuild the index (REBUILD INDEX or CHECK DATABASE FIX)
+2026-10-22 01:59:05.073 SEVER [LSMVectorIndex] Vector index 'Doc_0_5189350654488701' could not read every entry of its pages (1 page(s) of file 2 could not be read to the end): new vectors are refused (an insert, or an update that changes a vector), since their ids could collide with the unread ones. Rebuild the index (REBUILD INDEX or CHECK DATABASE FIX)
+2026-10-22 01:59:05.328 SEVER [LSMVectorIndex] Vector index 'Doc_0_5189350911369891' could not read every entry of its pages (1 page(s) of file 2 could not be read to the end): new vectors are refused (an insert, or an update that changes a vector), since their ids could collide with the unread ones. Rebuild the index (REBUILD INDEX or CHECK DATABASE FIX)
+2026-10-22 01:59:05.425 SEVER [LSMVectorIndex] Vector index 'Doc_0_5189350992878492' could not read every entry of its pages (1 page(s) of file 2 could not be read to the end): new vectors are refused (an insert, or an update that changes a vector), since their ids could collide with the unread ones. Rebuild the index (REBUILD INDEX or CHECK DATABASE FIX)
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.849 s -- in com.arcadedb.index.vector.VectorIdAllocatorAfterPartialLoadTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.215 s -- in com.arcadedb.index.vector.JVectorIncrementalBuildTest
+[INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.730 s -- in com.arcadedb.index.vector.LSMVectorIndexQuantizationComprehensiveTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.093 s -- in com.arcadedb.index.vector.VectorIndexRebuildsOnEveryCloseTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 10.62 s -- in com.arcadedb.index.vector.Issue6713EnsureGraphAvailableUnlockedValidationTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in com.arcadedb.index.vector.GraphSearcherPoolStaleGraphTest
+[INFO] Tests run: 29, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 30.24 s -- in com.arcadedb.index.vector.LSMVectorIndexTest
+2026-10-22 01:59:51.868 WARNI [ProductQuantization] Using less than 256 PQ clusters will not reduce the memory footprint.[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.485 s -- in com.arcadedb.index.vector.PqCodesStaleForRebuiltGraphTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.293 s -- in com.arcadedb.index.vector.Issue7357DeltaBufferHeapBoundTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.354 s -- in com.arcadedb.index.vector.Issue6503RebuildAdmissionControlTest
+[INFO] Tests run: 12, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.047 s -- in com.arcadedb.index.vector.VectorCacheTest
+[INFO] Tests run: 766, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

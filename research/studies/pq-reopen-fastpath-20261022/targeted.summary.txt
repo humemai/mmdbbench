@@ -1,0 +1,25 @@
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.371 s -- in com.arcadedb.index.vector.Issue8852ReopenFirstSearchOrdinalMapTest
+2026-10-22 01:39:15.174 WARNI [ProductQuantization] Using less than 256 PQ clusters will not reduce the memory footprint.[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.152 s -- in com.arcadedb.index.vector.Issue9796PQFileAtomicRewriteTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.783 s -- in com.arcadedb.index.vector.Issue10514RerankIndexDefaultTest
+[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.016 s -- in com.arcadedb.index.vector.LSMVectorIndexGraphManifestTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.331 s -- in com.arcadedb.index.vector.Issue7190UnreachableVectorsSurviveReopenTest
+2026-10-22 01:39:18.982 SEVER [LSMVectorIndex] The stale PQ file target/databases/Issue9917GraphSideFilesTest/PqDoc_0_5188164548095954.2.262144.v0.lsmvecidx.vecpq of index PqDoc_0_5188164548095954 could not be deleted: it describes the previous graph and the next open will pair it with the current one. Delete it by hand to force the PQ to be rebuilt[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.849 s -- in com.arcadedb.index.vector.Issue9917GraphSideFilesTest
+2026-10-22 01:39:20.108 WARNI [ProductQuantization] Using less than 256 PQ clusters will not reduce the memory footprint.[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.002 s -- in com.arcadedb.index.vector.Issue9796PQFileIndexTest
+2026-10-22 01:39:20.227 SEVER [ArcadePageVectorValues] Vector property 'thereIsNoSuchProperty' not found in document #1:4 (ordinal=4). Available properties: [id, embedding][INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.394 s -- in com.arcadedb.index.vector.Issue5748AllowListBruteForceScanTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.927 s -- in com.arcadedb.index.vector.Issue10514SqlRerankTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.077 s -- in com.arcadedb.index.vector.PQSearchDebugTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.763 s -- in com.arcadedb.index.vector.PersistedGraphSurvivesReopenAfterChurnTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.447 s -- in com.arcadedb.index.vector.Issue10514FusedPqTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.226 s -- in com.arcadedb.index.vector.LSMVectorIndexPersistenceTest
+[INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.756 s -- in com.arcadedb.index.vector.LSMVectorIndexQuantizationComprehensiveTest
+2026-10-22 01:39:34.957 WARNI [ProductQuantization] Using less than 256 PQ clusters will not reduce the memory footprint.[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.270 s -- in com.arcadedb.index.vector.PqCodesStaleForRebuiltGraphTest
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.459 s -- in com.arcadedb.query.opencypher.CypherCartesianProductIssue8583Test
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in com.arcadedb.query.opencypher.executor.steps.DegreeProductOpSparseNodeIdsTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.251 s -- in com.arcadedb.query.opencypher.Issue9596CountCartesianProductTest
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.406 s -- in com.arcadedb.query.opencypher.CypherCartesianProductIssue7010Test
+2026-10-22 01:39:37.342 SEVER [TestHelper] Found active databases: [CartesianProductStepTest]. Forced closing...[WARNING] Tests run: 6, Failures: 0, Errors: 0, Skipped: 5, Time elapsed: 0.232 s -- in com.arcadedb.query.sql.executor.CartesianProductStepTest
+2026-10-22 01:39:37.379 SEVER [TestHelper] Found active databases: [CartesianProductStepTest]. Forced closing...[INFO] Tests run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.181 s -- in com.arcadedb.query.sql.executor.CartesianProductStepResultCacheTest
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.057 s -- in com.arcadedb.database.EmptyDictionaryFileReopenTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.081 s -- in com.arcadedb.exception.Issue8199DatabaseClosedForReopenTest
+[INFO] Tests run: 230, Failures: 0, Errors: 0, Skipped: 5
+[INFO] BUILD SUCCESS

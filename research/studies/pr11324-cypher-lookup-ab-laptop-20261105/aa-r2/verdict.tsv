@@ -1,0 +1,13 @@
+point	jdk	role	figure	clean_pairs	ratio	lo	hi	class
+aa-r2	jdk25	gating	Cypher lookup warm median latency	13	1.01	0.986	1.039	A/A-invalid
+aa-r2	jdk25	control	SQL lookup warm median latency	13	0.986	0.978	1.002	in-band
+aa-r2	jdk25	info	Cypher first pass	13	1.039	0.992	1.062	info
+aa-r2	jdk25	info	Cypher warm passes median	13	1.007	0.992	1.051	info
+aa-r2	jdk25	info	SQL first pass	13	1.003	0.96	1.045	info
+aa-r2	jdk25	info	SQL warm passes median	13	0.992	0.975	1.021	info
+aa-r2	jdk21	gating	Cypher lookup warm median latency	12	1.009	0.97	1.04	A/A-invalid
+aa-r2	jdk21	control	SQL lookup warm median latency	12	1.012	0.982	1.038	in-band
+aa-r2	jdk21	info	Cypher first pass	12	0.999	0.956	1.045	info
+aa-r2	jdk21	info	Cypher warm passes median	12	1.006	0.976	1.033	info
+aa-r2	jdk21	info	SQL first pass	12	0.991	0.966	1.072	info
+aa-r2	jdk21	info	SQL warm passes median	12	1.006	0.984	1.038	info

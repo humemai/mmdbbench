@@ -1,0 +1,4 @@
+P0 sha=981b0b753374468b0f947a82baf9789e3456f795 graalvm=25.4.4.1.1
+NATIVE-SMOKE OK: jvm-vector=yes native-vector(vector image)=yes native(scalar image)=yes native-vector(engine-like image, informational)=yes
+R = scalar twin / Kernels.dot at 768 dims: jvm-vector=3.74 vector image=3.85 scalar image=1.0 engine-like image=3.85
+P0 VERDICT: simd=yes

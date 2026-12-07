@@ -1,0 +1,14 @@
+name	backend	xms_mb	max	args
+d80	native	0	80pct	-Xmx24863m
+n256m80	native	256	80pct	-Xmx24863m -Xms256m
+n512m80	native	512	80pct	-Xmx24863m -Xms512m
+n1024m80	native	1024	80pct	-Xmx24863m -Xms1024m
+n2048m80	native	2048	80pct	-Xmx24863m -Xms2048m
+d50	native	0	50pct	-Xmx15539m
+n256m50	native	256	50pct	-Xmx15539m -Xms256m
+n512m50	native	512	50pct	-Xmx15539m -Xms512m
+n1024m50	native	1024	50pct	-Xmx15539m -Xms1024m
+n2048m50	native	2048	50pct	-Xmx15539m -Xms2048m
+nmax50	native	15539	50pct	-Xmx15539m -Xms15539m
+jdef	jvm	485	50pct	-Xmx15539m -Xms485m
+jmax50	jvm	15539	50pct	-Xmx15539m -Xms15539m

@@ -1,0 +1,25 @@
+engine: 26.10.1-SNAPSHOT (build b22b5e99547576dc8ce804d22fe9cdca4573cf29/1791026446584/UNKNOWN)
+records: 112 attempts, 55 kept (arm, rep) cells
+
+seq-b1            n=4 load p50   5.66 s (range 4.54-6.06) rows/s p50   176,960  per_bucket [1000000]  level 3  clean 3/4 strict 0/4  cores0-3 MHz mean 1883 (range 1746-2118)  pkg max 100 C
+par-b1            n=4 load p50   4.93 s (range 4.53-5.27) rows/s p50   202,821  per_bucket [1000000]  level 3  clean 3/4 strict 0/4  cores0-3 MHz mean 1872 (range 1665-2228)  pkg max 99 C
+seq-b3            n=4 load p50   5.77 s (range 5.60-5.92) rows/s p50   173,468  per_bucket [333334, 333333, 333333]  level 3  clean 3/4 strict 0/4  cores0-3 MHz mean 1870 (range 1697-2133)  pkg max 99 C
+par-b3            n=4 load p50   5.35 s (range 4.68-6.32) rows/s p50   187,439  per_bucket [333334, 333333, 333333]  level 3  clean 3/4 strict 0/4  cores0-3 MHz mean 2212 (range 1756-2625)  pkg max 99 C
+seq-b4            n=5 load p50   5.83 s (range 5.51-6.27) rows/s p50   171,476  per_bucket [250000, 250000, 250000, 250000]  level 3  clean 3/5 strict 0/5  cores0-3 MHz mean 1773 (range 1605-2081)  pkg max 99 C
+par-b4            n=5 load p50   4.92 s (range 4.90-5.13) rows/s p50   203,168  per_bucket [250000, 250000, 250000, 250000]  level 3  clean 4/5 strict 0/5  cores0-3 MHz mean 2205 (range 1632-2591)  pkg max 100 C
+seq-b8            n=5 load p50   5.85 s (range 5.66-6.74) rows/s p50   170,989  per_bucket [125000, 125000, 125000, 125000, 125000, 125000, 125000, 125000]  level 3  clean 2/5 strict 0/5  cores0-3 MHz mean 1816 (range 1634-2092)  pkg max 99 C
+par-b8            n=5 load p50   5.21 s (range 4.75-5.68) rows/s p50   192,031  per_bucket [125000, 125000, 125000, 125000, 125000, 125000, 125000, 125000]  level 3  clean 3/5 strict 0/5  cores0-3 MHz mean 2194 (range 1882-2494)  pkg max 100 C
+kseq-default      n=5 load p50   4.84 s (range 4.19-4.90) rows/s p50    82,676  lookup p50 20.7 us (range 19.8-23.2)  per_bucket [100000, 100000, 100000, 100000]  level 3  clean 3/5 strict 0/5  cores0-3 MHz mean 2122 (range 1956-2404)  pkg max 100 C
+kpar-default      n=5 load p50   4.19 s (range 4.00-4.83) rows/s p50    95,382  lookup p50 22.0 us (range 19.8-24.1)  per_bucket [100000, 100000, 100000, 100000]  level 3  clean 3/5 strict 0/5  cores0-3 MHz mean 2262 (range 1929-2626)  pkg max 100 C
+kseq-partitioned  n=5 load p50   4.23 s (range 3.80-4.33) rows/s p50    94,647  lookup p50 20.5 us (range 19.4-30.2)  per_bucket [100000, 100000, 100000, 100000]  level 3  clean 4/5 strict 0/5  cores0-3 MHz mean 1843 (range 1607-2167)  pkg max 99 C
+kpar-partitioned  n=4 load p50   3.46 s (range 3.36-4.03) rows/s p50   115,735  lookup p50 19.6 us (range 18.9-22.0)  per_bucket [100000, 100000, 100000, 100000]  level 3  clean 3/4 strict 0/4  cores0-3 MHz mean 2162 (range 1996-2321)  pkg max 100 C
+
+b1: sequential/parallel 1.15x
+b3: sequential/parallel 1.08x
+b4: sequential/parallel 1.18x
+b8: sequential/parallel 1.12x
+keyed default: sequential/parallel 1.15x
+keyed partitioned: sequential/parallel 1.22x
+keyed parallel: default/partitioned 1.21x
+keyed sequential: default/partitioned 1.14x
+vs seq-b1: seq-b1 1.00x, par-b1 1.15x, seq-b3 0.98x, par-b3 1.06x, seq-b4 0.97x, par-b4 1.15x, seq-b8 0.97x, par-b8 1.09x

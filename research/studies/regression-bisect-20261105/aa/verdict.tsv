@@ -1,0 +1,8 @@
+point	role	figure	clean_pairs	ratio	lo	hi	class
+aa	gating	lookup	13	0.989	0.967	1.008	fast
+aa	gating	vector	22	1.025	0.943	1.104	unclear
+aa	control	lookup-sql	13	1.001	0.997	1.013	in-band
+aa	info	lookup-first	13	1.017	0.967	1.043	info
+aa	info	lookup-passes	13	0.985	0.97	1.013	info
+aa	info	vector-total	22	1.003	0.965	1.059	info
+aa	info	vector-build	22	0.997	0.992	1.003	info

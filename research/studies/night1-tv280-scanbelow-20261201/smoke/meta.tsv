@@ -1,0 +1,5 @@
+round	label	attempt	rc	start	wall_ms	pkg_c_start	pkg_c_end	throttle_ms
+1	single-dbpedia768	1	0	2026-12-01T01:46:16+09:00	1267	66	66	0
+1	tier8-sift128	1	0	2026-12-01T01:46:18+09:00	2199	66	66	0
+1	tier8-dbpedia768	1	0	2026-12-01T01:46:20+09:00	6098	66	66	0
+1	single-sift128	1	0	2026-12-01T01:46:26+09:00	-239	66	66	0

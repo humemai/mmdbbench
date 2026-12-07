@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# run.sh [image] [jdk] [cpus]: NullStrategyRange on disk (~/build-scratch); ENGINE_JAR swaps the engine; N, BUCKETS, JOPTS.
+IMG=${1:-arcadedb-snap:cb43e1e062}; JDK=${2:-25}; CPUS=${3:-4-15}; shift 3 2>/dev/null
+cd "$(dirname "$0")"; T=$(mktemp -d ~/build-scratch/run-null-strategy-range-XXXXXX); mkdir -p "$T/lib" "$T/cls" "$T/disk"; cp ./*.java "$T/"
+cid=$(docker create "$IMG"); docker cp "$cid:/home/arcadedb/lib/." "$T/lib/" >/dev/null; docker rm -v "$cid" >/dev/null
+[ -n "$ENGINE_JAR" ] && { rm -f "$T"/lib/arcadedb-engine-*.jar "$T"/lib/arcadedb-ha-raft-*-shaded.jar; cp "$ENGINE_JAR" "$T/lib/"; }
+RUN="docker run --rm --user $(id -u):$(id -g) --cpuset-cpus $CPUS -m 8g -e HOME=/w -v $T:/w -v $T/disk:/disk -w /w eclipse-temurin:$JDK-jdk"
+$RUN javac -nowarn -cp '/w/lib/*' -d /w/cls NullStrategyRange.java 2>&1 | grep -v '^Note' || true
+EXTRA=""; [ "$JDK" = 25 ] && EXTRA="-XX:+UseCompactObjectHeaders"
+$RUN java -Xmx6g $EXTRA ${JOPTS} --add-modules=jdk.incubator.vector --enable-native-access=ALL-UNNAMED -cp '/w/lib/*:/w/cls' NullStrategyRange /disk/db ${VALUES:-1000} ${NULLS:-100} "$@" 2>&1 \
+  | grep -E "RESULT|Exception|Error|^\s+at " | head -400
+rm -rf "$T"

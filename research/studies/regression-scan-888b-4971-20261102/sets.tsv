@@ -1,0 +1,7 @@
+# sets.tsv: TAB separated, one row per (set, JDK) unit; the values are those of regression-sweep-4971f09ce2-laptop-20261101-full/figures.tsv lines watch-vector (JDK 25) and minmaxsql (JDK 25, 21), run through the same run1.sh (from regression-sweep-66e6cadca0-20261021).
+# columns: set, jdk, program (path relative to repros/; @/ = this folder), program args, timeout s, -Xmx, container cap (-m), ok regex (a run without a match is EMPTY), focus regex (figures named in the sweep SUMMARY; score_scan.py prints them first and marks them with *)
+watch-vector	25	@/WatchProbe.java	vector 20000	900	2g	3g	^RESULT	^RESULT vector search top-<N> p<N> <N> ms|^RESULT vector search top-<N> total
+minmaxsql	25	minmax-sql/MinMaxSql.java	1000000	1800	2g	3g	^RESULT	^RESULT (count\(\*\) WHERE a = |Cypher count WHERE a = |index API|max\(a\) index)
+minmaxsql	21	minmax-sql/MinMaxSql.java	1000000	1800	2g	3g	^RESULT	^RESULT (count\(\*\) WHERE a = |Cypher count WHERE a = |index API|max\(a\) index)
+cypherindexedcount	25	regression-sweep-66e6cadca0-20261021/src/CypherIndexedCount.java	1000000 2000 15	900	2g	3g	^RESULT	^RESULT (sql|cypher) count a =
+cypherindexedcount	21	regression-sweep-66e6cadca0-20261021/src/CypherIndexedCount.java	1000000 2000 15	900	2g	3g	^RESULT	^RESULT (sql|cypher) count a =

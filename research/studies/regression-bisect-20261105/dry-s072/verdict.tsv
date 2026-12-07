@@ -1,0 +1,8 @@
+point	role	figure	clean_pairs	ratio	lo	hi	class
+dry-s072	gating	lookup	0				WEAK
+dry-s072	gating	vector	0				WEAK
+dry-s072	control	lookup-sql	0				WEAK
+dry-s072	info	lookup-first	0				info
+dry-s072	info	lookup-passes	0				info
+dry-s072	info	vector-total	0				info
+dry-s072	info	vector-build	0				info

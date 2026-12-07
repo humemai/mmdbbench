@@ -1,0 +1,70 @@
+head-1.log: Repro13760IT run=2 failures=0 errors=0 skipped=0
+head-1.log: PostgresFollowerBatchRollbackIT run=6 failures=0 errors=0 skipped=0
+head-1.log: Edge13786IT run=1 failures=0 errors=0 skipped=0
+head-2.log: Fresh13786IT run=1 failures=0 errors=0 skipped=0
+head-3.log: Lag13786IT run=1 failures=0 errors=0 skipped=0
+head-1.log: RESULT|one-write-ok|leader|ok|[1, 2] / [1, 2] / [1, 2]
+head-1.log: RESULT|one-write-ok|follower|ok|[1, 2] / [1, 2] / [1, 2]
+head-1.log: RESULT|one-write-dup|leader|23505 Error on committing transaction: Duplicated key [1] found on index 'To|[1] / [1] / [1]
+head-1.log: RESULT|one-write-dup|follower|23505 Error on executing query: Duplicated key [1] found on index 'Tonewrite|[1] / [1] / [1]
+head-1.log: RESULT|write-read-fail|leader|23505 Error on committing transaction: Duplicated key [1] found on index 'Tw|[1] / [1] / [1]
+head-1.log: RESULT|write-read-fail|follower|23505 Error on committing transaction: Duplicated key [1] found on index 'Tw|[1] / [1] / [1]
+head-1.log: RESULT|write-read-ok|leader|ok|[1, 2, 3] / [1, 2, 3] / [1, 2, 3]
+head-1.log: RESULT|write-read-ok|follower|ok|[1, 2, 3] / [1, 2, 3] / [1, 2, 3]
+head-1.log: RESULT|raw-write,pause,dup+Sync|leader|first: 12C; then: 12CE(23505 Error on committing transaction: Duplica)Z|[1] / [1] / [1]
+head-1.log: RESULT|raw-write,pause,dup+Sync|follower|first: 12C; then: 12CE(23505 Error on committing transaction: Duplica)Z|[1] / [1] / [1]
+head-1.log: RESULT|raw-write,pause,write+Sync|leader|first: 12C; then: 12CZ|[1, 2, 3] / [1, 2, 3] / [1, 2, 3]
+head-1.log: RESULT|raw-write,pause,write+Sync|follower|first: 12C; then: 12CZ|[1, 2, 3] / [1, 2, 3] / [1, 2, 3]
+head-1.log: RESULT|raw-one-write-ok,pause,Sync|leader|first: 12C; then: Z|[1, 2] / [1, 2] / [1, 2]
+head-1.log: RESULT|raw-one-write-ok,pause,Sync|follower|first: 12C; then: Z|[1, 2] / [1, 2] / [1, 2]
+head-1.log: RESULT|raw-one-write-dup,pause,Sync|leader|first: 12C; then: E(23505 Error on committing transaction: Duplica)Z|[1] / [1] / [1]
+head-1.log: RESULT|raw-one-write-dup,pause,Sync|follower|first: 12C; then: E(23505 Error on committing transaction: Duplica)Z|[1] / [1] / [1]
+head-1.log: RESULT|big-batch-4K-100K-dup|leader|23505 entry 3 Error on committing transaction: Duplicated key [1] found on index 'Tb|[1] / [1] / [1]
+head-1.log: RESULT|big-batch-4K-100K-dup|follower|23505 entry 3 Error on committing transaction: Duplicated key [1] found on index 'Tb|[1] / [1] / [1]
+head-1.log: RESULT|big-first-1M-dup-last|leader|23505 entry 2 Error on committing transaction: Duplicated key [1] found on index 'Tb|[1] / [1] / [1]
+head-1.log: RESULT|big-first-1M-dup-last|follower|23505 entry 2 Error on committing transaction: Duplicated key [1] found on index 'Tb|[1] / [1] / [1]
+head-1.log: RESULT|big-one-write-1M-ok|leader|ok|[1, 2] / [1, 2] / [1, 2]
+head-1.log: RESULT|big-one-write-1M-ok|follower|ok|[1, 2] / [1, 2] / [1, 2]
+head-1.log: RESULT|big-one-write-1M-dup|leader|23505 Error on committing transaction: Duplicated key [1] found on index 'Tb|[1] / [1] / [1]
+head-1.log: RESULT|big-one-write-1M-dup|follower|23505 Error on executing query: Duplicated key [1] found on index 'Tbigonewr|[1] / [1] / [1]
+head-1.log: RESULT|cypher-batch-dup|leader|23505 entry 3 Error on committing transaction: Duplicated key [1] found on index 'Tc|[1] / [1] / [1]
+head-1.log: RESULT|cypher-batch-dup|follower|23505 entry 3 Error on committing transaction: Duplicated key [1] found on index 'Tc|[1] / [1] / [1]
+head-1.log: RESULT|cypher-batch-ok|leader|ok|[1, 2, 3] / [1, 2, 3] / [1, 2, 3]
+head-1.log: RESULT|cypher-batch-ok|follower|ok|[1, 2, 3] / [1, 2, 3] / [1, 2, 3]
+head-1.log: RESULT|cypher-one-dup|leader|23505 entry 1 Error on committing transaction: Duplicated key [1] found on index 'Tc|[1] / [1] / [1]
+head-1.log: RESULT|cypher-one-dup|follower|23505 entry 0 Error on executing query: Duplicated key [1] found on index 'Tcypheron|[1] / [1] / [1]
+head-1.log: RESULT|cypher-write-read-fail|leader|23505 Error on committing transaction: Duplicated key [1] found on index 'Tc|[1] / [1] / [1]
+head-1.log: RESULT|cypher-write-read-fail|follower|23505 Error on committing transaction: Duplicated key [1] found on index 'Tc|[1] / [1] / [1]
+head-1.log: RESULT|simple-batch-dup|leader|42601 entry 0 Syntax error on executing query: SQL syntax error at line 1, column 42|[1] / [1] / [1]
+head-1.log: RESULT|simple-batch-dup|follower|42601 entry 0 Syntax error on executing query: SQL syntax error at line 1, column 42|[1] / [1] / [1]
+head-1.log: RESULT|simple-multi-stmt-dup|leader|23505 Error on executing query: Duplicated key [1] found on index 'Tsimplemu|[1] / [1] / [1]
+head-1.log: RESULT|simple-multi-stmt-dup|follower|23505 Error on executing query: Duplicated key [1] found on index 'Tsimplemu|[1] / [1] / [1]
+head-1.log: RESULT|simple-write-read-fail|leader|23505 Error on executing query: Duplicated key [1] found on index 'Tsimplewr|[1] / [1] / [1]
+head-1.log: RESULT|simple-write-read-fail|follower|23505 Error on executing query: Duplicated key [1] found on index 'Tsimplewr|[1] / [1] / [1]
+head-1.log: RESULT|update-dup-then-write|leader|23505 Error on committing transaction: Duplicated key [1] found on index 'Tu|[1, 5] / [1, 5] / [1, 5]
+head-1.log: RESULT|update-dup-then-write|follower|23505 Error on committing transaction: Duplicated key [1] found on index 'Tu|[1, 5] / [1, 5] / [1, 5]
+head-1.log: RESULT|ddl-then-write|leader|ok; new type rows: 1 1 1|[1] / [1] / [1]
+head-1.log: RESULT|ddl-then-write|follower|ok; new type rows: 1 1 1|[1] / [1] / [1]
+head-1.log: RESULT|batch-600-dup-last|leader|23505 entry 600 Error on committing transaction: Duplicated key [1] found on index 'Tb|(511 rows, 1..511) / (511 rows, 1..511) / (511 rows, 1..511)
+head-1.log: RESULT|batch-600-dup-last|follower|23505 entry 600 Error on committing transaction: Duplicated key [1] found on index 'Tb|(511 rows, 1..511) / (511 rows, 1..511) / (511 rows, 1..511)
+head-1.log: RESULT|concurrent-2-increment-batches|leader|batches ok 25 of 100, failed {40001=75}, expected n 50|n=50 / 50 / 50
+head-1.log: RESULT|concurrent-2-increment-batches|follower|batches ok 25 of 100, failed {40001=75}, expected n 50|n=50 / 50 / 50
+head-1.log: RESULT|update-row-just-committed-on-leader|leader|200 batches, updates reporting 0 rows 0 of 400, failed {}|rows fully updated 200 / 200 / 200
+head-1.log: RESULT|update-row-just-committed-on-leader|follower|200 batches, updates reporting 0 rows 172 of 400, failed {}|rows fully updated 28 / 28 / 28
+head-2.log: RESULT|simple-statement-batch-dup|leader|23505 Batch entry 2 INSERT INTO SimpleStmtBatchL SET id = 1 was aborted: ERROR: Error on executing query: Duplicated|[1, 2, 3] / [1, 2, 3] / [1, 2, 3]
+head-2.log: RESULT|simple-statement-batch-dup|follower|23505 Batch entry 2 INSERT INTO SimpleStmtBatchF SET id = 1 was aborted: ERROR: Error on executing query: Duplicated|[1, 2, 3] / [1, 2, 3] / [1, 2, 3]
+head-2.log: RESULT|leaderWriteThenAutocommitBatch|leader|updates reporting 0 rows 0 of 200, errors {}|rows updated of 100: 100 / 100 / 100
+head-2.log: RESULT|leaderWriteThenAutocommitBatch|follower|updates reporting 0 rows 73 of 200, errors {}|rows updated of 100: 27 / 27 / 27
+head-2.log: RESULT|leaderWriteThenBeginBlock|leader|updates reporting 0 rows 0 of 200, errors {}|rows updated of 100: 100 / 100 / 100
+head-2.log: RESULT|leaderWriteThenBeginBlock|follower|updates reporting 0 rows 185 of 200, errors {}|rows updated of 100: 2 / 2 / 2
+head-2.log: RESULT|leaderWriteThenOneUpdate|leader|updates reporting 0 rows 0 of 100, errors {}|rows updated of 100: 100 / 100 / 100
+head-2.log: RESULT|leaderWriteThenOneUpdate|follower|updates reporting 0 rows 0 of 100, errors {}|rows updated of 100: 100 / 100 / 100
+head-2.log: RESULT|sameConnectionInsertThenBatch|leader|updates reporting 0 rows 0 of 200, errors {}|rows updated of 100: 100 / 100 / 100
+head-2.log: RESULT|sameConnectionInsertThenBatch|follower|updates reporting 0 rows 0 of 200, errors {}|rows updated of 100: 100 / 100 / 100
+head-2.log: RESULT|sameConnectionBatchInsertThenBatch|leader|updates reporting 0 rows 0 of 200, errors {}|rows updated of 100: 100 / 100 / 100
+head-2.log: RESULT|sameConnectionBatchInsertThenBatch|follower|updates reporting 0 rows 0 of 200, errors {}|rows updated of 100: 100 / 100 / 100
+head-3.log: RESULT|lag-0ms|follower|batches that updated 0 rows 4 of 30, errors {}|-
+head-3.log: RESULT|lag-10ms|follower|batches that updated 0 rows 0 of 30, errors {}|-
+head-3.log: RESULT|lag-100ms|follower|batches that updated 0 rows 0 of 30, errors {}|-
+head-3.log: RESULT|lag-1000ms|follower|batches that updated 0 rows 0 of 30, errors {}|-
+head-3.log: RESULT|lag-3000ms|follower|batches that updated 0 rows 0 of 10, errors {}|-

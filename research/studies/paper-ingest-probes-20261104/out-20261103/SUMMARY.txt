@@ -1,0 +1,82 @@
+### native vertices
+ENV probe=vertices backend=native dist=arcadedb version=26.11.1.dev0 python=3.12.13 numpy=2.5.4 isolate_args='-Xmx2g' jvm_args='' cpus=[8, 9, 10, 11, 12, 13, 14, 15]
+RESULT vertices wheel=native shape=l3d_sift variant=harness n=30000 dim=128 wall_s=1.118 rows_build_us_per_vertex=1.71 load_us_per_vertex=35.55 total_us_per_vertex=37.27 gc_collections=84 gc_ms=6.6
+CHECK vertices.native.l3d_sift.harness ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=native shape=l3d_sift variant=ndarray n=30000 dim=128 wall_s=1.044 rows_build_us_per_vertex=0.25 load_us_per_vertex=34.55 total_us_per_vertex=34.81 gc_collections=84 gc_ms=0.5
+CHECK vertices.native.l3d_sift.ndarray ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=native shape=l3d_sift variant=list n=30000 dim=128 wall_s=1.384 rows_build_us_per_vertex=4.23 load_us_per_vertex=41.90 total_us_per_vertex=46.14 gc_collections=126 gc_ms=73.4
+CHECK vertices.native.l3d_sift.list ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=native shape=l3d_sift variant=columns_2d n=30000 dim=128 wall_s=0.378 rows_build_us_per_vertex=0.00 load_us_per_vertex=12.60 total_us_per_vertex=12.60 gc_collections=0 gc_ms=0.0
+CHECK vertices.native.l3d_sift.columns_2d ok=1 count=30000/30000 sampled=311/311 mismatches=0
+BYTES shape=l3d_sift batch=10000 encoder=native _enc text_ndarray_rows_chars=8899963 text_list_rows_chars=8709963 matrix_bytes=5120000 text_over_matrix=1.74x enc_ndarray_us_per_vertex=13.44 enc_list_us_per_vertex=13.77 matrix_tobytes_us_per_vertex=0.04
+RESULT vertices wheel=native shape=l3d_deep variant=harness n=30000 dim=96 wall_s=2.165 rows_build_us_per_vertex=1.94 load_us_per_vertex=70.23 total_us_per_vertex=72.17 gc_collections=84 gc_ms=5.8
+CHECK vertices.native.l3d_deep.harness ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=native shape=l3d_deep variant=ndarray n=30000 dim=96 wall_s=2.121 rows_build_us_per_vertex=0.35 load_us_per_vertex=70.35 total_us_per_vertex=70.70 gc_collections=84 gc_ms=0.9
+CHECK vertices.native.l3d_deep.ndarray ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=native shape=l3d_deep variant=list n=30000 dim=96 wall_s=2.443 rows_build_us_per_vertex=3.91 load_us_per_vertex=77.53 total_us_per_vertex=81.44 gc_collections=126 gc_ms=55.7
+CHECK vertices.native.l3d_deep.list ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=native shape=l3d_deep variant=columns_2d n=30000 dim=96 wall_s=0.366 rows_build_us_per_vertex=0.00 load_us_per_vertex=12.20 total_us_per_vertex=12.20 gc_collections=0 gc_ms=0.0
+CHECK vertices.native.l3d_deep.columns_2d ok=1 count=30000/30000 sampled=311/311 mismatches=0
+BYTES shape=l3d_deep batch=10000 encoder=native _enc text_ndarray_rows_chars=20293495 text_list_rows_chars=20103495 matrix_bytes=3840000 text_over_matrix=5.28x enc_ndarray_us_per_vertex=33.32 enc_list_us_per_vertex=34.03 matrix_tobytes_us_per_vertex=0.03
+RESULT vertices wheel=native shape=e2_64 variant=harness n=20000 dim=64 wall_s=1.022 rows_build_us_per_vertex=2.21 load_us_per_vertex=48.88 total_us_per_vertex=51.09 gc_collections=56 gc_ms=5.3
+CHECK vertices.native.e2_64.harness ok=1 count=20000/20000 sampled=208/208 mismatches=0
+RESULT vertices wheel=native shape=e2_64 variant=ndarray n=20000 dim=64 wall_s=0.985 rows_build_us_per_vertex=0.66 load_us_per_vertex=48.59 total_us_per_vertex=49.25 gc_collections=57 gc_ms=0.6
+CHECK vertices.native.e2_64.ndarray ok=1 count=20000/20000 sampled=208/208 mismatches=0
+RESULT vertices wheel=native shape=e2_64 variant=list n=20000 dim=64 wall_s=1.121 rows_build_us_per_vertex=3.87 load_us_per_vertex=52.16 total_us_per_vertex=56.03 gc_collections=85 gc_ms=40.6
+CHECK vertices.native.e2_64.list ok=1 count=20000/20000 sampled=208/208 mismatches=0
+RESULT vertices wheel=native shape=e2_64 variant=columns_2d n=20000 dim=64 wall_s=0.198 rows_build_us_per_vertex=0.00 load_us_per_vertex=9.90 total_us_per_vertex=9.90 gc_collections=0 gc_ms=0.0
+CHECK vertices.native.e2_64.columns_2d ok=1 count=20000/20000 sampled=208/208 mismatches=0
+BYTES shape=e2_64 batch=5000 encoder=native _enc text_ndarray_rows_chars=6846143 text_list_rows_chars=6751143 matrix_bytes=1280000 text_over_matrix=5.35x enc_ndarray_us_per_vertex=22.87 enc_list_us_per_vertex=23.09 matrix_tobytes_us_per_vertex=0.03
+DONE probe=vertices expected=9 checks=12 failed=0 missing=0
+### native sparse
+ENV probe=sparse backend=native dist=arcadedb version=26.11.1.dev0 python=3.12.13 numpy=2.5.4 isolate_args='-Xmx2g' jvm_args='' cpus=[8, 9, 10, 11, 12, 13, 14, 15]
+RESULT insert_many wheel=native shape=sparse30 rows=100000 wall_s=9.200 us_per_row=92.00 generator_us_per_row=9.20 net_us_per_row=82.80 gc_collections=203 gc_ms=53.4
+CHECK sparse.native.sparse30 ok=1 count=100000/100000 sampled=201/201 mismatches=0 returned=100000
+PATH insert_many wheel=native shape=sparse30_noidx chunks=200 json_rows (arcadedb_n_insert_rows, one JSON text): chunks=200 rows=100000 ; columns_declined_by_columnar={'tokens': 200} ; text_chars=81621820 per_row_rows=0 split_none_calls=0
+RESULT insert_many wheel=native shape=sparse30_noidx rows=100000 wall_s=4.469 us_per_row=44.69 generator_us_per_row=9.09 net_us_per_row=35.60 gc_collections=202 gc_ms=46.2
+CHECK sparse.native.sparse30_noidx ok=1 count=100000/100000 sampled=201/201 mismatches=0 returned=100000
+RESULT insert_many wheel=native shape=sparse_ragged rows=100000 wall_s=10.250 us_per_row=102.50 generator_us_per_row=9.88 net_us_per_row=92.62 gc_collections=202 gc_ms=66.3
+CHECK sparse.native.sparse_ragged ok=1 count=100000/100000 sampled=201/201 mismatches=0 returned=100000
+RESULT insert_many wheel=native shape=l4_point rows=100000 wall_s=1.652 us_per_row=16.52 generator_us_per_row=0.68 net_us_per_row=15.84 gc_collections=140 gc_ms=0.4
+DONE probe=sparse expected=4 checks=4 failed=0 missing=0
+### jvm vertices
+ENV probe=vertices backend=jvm dist=arcadedb-jvm version=26.11.1.dev0 python=3.12.13 numpy=2.5.4 isolate_args='' jvm_args='-Xmx2g' cpus=[8, 9, 10, 11, 12, 13, 14, 15]
+RESULT vertices wheel=jvm shape=l3d_sift variant=harness n=30000 dim=128 wall_s=0.801 rows_build_us_per_vertex=5.00 load_us_per_vertex=21.72 total_us_per_vertex=26.72 gc_collections=124 gc_ms=134.6
+CHECK vertices.jvm.l3d_sift.harness ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=jvm shape=l3d_sift variant=ndarray n=30000 dim=128 wall_s=0.288 rows_build_us_per_vertex=0.42 load_us_per_vertex=9.17 total_us_per_vertex=9.59 gc_collections=88 gc_ms=34.2
+CHECK vertices.jvm.l3d_sift.ndarray ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=jvm shape=l3d_sift variant=list n=30000 dim=128 wall_s=0.594 rows_build_us_per_vertex=5.10 load_us_per_vertex=14.69 total_us_per_vertex=19.79 gc_collections=133 gc_ms=248.2
+CHECK vertices.jvm.l3d_sift.list ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=jvm shape=l3d_sift variant=columns_2d n=30000 dim=128 wall_s=0.208 rows_build_us_per_vertex=0.00 load_us_per_vertex=6.93 total_us_per_vertex=6.93 gc_collections=3 gc_ms=20.9
+CHECK vertices.jvm.l3d_sift.columns_2d ok=1 count=30000/30000 sampled=311/311 mismatches=0
+BYTES shape=l3d_sift batch=10000 encoder=json.dumps(tolist) text_ndarray_rows_chars=8689934 text_list_rows_chars=8709934 matrix_bytes=5120000 text_over_matrix=1.70x enc_ndarray_us_per_vertex=15.52 enc_list_us_per_vertex=11.32 matrix_tobytes_us_per_vertex=0.04
+RESULT vertices wheel=jvm shape=l3d_deep variant=harness n=30000 dim=96 wall_s=0.447 rows_build_us_per_vertex=3.08 load_us_per_vertex=11.83 total_us_per_vertex=14.91 gc_collections=127 gc_ms=37.4
+CHECK vertices.jvm.l3d_deep.harness ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=jvm shape=l3d_deep variant=ndarray n=30000 dim=96 wall_s=0.185 rows_build_us_per_vertex=0.28 load_us_per_vertex=5.87 total_us_per_vertex=6.16 gc_collections=75 gc_ms=38.0
+CHECK vertices.jvm.l3d_deep.ndarray ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=jvm shape=l3d_deep variant=list n=30000 dim=96 wall_s=0.383 rows_build_us_per_vertex=4.14 load_us_per_vertex=8.64 total_us_per_vertex=12.78 gc_collections=123 gc_ms=76.8
+CHECK vertices.jvm.l3d_deep.list ok=1 count=30000/30000 sampled=311/311 mismatches=0
+RESULT vertices wheel=jvm shape=l3d_deep variant=columns_2d n=30000 dim=96 wall_s=0.156 rows_build_us_per_vertex=0.00 load_us_per_vertex=5.19 total_us_per_vertex=5.19 gc_collections=2 gc_ms=12.2
+CHECK vertices.jvm.l3d_deep.columns_2d ok=1 count=30000/30000 sampled=311/311 mismatches=0
+BYTES shape=l3d_deep batch=10000 encoder=json.dumps(tolist) text_ndarray_rows_chars=20083466 text_list_rows_chars=20103466 matrix_bytes=3840000 text_over_matrix=5.23x enc_ndarray_us_per_vertex=35.60 enc_list_us_per_vertex=31.43 matrix_tobytes_us_per_vertex=0.03
+RESULT vertices wheel=jvm shape=e2_64 variant=harness n=20000 dim=64 wall_s=0.329 rows_build_us_per_vertex=3.39 load_us_per_vertex=13.04 total_us_per_vertex=16.43 gc_collections=87 gc_ms=22.1
+CHECK vertices.jvm.e2_64.harness ok=1 count=20000/20000 sampled=208/208 mismatches=0
+RESULT vertices wheel=jvm shape=e2_64 variant=ndarray n=20000 dim=64 wall_s=0.134 rows_build_us_per_vertex=0.80 load_us_per_vertex=5.88 total_us_per_vertex=6.68 gc_collections=58 gc_ms=11.2
+CHECK vertices.jvm.e2_64.ndarray ok=1 count=20000/20000 sampled=208/208 mismatches=0
+RESULT vertices wheel=jvm shape=e2_64 variant=list n=20000 dim=64 wall_s=0.289 rows_build_us_per_vertex=5.86 load_us_per_vertex=8.60 total_us_per_vertex=14.46 gc_collections=88 gc_ms=111.9
+CHECK vertices.jvm.e2_64.list ok=1 count=20000/20000 sampled=208/208 mismatches=0
+RESULT vertices wheel=jvm shape=e2_64 variant=columns_2d n=20000 dim=64 wall_s=0.097 rows_build_us_per_vertex=0.00 load_us_per_vertex=4.83 total_us_per_vertex=4.83 gc_collections=1 gc_ms=6.3
+CHECK vertices.jvm.e2_64.columns_2d ok=1 count=20000/20000 sampled=208/208 mismatches=0
+BYTES shape=e2_64 batch=5000 encoder=json.dumps(tolist) text_ndarray_rows_chars=6741114 text_list_rows_chars=6751114 matrix_bytes=1280000 text_over_matrix=5.27x enc_ndarray_us_per_vertex=24.03 enc_list_us_per_vertex=21.67 matrix_tobytes_us_per_vertex=0.03
+DONE probe=vertices expected=9 checks=12 failed=0 missing=0
+### jvm sparse
+ENV probe=sparse backend=jvm dist=arcadedb-jvm version=26.11.1.dev0 python=3.12.13 numpy=2.5.4 isolate_args='' jvm_args='-Xmx2g' cpus=[8, 9, 10, 11, 12, 13, 14, 15]
+RESULT insert_many wheel=jvm shape=sparse30 rows=100000 wall_s=4.876 us_per_row=48.76 generator_us_per_row=9.00 net_us_per_row=39.77 gc_collections=274 gc_ms=414.6
+CHECK sparse.jvm.sparse30 ok=1 count=100000/100000 sampled=201/201 mismatches=0 returned=100000
+PATH insert_many wheel=jvm shape=sparse30_noidx chunks=200 bulk + float32 matrix [weights] + JSON for the rest: chunks=200 rows=100000 ; text_chars=19969590 per_row_rows=0 split_none_calls=0
+RESULT insert_many wheel=jvm shape=sparse30_noidx rows=100000 wall_s=2.340 us_per_row=23.40 generator_us_per_row=8.98 net_us_per_row=14.42 gc_collections=248 gc_ms=291.1
+CHECK sparse.jvm.sparse30_noidx ok=1 count=100000/100000 sampled=201/201 mismatches=0 returned=100000
+RESULT insert_many wheel=jvm shape=sparse_ragged rows=100000 wall_s=7.675 us_per_row=76.75 generator_us_per_row=9.86 net_us_per_row=66.89 gc_collections=270 gc_ms=523.9
+CHECK sparse.jvm.sparse_ragged ok=1 count=100000/100000 sampled=201/201 mismatches=0 returned=100000
+RESULT insert_many wheel=jvm shape=l4_point rows=100000 wall_s=1.436 us_per_row=14.36 generator_us_per_row=0.75 net_us_per_row=13.61 gc_collections=133 gc_ms=94.7
+DONE probe=sparse expected=4 checks=4 failed=0 missing=0

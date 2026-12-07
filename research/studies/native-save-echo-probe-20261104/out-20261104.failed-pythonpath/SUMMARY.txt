@@ -1,0 +1,11 @@
+| form | arm | save us | statement with reply read | reply unread | echo us | echo % of save | merge-all minus merge-changed us | merge % of save |
+|---|---|---|---|---|---|---|---|---|
+| insert_small | A | n/a (no CHECK ok probe) | | | | | | |
+| insert_small | B | n/a (no CHECK ok probe) | | | | | | |
+| insert_medium | A | n/a (no CHECK ok probe) | | | | | | |
+| insert_medium | B | n/a (no CHECK ok probe) | | | | | | |
+| update_small | A | n/a (no CHECK ok probe) | | | | | | |
+| update_small | B | n/a (no CHECK ok probe) | | | | | | |
+| update_medium | A | n/a (no CHECK ok probe) | | | | | | |
+| update_medium | B | n/a (no CHECK ok probe) | | | | | | |
+VERDICT incomplete missing insert_small-A,insert_small-B,insert_medium-A,insert_medium-B,update_small-A,update_small-B,update_medium-A,update_medium-B

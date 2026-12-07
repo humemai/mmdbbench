@@ -1,0 +1,4 @@
+jdk	verdict	reason	n_A	n_B	A_median	B_median	B_over_A	B_minus_A	A_min	A_max	B_min	B_max	SQL_A_median	SQL_B_median	SQL_B_over_A	A_clusters	B_clusters
+25	VERIFIED	every B run below every A run, SQL control within 2%	6	6	6872.973	5764.973	0.8388	-1108.000	6830.195	6899.751	5710.195	5779.751	7088.975	7008.975	0.9887	one cluster	one cluster
+21	VERIFIED	every B run below every A run, SQL control within 2%	6	6	7913.048	6613.048	0.8357	-1300.000	7878.271	8222.271	6590.271	6691.826	8066.274	7949.051	0.9855	TWO clusters: 4 runs, 7878.3 to 7923.8 | 2 runs, 8171.8 to 8222.3	one cluster
+overall	VERIFIED

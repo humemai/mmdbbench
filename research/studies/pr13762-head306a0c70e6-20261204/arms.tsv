@@ -1,0 +1,6 @@
+# arms.tsv: TAB separated: label, full commit, library dir ($HOME expanded), JVM flags the arm adds (- = none), why.
+# base0 exists; main and head are built by build_arms.sh (engine jar only replaced on ~/build-scratch/jars-964f2838e1/arcadedb-lib).
+base0	185333f0680eaa4a96d285cb63875d57aed3f263	$HOME/build-scratch/tb-lib/185333f068/arcadedb-lib	-	the commit PR #13762 first sat on, the first timing's base (jar sha256 c012e3d4... in its build.txt)
+main	cc06931563c577e5b12b191cfdbacb4fe8dcb86d	$HOME/build-scratch/rwbisect/lib/cc06931563/arcadedb-lib	-	the main commit the PR head merged in (c4776f0636), so the PR head differs from it by the PR's own change only
+mainZ	cc06931563c577e5b12b191cfdbacb4fe8dcb86d	$HOME/build-scratch/rwbisect/lib/cc06931563/arcadedb-lib	-	the same jar as main under its own label: the A/A control
+head	306a0c70e655bb8c018edc63bf5342d7d50ea011	$HOME/build-scratch/rwbisect/lib/306a0c70e6/arcadedb-lib	-	PR #13762 head after robfrank's two pushes

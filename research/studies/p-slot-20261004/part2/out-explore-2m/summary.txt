@@ -1,0 +1,51 @@
+('base', '98a1', '25'): n=1 peak anon p50 2238 MiB (range 2238-2238) clean 0/1 threads_peak [18]
+    schema           peak-in-phase p50    140  at boundary: heap-rss p50     79  non-heap anon p50    68  pagecache p50      1
+    ingest_lineitem  peak-in-phase p50   1637  at boundary: heap-rss p50   1535  non-heap anon p50   102  pagecache p50    197
+    ingest_part      peak-in-phase p50   1660  at boundary: heap-rss p50   1540  non-heap anon p50   121  pagecache p50    207
+    index            peak-in-phase p50   1678  at boundary: heap-rss p50   1551  non-heap anon p50   127  pagecache p50    230
+    query_q1         peak-in-phase p50   1724  at boundary: heap-rss p50   1561  non-heap anon p50   164  pagecache p50    230
+    query_q6         peak-in-phase p50   1775  at boundary: heap-rss p50   1597  non-heap anon p50   178  pagecache p50    230
+    query_top_parts  peak-in-phase p50   2237  at boundary: heap-rss p50   2036  non-heap anon p50   202  pagecache p50    230
+    query_ship_mode  peak-in-phase p50   2238  at boundary: heap-rss p50   2036  non-heap anon p50   202  pagecache p50    230
+    query_by_month   peak-in-phase p50   2238  at boundary: heap-rss p50   2036  non-heap anon p50   202  pagecache p50    230
+    ingest_lineitem 6.71 s (2,000,000)
+    index 3.32 s
+    q1 cold 1469.5 ms p50 898.8 ms all [1469.476795, 978.927183, 898.796576, 858.991068, 884.981489] answer 4 rows, hash f5e3768a
+    q6 cold 511.7 ms p50 142.1 ms all [511.667406, 198.953954, 142.13864, 133.644998, 114.001099] answer 1 rows, hash 9b6bf530
+    top_parts cold 1667.1 ms p50 1667.1 ms all [1667.062624, 1968.330361, 1707.01781, 1171.012135, 1434.138269] answer 10 rows, hash 8dbf876
+    ship_mode cold 405.1 ms p50 344.0 ms all [405.133009, 344.0497, 361.923393, 326.786504, 299.579616] answer 7 rows, hash 3c91a9ff
+    by_month cold 692.8 ms p50 578.2 ms all [692.755214, 530.274974, 684.161594, 537.036356, 578.151861] answer 84 rows, hash d24ba129
+('base', 'oct', '25'): n=1 peak anon p50 2160 MiB (range 2160-2160) clean 0/1 threads_peak [12]
+    schema           peak-in-phase p50    134  at boundary: heap-rss p50     75  non-heap anon p50    65  pagecache p50      1
+    ingest_lineitem  peak-in-phase p50   1606  at boundary: heap-rss p50   1501  non-heap anon p50   104  pagecache p50    216
+    ingest_part      peak-in-phase p50   1634  at boundary: heap-rss p50   1513  non-heap anon p50   121  pagecache p50    225
+    index            peak-in-phase p50   1665  at boundary: heap-rss p50   1524  non-heap anon p50   141  pagecache p50    249
+    query_q1         peak-in-phase p50   1750  at boundary: heap-rss p50   1606  non-heap anon p50   144  pagecache p50    249
+    query_q6         peak-in-phase p50   1755  at boundary: heap-rss p50   1606  non-heap anon p50   148  pagecache p50    249
+    query_top_parts  peak-in-phase p50   2160  at boundary: heap-rss p50   2008  non-heap anon p50   152  pagecache p50    249
+    query_ship_mode  peak-in-phase p50   2160  at boundary: heap-rss p50   2008  non-heap anon p50   152  pagecache p50    249
+    query_by_month   peak-in-phase p50   2160  at boundary: heap-rss p50   2008  non-heap anon p50   152  pagecache p50    249
+    ingest_lineitem 40.86 s (2,000,000)
+    index 3.23 s
+    q1 cold 5345.0 ms p50 4944.8 ms all [5344.951367, 5204.196891, 4944.824594, 4781.964114, 4929.516452] answer 4 rows, hash e075b8dd
+    q6 cold 315.2 ms p50 286.6 ms all [315.165616, 285.208512, 285.20372, 294.419758, 286.605326] answer 1 rows, hash d7252910
+    top_parts cold 3153.2 ms p50 3132.8 ms all [3153.157389, 3132.848783, 3073.085639, 3411.159418, 3003.992825] answer 10 rows, hash 6dcf9b98
+    ship_mode cold 1637.9 ms p50 1629.6 ms all [1637.850352, 1646.451159, 1629.621007, 1594.851636, 1616.061552] answer 7 rows, hash 3c91a9ff
+    by_month cold 2843.0 ms p50 2776.4 ms all [2843.02492, 2510.210271, 2903.475917, 2703.105088, 2776.3662] answer 84 rows, hash 1c052d7e
+('nosplit', '98a1', '25'): n=1 peak anon p50 2191 MiB (range 2191-2191) clean 0/1 threads_peak [14]
+    schema           peak-in-phase p50    138  at boundary: heap-rss p50     79  non-heap anon p50    67  pagecache p50      1
+    ingest_lineitem  peak-in-phase p50   1611  at boundary: heap-rss p50   1512  non-heap anon p50   100  pagecache p50    197
+    ingest_part      peak-in-phase p50   1678  at boundary: heap-rss p50   1558  non-heap anon p50   120  pagecache p50    206
+    index            peak-in-phase p50   1696  at boundary: heap-rss p50   1558  non-heap anon p50   138  pagecache p50    230
+    query_q1         peak-in-phase p50   1752  at boundary: heap-rss p50   1578  non-heap anon p50   174  pagecache p50    230
+    query_q6         peak-in-phase p50   1789  at boundary: heap-rss p50   1614  non-heap anon p50   176  pagecache p50    230
+    query_top_parts  peak-in-phase p50   2189  at boundary: heap-rss p50   2011  non-heap anon p50   179  pagecache p50    230
+    query_ship_mode  peak-in-phase p50   2190  at boundary: heap-rss p50   2011  non-heap anon p50   179  pagecache p50    230
+    query_by_month   peak-in-phase p50   2191  at boundary: heap-rss p50   2011  non-heap anon p50   179  pagecache p50    230
+    ingest_lineitem 5.53 s (2,000,000)
+    index 2.92 s
+    q1 cold 2930.3 ms p50 2703.6 ms all [2930.29851, 2676.060818, 2703.588324, 2665.845846, 2763.852577] answer 4 rows, hash 54973cd2
+    q6 cold 280.6 ms p50 180.9 ms all [280.551869, 180.880016, 150.885025, 171.990271, 184.716182] answer 1 rows, hash 5e158315
+    top_parts cold 2088.3 ms p50 1842.0 ms all [2088.325616, 1841.999468, 1833.42039, 1795.130797, 1934.484279] answer 10 rows, hash 6dcf9b98
+    ship_mode cold 701.3 ms p50 695.0 ms all [701.33024, 672.874067, 626.546275, 695.023421, 705.737655] answer 7 rows, hash 3c91a9ff
+    by_month cold 1464.5 ms p50 1404.4 ms all [1464.533951, 1404.416633, 1387.498244, 1575.288042, 1268.428632] answer 84 rows, hash 1c052d7e

@@ -1,0 +1,32 @@
+# pr13762-head306a0c70e6-20261204: analysis (made by analyze.py from the result files)
+
+arms: base0 185333f068, main cc06931563, mainZ cc06931563, head 306a0c70e6
+
+## JDK 25
+answers (rows, last value) per figure over all runs: cypher-count: ['rows 1, last value 911']; cypher-sum: ['rows 1, last value 450782250']; cypher-rows: ['rows 911, last value 999']; sql-count: ['rows 1, last value 911']
+A/A control (main against the same jar, rule: median in [0.97, 1.03], interval holds 1.0, >= 7 clean pairs): INVALID | cypher-count: not scored; cypher-sum: not scored
+head against main (the claim): not run
+head against the first base 185333f068: not run
+main against the first base (context): not run
+label JDK 25: NO READING (the A/A control is invalid)
+microseconds per query, hvm-j25-jdk25 main: cypher-count 462.3 (450.2..474.4, n=2); cypher-sum 507.1 (506.8..507.5, n=2); cypher-rows 545.2 (533.4..556.9, n=2); sql-count 276.9 (272.2..281.7, n=2)
+microseconds per query, hvm-j25-jdk25 head: cypher-count 318.1 (313.4..322.8, n=2); cypher-sum 349.6 (340.7..358.6, n=2); cypher-rows 554.9 (553.0..556.9, n=2); sql-count 270.6 (260.9..280.3, n=2)
+core throttle over all finished runs of this JDK: 0 ms
+
+## JDK 21
+answers (rows, last value) per figure over all runs: cypher-count: []; cypher-sum: []; cypher-rows: []; sql-count: []
+A/A control (main against the same jar, rule: median in [0.97, 1.03], interval holds 1.0, >= 7 clean pairs): INVALID | cypher-count: not scored; cypher-sum: not scored
+head against main (the claim): not run
+head against the first base 185333f068: not run
+main against the first base (context): not run
+label JDK 21: NO READING (the A/A control is invalid)
+core throttle over all finished runs of this JDK: 0 ms
+
+## Validity
+answers identical in every run of every arm: yes
+labels: JDK 25: NO READING (the A/A control is invalid); JDK 21: NO READING (the A/A control is invalid)
+
+## Table for the comment (microseconds per query, medians of rounds 1 and later; ratios are ab.py's median of paired ratios with the 95% interval)
+
+| query | JDK | main (µs) | head (µs) | head / main | first base (µs) | head / first base |
+|---|---:|---:|---:|---|---:|---|

@@ -1,0 +1,22 @@
+order	queue_call	host	lane	cell_class	memory_gb	issue	study	out	after	resource locks	estimated hours (not a queue argument)	note
+1	queue_add_many Q0 (when the mini is idle, from 2026-12-11)	mini	solo	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	m-solo	-	-	0.14	new lane pilot of #164, m-solo, lane solo
+2	queue_add_many Q0 (when the mini is idle, from 2026-12-11)	mini	compare1	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	m-c1	pilot164b-lanes-20261127@m-solo	-	0.20	new lane pilot of #164, m-c1, lane compare1
+3	queue_add_many Q0 (when the mini is idle, from 2026-12-11)	mini	compare2	compute	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	m-c2	pilot164b-lanes-20261127@m-solo	-	0.20	new lane pilot of #164, m-c2, lane compare2
+4	queue_add_many Q1 (after the smoke is judged OK)	mini	solo	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r1-solo	-	-	0.99	new lane pilot of #164, r1-solo, lane solo
+5	queue_add_many Q1 (after the smoke is judged OK)	mini	compare1	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r1-c1	pilot164b-lanes-20261127@r1-solo	-	1.97	new lane pilot of #164, r1-c1, lane compare1
+6	queue_add_many Q1 (after the smoke is judged OK)	mini	compare2	compute	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r1-c2	pilot164b-lanes-20261127@r1-solo	-	1.97	new lane pilot of #164, r1-c2, lane compare2
+7	queue_add_many Q1 (after the smoke is judged OK)	mini	compare1	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r2-c1	pilot164b-lanes-20261127@r1-c1	-	1.97	new lane pilot of #164, r2-c1, lane compare1
+8	queue_add_many Q1 (after the smoke is judged OK)	mini	compare2	compute	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r2-c2	pilot164b-lanes-20261127@r1-c2	-	1.97	new lane pilot of #164, r2-c2, lane compare2
+9	queue_add_many Q1 (after the smoke is judged OK)	mini	solo	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r2-solo	pilot164b-lanes-20261127@r2-c1	-	0.99	new lane pilot of #164, r2-solo, lane solo
+10	queue_add_many Q1 (after the smoke is judged OK)	mini	solo	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r3-solo	pilot164b-lanes-20261127@r2-solo	-	0.99	new lane pilot of #164, r3-solo, lane solo
+11	queue_add_many Q1 (after the smoke is judged OK)	mini	compare1	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r3-c1	pilot164b-lanes-20261127@r3-solo	-	1.97	new lane pilot of #164, r3-c1, lane compare1
+12	queue_add_many Q1 (after the smoke is judged OK)	mini	compare2	compute	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r3-c2	pilot164b-lanes-20261127@r3-solo	-	1.97	new lane pilot of #164, r3-c2, lane compare2
+13	queue_add_many Q1 (after the smoke is judged OK)	mini	compare1	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r4-c1	pilot164b-lanes-20261127@r3-c1	-	1.97	new lane pilot of #164, r4-c1, lane compare1
+14	queue_add_many Q1 (after the smoke is judged OK)	mini	compare2	compute	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r4-c2	pilot164b-lanes-20261127@r3-c2	-	1.97	new lane pilot of #164, r4-c2, lane compare2
+15	queue_add_many Q1 (after the smoke is judged OK)	mini	solo	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r4-solo	pilot164b-lanes-20261127@r4-c1	-	0.99	new lane pilot of #164, r4-solo, lane solo
+16	queue_add_many Q2 (right after Q1)	mini	solo	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r5-solo	pilot164b-lanes-20261127@r4-solo	-	0.99	new lane pilot of #164, r5-solo, lane solo
+17	queue_add_many Q2 (right after Q1)	mini	compare1	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r5-c1	pilot164b-lanes-20261127@r5-solo	-	1.97	new lane pilot of #164, r5-c1, lane compare1
+18	queue_add_many Q2 (right after Q1)	mini	compare2	compute	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r5-c2	pilot164b-lanes-20261127@r5-solo	-	1.97	new lane pilot of #164, r5-c2, lane compare2
+19	queue_add_many Q2 (right after Q1)	mini	compare1	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r6-c1	pilot164b-lanes-20261127@r5-c1	-	1.97	new lane pilot of #164, r6-c1, lane compare1
+20	queue_add_many Q2 (right after Q1)	mini	compare2	compute	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r6-c2	pilot164b-lanes-20261127@r5-c2	-	1.97	new lane pilot of #164, r6-c2, lane compare2
+21	queue_add_many Q2 (right after Q1)	mini	solo	-	12	humemai/mmdbbench#164	pilot164b-lanes-20261127	r6-solo	pilot164b-lanes-20261127@r6-c1	-	0.99	new lane pilot of #164, r6-solo, lane solo

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run_all.sh full|smoke: the whole quantization screen (humemai/mmdbbench#106) on this machine, one cell after the other: prepare the data, compile the java layer, run every cell of
 # plan.py, print the report. The workflow runs the same cells as a matrix of jobs (full) or through this script (smoke, the pull-request check). By hand:
-#   QS_WHEEL=26.11.1.post4 bash experiments/quant_screen/run_all.sh smoke       # about 10 minutes, ten cells at 10,000 vectors
+#   QS_WHEEL=26.11.1.post4 bash experiments/quant_screen/run_all.sh smoke       # a few minutes, eleven cells at 10,000 vectors
 # full is 40 cells at 100,000 vectors, hours on one machine: dispatch the workflow instead.
 # Needs: uv, a JDK 21 or newer with javac for the java layer, Linux. Env: QS_WHEEL (required; the arcadedb-jvm and arcadedb version), QS_ROOT (default ./qs-run), QS_HEAP (default 6g), QS_FAULT.
 set -euo pipefail

@@ -20,7 +20,7 @@ The workflow `.github/workflows/quant-screen.yml`:
 |---|---|---|
 | `workflow_dispatch` (mode full, the default) | 2 datasets prepared once, then 40 cells (java layer 10 arms, `py-jvm` 5, `py-native` 5, per dataset) times the 2 builds of the A/A arm, one job each (80 jobs, `max-parallel` 12), then the report | see the run |
 | `schedule` (Monday) | the same, against the newest release on PyPI; a failure opens one issue | |
-| `pull_request` on these files | mode smoke: sift128 at 10,000 vectors, ten cells, one job; it checks that the kit runs, its numbers are not a result | under 10 minutes |
+| `pull_request` on these files | mode smoke: sift128 at 10,000 vectors, eleven cells, one job; it checks that the kit runs, its numbers are not a result | under 10 minutes |
 | dispatch with `wheel` | a given version of both wheels instead of the newest | |
 | dispatch with `inject_fault` | replica b of the sift128 cells answers the next query's question; the A/A arm must catch it (the run ends red) | |
 

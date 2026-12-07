@@ -2,7 +2,7 @@
 """plan.py full|smoke [--json-matrix]: the cells of the quantization screen (humemai/mmdbbench#106), one place for the workflow matrix and the completeness check of report.py.
 
 full   2 datasets x (java layer 10 arms, py-jvm 5 arms, py-native 5 arms) = 40 cells at 100,000 vectors, 1,000 queries; PQ at dim/8 and dim/4 subspaces.
-smoke  sift128 only, 10,000 vectors, 200 queries, ten cells and a short grid: the pull-request check that the kit still runs end to end (not a result).
+smoke  sift128 only, 10,000 vectors, 200 queries, eleven cells and a short grid: the pull-request check that the kit still runs end to end (not a result).
 Prints the plan as JSON: {"mode", "n", "nq", "efs", "datasets": [...], "cells": [{"name", "layer", "dataset", "arm"}]}. With --json-cells prints only the list of cells, for
 `fromJSON` in a workflow matrix (the workflow crosses it with the two replicas of the A/A arm: one job per cell and replica)."""
 import argparse
@@ -25,8 +25,8 @@ def arms(dataset, layer):
 def smoke_arms(layer):
     return {
         "java": ["NONE", "PQ16", "BINARY", "jv-FP32", "jv-NVQ16", "jv-BQ"],
-        "py-jvm": ["INT8", "PQ16"],
-        "py-native": ["NONE", "BINARY"],
+        "py-jvm": ["NONE", "PQ16"],
+        "py-native": ["NONE", "INT8", "BINARY"],
     }[layer]
 
 

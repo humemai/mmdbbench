@@ -122,7 +122,9 @@ def test_full_plan_is_forty_cells_and_pq_divides_the_dimension():
 
 def test_smoke_plan_is_small():
     p = plan.plan("smoke")
-    assert len(p["cells"]) == 10 and p["n"] == 10000
+    assert len(p["cells"]) == 11 and p["n"] == 10000
+    for ly in plan.LAYERS:   # a smoke group without a reference arm would be INVALID by rule 2
+        assert {c["arm"] for c in p["cells"] if c["layer"] == ly} & {"NONE", "jv-FP32"}, ly
 
 
 @pytest.mark.parametrize("sim", ["EUCLIDEAN", "COSINE"])

@@ -69,7 +69,7 @@ jobs:
 
   hash-large-files:
     name: files from 100 MB to 1 GB, hashed in full
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -88,7 +88,7 @@ jobs:
 
   hugging-face-all:
     name: every file of the Hugging Face dataset, hashed
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -107,7 +107,7 @@ jobs:
 
   tsbs:
     name: TSBS regenerated with the pinned commit
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

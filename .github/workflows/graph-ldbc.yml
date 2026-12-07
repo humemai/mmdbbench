@@ -1,0 +1,66 @@
+# The graph lanes on the real pinned LDBC SNB Interactive v1 SF1 files at tiny scale (humemai/mmdbbench#330, loader experiments/graph_lanes/graph_ldbc.py).
+# Downloads the pinned archive (211 MB), checks its SHA-256 against datasets/manifest.json, maps it to the five tables of the lane, keeps the 100 best-connected
+# persons and what hangs on them, and runs the two reference engines (SQLite and DuckDB) through load and qualify: every cell must answer as the Python oracle does.
+# Pull request (a change to the loader or this file) and by hand. No key, no token; nothing is uploaded. A selection of the graph is never called SF1.
+name: Graph LDBC
+
+on:
+  pull_request:
+    paths:
+      - 'experiments/graph_lanes/**'
+      - '.github/workflows/graph-ldbc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ldbc:
+    name: graph / ldbc (reference engines on the pinned files)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download and check the pinned archive
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends zstd
+          name=social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter
+          url="$(jq -r --arg n "$name.tar.zst" '.datasets[] | select(.id=="ldbc-snb-sf1") | .files[] | select(.path | endswith($n)) | .url' datasets/manifest.json)"
+          sha="$(jq -r --arg n "$name.tar.zst" '.datasets[] | select(.id=="ldbc-snb-sf1") | .files[] | select(.path | endswith($n)) | .sha256' datasets/manifest.json)"
+          test -n "$url" && test -n "$sha"
+          mkdir -p "$RUNNER_TEMP/snb"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/snb/$name.tar.zst" "$url"
+          echo "$sha  $RUNNER_TEMP/snb/$name.tar.zst" | sha256sum -c -
+          zstd -dc "$RUNNER_TEMP/snb/$name.tar.zst" | tar -x -C "$RUNNER_TEMP/snb"
+          rm "$RUNNER_TEMP/snb/$name.tar.zst"
+          test -f "$RUNNER_TEMP/snb/$name/dynamic/person_0_0.csv"
+
+      - name: Map to the five tables, prepare, load and qualify the reference engines
+        run: |
+          set -euo pipefail
+          cd experiments
+          name=social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter
+          cli="uv run --no-project --with duckdb==2.0.1 --with neo4j==6.4.1 python graph_lanes/graph_cli.py"
+          d="$RUNNER_TEMP/graph-ldbc"
+          $cli make-ldbc --data-root "$d/data" --snb-dir "$RUNNER_TEMP/snb/$name" --max-persons 100
+          $cli check-data --data-root "$d/data" --work "$d/study" --profile small
+          $cli prepare --data-root "$d/data" --work "$d/study" --profile small
+          for b in sqlite duckdb; do
+            $cli load --data-root "$d/data" --work "$d/study" --profile small --backend "$b"
+            $cli qualify --data-root "$d/data" --work "$d/study" --profile small --backend "$b" | tee "$d/q-$b.txt"
+            test "$(grep -c ' answered ' "$d/q-$b.txt")" = 9
+          done

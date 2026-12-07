@@ -2,6 +2,7 @@
 """The graph lanes: one command for every step of the study (rules in PREREG-graph-lanes.md, steps in docs/reproduce-next.md, cell `graph_lanes`).
 
   make-synth   a stand-in data root (the five tables of `graph_data`): the smoke data of the lane, never a study input
+  make-ldbc    a data root from the pinned LDBC SNB Interactive v1 SF1 files (`graph_ldbc`), whole or the N best-connected persons
   check-data   verify the data root against its SHA-256 manifest (`inputs.json`)
   prepare      draw the seeded bindings and compute the expected answers (the oracle, in Python, from the files)
   print-queries  the SQL text of each cell (the text of the reference engines)
@@ -81,6 +82,13 @@ def check(a):
 def cmd_make_synth(a):
     man = data.generate(a.data_root, a.profile)
     print(f"{a.data_root}: stand-in, profile {a.profile}, {man['tables']}")
+    return 0
+
+
+def cmd_make_ldbc(a):
+    import graph_ldbc
+    man = graph_ldbc.build(a.snb_dir, a.data_root, a.max_persons or None)
+    print(f"{a.data_root}: LDBC {man['generator']['selection']}, {man['tables']}")
     return 0
 
 
@@ -367,6 +375,8 @@ def parser():
 
     s = sub.add_parser("make-synth"); s.add_argument("--data-root", required=True); s.add_argument("--profile", default="smoke", choices=sorted(data.PROFILES))
     s.set_defaults(f=cmd_make_synth)
+    s = sub.add_parser("make-ldbc"); s.add_argument("--data-root", required=True); s.add_argument("--snb-dir", required=True, help="the unpacked social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter folder")
+    s.add_argument("--max-persons", type=int, default=0, help="keep the N best-connected persons and what hangs on them (0: the whole graph)"); s.set_defaults(f=cmd_make_ldbc)
     s = sub.add_parser("check-data"); common(s); s.set_defaults(f=cmd_check_data)
     s = sub.add_parser("prepare"); common(s); s.set_defaults(f=cmd_prepare)
     s = sub.add_parser("print-queries"); s.add_argument("--out", default=""); s.set_defaults(f=cmd_print_queries)

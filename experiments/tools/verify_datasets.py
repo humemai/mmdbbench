@@ -120,9 +120,11 @@ def load_manifest(path=MANIFEST):
         return json.load(f)
 
 
-def manifest_files(manifest, kinds):
-    """Files of the entries that the generic checks read; an entry with `"checked_by": "hf"` (the OpenAlex files) is checked by `hf` against its own listing."""
-    return [(d["id"], f) for d in manifest["datasets"] if d.get("checked_by") != "hf" for f in d["files"] if f["kind"] in kinds]
+def manifest_files(manifest, kinds, hashing=False):
+    """Files of the entries that the generic checks read; an entry with `"checked_by": "hf"` (the OpenAlex files) is checked by `hf` against its own listing,
+    and one with `"checked_by": "lfs"` (the 32 GB of COLD Cases, whose SHA-256 is the Hub's LFS object id) has its URLs and sizes checked but is never hashed."""
+    return [(d["id"], f) for d in manifest["datasets"] if d.get("checked_by") != "hf" and not (hashing and d.get("checked_by") == "lfs")
+            for f in d["files"] if f["kind"] in kinds]
 
 
 # ---------------------------------------------------------------------------------------------------------------------- network
@@ -311,7 +313,7 @@ def check_hash(rep, f):
 def cmd_hash(args):
     rep = Report()
     kinds = ("download", "range") if args.ranges else ("download",)
-    files = [f for _, f in manifest_files(load_manifest(), kinds) if args.min_bytes <= f["bytes"] <= args.max_bytes]
+    files = [f for _, f in manifest_files(load_manifest(), kinds, hashing=True) if args.min_bytes <= f["bytes"] <= args.max_bytes]
     total = sum(f["bytes"] for f in files)
     print(f"hashing {len(files)} files, {total / 1e6:.1f} MB", flush=True)
     t = time.time()

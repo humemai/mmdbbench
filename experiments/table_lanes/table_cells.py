@@ -269,6 +269,7 @@ class Watchdog:
 def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIMED, on_cap=None):
     n = int(cell["workload"][1:])
     stmts = tpch.apply_form(queries[n]["stmts"], form)
+    eng.query_no = n      # an engine with a language of its own (table_native.py) runs its translation of query n
     def one():
         with Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
             t0 = time.perf_counter()

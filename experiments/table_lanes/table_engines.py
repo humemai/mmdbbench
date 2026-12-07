@@ -674,6 +674,7 @@ class ArcadeEngine(Engine):
         return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
 
 
-from table_engine_cratedb import CrateEngine  # noqa: E402  (after the base classes: the module imports this one)
+from table_engine_cratedb import CrateEngine  # noqa: E402  (after the base classes: the modules import this one)
+from table_engine_mongodb import MongoEngine  # noqa: E402
 
-ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine)}
+ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine, MongoEngine)}

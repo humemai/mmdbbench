@@ -22,7 +22,6 @@ import argparse
 import json
 import os
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -119,6 +118,7 @@ def cmd_qualify(a):
         kinds = set()
         for form in eng.forms():
             stmts = tpch.apply_form(qs[n]["stmts"], form)
+            eng.query_no = n      # an engine with a language of its own (table_native.py) runs its translation of query n
             def fire():
                 forms[key] = {"outcome": "over cap", "error": f"form {form} passed the cap of {core.CAP_S} s", "tried": tried + [{"form": form, "status": "over cap"}]}
                 json.dump(forms, open(fpath, "w"), indent=1)
@@ -298,7 +298,6 @@ def cmd_durability(a):
 def cmd_smoke_data(a):
     """Smoke data at a tiny scale from the official dbgen and qgen binaries (a built `dbgen/` of the kit) and its manifest. Never a study input."""
     import subprocess
-    root = os.path.abspath(a.work)
     data = a.data_root
     os.makedirs(p(data, "data"), exist_ok=True)
     os.makedirs(p(data, "updates"), exist_ok=True)

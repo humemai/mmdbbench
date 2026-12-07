@@ -19,6 +19,7 @@ ARM_DEPS = {
     "sqlite_vec": ["numpy", "sqlite-vec"],
     "pgvector": ["numpy", "psycopg[binary]", "pgvector"],
     "qdrant": ["numpy", "qdrant-client==1.20.0"],
+    "redis": ["numpy", "redis==8.2.0"],
 }
 
 
@@ -166,7 +167,7 @@ SMOKE_ROWS, SMOKE_QUERIES, SMOKE_CENTERS = 10_000, 100, 32
 
 
 def cmd_make_smoke_data(a):
-    """Tiny synthetic stand-ins in the layout `smoke` reads (the first part of the published base and query files, Big-ANN binary format): a mixture of Gaussians, so
+    """Tiny synthetic stand-ins in the layout `smoke` reads (the first part of the published base and query files, Big-ANN binary format): a mixture of Gaussians (unit length where the metric is inner product), so
     that a graph index can reach the recall floor at a small breadth. Not a dataset of the lane: the answers are computed by brute force (`bruteforce-smoke`)."""
     import numpy as np
     for ds_id in a.datasets:
@@ -175,6 +176,8 @@ def cmd_make_smoke_data(a):
         centers = rng.normal(size=(SMOKE_CENTERS, spec.dim)).astype(np.float32)
         for rel, n, part in ((spec.base, SMOKE_ROWS, "parts_base"), (spec.queries, SMOKE_QUERIES, "parts_query")):
             x = centers[rng.integers(0, SMOKE_CENTERS, n)] + 0.3 * rng.normal(size=(n, spec.dim)).astype(np.float32)
+            if spec.engine_metric == "ip":      # inner-product embeddings are published unit length (Cohere), and an engine that offers only the unit-length form of the distance needs it
+                x /= np.linalg.norm(x, axis=1, keepdims=True)
             path = os.path.join(a.data_root, os.path.dirname(rel), part, "part000")
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:

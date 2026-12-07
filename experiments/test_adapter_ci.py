@@ -1,0 +1,97 @@
+"""The matrix and the verdict of the adapter smoke (experiments/adapter_ci.py, .github/workflows/adapter-smoke.yml). No docker and no engine runs here."""
+import json
+import os
+import sys
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import adapter_ci as ci  # noqa: E402
+
+
+def names(jobs):
+    return {f"{j['lane']}/{j['name']}" for j in jobs}
+
+
+def test_full_matrix_has_the_served_adapters_of_both_lanes():
+    jobs, skipped = ci.build_matrix()
+    n = names(jobs)
+    for want in ("document/postgresql", "document/arangodb", "document/mongodb", "document/elasticsearch", "document/cratedb", "document/surrealdb",
+                 "key_value/redis", "key_value/arcadedb_server", "document/reference", "key_value/reference"):
+        assert want in n, want
+    assert skipped == []
+
+
+def test_stub_engines_get_no_job():
+    n = names(ci.build_matrix()[0])
+    assert "key_value/mongodb" not in n and "document/couchbase" not in n
+
+
+def test_redis_job_starts_the_pinned_digest_never_latest():
+    job = next(j for j in ci.build_matrix()[0] if j["name"] == "redis")
+    assert "@sha256:" in job["service_image"] and "latest" not in job["service_image"]
+    kv = os.path.join(HERE, "key_value_lane", "key_value_engines.py")
+    assert "KV_REDIS_URL" in open(kv).read()
+
+
+def test_pull_request_matrix_takes_only_the_lanes_that_changed():
+    jobs, _ = ci.build_matrix(["experiments/key_value_lane/key_value_cells.py"])
+    assert {j["lane"] for j in jobs} == {"key_value"}
+    jobs, _ = ci.build_matrix(["experiments/document_lanes/document_cells.py"])
+    assert {j["lane"] for j in jobs} == {"document"}
+    jobs, _ = ci.build_matrix(["experiments/runner.py"])
+    assert jobs == []
+
+
+def test_shared_harness_or_this_workflow_brings_every_lane():
+    for f in ("experiments/table_lanes/table_core.py", "experiments/adapter_ci.py", ".github/workflows/adapter-smoke.yml"):
+        assert {j["lane"] for j in ci.build_matrix([f])[0]} == set(ci.LANES), f
+
+
+def test_the_expected_red_list_marks_jobs_and_a_typo_fails(monkeypatch, capsys):
+    monkeypatch.setenv("EXPECTED_RED", "document/mongodb")
+    jobs, _ = ci.build_matrix()
+    assert [j["name"] for j in jobs if j["expected_red"]] == ["mongodb"]
+    monkeypatch.setenv("EXPECTED_RED", "document/nosuch")
+
+    class A:
+        changed_from, lanes, backends = "", "", ""
+    assert ci.cmd_matrix(A) == 1
+    assert "do not exist" in capsys.readouterr().err
+
+
+def test_workflow_lists_nothing_that_does_not_exist_and_pins_actions_by_sha():
+    text = open(os.path.join(HERE, "..", ".github", "workflows", "adapter-smoke.yml")).read()
+    assert "max-parallel: 6" in text
+    assert ":latest" not in text
+    for line in text.splitlines():
+        if "uses:" in line and not line.lstrip().startswith("#"):
+            assert "@" in line and len(line.split("@")[1].split()[0]) == 40, line
+    line = next(x for x in text.splitlines() if x.startswith("  EXPECTED_RED:"))
+    listed = {x.strip() for x in line.split('"')[1].split(",") if x.strip()}
+    assert listed <= names(ci.build_matrix()[0])
+
+
+def test_judge_fails_a_wrong_answer_and_allows_declared_cannot_express():
+    forms = {"D01": {"outcome": "answered"}, "D02": {"outcome": "rewrite"}, "D03": {"outcome": "cannot express", "error": "no multi-document insert"}}
+    problems, declared = ci.judge(forms, {})
+    assert problems == [] and declared == [("D03", "no multi-document insert")]
+    forms["D04a"] = {"outcome": "wrong", "tried": [{"form": "d04a", "status": "wrong", "note": "x"}]}
+    forms["D05"] = {"outcome": "error", "error": "boom"}
+    problems, _ = ci.judge(forms, {"ttl": {"status": "error", "error": "e"}})
+    assert len(problems) == 3
+    assert ci.judge({}, {})[0] == ["no cell was qualified (no forms file)"]
+
+
+def test_matrix_json_is_valid(capsys):
+    class A:
+        changed_from, lanes, backends = "", "document", "postgresql"
+    assert ci.cmd_matrix(A) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert len(out["include"]) == 1 and out["include"][0]["name"] == "postgresql"
+
+
+def test_the_key_value_arcadedb_server_image_is_pulled_by_digest():
+    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "key_value" and j["name"] == "arcadedb_server")
+    assert "@sha256:" in job["pull_image"]
+    assert all(j["pull_image"] == "" for j in ci.build_matrix()[0] if j["name"] == "reference")

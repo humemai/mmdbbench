@@ -29,7 +29,7 @@ The harness has its own unit tests. They need no Docker, no data and no benchmar
 uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests python -m pytest -q -rs -p no:cacheprovider .
 ```
 
-`.github/workflows/test-experiments.yml` runs the same command on every change under `experiments/`. `.github/workflows/lint-experiments.yml` runs the checks that need no test run on the same changes (one version per engine in each size, the pins agreeing across files, the PREREG marker counts, the page payload lint; see [tools/CHECKS.md](tools/CHECKS.md)), and `.github/workflows/live-page-links.yml` asks every link of the live page once a day. `test_moved_paths.py` checks that every module imports and that every file the code names exists in this layout.
+`.github/workflows/test-experiments.yml` runs the same command on every change under `experiments/`. `.github/workflows/adapter-smoke.yml` runs every adapter of the lane kits against its engine in Docker on tiny stand-in data and checks each cell's answer against the lane's expected answer (no timing; `adapter_ci.py` decides the jobs from the engine registries, every night and on a pull request for the lanes whose files changed). `.github/workflows/lint-experiments.yml` runs the checks that need no test run on the same changes (one version per engine in each size, the pins agreeing across files, the PREREG marker counts, the page payload lint; see [tools/CHECKS.md](tools/CHECKS.md)), and `.github/workflows/live-page-links.yml` asks every link of the live page once a day. `test_moved_paths.py` checks that every module imports and that every file the code names exists in this layout.
 
 ## Paths that stay as they are
 

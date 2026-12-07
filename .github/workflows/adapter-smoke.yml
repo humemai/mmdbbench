@@ -1,0 +1,172 @@
+# Adapter smoke (humemai/mmdbbench#328 to #336): one job per lane and engine. Each job loads the lane's tiny stand-in data through the engine's adapter, runs every
+# cell and checks the answer against the expected answers of the lane (the oracle that `prepare` computes, which the SQLite and DuckDB reference engines are checked
+# against too). Nothing is timed and no row is written. A wrong answer or an error in any cell fails the job, so an adapter that answers wrongly is seen
+# before a timed run on a lane host.
+#
+# This workflow does run engines in Docker, and test-experiments.yml does not (it fakes docker): the two stay separate. The adapters start their own
+# containers from the image digests pinned in their files (no `latest`); only Redis is started here, because the key-value adapter reaches it over KV_REDIS_URL.
+#
+# Which jobs exist is decided by experiments/adapter_ci.py from the engine registries of the lane kits: a lane whose registry holds only stubs has no job, and an
+# adapter that lands gets its job without a change here. Pull request: only the lanes whose files changed (a change to the shared table-lane harness or to this
+# file brings every lane). Every night and by hand: the full roster.
+#
+# By hand:  uv run --no-project python -I experiments/adapter_ci.py run --lane document --backend postgresql   (needs docker)
+name: Adapter Smoke
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  pull_request:
+    paths:
+      - 'experiments/**'
+      - '.github/workflows/adapter-smoke.yml'
+  workflow_dispatch:
+    inputs:
+      lanes:
+        description: 'Comma list of lanes (document, key_value); empty is every lane'
+        required: false
+        default: ''
+      backends:
+        description: 'Comma list of job names (an engine, or reference); empty is every engine'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Jobs that are known to answer wrongly, as `lane/engine`, comma separated. Each name has an issue comment that says why. The list can only shrink: a listed
+  # job that passes fails the run until its name is removed here.
+  EXPECTED_RED: ""
+
+jobs:
+  plan:
+    name: plan the matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      count: ${{ steps.matrix.outputs.count }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build the matrix
+        id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          LANES: ${{ github.event.inputs.lanes }}
+          BACKENDS: ${{ github.event.inputs.backends }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$EVENT" = "pull_request" ]; then
+            git diff --name-only "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed.txt"
+            cat "$RUNNER_TEMP/changed.txt"
+            args+=(--changed-from "$RUNNER_TEMP/changed.txt")
+          fi
+          args+=(--lanes "${LANES:-}" --backends "${BACKENDS:-}")
+          uv run --no-project python -I experiments/adapter_ci.py matrix "${args[@]}" > "$RUNNER_TEMP/matrix.json"
+          cat "$RUNNER_TEMP/matrix.json"
+          echo "matrix=$(cat "$RUNNER_TEMP/matrix.json")" >> "$GITHUB_OUTPUT"
+          echo "count=$(uv run --no-project python -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["include"]))' "$RUNNER_TEMP/matrix.json")" >> "$GITHUB_OUTPUT"
+
+  smoke:
+    name: ${{ matrix.lane }} / ${{ matrix.name }}
+    needs: [plan]
+    if: ${{ needs.plan.outputs.count != '0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # The pinned digest, from adapter_ci.py (the pin of experiments/COMPARATORS.md): the adapter reaches Redis over KV_REDIS_URL, so the server is started here.
+      - name: Start the pinned service
+        if: ${{ matrix.service_image != '' }}
+        env:
+          IMAGE: ${{ matrix.service_image }}
+          PORT: ${{ matrix.service_port }}
+        run: |
+          set -euo pipefail
+          docker run -d --name adapter-service -p "127.0.0.1:${PORT}:${PORT}" "$IMAGE"
+          sleep 3
+          docker ps --filter name=adapter-service
+
+      # The key-value ArcadeDB server adapter reports the engine unavailable when its pinned image is not on the host; the job pulls the digest first.
+      - name: Pull the pinned image
+        if: ${{ matrix.pull_image != '' }}
+        env:
+          IMAGE: ${{ matrix.pull_image }}
+        run: docker pull "$IMAGE"
+
+      - name: Load, run and check every cell
+        env:
+          LANE: ${{ matrix.lane }}
+          BACKENDS: ${{ matrix.backends }}
+          RED: ${{ matrix.expected_red && '--expected-red' || '' }}
+        run: |
+          set -euo pipefail
+          uv run --no-project python -I experiments/adapter_ci.py run --lane "$LANE" --backend "$BACKENDS" --work "$RUNNER_TEMP/adapter-ci" $RED
+
+  report-failure:
+    name: open or comment on the failure issue
+    needs: [plan, smoke]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or comment on the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "slow CI: ${{ github.workflow }} failed"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WHAT: ${{ github.event_name }} on ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          number=$(gh issue list --state open --limit 100 --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "Failed again ($WHAT): $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --label bug --body "The workflow failed ($WHAT): $RUN_URL. This issue is opened by the workflow itself and stays the one issue for it while it is open."
+          fi

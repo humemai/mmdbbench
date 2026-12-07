@@ -627,6 +627,169 @@ class TornDouble(SQLiteLife):
         super().apply(op, payload)
 
 
+# the image of the key-value and vector lanes (experiments/COMPARATORS.md: Redis 8.12.0, by digest)
+REDIS_IMAGE = os.environ.get("LIFELANE_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5")
+
+
+class RedisLife(ServedLife):
+    """Redis in a container with the append-only file on: `bounded` is `appendfsync everysec` (the window of 6.6 is 1 s), `strict` is `appendfsync always`; both are server flags at
+    the start of the container and are read back with `CONFIG GET`. A case is a hash `case:<id>`, the court index is a set per court name, the date index a sorted set scored by
+    the date, the ledger two counters. One write transaction is one `MULTI`/`EXEC` (the AOF holds it as one block). Single writer: the reads that a delete or an update needs
+    before its transaction are not raced. The vector part is `does not apply` here (the vector set of Redis 8 is not used by this class yet)."""
+    name = "redis"
+    key = "redis"
+    IMAGE = REDIS_IMAGE
+    vector_note = "the vector set command of Redis 8 is not used by this class yet"
+    FORMS = {"update": "HSET on the case hash, and the court index moved in the same MULTI/EXEC", "expire": "ZRANGEBYSCORE on the date index, then DEL of each case in one MULTI/EXEC",
+             "maintain": "BGREWRITEAOF (waited for)", "checkpoint": "BGSAVE (an RDB snapshot, waited for)"}
+    ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
+    CLASS_SETTINGS = {"bounded": {"appendonly": "yes", "appendfsync": "everysec"}, "strict": {"appendonly": "yes", "appendfsync": "always"}}
+    WAIT_S = 600
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        flags = []
+        for k, v in cls.CLASS_SETTINGS[require_class(durability)].items():
+            flags += [f"--{k}", v]
+        return {"image": cls.IMAGE, "port": 6379, "mount": "/data", "env": {}, "args": ["redis-server", *flags, "--dir", "/data", "--protected-mode", "no"], "host_user": True}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return dict(cls.CLASS_SETTINGS[require_class(durability)])
+
+    @staticmethod
+    def score(date):
+        return int(date.replace("-", ""))
+
+    def _connect(self):
+        import redis
+        host, port = self.endpoint()
+        cx = redis.Redis(host=host, port=port, decode_responses=True, socket_connect_timeout=3)
+        cx.ping()           # a server that loads its append-only file answers with a LOADING error until it has replayed it
+        return cx
+
+    def open(self, create=False):
+        self.cx = self.wait_connect(self._connect)
+        if create:
+            self.cx.setnx("ledger:a", data.LEDGER_BASE)
+            self.cx.setnx("ledger:b", data.LEDGER_TOTAL - data.LEDGER_BASE)
+            self._wait_rewrite()        # the setup is the life's, not an operation of it: the rewrite syncs it, so that a `bounded` kill cannot lose it
+        else:
+            self.cx.zcard("ix:date")       # the first answer needs the file replayed
+        return {"version": "redis " + self.cx.info("server")["redis_version"] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+
+    def settings(self):
+        got = {}
+        for k in ("appendonly", "appendfsync"):
+            got.update(self.cx.config_get(k))
+        return got
+
+    def _wait_rewrite(self, bgsave=False):
+        cx = self.cx
+        (cx.bgsave() if bgsave else cx.bgrewriteaof())
+        deadline = time.monotonic() + self.WAIT_S
+        key, status = ("rdb_bgsave_in_progress", "rdb_last_bgsave_status") if bgsave else ("aof_rewrite_in_progress", "aof_last_bgrewrite_status")
+        while True:
+            info = cx.info("persistence")
+            if not info[key] and not info.get("aof_rewrite_scheduled"):
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"redis: {key} did not finish in {self.WAIT_S} s")
+            time.sleep(0.02)
+        if info[status] != "ok":
+            raise RuntimeError(f"redis: {status} is {info[status]}")
+
+    def _put(self, pipe, r):
+        pipe.hset(f"case:{r[0]}", mapping={"ver": r[1], **dict(zip(self.ATTRS, r[2:6]))})
+        pipe.sadd(f"ix:court:{r[2]}", r[0])
+        pipe.zadd("ix:date", {r[0]: self.score(r[5])})
+
+    def _drop(self, pipe, i, court):
+        pipe.delete(f"case:{i}")
+        pipe.srem(f"ix:court:{court}", i)
+        pipe.zrem("ix:date", i)
+
+    def apply(self, op, payload):
+        k, cx = op["k"], self.cx
+        if k == "maintain":
+            self._wait_rewrite()
+            return
+        if k == "checkpoint":
+            self._wait_rewrite(bgsave=True)
+            return
+        pipe = cx.pipeline(transaction=True)
+        if k == "insert":
+            for r in payload:
+                self._put(pipe, r)
+        elif k == "update":
+            r = payload
+            old = cx.hget(f"case:{r[0]}", "court_full_name")
+            if old is not None and old != r[2]:
+                pipe.srem(f"ix:court:{old}", r[0])
+            self._put(pipe, r)
+        elif k == "delete":
+            old = cx.hget(f"case:{op['id']}", "court_full_name")
+            if old is not None:
+                self._drop(pipe, op["id"], old)
+        elif k == "expire":
+            ids = [int(x) for x in cx.zrangebyscore("ix:date", "-inf", f"({self.score(op['cutoff'])}")]
+            rp = cx.pipeline(transaction=False)
+            for i in ids:
+                rp.hget(f"case:{i}", "court_full_name")
+            for i, court in zip(ids, rp.execute()):
+                self._drop(pipe, i, court)
+        pipe.incrby("ledger:a", 1)
+        pipe.decrby("ledger:b", 1)
+        pipe.execute()
+
+    def _row(self, i, h):
+        return (i, int(h["ver"]), *(h[a] for a in self.ATTRS), None)
+
+    def rows(self):
+        out = []
+        keys = list(self.cx.scan_iter(match="case:*", count=1000))
+        for lo in range(0, len(keys), 1000):
+            pipe = self.cx.pipeline(transaction=False)
+            for key in keys[lo:lo + 1000]:
+                pipe.hgetall(key)
+            out += [self._row(int(key.split(":", 1)[1]), h) for key, h in zip(keys[lo:lo + 1000], pipe.execute())]
+        return iter(sorted(out))
+
+    def count(self):
+        return self.cx.zcard("ix:date")
+
+    def ledger(self):
+        return int(self.cx.get("ledger:a")), int(self.cx.get("ledger:b"))
+
+    def point_get(self, i):
+        h = self.cx.hgetall(f"case:{i}")
+        return self._row(i, h) if h else None
+
+    def count_by_court(self, name):
+        return self.cx.scard(f"ix:court:{name}")
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the Redis class of this lane has no vector part yet")
+
+    def integrity(self):
+        """No native check runs against a live server (`redis-check-aof` needs the stopped file), so the scan of INV7: the case hashes against the date index against the
+        court index."""
+        cx = self.cx
+        hashes = sum(1 for _ in cx.scan_iter(match="case:*", count=1000))
+        dated = cx.zcard("ix:date")
+        courts = sum(cx.scard(k) for k in cx.scan_iter(match="ix:court:*", count=1000))
+        ok = hashes == dated == courts
+        return {"status": "ok" if ok else "fail", "form": "scan: the case hashes against the date index against the court index (no native check on a live server)",
+                "detail": None if ok else {"hashes": hashes, "date_index": dated, "court_index": courts}}
+
+    def close(self):
+        if self.cx is not None:
+            try:
+                self.cx.close()
+            finally:
+                self.cx = None
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -645,10 +808,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "mongodb", "neo4j", "redis", "surrealdb_embedded",
+STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "mongodb", "neo4j", "surrealdb_embedded",
                                   "surrealdb_served", "qdrant")}
 
 

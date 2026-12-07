@@ -356,3 +356,14 @@ def test_make_smoke_data_writes_the_parts_that_smoke_reads(tmp_path):
     query = tmp_path / os.path.dirname(spec.queries) / "parts_query" / "part000"
     ds = datasets.load_dataset("wiki768", str(tmp_path), n_base=10_000, n_queries=100, smoke_base_file=str(base), smoke_query_file=str(query))
     assert ds.gt_source == "bruteforce-smoke" and ds.base.shape == (10_000, 768) and ds.queries.shape == (100, 768)
+
+
+def test_redis_is_the_pinned_digest_and_passes_the_class_on_the_command_line_and_reads_it_back():
+    with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
+        assert engines.REDIS_IMAGE.split("sha256:")[1][:8] in f.read()
+    assert engines.REDIS_IMAGE.startswith("redis@sha256:") and "redis" in engines.UNSCHEDULED and "redis" not in engines.SCHEDULED
+    for cls, fsync in (("bounded", "everysec"), ("strict", "always")):
+        e = engines.Redis(engines.Config(8, "l2", 1, durability=cls))
+        assert e.command() == ["redis-server", "--appendonly", "yes", "--appendfsync", fsync]
+        assert e.expected_readback() == {"appendonly": "yes", "appendfsync": fsync}
+    assert engines.Redis.DESIGN_ROW == "redis" and bc.flag_of("redis") is None and bc.has_check_cell("redis")

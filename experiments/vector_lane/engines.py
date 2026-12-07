@@ -27,6 +27,7 @@ from . import containers  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"  # 0.8.7-pg18
 DUCKDB_VERSION = "2.0.1"
+REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0
 QDRANT_IMAGE = "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"  # v1.20.2
 CHUNK = 10_000
 
@@ -535,6 +536,89 @@ class Qdrant(ServedEngine):
             cl.close()
 
 
+class Redis(ServedEngine):
+    """Redis 8.12.0 (the official image, with the Query Engine) in a container pinned by digest: a hash per vector, one `FT.CREATE ... VECTOR HNSW` index at the
+    engine's defaults (no `M` or `EF_CONSTRUCTION` set), `FT.SEARCH` with a `KNN` clause and `EF_RUNTIME` as the search breadth.
+
+    The index is created after the load, so that the load and the index build are two timers, the way the other engines of the lane have them: the build runs in the
+    background and `FT.INFO` says when it is done. Redis keeps everything in memory, so the memory cap of the cell bounds the collection.
+    Durability (design 6.6): `bounded` is `appendonly yes` with `appendfsync everysec`, `strict` is `appendfsync always`; both are passed on the command line and read
+    back with `CONFIG GET`.
+    """
+    arm = "redis"
+    metrics = frozenset({"ip", "l2", "cosine"})
+    breadth_kind = "ef_runtime"
+    container_image = REDIS_IMAGE
+    DESIGN_ROW = "redis"
+    DISTANCE = {"ip": "IP", "l2": "L2", "cosine": "COSINE"}
+    APPENDFSYNC = {bc.BOUNDED: "everysec", bc.STRICT: "always"}      # design 6.6
+    INDEX = "idx"
+    PIPELINE = 1000
+
+    def command(self):
+        """The server's command line: the two settings of the class, set explicitly and not left at the image default."""
+        return ["redis-server", "--appendonly", "yes", "--appendfsync", self.APPENDFSYNC[self.durability]]
+
+    def expected_readback(self):
+        return {"appendonly": "yes", "appendfsync": self.APPENDFSYNC[self.durability]}
+
+    def durability_readback(self):
+        got = {k: v for k, v in self.cl.config_get("appendonly").items()}
+        got.update(self.cl.config_get("appendfsync"))
+        got["via"] = "CONFIG GET appendonly appendfsync"
+        return got
+
+    def open(self):
+        import redis
+        self.name, ports = start_container(self.cfg, REDIS_IMAGE, [6379], command=self.command())
+        self.cl = redis.Redis(host="127.0.0.1", port=ports[6379], decode_responses=False)
+        wait_until(self.cl.ping, "redis")
+        info = self.cl.info("server")
+        mods = [{(k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v) for k, v in m.items()} for m in self.cl.module_list()]
+        search = next((m for m in mods if m.get("name") in ("search", "ft")), None)
+        self.version = f"redis {info['redis_version']}" + (f" + search module {search.get('ver')}" if search else "")
+        self.extra["image_id"] = self.image_id()
+        self.verify_durability()
+
+    def load(self, base):
+        t0 = time.perf_counter()
+        for s, block in chunks(base, self.PIPELINE):
+            pipe = self.cl.pipeline(transaction=False)
+            for j in range(len(block)):
+                pipe.hset(f"d:{s + j}", mapping={"vec": block[j].tobytes()})
+            pipe.execute()
+        self.ingest_s = time.perf_counter() - t0
+
+    def build_index(self):
+        from redis.commands.search.field import VectorField
+        from redis.commands.search.index_definition import IndexDefinition, IndexType
+        t0 = time.perf_counter()
+        self.cl.ft(self.INDEX).create_index([VectorField("vec", "HNSW", {"TYPE": "FLOAT32", "DIM": self.cfg.dim, "DISTANCE_METRIC": self.DISTANCE[self.cfg.metric]})],
+                                            definition=IndexDefinition(prefix=["d:"], index_type=IndexType.HASH))
+        wait_until(self._indexed, "redis index build", seconds=600)
+        self.index_s = time.perf_counter() - t0
+
+    def _indexed(self):
+        d = self.cl.ft(self.INDEX).info()
+        d = {(k.decode() if isinstance(k, bytes) else k): v for k, v in d.items()}
+        if float(d.get("percent_indexed", 1)) < 1 or int(d.get("indexing", 0)):
+            raise RuntimeError("still indexing")
+        return d
+
+    def set_breadth(self, value):
+        self.ef = int(value)
+
+    def search(self, q, k):
+        from redis.commands.search.query import Query
+        query = Query(f"*=>[KNN {int(k)} @vec $q EF_RUNTIME {self.ef} AS dist]").sort_by("dist").no_content().dialect(2).paging(0, int(k))
+        return [int(doc.id.split(":")[1]) for doc in self.cl.ft(self.INDEX).search(query, query_params={"q": q.tobytes()}).docs]
+
+    def close_client(self):
+        cl = getattr(self, "cl", None)
+        if cl is not None:
+            cl.close()
+
+
 class Tiervec(Engine):
     """Extension point. tiervec reads the same data manifest (tiervec#321, #338); no installable release is read here.
 
@@ -548,11 +632,11 @@ class Tiervec(Engine):
         raise NotInstalled("tiervec has no installable release in this harness yet (extension point)")
 
 
-ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Tiervec)}
+ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Redis, Tiervec)}
 SCHEDULED = ("arcadedb_native", "arcadedb_jvm", "duckdb_vss", "sqlite_vec", "pgvector")
 # Adapters that exist and are checked by the adapter smoke, and are NOT in the preregistered schedule: the schedule is frozen by PREREG-vector-lane.md and a new arm
 # joins it only by a registration of its own. `cell --arm` runs them.
-UNSCHEDULED = ("qdrant",)
+UNSCHEDULED = ("qdrant", "redis")
 
 
 def support_table():

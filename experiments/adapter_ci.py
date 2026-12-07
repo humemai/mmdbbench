@@ -63,11 +63,12 @@ LANES = {
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
 # and what each one needs are listed here, and test_adapter_ci.py checks the list against `vector_lane.engines` and `vector_lane.__main__.ARM_DEPS`.
 # job name -> arms; arm -> client packages (the pins of docs/reproduce-next.md) and the image the job pulls first (the adapter starts its own container from it)
-VECTOR_JOBS = {"reference": ["sqlite_vec", "duckdb_vss"], "pgvector": ["pgvector"], "qdrant": ["qdrant"]}
+VECTOR_JOBS = {"reference": ["sqlite_vec", "duckdb_vss"], "pgvector": ["pgvector"], "qdrant": ["qdrant"], "redis": ["redis"]}
 VECTOR_ARMS = {
     "sqlite_vec": {"deps": ["numpy", "sqlite-vec"], "image": ""},
     "duckdb_vss": {"deps": ["numpy", "pyarrow", "duckdb==2.0.1"], "image": ""},
     "pgvector": {"deps": ["numpy", "psycopg[binary]", "pgvector"], "image": "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"},
+    "redis": {"deps": ["numpy", "redis==8.2.0"], "image": REDIS_IMAGE},
     "qdrant": {"deps": ["numpy", "qdrant-client==1.20.0"], "image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"},
 }
 VECTOR_DATASETS = {"bounded": ["wiki768", "caselaw1536"], "strict": ["caselaw1536"]}     # ip and l2; the strict check cell runs on the one every engine can express

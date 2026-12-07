@@ -67,6 +67,17 @@ uv run --no-project python -I experiments/tools/check_beir.py --nq mmdb-data/bei
 
 `check_beir.py` compares the zip MD5 with the README, the SHA-256 with the manifest, every member (size, lines, SHA-256), the number of test queries in `qrels/test.tsv` (3,452 and 7,405, the numbers of the BEIR README), and that every judged query and passage exists in `queries.jsonl` and `corpus.jsonl`. The weekly workflow `Verify Datasets` runs it.
 
+### BM25 against the Pyserini anchors
+
+`experiments/tools/check_bm25_anchors.py` loads one zip into the Elasticsearch image of the text lane (one shard, BM25 with k1 0.9 and b 0.4, the built-in `english` analyzer, title and text as one field as Pyserini's flat index has them), runs the test queries and scores the top 100 as `trec_eval` does. The job `bm25` of Verify Datasets runs it by hand (`gh workflow run verify-datasets.yml -f jobs=bm25`); it is not in the weekly run. It fails only if nDCG@10 is more than 0.05 from the flat anchor, since the anchors are context and not a threshold. One run on a GitHub runner (Elasticsearch 9.5.4, the figures are read from the result files of that run):
+
+| Dataset | Passages | nDCG@10 | Pyserini flat | recall@100 | Pyserini flat | Index (s) | Queries (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| NQ | 2,681,468 | 0.3055 | 0.3050 | 0.7515 | 0.7510 | 124 | 10 |
+| HotpotQA | 5,233,329 | 0.6330 | 0.6330 | 0.7957 | 0.7960 | 181 | 29 |
+
+The engine at the aligned setting lands within 0.001 of the published figures on both sets, so the loader, the query path and the scoring of the text lane are right; a difference in a later cell is the engine or its configuration. The multifield anchors are not run.
+
 ## LDBC SNB and LSQB at SF10
 
 The large size of the graph lanes is `ldbc-snb-sf10` (Interactive v1 data and updates, the factor tables and the BI SF10 data) and `lsqb-sf10` (merged and projected foreign keys), each file pinned by name and checksum, not by the scale-factor name. The SURF files carry the MD5 of the record, and it equals the MD5 we computed. The substitution parameters, the BI MD5 lists and the Interactive validation parameters of `ldbc-snb-sf1` cover SF10 too. Fetch with `bash datasets/fetch-large.sh ldbc-snb-sf10` (8.0 GB) or `lsqb-sf10` (1.07 GB).

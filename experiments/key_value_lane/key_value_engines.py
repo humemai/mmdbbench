@@ -46,6 +46,7 @@ for p_ in (HERE, TL):
 import key_value_data as data  # noqa: E402
 import key_value_durability as kd  # noqa: E402
 import table_engines as tl  # noqa: E402
+import table_engine_cratedb as tce  # noqa: E402
 
 BULK_BATCH = 5000
 KINDS = ["read", "update", "insert", "scan", "rmw"]
@@ -1951,6 +1952,227 @@ class KVArangoDB(KVMixin, tl.Engine):
         return getattr(exc, "error_code", None) in (1501, 1540, 1541, 1542)        # AQL syntax error, unknown function or function arity
 
 
+# ---------------------------------------------------------------- CrateDB (a container; the table `usertable`, the key is the primary key)
+
+CRATE_IMAGE = "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8"       # 6.4.7, the pin of COMPARATORS.md (the table and document lanes' pin)
+CRATE_SYNC_INTERVAL_MS = 1000
+CRATE_TRANSLOG = {"bounded": "ASYNC", "strict": "REQUEST"}               # `translog.durability` of the table (design 6.6)
+CRATE_IMPORT = "/import"
+CRATE_TABLE_SETTINGS = ("SELECT settings['translog']['durability'], settings['translog']['sync_interval'] FROM information_schema.tables "
+                        f"WHERE table_schema = 'doc' AND table_name = '{data.TABLE}'")
+
+
+def crate_settings(cur):
+    """The class of the table, read from `information_schema.tables`: the translog durability (upper case) and the sync interval in ms."""
+    cur.execute(CRATE_TABLE_SETTINGS)
+    dur, sync = cur.fetchall()[0]
+    return {"translog.durability": str(dur or "REQUEST").upper(), "translog.sync_interval_ms": int(sync) if sync not in (None, "") else None}
+
+
+def crate_connect(url):
+    from crate import client
+    return client.connect(url, timeout=600)
+
+
+def crate_session(url, durability=kd.DEFAULT_CLASS):
+    """One client of CrateDB (the vendor's `crate` client over HTTP), in the process that calls it. The class is a table setting, so the client reads it back from `information_schema.tables`
+    and raises when it is not the class of its cell."""
+    cx = crate_connect(url)
+    cur = cx.cursor()
+    want = CRATE_TRANSLOG[kd.require_class(durability)]
+    got = crate_settings(cur)["translog.durability"]
+    if got != want:
+        cx.close()
+        raise RuntimeError(f"a CrateDB client asked for translog.durability={want} for class {durability} and read back {got}")
+    return CrateSession(cx, cur)
+
+
+class CrateSession(SQLSession):
+    """One client of CrateDB: one row per record, `ycsb_key` the primary key. A read or an update by primary key is realtime (a get on the shard); a range read is a search and sees only what a
+    refresh has made visible, so `insert` refreshes the table after the write (the documented way to make a record visible to a search: "invoke the REFRESH statement or wait for an automatic
+    background refresh"), and the refresh is inside the clock of the insert. An update lost to a version conflict is sent again (the engine reports it when two clients write one row)."""
+    PAGE = 5000
+    CONFLICT_MARKS = ("versionconflict", "version conflict")
+
+    def __init__(self, cx, cur):
+        super().__init__(cur)
+        self.conn = cx
+
+    def _run(self, sql, params=()):
+        for attempt in range(100):
+            try:
+                self.cx.execute(sql, params) if params else self.cx.execute(sql)
+                return self.cx
+            except Exception as e:  # noqa: BLE001
+                t = f"{type(e).__name__}: {e}".lower()
+                if not any(m in t for m in self.CONFLICT_MARKS) or attempt == 99:
+                    raise
+                time.sleep(0.0005 * (attempt + 1))
+
+    def update(self, key, fields):
+        super().update(key, fields)
+        if self.cx.rowcount != 1:
+            raise RuntimeError(f"update of {key}: {self.cx.rowcount} rows matched")
+
+    def insert(self, key, fields):
+        super().insert(key, fields)
+        self._run(f"REFRESH TABLE {data.TABLE}")
+
+    def all_rows(self):
+        self._run(f"REFRESH TABLE {data.TABLE}")
+        last = ""
+        while True:
+            rows = self._run(f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > ? ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}", (last,)).fetchall()
+            for r in rows:
+                yield r[0], dict(zip(data.FIELDS, r[1:]))
+            if len(rows) < self.PAGE:
+                return
+            last = rows[-1][0]
+
+    def count(self):
+        self._run(f"REFRESH TABLE {data.TABLE}")
+        return int(self._run(f"SELECT count(*) FROM {data.TABLE}").fetchall()[0][0])
+
+    def close(self):
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+
+
+class KVCrateDB(KVMixin, tce.CrateEngine):
+    """CrateDB 6.4.7 in a container (`CRATE_IMAGE`, pinned by digest, the table lanes' class `CrateEngine` for the container, the heap and the memory cap), the table
+    `usertable(ycsb_key TEXT PRIMARY KEY, field0 ... field9 TEXT)` on one shard per cpu of the cell with 0 replicas, the vendor's `crate` client over HTTP, one connection per client process.
+    Load: `COPY FROM` (the vendor's bulk path) of a JSON lines file of the data root, mounted read-only in the container, then `REFRESH TABLE`. The class is the `translog.durability` of the table:
+    `ASYNC` with `translog.sync_interval` 1 s for `bounded`, `REQUEST` for `strict`; set with `ALTER TABLE` at open and read back from `information_schema.tables` by the engine and by every client.
+    The range read of workload E is `WHERE ycsb_key >= ? ORDER BY ycsb_key LIMIT ?` (a search, which sees what a refresh has made visible, so the insert refreshes: see `CrateSession`)."""
+    name = "cratedb"
+    klass = "served"
+    IMAGE = CRATE_IMAGE
+    MULTI_PROCESS_WRITERS = True
+    TABLE_DDL = f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})"
+    INGEST_PATH = "`COPY FROM` of a JSON lines file mounted read-only in the container (the vendor's bulk path), then `REFRESH TABLE`; one shard per cpu, 0 replicas, translog ASYNC with a 1 s interval while loading"
+    CLASS_SETTINGS = {"bounded": {"translog.durability": "ASYNC", "translog.sync_interval_ms": CRATE_SYNC_INTERVAL_MS}, "strict": {"translog.durability": "REQUEST"}}
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
+        kd.init_engine(self, cpus, mem_gb, durability)
+        self.cur = None
+        self.layout = {}
+        self.cname = self.run_vol = self.port = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        if importlib.util.find_spec("crate") is None:
+            return "the crate package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return [f"{data.TABLE}({data.KEY_COLUMN}) primary key; every column has the engine's default index (inverted index and doc values), the range read is served by the key's index"]
+
+    def load(self, data_dir, store):
+        import uuid
+        spec = read_spec(data_dir)
+        os.makedirs(store, exist_ok=True)
+        stage = os.path.join(store, "import")
+        os.makedirs(stage, exist_ok=True)
+        n = 0
+        with open(os.path.join(stage, f"{data.TABLE}.json"), "w") as fh:
+            for _, k, v in data.iter_records(spec["recordcount"]):
+                fh.write(json.dumps({data.KEY_COLUMN: k, **dict(zip(data.FIELDS, v))}) + "\n")
+                n += 1
+        os.chmod(stage, 0o755)
+        os.chmod(os.path.join(stage, f"{data.TABLE}.json"), 0o644)
+        vol = f"kv_crate_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        shards = tce.cpu_count(self.cpus)
+        t0, ok = time.time(), False
+        try:
+            self._start(vol, stage)
+            self.cur.execute(f"{self.TABLE_DDL} CLUSTERED INTO {shards} SHARDS WITH (number_of_replicas = 0, \"translog.durability\" = 'ASYNC', "
+                             f"\"translog.sync_interval\" = '{CRATE_SYNC_INTERVAL_MS}ms')")
+            self._wait_green()
+            self.cur.execute(f"COPY {data.TABLE} FROM 'file://{CRATE_IMPORT}/{data.TABLE}.json' WITH (format = 'json') RETURN SUMMARY")
+            failed = sum(int(r[3] or 0) for r in self.cur.fetchall())
+            self.cur.execute(f"REFRESH TABLE {data.TABLE}")
+            s = CrateSession(self.cx, self.cur)
+            stored = s.count()
+            if failed or stored != n:
+                raise SystemExit(f"{data.TABLE}: stored {stored} of {n} records, {failed} failed in COPY, the load lost records")
+            dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
+            self.cur.execute("SELECT version['number'] FROM sys.nodes")
+            version = self.cur.fetchall()[0][0]
+            back = crate_settings(self.cur)
+            self.cx.close()
+            self.cx = self.cur = None
+            self._stop_container()
+            ok = True
+        finally:
+            if not ok:
+                if self.cx is not None:
+                    try:
+                        self.cx.close()
+                    except Exception:
+                        pass
+                self.cx = self.cur = None
+                tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", None) or "none", check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+            shutil.rmtree(stage, ignore_errors=True)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE, "shards": shards, "replicas": 0}, fh)
+        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": f"{self.INGEST_PATH}; CRATE_HEAP_SIZE={self.heap()}",
+                "server_version": version, "load_durability": {"requested": self.durability, "translog": back, "note": "the load is untimed and runs at ASYNC at both classes"},
+                "digest": dig["digest"], "digest_rows": dig["rows"]}
+
+    def open(self, store, run_dir, writable):
+        import uuid
+        with open(os.path.join(store, "store.json")) as fh:
+            rec = json.load(fh)
+        self.layout = rec
+        self.run_vol = f"kv_crate_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{rec['volume']}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        self._wait_green()
+        want = self.CLASS_SETTINGS[self.durability]
+        sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+        self.cur.execute(f"ALTER TABLE {data.TABLE} SET (\"translog.durability\" = '{want['translog.durability']}'{sync})")
+        self._wait_green()
+        self.writable = writable
+
+    def settings(self):
+        """Read back from `information_schema.tables`, never assumed."""
+        return crate_settings(self.cur)
+
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability])
+
+    def durability_fields(self):
+        return KVMixin.durability_fields(self)
+
+    def client_spec(self):
+        return crate_session, {"url": f"http://127.0.0.1:{self.port}", "durability": self.durability}
+
+    def session(self):
+        fn, kw = self.client_spec()
+        return fn(**kw)
+
+    def count(self):
+        s = self.session()
+        try:
+            return s.count()
+        finally:
+            s.close()
+
+    def run_stats(self):
+        return {**self.durability_fields(), **tl.PostgresEngine.run_stats(self), "ingest_path": self.INGEST_PATH}
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1973,5 +2195,5 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres, KVMongoDB, KVSurrealDB, KVArangoDB)}
-STUBS = {n: _stub(n, k) for n, k in (("cratedb", "served"),)}
+ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres, KVMongoDB, KVSurrealDB, KVArangoDB, KVCrateDB)}
+STUBS = {n: _stub(n, k) for n, k in ()}                  # every engine of the roster has a class

@@ -42,7 +42,7 @@ LANES = {
     },
     "key_value": {
         "dir": "key_value_lane", "cli": "key_value_cli.py", "registry": "key_value_engines",
-        "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests", "psycopg[binary]==3.3.9", "pymongo==4.20.2", "surrealdb==2.0.0", "python-arango==8.3.8"],
+        "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests", "psycopg[binary]==3.3.9", "pymongo==4.20.2", "surrealdb==2.0.0", "python-arango==8.3.8", "crate==2.4.0"],
     },
     # the data is the stand-in of table_standin.py (DuckDB's own dbgen, answers checked against DuckDB's expected ones): the official dbgen and qgen cannot be fetched
     "table": {

@@ -540,13 +540,14 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # nothing listens there
     assert "redis" in ke.ENGINES and ke.KVRedis.unavailable_reason()
     assert ke.KVSQLite.unavailable_reason() is None
-    a = argparse.Namespace(backends="cratedb,redis,sqlite", only="", work=str(tmp_path), clients="1,8")
+    monkeypatch.setitem(key_value_cli.ENGINES, "stubengine", ke._stub("stubengine", "served"))          # every engine of the roster has a class now: the stub machinery is tried on a made-up one
+    a = argparse.Namespace(backends="stubengine,redis,sqlite", only="", work=str(tmp_path), clients="1,8")
     cs = key_value_cli.study_cells(a)
-    for b in ("cratedb", "redis"):
+    for b in ("stubengine", "redis"):
         mine = [(c, f) for c, f in cs if c["backend"] == b]
         assert len(mine) == 2 * (1 + 5) + 1 and all(f["outcome"] == "not run" and f["error"] for _, f in mine)
     assert all(not f.get("form") for c, f in cs if c["backend"] == "sqlite")        # no forms file yet
-    stub = [(c, f) for c, f in cs if c["backend"] == "cratedb"]
+    stub = [(c, f) for c, f in cs if c["backend"] == "stubengine"]
     ctx = {"work": str(tmp_path), "run_name": "t"}
     driver.static_rows(ctx, stub)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
@@ -695,9 +696,7 @@ def test_prereg_has_no_results_and_neutral_wording():
     assert "—" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "Redis", "PostgreSQL", "MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "ArcadeDB"):
         assert name in PREREG, name
-    for name in ("cratedb",):
-        assert name in ke.STUBS
-    assert not {"postgresql", "mongodb", "surrealdb", "arangodb"} & set(ke.STUBS) and {"postgresql", "mongodb", "surrealdb", "arangodb"} <= set(ke.ENGINES)
+    assert not ke.STUBS and {"postgresql", "mongodb", "surrealdb", "arangodb", "cratedb"} <= set(ke.ENGINES)
 
 
 def test_run_script_parses():
@@ -716,14 +715,14 @@ def _design_bounded_tables():
 
 def test_the_registered_classes_and_the_default():
     assert kd.CLASSES == ("bounded", "strict") and kd.DEFAULT_CLASS == "bounded" and kd.CHECK_CLASS == "strict" and kd.CHECK_WORKLOAD == "A" and kd.CHECK_REPS == 3
-    for cls in (ke.KVSQLite, ke.KVDuckDB, ke.KVRedis, ke.KVHumemDB, ke.KVArcadeEmbedded, ke.KVArcadeJVM, ke.KVArcadeServer, ke.KVPostgres, ke.KVMongoDB, ke.KVSurrealDB, ke.KVArangoDB):
+    for cls in (ke.KVSQLite, ke.KVDuckDB, ke.KVRedis, ke.KVHumemDB, ke.KVArcadeEmbedded, ke.KVArcadeJVM, ke.KVArcadeServer, ke.KVPostgres, ke.KVMongoDB, ke.KVSurrealDB, ke.KVArangoDB, ke.KVCrateDB):
         assert cls().durability == "bounded", cls
         with pytest.raises(ValueError, match="bounded, strict"):
             cls(durability="relaxed")
 
 
 def test_every_engine_of_the_kit_is_registered_with_its_settings():
-    assert {"sqlite", "duckdb", "duckdb_threads", "redis", "humemdb", "arcadedb", "arcadedb_jvm", "arcadedb_server", "postgresql", "mongodb", "surrealdb", "arangodb"} == set(ke.ENGINES)
+    assert {"sqlite", "duckdb", "duckdb_threads", "redis", "humemdb", "arcadedb", "arcadedb_jvm", "arcadedb_server", "postgresql", "mongodb", "surrealdb", "arangodb", "cratedb"} == set(ke.ENGINES)
     assert not {"arcadedb_embedded"} & (set(ke.ENGINES) | set(ke.STUBS))
     for name in ke.ENGINES:
         for klass in kd.CLASSES:
@@ -1143,3 +1142,43 @@ def test_arangodb_image_is_the_pin_of_the_document_lanes():
 
 def test_arangodb_cpu_count():
     assert ke.arango_cpu_count("0-5") == 6 and ke.arango_cpu_count("0,2-3") == 3
+
+
+# ---------------------------------------------------------------- CrateDB (#334)
+
+def test_cratedb_class_settings_follow_the_class():
+    b, s = ke.KVCrateDB(durability="bounded"), ke.KVCrateDB(durability="strict")
+    assert b.klass == "served" and b.class_flag() is None and kd.classes_of("cratedb") == ("bounded", "strict")
+    assert b.expected_settings() == {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000} and s.expected_settings() == {"translog.durability": "REQUEST"}
+    assert ke.CRATE_TRANSLOG == {"bounded": "ASYNC", "strict": "REQUEST"} and b.IMAGE.startswith("crate@sha256:") and kd.window_of("cratedb")[1] == "yes"
+    with pytest.raises(ValueError, match="bounded, strict"):
+        ke.KVCrateDB(durability="relaxed")
+
+
+def test_cratedb_image_is_the_pin_of_the_table_and_document_lanes():
+    for rel in (("table_lanes", "table_engine_cratedb.py"), ("document_lanes", "document_engine_cratedb.py")):
+        assert f'"{ke.CRATE_IMAGE}"' in open(os.path.join(HERE, *rel)).read(), rel
+
+
+class _FakeCursor:
+    def __init__(self, rows):
+        self.rows, self.sql = rows, []
+
+    def execute(self, sql, params=()):
+        self.sql.append(sql)
+
+    def fetchall(self):
+        return self.rows
+
+
+def test_cratedb_settings_are_read_from_information_schema():
+    assert ke.crate_settings(_FakeCursor([("ASYNC", "1000")])) == {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}
+    assert ke.crate_settings(_FakeCursor([(None, None)])) == {"translog.durability": "REQUEST", "translog.sync_interval_ms": None}
+
+
+def test_cratedb_insert_refreshes_before_the_range_read_can_miss_it():
+    cur = _FakeCursor([])
+    cur.rowcount = 1
+    sess = ke.CrateSession(None, cur)
+    sess.insert("user1", {f: "x" for f in data.FIELDS})
+    assert cur.sql[0].startswith("INSERT INTO usertable") and cur.sql[1] == "REFRESH TABLE usertable"

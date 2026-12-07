@@ -246,6 +246,21 @@ def _size_gaps(payload, changes):
             changes.append(f"{t['id']}: {note}")
 
 
+def _source_lines(payload, changes):
+    """A table whose payload carries no source line gets the one the exporter writes (humemai/mmdbbench#124: the durability table printed none until
+    export_web.SOURCES named it; the exporter has since, but the page serves the payload of the last landing)."""
+    for t in payload["tables"]:
+        if t.get("source_paths"):
+            continue
+        paths = EW._source_paths(t)
+        if not paths:
+            continue
+        t["source_paths"] = paths
+        t["source_urls"] = [EW._source_url(p) for p in paths]
+        t["source_path"], t["source_url"] = paths[0], t["source_urls"][0]
+        changes.append(f"{t['id']}: the table names its source, {paths[0]}")
+
+
 def _registry(payload):
     """The generated-sentence registry holds the sentences the page carries, with the strings they inserted."""
     texts = set(_table_sentences(payload))
@@ -270,6 +285,7 @@ def restate(payload, generated_on=None, status_only=False):
         _no_cold_column(payload, changes)
         _coverage_modes(payload, changes)
         _size_gaps(payload, changes)
+        _source_lines(payload, changes)
         EW._classify_sizes(payload)
         _registry(payload)
         day = generated_on or datetime.date.today().isoformat()

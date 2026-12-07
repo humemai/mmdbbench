@@ -147,6 +147,7 @@ def test_restate_applies_the_exporters_statements_and_touches_no_number():
     assert OLD_SIZE not in json.dumps(after) and "SF1, full network (3.2M vertices, 13.8M edges)" in graph["conditions"][0]
     assert "Large size (the full SF10 network): no rows yet, planned for 2027 on the new host." in graph["conditions"], graph["conditions"]
     assert [s["class"] for s in dense["sizes"]] == ["small", "large"] and all(e["size_class"] for t in after["tables"] for e in t["entries"])
+    assert all(t["source_paths"] and t["source_url"] for t in after["tables"]) and dense["source_paths"][:2] == [f"experiments/results/{EW.FROZEN_NAME}", "experiments/results/dense_mp5_<pin>"]
     assert PS.problems(after) == [] and after["status"]["stamp"].endswith("generated 2026-11-25")
     assert after["restated"]["changes"] == len(changes) > 0
     texts = {c for c in after["conditions"] + dense["conditions"] + graph["conditions"]}
@@ -204,6 +205,10 @@ def test_the_published_payload_restated_contradicts_itself_nowhere():
                 if any(e["backend"] == arm and str(e.get("size_id") or e["scale"]) == sid for e in t["entries"]):
                     continue
                 assert any(a["backend"] == arm and not a.get("column") and label in a["why"] for a in t["declared_absences"]), (t["id"], arm, label)
+    # every table prints a source line, the durability table included (#124: it had no entry in export_web.SOURCES)
+    for t in after["tables"]:
+        assert t["source_paths"] and t["source_urls"] and t["source_path"] == t["source_paths"][0] and t["source_url"] == t["source_urls"][0], t["id"]
+    assert tables["durability"]["source_paths"] == [f"experiments/results/{EW.FROZEN_NAME}"], tables["durability"]["source_paths"]
     redis = [c for c in tables["docs_olap"]["conditions"] if c.startswith("Redis was not run at TPC-H SF10")]
     assert len(redis) == 1 and "it keeps the data in memory" in redis[0], redis
     again, more = RW.restate(after, DAY)

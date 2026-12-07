@@ -773,7 +773,9 @@ def main():
         raise SystemExit(f"l6_restart: {args.backend} runs the {model} model, whose tiers are "
                          f"{sorted(MODEL_SCALES[model])}; {args.scale!r} is another model's "
                          f"tier and would measure the wrong data under its name")
-    srv = HOST   # the runner names the server container what it gives as the host
+    # The runner names the server container what it gives as the host, so the name of the container and the host to call are one. Run by hand (docs/reproduce.md), the
+    # host is an address (127.0.0.1) and the container has its own name: BENCH_SERVER_CONTAINER names it. The runner does not set it.
+    srv = os.environ.get("BENCH_SERVER_CONTAINER") or HOST
     _beat = bench_common.PhaseBeat()
     eng = ENGINES[model](args.backend, args.scale)
     out = bench_common.run_conditions(lane="restart", role="client")

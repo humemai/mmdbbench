@@ -125,7 +125,8 @@ def test_the_restart_lane_reads_the_container_name_from_the_host_it_was_given():
     # l6_restart stops and starts `docker_api` containers by HOST, so the name the runner gave the container and the client must be one string
     text = (HERE / "l6_restart.py").read_text()
     assert re.search(r"^HOST = os\.environ\.get\(\"BENCH_SERVER_HOST\"", text, re.M)
-    assert re.search(r"^\s+srv = HOST\b", text, re.M)
+    # run by hand (docs/reproduce.md) the host is an address, so BENCH_SERVER_CONTAINER names the container; the runner leaves it unset and the host is the name
+    assert re.search(r"^\s+srv = os\.environ\.get\(\"BENCH_SERVER_CONTAINER\"\) or HOST\b", text, re.M)
 
 
 # ----------------------------------------------------------------------------- the client

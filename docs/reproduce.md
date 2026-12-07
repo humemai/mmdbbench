@@ -64,7 +64,7 @@ The packages are named on the command line, `uv run --no-project --with <package
 | `l3s` | sparse vector search on learned (SPLADE) vectors of MS MARCO passages | Big-ANN 2023 download, 70 MB | [tiny](#l3s-sparse-vectors-the-big-ann-splade-corpus) |
 | `l4` | time-series ingest and five TSBS-style queries | generated with the TSBS generator, 893 MB | [ts100](#l4-time-series-tsbs-cpu-only-100-hosts) |
 | `lifecycle` | what it costs to open and close a database, by what is in it | none, generated | [lc10k](#lifecycle-open-and-close-10000-rows) |
-| `l6`, `e4` | a server restart, and the same engine embedded, over HTTP and in a container | the source lane's data | [needs a server container](#l6-and-e4-the-lanes-that-need-a-server-container) |
+| `l6`, `e4` | a server restart, and the same engine embedded, over HTTP and in a container | the LDBC persons and friendships of the l2 cell (`l6`), generated rows (`e4`); the release server image | [l6 and e4](#l6-and-e4-the-lanes-that-need-a-server-container) |
 
 Every command below starts a cell by hand, without the runner, so nothing holds the CPU idle states while it runs, and setting `BENCH_CPU_DMA_LATENCY_US` does not change that. The published rows were measured with the idle-exit latency held at 10 microseconds; [CPU idle states](#cpu-idle-states) shows how to hold it the same way around any of these commands.
 
@@ -475,14 +475,75 @@ uv run python -I experiments/table_lanes/openalex/oa_cli.py flatten --subset "$S
 
 ### l6 and e4: the lanes that need a server container
 
-These two lanes have no command that runs in one process, because what they measure needs a server container. `l6_restart.py` stops and starts its server's container through the Docker socket, and times the clean shutdown and the restart until the server answers the same read as before. `e4_decomp.py` runs the same query embedded, over HTTP to a server inside the same process, and over HTTP to the server container the runner starts and passes to it in `BENCH_SERVER_HOST`. Both run through `runner.py` like every served cell (next section), with Docker, the images that `build_images.sh` builds and, for ArcadeDB, a server image built from the engine commit of the wheel.
+These two lanes measure a server, so each needs one container. The guide gives one served cell of each, with the ArcadeDB release image of the wheel's version (the one the e2 served cell uses, pinned by digest) and Docker as the only extra: no image of this repository, no checkout of the Python bindings. The cell is the smallest one of the lane, and its row is marked as not one of the published rows, as the e2 served row is.
 
-| lane | smallest cell | what it loads | cap in the runner |
+| lane | the served cell | what it loads | cap in the runner |
 |---|---|---|---|
-| `e4` | one arm (`arcadedb_e4`), scale `e2` | the probe's own 200,000 generated rows, read at limits of 1 to 100,000 rows, 15 repetitions | `12g` (the scale `e2`) |
-| `l6` | one arm per model, at the model's small size: `tpch1` (documents), `sf1` (graph), `small` (dense vectors), `ts100` (time series) | the data of the source lane at that size, from the sections above | `16g` (tpch1), `8g` (sf1), `16g` (small), `16g` (ts100) |
+| `e4` | `arcadedb_e4`, scale `e2` | the probe's own 200,000 generated rows, read at limits of 1 to 100,000 rows, 15 repetitions, embedded, over HTTP to a server inside the process and over HTTP to the container | `12g` (the scale `e2`) |
+| `l6` | `arcadedb_graph_server`, scale `sf1` | the 9,892 persons and 180,623 friendships of the LDBC download of the [l2 section](#l2-graph-ldbc-sf1-and-the-filtered-3-hop-read), then five stop and start cycles of the container | `8g` (sf1) |
 
-Neither lane has published rows: the 26.11.1 pass did not measure them, and their first rows come with the 26.12.1 results. A cell of either needs the source lane's data and its memory cap, plus one server container.
+The other models of `l6` (`tpch1` documents, `small` dense vectors, `ts100` time series) run the same script with another `--backend` and `--scale`, and need the data of their source lane and its larger memory cap (`16g`); the published runs of both lanes come with the 26.12.1 results.
+
+#### e4: the same query embedded, over HTTP in the process, and over HTTP to a container
+
+`e4_decomp.py` is given the server by `BENCH_SERVER_HOST` and `BENCH_SERVER_PORT`; the other two paths it starts itself. The container of the block below is the only server this cell needs; it is published on port 2481 because the probe's own in-process server uses 2489 and the e2 served cell uses 2480.
+
+<!-- runnable: e4-start -->
+```bash
+export BENCH_SERVER_IMAGE=arcadedata/arcadedb:26.11.1@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+docker run -d --name arcadedb-e4 -p 127.0.0.1:2481:2480 \
+  -e ARCADEDB_OPTS_MEMORY=-Xmx6g -e ARCADEDB_OPTS_GC= \
+  -e JAVA_OPTS="-Darcadedb.server.rootPassword=dbbenchpass -Darcadedb.server.defaultDatabases=bench[root] -Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000" \
+  "$BENCH_SERVER_IMAGE"
+timeout 120 sh -c 'until curl -sf http://127.0.0.1:2481/api/v1/ready; do sleep 1; done'
+```
+
+<!-- runnable: e4-arcadedb -->
+```bash
+export BENCH_SERVER_HOST=127.0.0.1 BENCH_SERVER_PORT=2481
+export ARCADEDB_HEAP=6g              # heap of the engine in the process; the published cap of this cell is 12g
+uv run --no-project --with arcadedb-jvm==26.11.1 --with requests==2.34.2 --with numpy==2.5.3 \
+  python e4_decomp.py --backend arcadedb_e4 --workload decomp --scale e2 --out e4_arcadedb.json
+```
+
+<!-- runnable: e4-stop -->
+```bash
+docker rm -f arcadedb-e4
+```
+
+The cell prints each path's median time by the number of rows read, and the split of the HTTP time into the server's work and the transport. It exits with a failure when the three paths do not return the same rows. The row is written to `e4_arcadedb.json`; the artifact carries `meta.client_names` and the row's `arcadedb_http_clients` names the two HTTP clients it measured. The server is the release image, not the matched-pair image of the published rows, so compare the shape of the table (which path costs how much more than the embedded one), not the milliseconds.
+
+#### l6: how long a server takes to stop, and to answer again after a start
+
+`l6_restart.py` stops and starts the server's container through the Docker socket and times the clean shutdown, and the restart until the server gives the same answer as before. Run by hand, the container has its own name: `BENCH_SERVER_CONTAINER` names it, and `BENCH_SERVER_HOST` is where to call it. The cell loads the LDBC persons and friendships of the l2 section into the container, so the download block of that section runs first (`sf1-data`). The server of this block is given the same limit on the size of a request that the runner gives the graph arm, because the load is one streamed request.
+
+<!-- runnable: l6-start -->
+```bash
+export BENCH_SERVER_IMAGE=arcadedata/arcadedb:26.11.1@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+docker run -d --name arcadedb-restart -p 127.0.0.1:2480:2480 \
+  -e ARCADEDB_OPTS_MEMORY=-Xmx4g -e ARCADEDB_OPTS_GC= \
+  -e JAVA_OPTS="-Darcadedb.server.rootPassword=dbbenchpass -Darcadedb.server.defaultDatabases=bench[root] -Darcadedb.server.httpBodyContentMaxSize=68719476736" \
+  "$BENCH_SERVER_IMAGE"
+timeout 120 sh -c 'until curl -sf http://127.0.0.1:2480/api/v1/ready; do sleep 1; done'
+```
+
+<!-- runnable: l6-arcadedb -->
+```bash
+export BENCH_SERVER_HOST=127.0.0.1 BENCH_SERVER_PORT=2480
+export BENCH_SERVER_CONTAINER=arcadedb-restart   # the container the cell stops and starts
+export BENCH_GRAPH_DATA=$HOME/bench-data/ldbc    # the download of the l2 section
+export BENCH_ARCADEDB_HTTP_CLIENT=lean
+export BENCH_RS_ITERS=3 BENCH_RS_WARMUP=1        # the cycles of a smoke run; the script's defaults are 5 and 1
+uv run --no-project --with requests==2.34.2 --with numpy==2.5.3 \
+  python l6_restart.py --backend arcadedb_graph_server --workload restart --scale sf1 --out l6_arcadedb.json
+```
+
+<!-- runnable: l6-stop -->
+```bash
+docker rm -f arcadedb-restart
+```
+
+The row (`l6_arcadedb.json`) holds the median of each step: `shutdown_idle_s` (the stop of an idle server), `shutdown_write_s` (the stop after 1,000 committed writes), `restart_start_s`, `restart_first_query_s` and `restart_total_s` (the start until the first right answer), and `restart_after_write_s`. `restart_writes_survived` is `true` only when every batch written before a stop was there after the restart; the cell exits with a failure otherwise. The page cache stays warm on purpose (the row says `restart_page_cache`): this is a process restart, not a host reboot. As for e4, the server is the release image and the row is not a published one.
 
 ## The same cell on another build or engine
 

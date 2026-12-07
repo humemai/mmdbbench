@@ -110,7 +110,8 @@ def test_every_backend_and_scale_exists_in_its_script():
                     continue
                 val = toks[i + 1]
                 if t == "--backend":
-                    ok = re.search(r"name\s*=\s*[\"']" + re.escape(val) + r"[\"']", src)
+                    # a backend is `name = "X"` in its adapter class, or a key of the script's table of arms (`MODEL` of l6_restart.py)
+                    ok = re.search(r"name\s*=\s*[\"']" + re.escape(val) + r"[\"']", src) or re.search(r"^\s*[\"']" + re.escape(val) + r"[\"']\s*:", src, re.M)
                 else:
                     ok = re.search(r"[\"']" + re.escape(val) + r"[\"']\s*:", runner)
                 if not ok:
@@ -179,10 +180,13 @@ def test_the_served_cell_runs_the_release_image_of_the_wheel_version():
                 if m:
                     wheels.add(m.group(1))
     images = set()
+    starts = ("e2-served-start", "e4-start", "l6-start")      # the three blocks that start the release image: one pin for all of them
     for name, _lang, code in BLOCKS:
-        if name == "e2-served-start":
-            images |= set(re.findall(r"BENCH_SERVER_IMAGE=(\S+)", code))
-    assert len(images) == 1, f"the block e2-served-start must export BENCH_SERVER_IMAGE once: {images}"
+        if name in starts:
+            got = set(re.findall(r"BENCH_SERVER_IMAGE=(\S+)", code))
+            assert len(got) == 1, f"the block {name} must export BENCH_SERVER_IMAGE once: {got}"
+            images |= got
+    assert len(images) == 1, f"the blocks {starts} must start the same image: {images}"
     (image,) = images
     m = re.fullmatch(r"arcadedata/arcadedb:([0-9][\w.]*)@sha256:[0-9a-f]{64}", image)
     assert m, f"the served image must be a release tag pinned by digest, got {image}"

@@ -10,6 +10,7 @@ import os
 import re
 import stat
 import sys
+import types
 
 import pytest
 
@@ -418,7 +419,7 @@ def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes):
     assert len(rows) == 17 + 17 and all(r["harness"] == "time_series_lane/1" for r in rows)
     for name, cls in te.STUBS.items():
         assert cls.STUB and name in time_series_cli.BACKENDS
-    assert "reference text for PostgreSQL" in te.STUBS["postgresql"].reason
+    assert "postgresql" in te.ENGINES and "postgresql" not in te.STUBS
 
 
 # ---------------------------------------------------------------- the passes are the table lanes' own
@@ -605,4 +606,14 @@ def test_every_engine_of_the_registration_exists():
     for name in ("sqlite", "duckdb"):
         assert name in te.ENGINES and not getattr(te.ENGINES[name], "STUB", False)
     for name in ("PostgreSQL", "ArangoDB", "ArcadeDB", "CrateDB", "MongoDB", "QuestDB", "Redis", "SurrealDB", "TimescaleDB"):
-        assert name in PREREG and any(n.startswith(name.lower()) for n in te.STUBS), name
+        assert name in PREREG and any(n.startswith(name.lower()) for n in [*te.STUBS, *te.ENGINES]), name
+
+
+def test_postgresql_class_follows_the_class_and_is_served():
+    b, s = te.TsPostgres(durability="bounded"), te.TsPostgres(durability="strict")
+    assert b.klass == "served" and b.DESIGN_ROW == "postgresql" and b.class_flag() is None and b.IMAGE.startswith("postgres@sha256:")
+    assert b._flags() == ("-c", "synchronous_commit=off") and s._flags() == ("-c", "synchronous_commit=on")
+    assert b.TYPES["f"] == "DOUBLE PRECISION" and "DOUBLE PRECISION" in b.ddl(types.SimpleNamespace(m={"cpu": (["hostname"], [("usage_user", "f")])}))[0]
+    assert "COPY" in b.BULK_PATH
+    with pytest.raises(ValueError):
+        te.TsPostgres(durability="relaxed")

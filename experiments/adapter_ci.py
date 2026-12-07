@@ -53,7 +53,7 @@ LANES = {
     # the data is the stand-in of time_series_data.py (the pinned TSBS generator is not run here; the data root says `standin` and no row of a figure comes from it)
     "time_series": {
         "dir": "time_series_lane", "cli": "time_series_cli.py", "registry": "time_series_engines",
-        "deps": ["duckdb==2.0.1"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9"],
     },
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
 }

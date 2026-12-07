@@ -203,8 +203,12 @@ def durability_record(a, commits=300):
         fields = e.durability_fields()
         e.close()
         shutil.rmtree(run, ignore_errors=True)
-        counted = bc.count_sync_calls(CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits), commits, run + "-trace", cpus=a.cpus)
-        check = bc.sync_check_for(key, cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
+        if getattr(ENGINES[a.backend], "klass", "") == "served":
+            counted = {"status": "not run", "reason": "a served engine: its sync calls are counted on the server side by experiments/durability_audit, the tracer of this kit follows a client process"}
+            check = {"class": cls, **counted}
+        else:
+            counted = bc.count_sync_calls(CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run + "-traced", n=commits), commits, run + "-trace", cpus=a.cpus)
+            check = bc.sync_check_for(key, cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
         out[cls] = {"settings_ok": ok, "differs": bad, "readback": fields["durability_readback"], "row_fields": fields, "sync_count": counted, "sync_check": check}
         ok_all = ok_all and ok and check["status"] != "failed"
         for d in ("-traced", "-trace"):

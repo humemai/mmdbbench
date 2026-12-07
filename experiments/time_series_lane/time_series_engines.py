@@ -324,6 +324,113 @@ class TsDuckDB(TsBase, tl.DuckDBEngine):
         return {"build_s": build, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": info["path"], "indexes": self.index_plan()}
 
 
+# ---------------------------------------------------------------- PostgreSQL (a container, plain tables)
+
+class TsPostgres(TsBase, tl.PostgresEngine):
+    """PostgreSQL in a container (`tl.PG_IMAGE`, pinned by digest) on plain tables: one per measurement, the same layout, the same SQL text and the same indexes as the reference
+    engines (design 3.8: the agreed output of PostgreSQL and DuckDB is the reference), through psycopg, autocommit. Bulk path: `COPY FROM STDIN` (PostgreSQL's documented bulk-load
+    path), indexes built after the load inside the clock. The class is `synchronous_commit` as a server flag at the start of the container (`off` for `bounded`, `on` for `strict`, `fsync` on
+    at both, design 6.6), read back with `SHOW`; one container per run on a clone of the loaded volume, or on an empty volume for an ingest cell (`fresh`). The sync calls of a served
+    engine are counted on the server side by `experiments/durability_audit`, not under this kit's tracer, so `qualify` records them as `not run` for this class. `avg` of an integer
+    column is a `numeric` in PostgreSQL: the answer is read as a float, as the other engines return it."""
+    name = "postgresql"
+    klass = "served"
+    DBNAME = "tslane"
+    DESIGN_ROW = "postgresql"
+    IMAGE = tl.PG_IMAGE
+    TYPES = {"i": "BIGINT", "f": "DOUBLE PRECISION"}
+    BULK_PATH = "`COPY FROM STDIN` per measurement (PostgreSQL's documented bulk-load path), indexes created after"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        super().__init__(cpus, mem_gb, durability, **kw)
+        self.cname = self.run_vol = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        import subprocess
+        if importlib.util.find_spec("psycopg") is None:
+            return "the psycopg package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def _flags(self):
+        return ("-c", f"synchronous_commit={self.CLASS_SETTINGS[self.durability]['synchronous_commit']}")
+
+    def _connect(self):
+        return self.psycopg.connect(host="127.0.0.1", port=self.port, user="postgres", password="bench", dbname=self.DBNAME, autocommit=True)
+
+    def _create_db(self, cx0):
+        cx0.execute(f"CREATE DATABASE {self.DBNAME}")
+        cx0.close()
+
+    def _copy(self, batches):
+        with self.cx.cursor() as cur:
+            for batch in batches:
+                for m, rows in batch.items():
+                    with cur.copy(f"COPY {m} FROM STDIN") as cp:
+                        for r in rows:
+                            cp.write_row(r)
+
+    def ingest_bulk(self, schema, batches, run_dir):
+        self._copy(batches)
+        t0 = time.perf_counter()
+        self.create_indexes(schema)
+        return {"path": self.BULK_PATH, "batches": 1, "index_build_s": time.perf_counter() - t0}
+
+    def load(self, data_dir, store):
+        import json
+        import uuid
+        os.makedirs(store, exist_ok=True)
+        prep = data.prepare_batches(data.files_of(data_dir), 10_000)
+        vol = f"ts_pg_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0 = time.time()
+        self._create_db(self._start(vol, None, self._flags()))
+        self.cx = self._connect()
+        self.create_schema(prep[0], with_indexes=False)
+        info = self.ingest(prep)
+        self.exec("ANALYZE")
+        self.exec("CHECKPOINT")
+        build = time.time() - t0
+        counts = self.counts()
+        self.cx.close()
+        self.cx = None
+        tl._sh("docker", "stop", "-t", "120", self.cname)
+        tl._sh("docker", "rm", "-f", self.cname)
+        self.cname = None
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan()}
+
+    def open(self, store, run_dir, writable):
+        if not self.fresh:
+            tl.PostgresEngine.open(self, store, run_dir, writable)
+            return
+        import uuid
+        self.run_vol = f"ts_pg_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        self._create_db(self._start(self.run_vol, None, self._flags()))
+        self.cx = self._connect()
+
+    def durability_readback(self):
+        s = self.settings()
+        return {"synchronous_commit": s["synchronous_commit"], "fsync": s["fsync"], "wal_writer_delay": s["wal_writer_delay"], "class_flag": self.class_flag()}
+
+    def sql(self, qid, binding):
+        import decimal
+        text = sql_text(qid, binding, self.cpu_fields())
+        # no parameters at all: psycopg reads a `%` of the text as a placeholder when a parameter list is passed, and the bucket is `"time" - ("time" % width)`
+        return [tuple(float(v) if isinstance(v, decimal.Decimal) else v for v in r) for r in self.cx.execute(text).fetchall()]
+
+    run_stats_cgroup = tl.PostgresEngine.run_stats
+
+    def run_stats(self):
+        return {**TsBase.run_stats(self), **self.run_stats_cgroup()}
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -357,10 +464,8 @@ def _stub(name, klass, reason=None, cannot=None):
 # Design 3.8: the generator cannot produce three query types for CrateDB (it exits with an error), so for that engine they are `cannot`, and the cell says so.
 CRATE_CANNOT = {q: "the TSBS query generator exits with an error for this query type on CrateDB (design 3.8)" for q in ("cpu-max-all-1", "cpu-max-all-8", "high-cpu-all")}
 
-ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB)}
+ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres)}
 STUBS = {
-    "postgresql": _stub("postgresql", "served", "the reference text for PostgreSQL is generated (`print-queries`) but its container adapter is not written in this kit: "
-                        "design 3.8 wants the agreed output of PostgreSQL and DuckDB as the reference, and this kit gives the agreement of SQLite and DuckDB until it is"),
     **{n: _stub(n, k, cannot=CRATE_CANNOT if n == "cratedb" else None) for n, k in (
         ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("cratedb", "served"), ("mongodb", "served"),
         ("questdb", "served"), ("redis", "served"), ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"), ("timescaledb", "served"))},

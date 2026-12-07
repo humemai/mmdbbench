@@ -60,6 +60,7 @@ jobs:
 
       - name: Every URL answers with the pinned size, host MD5 and header
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
         run: $VERIFY urls
 
       - name: Files up to 100 MB, downloaded and hashed in full

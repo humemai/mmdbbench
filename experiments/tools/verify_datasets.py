@@ -101,8 +101,9 @@ def manifest_files(manifest, kinds):
 
 # ---------------------------------------------------------------------------------------------------------------------- network
 
-def opener(url, method="GET", headers=None, tries=5, timeout=120):
-    """Open a URL with a retry on a timeout, a reset, a 429 or a 5xx; any other HTTP error is the answer and is raised at once."""
+def opener(url, method="GET", headers=None, tries=4, timeout=30):
+    """Open a URL with a retry on a timeout, a reset, a 429 or a 5xx; any other HTTP error is the answer and is raised at once.
+    The timeout is per socket operation, so a slow download is fine and a host that stops answering costs at most 4 x 30 s plus the waits."""
     last = None
     for attempt in range(tries):
         req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, **(headers or {})})
@@ -160,6 +161,7 @@ def layout_problems(f):
 
 def check_url(rep, f):
     name, url = f["path"], f["url"]
+    t = time.time()
     try:
         total, status, md5, head = probe(url)
     except urllib.error.HTTPError as e:
@@ -167,6 +169,7 @@ def check_url(rep, f):
     except Exception as e:  # noqa: BLE001 - any network failure is a finding for this file, not a crash of the run
         return rep.fail(name, f"{url} could not be read ({type(e).__name__}: {e})")
     rep.ok("url answers")
+    print(f"answered in {time.time() - t:.1f} s: {name}", flush=True)
     whole = f.get("whole_file_bytes") or f["bytes"]
     if total is None:
         rep.ok("size not announced (hash instead)")

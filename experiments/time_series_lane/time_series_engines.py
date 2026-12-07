@@ -431,6 +431,74 @@ class TsPostgres(TsBase, tl.PostgresEngine):
         return {**TsBase.run_stats(self), **self.run_stats_cgroup()}
 
 
+# ---------------------------------------------------------------- TimescaleDB (PostgreSQL with the extension; the same SQL on a hypertable)
+
+TIMESCALE_IMAGE = os.environ.get("TSLANE_TIMESCALE_IMAGE", "timescale/timescaledb@sha256:26e20a5e5a7ab6bec7ff217a52ffe21c9f4799603816718b2a573e7be839d8b4")       # 2.31.0-pg18, the pin of COMPARATORS.md
+HYPERTABLE_CHUNK_S = 43200          # 12 hours in epoch seconds, the chunk interval of TSBS's own TimescaleDB loader (`-chunk-time 12h`); `time` is a BIGINT of epoch seconds here
+
+
+class TsTimescale(TsPostgres):
+    """TimescaleDB 2.31.0 on PostgreSQL 18 in a container (`TIMESCALE_IMAGE`, pinned by digest): the PostgreSQL class with the extension created in the database and each measurement turned into a
+    hypertable on `time` (chunks of 12 hours, the TSBS loader's default; the `time` column stays the BIGINT of epoch seconds of every other engine, so the SQL text of the 15 query types is the
+    same text, with no `time_bucket`). `create_hypertable` is called with `create_default_indexes => false`, so the indexes are the lane's own `(hostname, time)` and `(time)`, created after the
+    load like every engine's. Bulk path: `COPY FROM STDIN` into the hypertable. The class is `synchronous_commit` as for PostgreSQL (the server is the same, design 6.6), read back with `SHOW`;
+    telemetry is off. One container per run on a clone of the loaded volume, or on an empty volume for an ingest cell."""
+    name = "timescaledb"
+    DESIGN_ROW = "timescaledb"
+    IMAGE = TIMESCALE_IMAGE
+    BULK_PATH = "`COPY FROM STDIN` into each hypertable (the documented bulk path of PostgreSQL, which TimescaleDB inherits), indexes created after"
+
+    def _start(self, volume, data_dir=None, flags=()):
+        import subprocess
+        import uuid
+        cname = f"ts-tsdb-{uuid.uuid4().hex[:10]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "--shm-size", "1g", "-e", "POSTGRES_PASSWORD=bench", "-v", f"{volume}:/var/lib/postgresql", "-p", "127.0.0.1::5432", self.IMAGE, "postgres",
+                *self.memory_flags(), "-c", "timescaledb.telemetry_level=off", *flags]
+        self.cname = cname          # recorded before the container exists, so close() removes it however `docker run -d` ends
+        with tl.term_deferred():
+            r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        port = int(tl._sh("docker", "port", cname, "5432/tcp").stdout.split("\n")[0].split(":")[-1].strip())
+        import psycopg
+        self.psycopg = psycopg
+        deadline = time.time() + 180
+        while True:
+            try:
+                cx = psycopg.connect(host="127.0.0.1", port=port, user="postgres", password="bench", dbname="postgres", autocommit=True, connect_timeout=3)
+                break
+            except Exception:
+                if time.time() > deadline:
+                    raise RuntimeError("timescaledb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                time.sleep(0.5)
+        self.port = port
+        return cx
+
+    def ddl(self, schema):
+        out = ["CREATE EXTENSION IF NOT EXISTS timescaledb"]
+        for stmt, m in zip(TsBase.ddl(self, schema), schema.m):
+            out += [stmt, f"SELECT create_hypertable('{_q(m)}', by_range('time', {HYPERTABLE_CHUNK_S}), create_default_indexes => false)"]
+        return out
+
+    def index_plan(self):
+        return [f"every measurement is a hypertable on `time` with chunks of {HYPERTABLE_CHUNK_S} s (12 hours), no default index"] + TsBase.index_plan(self)
+
+    def create_schema(self, schema, with_indexes):
+        super().create_schema(schema, with_indexes)
+        got = self.hypertables()
+        if got != sorted(schema.m):
+            raise RuntimeError(f"timescaledb reports hypertables {got} for the measurements {sorted(schema.m)}: a plain table would be a PostgreSQL row under this name")
+
+    def version(self):
+        ext = self.cx.execute("SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'").fetchone()[0]
+        return f"timescaledb {ext} on postgresql " + self.cx.execute("SHOW server_version").fetchone()[0] + " image " + self.IMAGE.split("@")[-1][:19]
+
+    def hypertables(self):
+        """The hypertables the engine reports, read back (a measurement that is a plain table would be a silent PostgreSQL row under this name)."""
+        return sorted(r[0] for r in self.cx.execute("SELECT hypertable_name FROM timescaledb_information.hypertables").fetchall())
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -464,9 +532,9 @@ def _stub(name, klass, reason=None, cannot=None):
 # Design 3.8: the generator cannot produce three query types for CrateDB (it exits with an error), so for that engine they are `cannot`, and the cell says so.
 CRATE_CANNOT = {q: "the TSBS query generator exits with an error for this query type on CrateDB (design 3.8)" for q in ("cpu-max-all-1", "cpu-max-all-8", "high-cpu-all")}
 
-ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres)}
+ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale)}
 STUBS = {
     **{n: _stub(n, k, cannot=CRATE_CANNOT if n == "cratedb" else None) for n, k in (
         ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("cratedb", "served"), ("mongodb", "served"),
-        ("questdb", "served"), ("redis", "served"), ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"), ("timescaledb", "served"))},
+        ("questdb", "served"), ("redis", "served"), ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"))},
 }

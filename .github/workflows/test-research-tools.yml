@@ -57,9 +57,11 @@ jobs:
           done
           for f in *.sh; do bash -n "$f"; done
 
+      # The tests make their temporary directories under ~/build-scratch, the scratch directory of the original host.
       - name: Run the tests
         working-directory: research/tools
         run: |
+          mkdir -p "$HOME/build-scratch"
           status=0
           for t in test_*.py; do
             echo "== $t"

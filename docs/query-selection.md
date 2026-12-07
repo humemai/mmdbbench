@@ -378,7 +378,7 @@ Every rewritten cell carries the id of its rule. A rewrite that is not on the li
 | cannot express | the language lacks the construct | `n/e`, a note with what was tried | not answered |
 | error | the engine refused or failed | `err` and the error text | not answered |
 | wrong | the answer differs from the specification | `wd`, no time | not answered, never fast |
-| over cap | over the time budget or the memory cap | `>2h`, `>budget`, `OOM` | a bound at the cap |
+| over cap | over the time budget or the memory cap | `>2 h`, `>budget`, `OOM` | a bound at the cap |
 | not run | the harness did not run it | `not run` and the reason | no engine mark |
 
 How aggregates and rankings treat these outcomes:
@@ -394,7 +394,7 @@ How aggregates and rankings treat these outcomes:
 **Today** ([PAGE-SPEC.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PAGE-SPEC.md), [PROTOCOL.md](https://github.com/humemai/mmdbbench/blob/main/experiments/PROTOCOL.md)):
 
 - A cell that ran and did not finish prints its outcome:
-  - `>2h` and the other caps;
+  - `>2 h` and the other caps;
   - `OOM`, the same for every engine;
   - `lost`;
   - `err`;

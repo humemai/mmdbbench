@@ -222,7 +222,7 @@ def test_an_over_rule_cell_is_censored_at_the_rule_cap_and_the_larger_scale_name
     got = E._rule_censored(taken=set(), clean=set())
     cell = got[("l1tpc", "tpch1", "surrealdb_tpc", "olap")]
     assert int(cell) == 7326 and cell.at is None
-    assert E._outcome_kind(cell) == ("censored", ">122m")
+    assert E._outcome_kind(cell) == ("censored", ">122 min")
     big = got[("l1tpc", "tpch10", "surrealdb_tpc", "olap")]
     assert int(big) == 9000 and big.at == "tpch1"
     assert ("l1tpc", "tpch1", "surrealdb_tpc", "oltp") not in got      # the strict class is the durability table's

@@ -79,14 +79,25 @@ def test_pending_table_is_not_also_printed():
     assert [f[1] for f in L.lint(p)].count("pending") == 2
 
 
-def test_budget_forms_are_warnings_until_strict(tmp_path):
+def test_budget_forms_fail_a_payload_the_exporter_wrote_and_warn_on_a_restated_one(tmp_path):
     p = good()
     p["tables"][0]["conditions"] = ["exceeded its 2.035 hour budget", "`>30m` means past the cap", "`>2h`", "its 300 s budget", "2.035 h", "30 min"]
     found = L.lint(p)
     assert [f[0] for f in found] == ["warning"] * 3 and {f[1] for f in found} == {"budget-form"}
     f = tmp_path / "p.json"
     f.write_text(json.dumps(p))
+    assert L.main([str(f)]) == 1                                    # #197: the exporter writes the new forms, so the old ones fail
+    p["restated"] = {"on": "2026-11-25"}                            # the payload of the last landing, restated: it keeps the old marks
+    f.write_text(json.dumps(p))
     assert L.main([str(f)]) == 0 and L.main([str(f), "--strict"]) == 1
+
+
+def test_the_new_forms_pass_strict(tmp_path):
+    p = good()
+    p["tables"][0]["conditions"] = ["exceeded its 2.035 h budget", "`>30 min` and `>2 h` mean past the cap", "its 300 s budget", "0.5 h", "30 min", "one-hour range"]
+    f = tmp_path / "p.json"
+    f.write_text(json.dumps(p))
+    assert L.lint(p) == [] and L.main([str(f), "--strict"]) == 0
 
 
 def test_an_empty_or_unreadable_payload_fails(tmp_path):

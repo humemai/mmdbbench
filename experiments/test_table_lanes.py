@@ -750,7 +750,7 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
 # ---------------------------------------------------------------- durability: the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
-DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB"}
+DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB", "arangodb": "ArangoDB"}
 
 
 def _design_rows(header_word):
@@ -800,7 +800,7 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         assert cls.has_check_cell() == (bc.flag_of(cls.DESIGN_ROW) is None), name
     for token in ("synchronous=NORMAL", "synchronous_commit=off", "txWalFlush=0"):
         assert any(token in row[1] for row in settings.values()), token
-    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True}
+    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True, "arangodb": True}
 
 
 def test_a_write_row_says_the_class_the_setting_as_read_back_the_window_and_the_flag(sqlite_engine):
@@ -1105,3 +1105,23 @@ def test_every_statement_of_the_oltp_cells_has_a_native_operation():
     assert kinds == {"insert", "get", "inc", "delete", "count_in", "agg"}, kinds
     with pytest.raises(nat.CannotExpress):
         nat.parse_statement("TRUNCATE orders")
+
+
+def test_arangodb_class_is_registered_served_reads_the_class_back_and_has_an_aql_text_for_every_query():
+    import table_arango_queries as aq
+    import table_engine_arangodb as ta
+    import table_mongo_queries as mq
+    c = engines.ENGINES["arangodb"]
+    assert c.klass == "served" and not c.has_txn and c.has_check_cell() and c.FORM == "aql"
+    assert c.CLASS_SETTINGS[engines.CLASS_STRICT]["waitForSync"] is True and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["waitForSync"] is False
+    e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
+    assert e.forms() == ["aql"] and e.expected_settings() == {"waitForSync": True, "rocksdb.sync-interval": 100, "collections": 8}
+    assert sorted(aq.AQL) == list(range(1, 23))
+    for n, text in aq.AQL.items():
+        assert text.lstrip().startswith(("FOR", "LET")) and "RETURN [" in text, n
+        for coll in re.findall(r"\bIN (\w+)\b", text):
+            assert coll in tpch.TABLES or coll in ("rows", "q", "cands", "rev", "codes") or coll.isupper() or coll[0] == "[", (n, coll)
+    # the image is the pin of the document lanes, by digest
+    doc = open(os.path.join(HERE, "document_lanes", "document_engine_arangodb.py"), encoding="utf-8").read()
+    assert re.search(r'"(arangodb@sha256:[0-9a-f]{64})"', doc).group(1) == ta.ARANGO_IMAGE
+    assert mq.QUERIES[1][4]      # the parameters the AQL texts rely on are those of the MQL translation

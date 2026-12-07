@@ -63,12 +63,14 @@ LANES = {
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
 # and what each one needs are listed here, and test_adapter_ci.py checks the list against `vector_lane.engines` and `vector_lane.__main__.ARM_DEPS`.
 # job name -> arms; arm -> client packages (the pins of docs/reproduce-next.md) and the image the job pulls first (the adapter starts its own container from it)
-VECTOR_JOBS = {"reference": ["sqlite_vec", "duckdb_vss"], "pgvector": ["pgvector"], "qdrant": ["qdrant"], "redis": ["redis"]}
+VECTOR_JOBS = {"reference": ["sqlite_vec", "duckdb_vss"], "pgvector": ["pgvector"], "qdrant": ["qdrant"], "redis": ["redis"], "mongodb": ["mongodb"]}
 VECTOR_ARMS = {
     "sqlite_vec": {"deps": ["numpy", "sqlite-vec"], "image": ""},
     "duckdb_vss": {"deps": ["numpy", "pyarrow", "duckdb==2.0.1"], "image": ""},
     "pgvector": {"deps": ["numpy", "psycopg[binary]", "pgvector"], "image": "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"},
     "redis": {"deps": ["numpy", "redis==8.2.0"], "image": REDIS_IMAGE},
+    # an image that is built from a Dockerfile of this repository (both digests it starts from are pinned in the file) and not pulled: tag and file
+    "mongodb": {"deps": ["numpy", "pymongo==4.20.2"], "image": "", "build": ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")},
     "qdrant": {"deps": ["numpy", "qdrant-client==1.20.0"], "image": "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"},
 }
 VECTOR_DATASETS = {"bounded": ["wiki768", "caselaw1536"], "strict": ["caselaw1536"]}     # ip and l2; the strict check cell runs on the one every engine can express
@@ -128,7 +130,9 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                 pull = next((VECTOR_ARMS[a]["image"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a]["image"]), "")
             else:
                 pull = getattr(registry(lane).get(name), "IMAGE", "") if name != "reference" else ""
+            build = next((VECTOR_ARMS[a]["build"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("build")), ("", "")) if lane == "vector" else ("", "")
             jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0), "pull_image": pull,
+                         "build_image": build[0], "build_file": build[1],
                          "expected_red": f"{lane}/{name}" in expected_red()})
     return jobs, skipped
 

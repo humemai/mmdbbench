@@ -28,6 +28,7 @@ from . import containers  # noqa: E402
 PG_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"  # 0.8.7-pg18
 DUCKDB_VERSION = "2.0.1"
 REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0
+MONGO_SEARCH_IMAGE = "dbbench:mongo-search"    # built from Dockerfile.mongosearch, which pins mongod 9.0.8 and mongot 1.79.1 by digest
 QDRANT_IMAGE = "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"  # v1.20.2
 CHUNK = 10_000
 
@@ -619,6 +620,99 @@ class Redis(ServedEngine):
             cl.close()
 
 
+class MongoDB(ServedEngine):
+    """MongoDB 9.0.8 with MongoDB Search (mongot) Community 1.79.1 in one container, the image of `Dockerfile.mongosearch` (both digests pinned in that file), queried with
+    `$vectorSearch` over a `vectorSearch` index at the index defaults (no `maxEdges`, `numEdgeCandidates` or `quantization` set); `numCandidates` is the search breadth.
+
+    mongot builds the index out of band from the oplog, so the build is the wait until the index reports READY and queryable, and that wait is `index_s`. mongot needs
+    access control on; that is a property of the feature and the row names it. Durability (design 6.6): `bounded` is write concern `{w: 1, j: false}` with
+    `storage.journal.commitIntervalMs` 100 (passed to `mongod` as `--journalCommitInterval 100`), `strict` is `{w: 1, j: true}`; the journal interval is read back with
+    `getCmdLineOpts` and the write concern from the collection handle.
+    """
+    arm = "mongodb"
+    metrics = frozenset({"ip", "l2", "cosine"})
+    breadth_kind = "numCandidates"
+    container_image = MONGO_SEARCH_IMAGE
+    DESIGN_ROW = "mongodb"
+    SIMILARITY = {"ip": "dotProduct", "l2": "euclidean", "cosine": "cosine"}
+    COMMIT_INTERVAL_MS = 100
+    USER, PASSWORD = "root", "dbbenchpass"                 # the entrypoint of the image creates this user
+    INDEX = "vidx"
+    BATCH = 1000
+
+    def journal_ack(self):
+        return self.durability == bc.STRICT
+
+    def command(self):
+        return ["--journalCommitInterval", str(self.COMMIT_INTERVAL_MS)]
+
+    def expected_readback(self):
+        return {"commitIntervalMs": self.COMMIT_INTERVAL_MS, "w": 1, "j": self.journal_ack()}
+
+    def durability_readback(self):
+        opts = self.cl.admin.command("getCmdLineOpts").get("parsed", {})
+        wc = self.coll.write_concern.document
+        return {"commitIntervalMs": (opts.get("storage", {}).get("journal", {}) or {}).get("commitIntervalMs"), "w": wc.get("w"), "j": bool(wc.get("j")),
+                "via": "db.adminCommand({getCmdLineOpts: 1}); the write concern of the collection handle"}
+
+    def open(self):
+        import pymongo
+        from pymongo import WriteConcern
+        if subprocess.run(["docker", "image", "inspect", MONGO_SEARCH_IMAGE], capture_output=True).returncode:
+            raise NotInstalled(f"{MONGO_SEARCH_IMAGE} is not on this host: build it with `docker build -t {MONGO_SEARCH_IMAGE} -f experiments/Dockerfile.mongosearch experiments`")
+        self.name, ports = start_container(self.cfg, MONGO_SEARCH_IMAGE, [27017], command=self.command())
+
+        def ready():       # the entrypoint prints this line last, once mongod is primary and mongot answers SERVING
+            out = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True)
+            if "DBBENCH mongod+mongot ready" not in out.stdout + out.stderr:
+                raise RuntimeError("not ready")
+        wait_until(ready, "mongod and mongot", seconds=300)
+        self.cl = pymongo.MongoClient(f"mongodb://{self.USER}:{self.PASSWORD}@127.0.0.1:{ports[27017]}/?directConnection=true&authSource=admin", serverSelectionTimeoutMS=60000)
+
+        def primary():
+            if not self.cl.admin.command("hello").get("isWritablePrimary"):
+                raise RuntimeError("not primary")
+        wait_until(primary, "mongod primary")
+        self.coll = self.cl["bench"].get_collection("articles", write_concern=WriteConcern(w=1, j=self.journal_ack()))
+        build = self.cl["dbbench"]["build"].find_one({"_id": "mongot"}) or {}
+        self.version = f"mongodb {self.cl.server_info()['version']} + mongot {build.get('version', 'not recorded by the image')}"
+        self.extra["image_id"] = self.image_id()
+        self.extra["mongo_access_control"] = True
+        self.verify_durability()
+
+    def load(self, base):
+        t0 = time.perf_counter()
+        for s, block in chunks(base, self.BATCH):
+            self.coll.insert_many([{"_id": s + j, "embedding": block[j].tolist()} for j in range(len(block))], ordered=False)
+        self.ingest_s = time.perf_counter() - t0
+
+    def build_index(self):
+        from pymongo.operations import SearchIndexModel
+        t0 = time.perf_counter()
+        field = {"type": "vector", "path": "embedding", "numDimensions": self.cfg.dim, "similarity": self.SIMILARITY[self.cfg.metric]}
+        self.coll.create_search_index(SearchIndexModel(definition={"fields": [field]}, name=self.INDEX, type="vectorSearch"))
+        wait_until(self._queryable, "mongot vector index", seconds=3600)
+        self.index_s = time.perf_counter() - t0
+
+    def _queryable(self):
+        idx = [i for i in self.coll.list_search_indexes() if i.get("name") == self.INDEX]
+        if not (idx and idx[0].get("status") == "READY" and idx[0].get("queryable")):
+            raise RuntimeError(f"index {idx[0].get('status') if idx else 'absent'}")
+
+    def set_breadth(self, value):
+        self.ef = int(value)
+
+    def search(self, q, k):
+        rows = self.coll.aggregate([{"$vectorSearch": {"index": self.INDEX, "path": "embedding", "queryVector": q.tolist(), "numCandidates": max(k, self.ef), "limit": k}},
+                                    {"$project": {"_id": 1}}])
+        return [int(r["_id"]) for r in rows]
+
+    def close_client(self):
+        cl = getattr(self, "cl", None)
+        if cl is not None:
+            cl.close()
+
+
 class Tiervec(Engine):
     """Extension point. tiervec reads the same data manifest (tiervec#321, #338); no installable release is read here.
 
@@ -632,11 +726,11 @@ class Tiervec(Engine):
         raise NotInstalled("tiervec has no installable release in this harness yet (extension point)")
 
 
-ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Redis, Tiervec)}
+ENGINES = {c.arm: c for c in (ArcadeNative, ArcadeJvm, DuckVSS, SqliteVec, PgVector, Qdrant, Redis, MongoDB, Tiervec)}
 SCHEDULED = ("arcadedb_native", "arcadedb_jvm", "duckdb_vss", "sqlite_vec", "pgvector")
 # Adapters that exist and are checked by the adapter smoke, and are NOT in the preregistered schedule: the schedule is frozen by PREREG-vector-lane.md and a new arm
 # joins it only by a registration of its own. `cell --arm` runs them.
-UNSCHEDULED = ("qdrant", "redis")
+UNSCHEDULED = ("qdrant", "redis", "mongodb")
 
 
 def support_table():

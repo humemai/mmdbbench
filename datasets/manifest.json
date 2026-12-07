@@ -399,7 +399,7 @@
      "path": "lsqb-sf1/social-network-sf1-merged-fk.tar.zst",
      "kind": "download",
      "url": "https://datasets.ldbcouncil.org/lsqb/social-network-sf1-merged-fk.tar.zst",
-     "bytes": 43893909,
+     "bytes": 43893910,
      "sha256": "0d56264a388720addeb30cc6d5cd15f52c22505b87cc6cbff448ae4f30c2615d",
      "version": "SF1, merged-fk",
      "host_md5": "936f5f65dbc21c4e771f12f4c165ae35",
@@ -429,7 +429,7 @@
      "kind": "download",
      "url": "https://github.com/brianfrankcooper/YCSB/archive/refs/tags/0.17.0.tar.gz",
      "bytes": 444445,
-     "sha256": "5dd1a3d4dd7ac336eadccc83b097c811e142cfe1b23fc278f247054a1892c0e0",
+     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
      "version": "0.17.0",
      "md5": "a9c203e2d896c604f88b446529dcd3c9"
     },

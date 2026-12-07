@@ -1,0 +1,285 @@
+"""The cross-model lane harness (experiments/cross_model_lane): the cells against the design page, the stand-in generator and the oracle, the grading of answers (a wrong
+answer, a torn write and a missing edge are caught), the SQLite reference engine end to end on stand-in data, the registration against the code and the registry of the
+adapter smoke.
+
+No docker and no server here. DuckDB runs in `cross_model_cli.py smoke` and in the adapter smoke job, not in this file.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CM = os.path.join(HERE, "cross_model_lane")
+TL = os.path.join(HERE, "table_lanes")
+for p_ in (CM, TL, HERE):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import adapter_ci as ci  # noqa: E402
+import bounded_class as bc  # noqa: E402
+import cross_model_cells as cc  # noqa: E402
+import cross_model_cli  # noqa: E402
+import cross_model_data as data  # noqa: E402
+import cross_model_engines as ce  # noqa: E402
+import table_core as core  # noqa: E402
+import table_driver as driver  # noqa: E402
+
+DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
+PREREG = open(os.path.join(CM, "PREREG-cross-model-lane.md"), encoding="utf-8").read()
+
+
+@pytest.fixture
+def lanes():
+    """The cross-model lane's settings for one test, then the previous ones again (the module state of the table lanes is shared between test files)."""
+    old = (core.HARNESS, list(core.LANES), list(core.OLTP_LANES), driver.CLI)
+    cross_model_cli.setup()
+    yield
+    core.HARNESS = old[0]
+    core.use_lanes(old[1], old[2])
+    driver.CLI = old[3]
+
+
+@pytest.fixture(scope="module")
+def root(tmp_path_factory):
+    r = str(tmp_path_factory.mktemp("cmroot"))
+    data.generate(r, "micro")
+    return r
+
+
+@pytest.fixture(scope="module")
+def prepared(root):
+    params, golden = data.draw_params(root, "micro")
+    return params, golden, cc.Grader(root, params, golden)
+
+
+# ---------------------------------------------------------------- the cells against the design
+
+def test_every_operation_of_the_design_is_a_cell_or_declared():
+    for op in cc.READS + cc.WRITES + [cc.TRIAL, *cc.PARKED]:
+        assert re.search(rf"\b{op}\b", DESIGN), op
+    assert cc.OPS == ["CM01", "CM02", "CM03", "CM04", "CM06", "CM07", "CM08", "CM09"]
+    assert set(cc.LOGICAL) == set(cc.OPS) | {cc.TRIAL} and set(cc.EVIDENCE) == set(cc.LOGICAL)
+    for op in cc.OPS + [cc.TRIAL, *cc.PARKED]:
+        assert op in PREREG, op
+
+
+def test_the_third_step_is_named_a_record_update_and_every_class_declares_its_models():
+    assert "record update" in open(os.path.join(CM, "cross_model_cells.py")).read()
+    for name, cls in ce.ENGINES.items():
+        decl = cls.MODELS
+        assert sorted(decl) == ["graph", "record", "vector"], name
+        for k in ("vector", "graph"):
+            assert decl[k] == "built in" or decl[k].startswith(ce.HOW[1:]), (name, k, decl[k])
+        assert decl["record"] in ce.RECORD, name
+        assert set(cls.KIND) >= set(cc.OPS) | {cc.TRIAL} and set(cls.KIND.values()) <= {"one", "txn", "glue", "cannot"}
+
+
+def test_cells_classes_and_the_check_cell():
+    s = cc.scale_name("smoke")
+    sqlite_cells = cc.cell_list(["sqlite"], s)
+    assert [(c["workload"], c["durability_class"]) for c in sqlite_cells] == [(w, "-") for w in cc.READS] + [(w, "bounded") for w in cc.WRITES] + [("CM06", "strict")]
+    assert cc.WRITE_CLASS == bc.BOUNDED
+    duck = cc.cell_list(["duckdb"], s)
+    assert not [c for c in duck if cc.is_check_cell(c)], "DuckDB is flagged `stricter`: only the bounded cells"
+    assert not [c for c in cc.cell_list(["sqlite"], cc.scale_name("large")) if cc.is_check_cell(c)]
+    for c in sqlite_cells:
+        assert c["lane"] == (cc.LANE_WRITE if cc.is_write(c) else cc.LANE_READ)
+
+
+def test_the_prereg_names_every_engine_of_the_registry_and_the_design_roster():
+    for e in ("SQLite", "DuckDB", "PostgreSQL", "ArangoDB", "SurrealDB", "MongoDB", "Neo4j", "Memgraph", "ArcadeDB", "LadybugDB", "Qdrant", "Lance"):
+        assert e in PREREG, e
+    for name in ce.STUBS:
+        assert ce.STUBS[name].STUB and name not in ce.ENGINES
+
+
+# ---------------------------------------------------------------- data and oracle
+
+def test_the_generator_is_deterministic_and_the_manifest_checks(tmp_path):
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    ma, mb = data.generate(a, "micro"), data.generate(b, "micro")
+    assert ma == mb and ma["generator"]["kind"] == "standin"
+    assert not core.verify_inputs(a, ma)
+    got = data.table_digests(data.files_of(a))
+    assert got == ma["tables"]
+    with open(data.files_of(a)["records"], "ab") as fh:
+        fh.write(b"x")
+    assert core.verify_inputs(a, ma)
+
+
+def test_the_real_profile_is_refused_until_the_join_is_built(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        data.generate(str(tmp_path / "x"), "small")
+    assert "not built" in str(e.value)
+    m = json.load(open(os.path.join(HERE, "..", "datasets", "manifest.json")))
+    join = next(d for d in m["datasets"] if d["id"] == "caselaw-courtlistener-join")
+    assert join["files"] == [], "the join is built: write its reader (PREREG section 11, item 2) and drop this test"
+
+
+def test_the_oracle_is_exact_and_the_graph_points_to_older_records(root, prepared):
+    params, golden, grader = prepared
+    c = grader.corpus
+    assert all(d < s for s, ds in c.out.items() for d in ds)
+    for i, b in enumerate(params["CM01"]):
+        want = sorted(c.vec, key=lambda j: (-data.ip(b["q"], c.vec[j]), j))[:data.K]
+        assert golden["CM01"][i]["exact"] == want
+    b = params["CM02"][0]
+    assert all(b["year"][0] <= c.rec[i][1] <= b["year"][1] for i in golden["CM02"][0]["exact"])
+    assert params["answers_sha256"] == data.draw_params(root, "micro")[0]["answers_sha256"]
+    ids = [b["id"] for op in ("CM06", "CM09") for b in params[op]]
+    assert len(ids) == len(set(ids)), "the write operations touch distinct records"
+
+
+# ---------------------------------------------------------------- grading catches wrong answers
+
+class Wrong(ce.CmSQLite):
+    """A SQLite that answers wrongly in one way per subclass attribute."""
+    DROP_HOP = False
+    SKIP_EDGES = False
+    TORN = False
+
+    def cm03(self, b):
+        r = super().cm03(b)
+        if self.DROP_HOP and r["rows"]:
+            r["rows"] = r["rows"][1:]
+        return r
+
+    def cm08(self, b):
+        if not self.SKIP_EDGES:
+            return super().cm08(b)
+
+        def body():
+            self.exec("INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?)", [b["id"], *b["record"]])
+            self.exec("INSERT INTO vectors VALUES (?, ?)", [b["id"], self.vv(b["vector"])])
+            return {}
+        return self.txn(body)
+
+    def rollback(self):
+        if self.TORN:
+            self.commit()      # a failure that does not roll the record write back
+        else:
+            super().rollback()
+
+
+def _store(tmp_path, root, cls):
+    e = cls(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+    e.load(root, str(tmp_path / "store"))
+    return e
+
+
+def _qualify(tmp_path, root, prepared, cls, op):
+    params, golden, grader = prepared
+    _store(tmp_path, root, cls)
+    e = cls(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+    e.open(str(tmp_path / "store"), str(tmp_path / "run"), False)
+    n = [0]
+
+    def writable():
+        n[0] += 1
+        w = cls(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+        w.open(str(tmp_path / "store"), str(tmp_path / f"w{n[0]}"), True)
+        return w
+    try:
+        return cc.qualify_op(e, op, params, grader, lambda ex: "error", writable)
+    finally:
+        e.close()
+
+
+def test_the_reference_engine_answers_every_operation(tmp_path, root, prepared):
+    for op in cc.OPS:
+        f = _qualify(tmp_path / op, root, prepared, ce.CmSQLite, op)
+        assert f["outcome"] == "answered", (op, f)
+        assert f["form"] == ce.CmSQLite.KIND[op]
+
+
+def test_a_dropped_hop_row_is_wrong(tmp_path, root, prepared):
+    class Bad(Wrong):
+        DROP_HOP = True
+    f = _qualify(tmp_path, root, prepared, Bad, "CM03")
+    assert f["outcome"] == "wrong" and "rows differ" in f["tried"][0]["note"]
+
+
+def test_an_insert_that_forgets_the_edges_fails_the_post_state(tmp_path, root, prepared):
+    class Bad(Wrong):
+        SKIP_EDGES = True
+    f = _qualify(tmp_path, root, prepared, Bad, "CM08")
+    assert f["outcome"] == "wrong" and "state of" in f["tried"][0]["note"]
+
+
+def test_the_atomicity_trial_counts_a_torn_state_and_a_control_guards_a_silent_zero(tmp_path, root, prepared):
+    params = prepared[0]
+    _store(tmp_path / "ok", root, ce.CmSQLite)
+    ok = cc.qualify_trial(lambda: _open_w(tmp_path / "ok", ce.CmSQLite), params)
+    assert ok["outcome"] == "answered" and ok["torn"] == 0 and ok["trials"] == 40
+
+    class Torn(Wrong):
+        TORN = True
+    _store(tmp_path / "bad", root, Torn)
+    bad = cc.qualify_trial(lambda: _open_w(tmp_path / "bad", Torn), params)
+    assert bad["torn"] == 40 and bad["torn_state"] == "record without vector"
+
+
+def _open_w(tmp_path, cls):
+    w = cls(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+    w.open(str(tmp_path / "store"), str(tmp_path / "trialrun"), True)
+    return w
+
+
+def test_a_seed_set_under_the_recall_floor_is_wrong(prepared):
+    params, golden, grader = prepared
+    exact = golden["CM01"][0]["exact"]
+    ok, recall, _ = grader.seeds_ok("CM01", 0, exact)
+    assert ok and recall == 1.0
+    bad = [i for i in grader.corpus.rec if i not in exact][: len(exact) // 2] + exact[len(exact) // 2:]
+    ok, recall, note = grader.seeds_ok("CM01", 0, bad)
+    assert not ok and recall < data.RECALL_FLOOR and "recall" in note
+    assert not grader.seeds_ok("CM01", 0, exact[:1] * 2)[0]
+
+
+# ---------------------------------------------------------------- the cli steps end to end on SQLite
+
+def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
+    work = str(tmp_path / "smoke")
+    a = argparse.Namespace(work=work, backends="sqlite", profile="micro", cpus="0-1", workers=None, budget_gb=None, margin_mb=None, mem_gb=2, only="", parallel=False, no_cgroup=True)
+    assert cross_model_cli.cmd_smoke(a) == 0
+    study = os.path.join(work, "study")
+    forms = json.load(open(os.path.join(study, "forms_sqlite.json")))
+    assert {op: forms[op]["outcome"] for op in cc.OPS} == {op: "answered" for op in cc.OPS}
+    assert forms[cc.TRIAL]["torn"] == 0
+    assert json.load(open(os.path.join(study, "load_sqlite.json")))["equal_to_manifest"]
+    dur = json.load(open(os.path.join(study, "durability_sqlite.json")))
+    assert set(dur) == {"bounded", "strict"} and all(d["settings_ok"] for d in dur.values())
+    rows = core.read_rows(os.path.join(study, "rows.jsonl"))
+    assert {r["workload"] for r in rows} == set(cc.OPS) and all(r["outcome"] == "answered" and r["answer_ok"] for r in rows)
+    assert all(r["harness"] == cc.HARNESS for r in rows)
+    strict = [r for r in rows if r["durability_class"] == "strict"]
+    assert len(strict) == cc.CHECK_REPS and {r["workload"] for r in strict} == {"CM06"}
+    w = next(r for r in rows if r["workload"] == "CM07")
+    assert w["committed"] == w["bindings"] and w["txn_errors"] == 0 and w["models"]["record"] == "table row"
+
+
+# ---------------------------------------------------------------- the registry of the adapter smoke
+
+def test_the_lane_is_registered_in_the_adapter_smoke():
+    assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
+    jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
+    assert [(j["name"], j["backends"]) for j in jobs] == [("reference", "sqlite,duckdb")]
+    jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
+    assert {j["lane"] for j in jobs} == {"cross_model"}
+    steps, _ = ci.lane_steps("cross_model", "w", "0-1", 2)
+    assert [s[0] for s in steps] == ["generate", "check-data", "prepare"] and "--standin" in steps[0]
+    assert [s for s, _ in ci.engine_steps("cross_model", "sqlite")] == ["load", "qualify"]
+
+
+def test_run_ab_names_every_phase_and_parses():
+    import subprocess
+    sh = os.path.join(CM, "run_ab.sh")
+    assert subprocess.run(["bash", "-n", sh]).returncode == 0
+    text = open(sh).read()
+    for phase in ("inputs", "check", "load", "qualify", "solo", "plan", "parallel", "analyze", "par"):
+        assert re.search(rf"^\s+{phase}\)", text, re.M), phase
+    assert os.access(sh, os.X_OK)

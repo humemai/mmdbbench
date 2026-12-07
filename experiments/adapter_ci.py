@@ -58,6 +58,11 @@ LANES = {
         "dir": "time_series_lane", "cli": "time_series_cli.py", "registry": "time_series_engines",
         "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9"],
     },
+    # the data is the stand-in of cross_model_data.py (the Caselaw and CourtListener join is not built; the data root says `standin` and no row of a figure comes from it)
+    "cross_model": {
+        "dir": "cross_model_lane", "cli": "cross_model_cli.py", "registry": "cross_model_engines",
+        "deps": ["duckdb==2.0.1"],
+    },
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
     "graph": {
         "dir": "graph_lanes", "cli": "graph_cli.py", "registry": "graph_engines",
@@ -195,6 +200,8 @@ def lane_steps(lane, work, cpus, mem_gb):
     if lane == "graph":
         profile = ["--profile", "smoke"]
         return [["make-synth", "--data-root", data, *profile], ["check-data", *common, *profile], ["prepare", *common, *profile]], common + profile
+    if lane == "cross_model":
+        return [["generate", "--data-root", data, "--profile", "smoke", "--standin"], ["check-data", *common, "--deep"], ["prepare", *common]], common
     raise SystemExit(f"no steps for lane {lane}")
 
 
@@ -204,7 +211,7 @@ def engine_steps(lane, backend):
         return [(st, []) for st in ("load", "qualify", "capabilities")]
     if lane == "table":
         return [(st, []) for st in ("load", "qualify", "readback")]
-    if lane in ("time_series", "graph"):
+    if lane in ("time_series", "graph", "cross_model"):
         return [(st, []) for st in ("load", "qualify")]
     if lane == "text_search":
         out = []

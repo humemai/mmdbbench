@@ -17501,10 +17501,138 @@
    ]
   },
   {
-   "id": "tpch-sf10-standin",
-   "name": "TPC-H SF10, DuckDB dbgen STAND-IN (table lanes, large size, not the official pin)",
+   "id": "tpch-sf10-official",
+   "name": "TPC-H SF10 from the official dbgen 3.0.1 (table lanes, large size)",
    "size": "large",
-   "use": "table OLTP and table OLAP lanes, large size, until the official SF10 files can be generated: a clearly labelled stand-in",
+   "use": "table OLTP and table OLAP lanes, large size: the eight tables of scale factor 10 and the refresh data (RF1 inserts and RF2 deletes) of 150 update sets",
+   "how": "generated with the official TPC-H tools 3.0.1, which you download from tpc.org yourself (registration form, single-use link, no re-hosting; the zip is pinned in `tpch-sf1`) and build as there; the data is never downloaded",
+   "generate": [
+    "cd 'TPC-H V3.0.1/dbgen' && cp makefile.suite Makefile && make CC=\"gcc -std=gnu89 -fcommon\" MACHINE=LINUX DATABASE=ORACLE WORKLOAD=TPCH",
+    "mkdir -p ../../data ../../updates && DSS_PATH=../../data ./dbgen -v -f -s 10",
+    "DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150"
+   ],
+   "licence": "TPC EULA v2.2: use allowed, results must be labelled not comparable to TPC Benchmark Results (clause 4c); do not re-host",
+   "note": "generated on the laptop with a dbgen built from the pinned zip (default seed, one file per table, unmodified source, no patch); the row counts equal the specification at scale factor 10 (lineitem 59,986,052, orders 15,000,000, partsupp 8,000,000, part 2,000,000, customer 1,500,000, supplier 100,000), and region and nation equal the SF1 files byte for byte. The tpc.org kit cannot be fetched by a runner, so the weekly check does not regenerate these files: it reads the pin. Update sets (RF1 and RF2): `orders.tbl.uN` and `lineitem.tbl.uN` are the inserts and `delete.N` the deletes of set N, N from 1 to 150; the counts and the hash of the sorted listing are in `update_sets` below, per size.",
+   "update_sets": {
+    "sf10": {
+     "command": "dbgen -v -f -s 10 -U 150",
+     "files": 450,
+     "per_group": {
+      "orders": {
+       "files": 150,
+       "bytes": 260313313,
+       "rows": 2250000
+      },
+      "lineitem": {
+       "files": 150,
+       "bytes": 1158145989,
+       "rows": 8999994
+      },
+      "delete": {
+       "files": 150,
+       "bytes": 19972210,
+       "rows": 2250000
+      }
+     },
+     "listing_sha256": "03934c92f0be19a0af53b8bc1a61349d40dabd69612433af6d84e33830d83d18",
+     "listing": "the lines `<sha256>  <file name>` of every file, sorted by file name in byte order (LC_ALL=C), each ending in a newline, hashed together"
+    },
+    "sf1": {
+     "command": "dbgen -v -f -s 1 -U 150",
+     "files": 450,
+     "per_group": {
+      "orders": {
+       "files": 150,
+       "bytes": 25581592,
+       "rows": 225000
+      },
+      "lineitem": {
+       "files": 150,
+       "bytes": 112875042,
+       "rows": 898071
+      },
+      "delete": {
+       "files": 150,
+       "bytes": 1772209,
+       "rows": 225000
+      }
+     },
+     "listing_sha256": "1357ff8521ad0e5130a7f36c1eafe9f65217989ed1b05b703e4e5a9c78fca453",
+     "listing": "the lines `<sha256>  <file name>` of every file, sorted by file name in byte order (LC_ALL=C), each ending in a newline, hashed together"
+    }
+   },
+   "files": [
+    {
+     "path": "tpch-sf10-official/region.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 10",
+     "bytes": 389,
+     "sha256": "6022658d673924389b54dcb70fa8c3d6da1b0d7afa3c1c017bab62a019df404f",
+     "rows": 5
+    },
+    {
+     "path": "tpch-sf10-official/nation.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 10",
+     "bytes": 2224,
+     "sha256": "66f96949939fa8fdf1c4ffed1e5f6c2842fe11a14b51fdc6ed1e17460031e8c5",
+     "rows": 25
+    },
+    {
+     "path": "tpch-sf10-official/supplier.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 10",
+     "bytes": 14176368,
+     "sha256": "5de31112f00febc38aaa35581a7acf269b55f77b368c6ec3179fc138bf1fc996",
+     "rows": 100000
+    },
+    {
+     "path": "tpch-sf10-official/customer.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 10",
+     "bytes": 244847642,
+     "sha256": "d4ba00a59ddb3bdaabeb1bcf560a182f8874366c9db51cedc3bd5ec9d64d03bd",
+     "rows": 1500000
+    },
+    {
+     "path": "tpch-sf10-official/part.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 10",
+     "bytes": 243336157,
+     "sha256": "0eba8e6d7787f4dda40916bc4e01871498f3a5c29b9711c00c13bf2231ba2904",
+     "rows": 2000000
+    },
+    {
+     "path": "tpch-sf10-official/partsupp.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 10",
+     "bytes": 1204850769,
+     "sha256": "0c66a4409078d92b2a1c1f66f5349468c32ce4016e4c2d198e1916552b361a60",
+     "rows": 8000000
+    },
+    {
+     "path": "tpch-sf10-official/orders.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 10",
+     "bytes": 1749195031,
+     "sha256": "f226ed1f69337bfd0dd2db00aa1c53d31ffb58dc03aa9386a80c7efcc24802c2",
+     "rows": 15000000
+    },
+    {
+     "path": "tpch-sf10-official/lineitem.tbl",
+     "kind": "generated",
+     "command": "dbgen -v -f -s 10",
+     "bytes": 7775727688,
+     "sha256": "9a7b308b6ca31a88880421f5d1a8a540c6b9ff377d698b0401ed688534c7344d",
+     "rows": 59986052
+    }
+   ]
+  },
+  {
+   "id": "tpch-sf10-standin",
+   "name": "TPC-H SF10, DuckDB dbgen STAND-IN (not the headline; the official files are `tpch-sf10-official`)",
+   "size": "large",
+   "use": "an optional second table source that a runner can regenerate (DuckDB 2.0.1); not the data of the table lanes, which use `tpch-sf10-official`",
    "how": "generated with `experiments/tools/check_tpch_standin.py` (DuckDB 2.0.1, `CALL dbgen(sf=10)`); it is NOT the output of the official TPC-H tools, which are behind a registration form (single-use link, no re-hosting) and could not be fetched here. Cell rows that use it must say stand-in",
    "licence": "TPC EULA v2.2 applies to the TPC-H specification and results (clause 4c: not comparable to TPC Benchmark Results); DuckDB is MIT-licensed; the generated data is not re-hosted",
    "note": "at SF1 the stand-in has the official row counts for all eight tables but is byte for byte equal to the official 3.0.1 output for only 3 of 8 tables (region, nation, partsupp); supplier, customer, part, orders, lineitem differ (the bytes of every differing table, compared by `check_tpch_standin.py`). The SF10 row counts equal the specification (lineitem 59,986,052)",
@@ -17656,6 +17784,89 @@
      "rows": 3000244
     }
    ]
+  },
+  {
+   "id": "tpcc-large",
+   "name": "TPC-C data, 100 warehouses (table lanes, large size)",
+   "size": "large",
+   "use": "table OLTP lane, large size: the initial database of TPC-C 5.11.0 for 100 warehouses (49,991,310 rows)",
+   "how": "generated by our own seeded generator `experiments/table_lanes/tpcc_data.py`, written from the TPC-C specification (Clause 4.3.3.1 population, 4.3.2 random rules); ours, not TPC-certified, not BenchBase; seed 20261207, load constant C_LOAD = 207, every timestamp 2026-01-01 00:00:00; `check` verifies the twelve consistency conditions of Clause 3.3.2",
+   "licence": "the TPC-C specification only; no TPC tool is used and nothing is downloaded; results on this data are not comparable to TPC Benchmark Results; the generated data is not re-hosted, the generator, the seed and the checksums are published",
+   "files": [
+    {
+     "path": "tpcc-large/item.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 7571260,
+     "sha256": "1bc5b72938147af4b167e7c1268204c6dcb578a5a215b364e590187323b3ce13",
+     "rows": 100000
+    },
+    {
+     "path": "tpcc-large/warehouse.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 9018,
+     "sha256": "8b2df4ad6f46fa8ef0bd3ff55589d822dbc78e493c7b88fe9053ba93df4574f4",
+     "rows": 100
+    },
+    {
+     "path": "tpcc-large/district.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 96235,
+     "sha256": "bb23d814cea3258648579cb851fe068090b92c98de6ea5ff617dd7d4ad642ece",
+     "rows": 1000
+    },
+    {
+     "path": "tpcc-large/customer.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 1721128108,
+     "sha256": "500153312b5e9c5e1ce36c6d989a0f800d83fe9fecd4eaef7e35d84adfc0083a",
+     "rows": 3000000
+    },
+    {
+     "path": "tpcc-large/history.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 179013150,
+     "sha256": "62fd861079d1b1c03365dd0f6bc68c1c15b50f2e5b21585935f9d07bc2c65a72",
+     "rows": 3000000
+    },
+    {
+     "path": "tpcc-large/stock.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 3068223067,
+     "sha256": "4c720ccb81f677a3e9d9063569fdac87b528b92fe35ff65392e206284298cec3",
+     "rows": 10000000
+    },
+    {
+     "path": "tpcc-large/orders.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 121790737,
+     "sha256": "9d824f4265cb4a20904e7ba80e008abe8e5348a57f59bf1f3acb1758f86b4251",
+     "rows": 3000000
+    },
+    {
+     "path": "tpcc-large/new_order.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 9018000,
+     "sha256": "ffb13075c211724e59fc4bf1bf1b31689e62bee926b3deda81e36f559da5086d",
+     "rows": 900000
+    },
+    {
+     "path": "tpcc-large/order_line.tbl",
+     "kind": "generated",
+     "command": "uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 100 --seed 20261207 --out DIR",
+     "bytes": 2033819013,
+     "sha256": "d5843fd1f805e031ba11106a2a7960c516d39cb4a413a33d345979d09744a0d4",
+     "rows": 29990210
+    }
+   ],
+   "note": "generated on the laptop in 15 minutes 46 seconds on one core and checked there (the twelve consistency conditions of Clause 3.3.2, `tpcc_data.py check --warehouses 100`, 3 minutes 14 seconds); the weekly job `tpcc` regenerates it on a runner and compares every file (about 9 minutes) and runs the conditions"
   },
   {
    "id": "caselaw-aux",
@@ -18368,11 +18579,6 @@
    "id": "semantic-scholar",
    "name": "Semantic Scholar Open Data (cross-model lane)",
    "state": "the public part is pinned (`semantic-scholar-sample`, 26 sample files); the release listing answers without credentials (release 2026-12-01, 11 datasets) but the file URLs of every dataset answer HTTP 401 without the partner credential, so the full data is not fetched here and the lane stays on the Caselaw vectors with the CourtListener citation map (`caselaw-courtlistener-join`); with the credential the Datasets API is to be retried with a pause after any HTTP 429"
-  },
-  {
-   "id": "tpch-sf10-official",
-   "name": "TPC-H SF10 from the official dbgen 3.0.1 (table lanes, large size)",
-   "state": "not pinned: the official kit is downloaded by hand from tpc.org after a registration form (single-use link), so the owner has to run `dbgen -v -f -s 10` with the pinned zip (SHA-256 in `tpch-sf1`) and give the SHA-256 of the eight files; the stand-in entry `tpch-sf10-standin` is labelled and is not this"
   }
  ]
 }

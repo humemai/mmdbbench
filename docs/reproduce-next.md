@@ -81,7 +81,7 @@ uv run --no-project --with duckdb==2.0.1 python -I experiments/tools/check_lsqb.
 
 ## TPC-H SF10 and TPC-C
 
-**TPC-H SF10: the official files cannot be pinned from here.** The official `dbgen` 3.0.1 is behind the tpc.org registration form with a single-use link and may not be re-hosted, so a runner or a stranger cannot fetch the pinned kit zip (its SHA-256 is in `tpch-sf1`). The owner has to run `dbgen -v -f -s 10` with that zip and give the SHA-256 of the eight files; the manifest lists this under "Not in the manifest yet" as `tpch-sf10-official`. Until then `tpch-sf10-standin` is a stand-in and every row that uses it must say so: the `tpch` extension of DuckDB 2.0.1 (`CALL dbgen(sf=10)`), each table written with `COPY ... (DELIMITER '|', HEADER false)` and a `|` appended to every line. The row counts are those of the specification (lineitem 59,986,052). At SF1 the same pipeline is not the official output: its row counts equal the official ones, but only the tables named in the note of the entry are byte for byte equal. Regenerate and compare:
+**TPC-H SF10: the official files.** `tpch-sf10-official` is the output of the official `dbgen` 3.0.1: the eight tables of scale factor 10 with their rows, bytes and SHA-256, and the refresh data (RF1 inserts and RF2 deletes) of 150 update sets (`orders.tbl.uN`, `lineitem.tbl.uN`, `delete.N`; their counts and the hash of the sorted listing are in the entry, for SF10 and SF1). The kit is behind the tpc.org registration form with a single-use link and may not be re-hosted, so a runner or a stranger cannot fetch it: download it yourself (its SHA-256 is in `tpch-sf1`), build it as the entry says, and run `dbgen -v -f -s 10` (and `-U 150` for the update sets). The weekly workflow cannot regenerate these files, so they are checked by your copy against the pins. The row counts equal the specification (lineitem 59,986,052); region and nation equal the SF1 files byte for byte. `tpch-sf10-standin` is a second source that a runner can regenerate and every row that uses it must say so: the `tpch` extension of DuckDB 2.0.1 (`CALL dbgen(sf=10)`), each table written with `COPY ... (DELIMITER '|', HEADER false)` and a `|` appended to every line. At SF1 the same pipeline is not the official output: its row counts equal the official ones, but only the tables named in the note of the entry are byte for byte equal. Regenerate and compare:
 
 ```bash
 uv run --no-project --with duckdb==2.0.1 python -I experiments/tools/check_tpch_standin.py --out DIR
@@ -94,7 +94,7 @@ uv run --no-project python -I experiments/tools/check_tpcc_data.py --out DIR
 uv run --no-project python -I experiments/table_lanes/tpcc_data.py generate --warehouses 10 --seed 20261207 --out DIR   # only the files
 ```
 
-The run constant C_RUN belongs to the driver and must satisfy the specification's distance from C_LOAD. The large size (100 warehouses) is generated the same way with `--warehouses 100`; its hashes are not pinned yet.
+The run constant C_RUN belongs to the driver and must satisfy the specification's distance from C_LOAD. The large size (100 warehouses, `tpcc-large`) is generated the same way with `--warehouses 100` (about 16 minutes on one core, 7.2 GB, 49,991,310 rows); its hashes are pinned and its twelve conditions hold (`check --warehouses 100`, 3 minutes); the weekly job `tpcc` regenerates both sizes on a runner (about 1 and 9 minutes).
 
 ## Caselaw, CourtListener, COLD Cases and Semantic Scholar
 
@@ -365,10 +365,37 @@ mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --s
 | `lsqb-sf10/social-network-sf10-merged-fk.tar.zst` | [URL](https://datasets.ldbcouncil.org/lsqb/social-network-sf10-merged-fk.tar.zst) | 432,215,473 | `4f258746e0df49074edc6e79f41e6e2dbb3eef602714e2004c86b523553321bd` |
 | `lsqb-sf10/social-network-sf10-projected-fk.tar.zst` | [URL](https://datasets.ldbcouncil.org/lsqb/social-network-sf10-projected-fk.tar.zst) | 638,144,703 | `7c63f024be0b0aa5fd890881347ccb10134e947deb6d48e5405ad0bcd0ea8a77` |
 
-#### TPC-H SF10, DuckDB dbgen STAND-IN (table lanes, large size, not the official pin)
+#### TPC-H SF10 from the official dbgen 3.0.1 (table lanes, large size)
 
 - Size: large.
-- Used for: table OLTP and table OLAP lanes, large size, until the official SF10 files can be generated: a clearly labelled stand-in.
+- Used for: table OLTP and table OLAP lanes, large size: the eight tables of scale factor 10 and the refresh data (RF1 inserts and RF2 deletes) of 150 update sets.
+- How: generated with the official TPC-H tools 3.0.1, which you download from tpc.org yourself (registration form, single-use link, no re-hosting; the zip is pinned in `tpch-sf1`) and build as there; the data is never downloaded.
+- Licence: TPC EULA v2.2: use allowed, results must be labelled not comparable to TPC Benchmark Results (clause 4c); do not re-host.
+- generated on the laptop with a dbgen built from the pinned zip (default seed, one file per table, unmodified source, no patch); the row counts equal the specification at scale factor 10 (lineitem 59,986,052, orders 15,000,000, partsupp 8,000,000, part 2,000,000, customer 1,500,000, supplier 100,000), and region and nation equal the SF1 files byte for byte. The tpc.org kit cannot be fetched by a runner, so the weekly check does not regenerate these files: it reads the pin. Update sets (RF1 and RF2): `orders.tbl.uN` and `lineitem.tbl.uN` are the inserts and `delete.N` the deletes of set N, N from 1 to 150; the counts and the hash of the sorted listing are in `update_sets` below, per size..
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `tpch-sf10-official/region.tbl` | generated | 389 | `6022658d673924389b54dcb70fa8c3d6da1b0d7afa3c1c017bab62a019df404f` |
+| `tpch-sf10-official/nation.tbl` | generated | 2,224 | `66f96949939fa8fdf1c4ffed1e5f6c2842fe11a14b51fdc6ed1e17460031e8c5` |
+| `tpch-sf10-official/supplier.tbl` | generated | 14,176,368 | `5de31112f00febc38aaa35581a7acf269b55f77b368c6ec3179fc138bf1fc996` |
+| `tpch-sf10-official/customer.tbl` | generated | 244,847,642 | `d4ba00a59ddb3bdaabeb1bcf560a182f8874366c9db51cedc3bd5ec9d64d03bd` |
+| `tpch-sf10-official/part.tbl` | generated | 243,336,157 | `0eba8e6d7787f4dda40916bc4e01871498f3a5c29b9711c00c13bf2231ba2904` |
+| `tpch-sf10-official/partsupp.tbl` | generated | 1,204,850,769 | `0c66a4409078d92b2a1c1f66f5349468c32ce4016e4c2d198e1916552b361a60` |
+| `tpch-sf10-official/orders.tbl` | generated | 1,749,195,031 | `f226ed1f69337bfd0dd2db00aa1c53d31ffb58dc03aa9386a80c7efcc24802c2` |
+| `tpch-sf10-official/lineitem.tbl` | generated | 7,775,727,688 | `9a7b308b6ca31a88880421f5d1a8a540c6b9ff377d698b0401ed688534c7344d` |
+
+Commands, run from the directory that holds `mmdb-data`:
+
+```bash
+cd 'TPC-H V3.0.1/dbgen' && cp makefile.suite Makefile && make CC="gcc -std=gnu89 -fcommon" MACHINE=LINUX DATABASE=ORACLE WORKLOAD=TPCH
+mkdir -p ../../data ../../updates && DSS_PATH=../../data ./dbgen -v -f -s 10
+DSS_PATH=../../updates ./dbgen -v -f -s 10 -U 150
+```
+
+#### TPC-H SF10, DuckDB dbgen STAND-IN (not the headline; the official files are `tpch-sf10-official`)
+
+- Size: large.
+- Used for: an optional second table source that a runner can regenerate (DuckDB 2.0.1); not the data of the table lanes, which use `tpch-sf10-official`.
 - How: generated with `experiments/tools/check_tpch_standin.py` (DuckDB 2.0.1, `CALL dbgen(sf=10)`); it is NOT the output of the official TPC-H tools, which are behind a registration form (single-use link, no re-hosting) and could not be fetched here. Cell rows that use it must say stand-in.
 - Licence: TPC EULA v2.2 applies to the TPC-H specification and results (clause 4c: not comparable to TPC Benchmark Results); DuckDB is MIT-licensed; the generated data is not re-hosted.
 - at SF1 the stand-in has the official row counts for all eight tables but is byte for byte equal to the official 3.0.1 output for only 3 of 8 tables (region, nation, partsupp); supplier, customer, part, orders, lineitem differ (the bytes of every differing table, compared by `check_tpch_standin.py`). The SF10 row counts equal the specification (lineitem 59,986,052).
@@ -402,6 +429,26 @@ mkdir -p ../tsbs-devops-s1000/data && ./tsbs_generate_data --use-case=devops --s
 | `tpcc-small/orders.tbl` | generated | 11,933,327 | `1968487fce161df285b0b637dca05f8d5873f1f88229fa8fc0c07d437e899b20` |
 | `tpcc-small/new_order.tbl` | generated | 828,000 | `bc2c262c7cf4f80f37ed8f8033e60ddb16de1e20279f4472a4ee4f38eeb8b4ea` |
 | `tpcc-small/order_line.tbl` | generated | 198,552,409 | `f2cc7661ddf9520335dfe66b5f6258717163a34391d5dc822ac4e1a3b509c2d6` |
+
+#### TPC-C data, 100 warehouses (table lanes, large size)
+
+- Size: large.
+- Used for: table OLTP lane, large size: the initial database of TPC-C 5.11.0 for 100 warehouses (49,991,310 rows).
+- How: generated by our own seeded generator `experiments/table_lanes/tpcc_data.py`, written from the TPC-C specification (Clause 4.3.3.1 population, 4.3.2 random rules); ours, not TPC-certified, not BenchBase; seed 20261207, load constant C_LOAD = 207, every timestamp 2026-01-01 00:00:00; `check` verifies the twelve consistency conditions of Clause 3.3.2.
+- Licence: the TPC-C specification only; no TPC tool is used and nothing is downloaded; results on this data are not comparable to TPC Benchmark Results; the generated data is not re-hosted, the generator, the seed and the checksums are published.
+- generated on the laptop in 15 minutes 46 seconds on one core and checked there (the twelve consistency conditions of Clause 3.3.2, `tpcc_data.py check --warehouses 100`, 3 minutes 14 seconds); the weekly job `tpcc` regenerates it on a runner and compares every file (about 9 minutes) and runs the conditions.
+
+| file | where | bytes | sha256 |
+|---|---|---|---|
+| `tpcc-large/item.tbl` | generated | 7,571,260 | `1bc5b72938147af4b167e7c1268204c6dcb578a5a215b364e590187323b3ce13` |
+| `tpcc-large/warehouse.tbl` | generated | 9,018 | `8b2df4ad6f46fa8ef0bd3ff55589d822dbc78e493c7b88fe9053ba93df4574f4` |
+| `tpcc-large/district.tbl` | generated | 96,235 | `bb23d814cea3258648579cb851fe068090b92c98de6ea5ff617dd7d4ad642ece` |
+| `tpcc-large/customer.tbl` | generated | 1,721,128,108 | `500153312b5e9c5e1ce36c6d989a0f800d83fe9fecd4eaef7e35d84adfc0083a` |
+| `tpcc-large/history.tbl` | generated | 179,013,150 | `62fd861079d1b1c03365dd0f6bc68c1c15b50f2e5b21585935f9d07bc2c65a72` |
+| `tpcc-large/stock.tbl` | generated | 3,068,223,067 | `4c720ccb81f677a3e9d9063569fdac87b528b92fe35ff65392e206284298cec3` |
+| `tpcc-large/orders.tbl` | generated | 121,790,737 | `9d824f4265cb4a20904e7ba80e008abe8e5348a57f59bf1f3acb1758f86b4251` |
+| `tpcc-large/new_order.tbl` | generated | 9,018,000 | `ffb13075c211724e59fc4bf1bf1b31689e62bee926b3deda81e36f559da5086d` |
+| `tpcc-large/order_line.tbl` | generated | 2,033,819,013 | `d5843fd1f805e031ba11106a2a7960c516d39cb4a413a33d345979d09744a0d4` |
 
 #### Caselaw auxiliary files: attributes, filters, filtered answers (vector and lifecycle lanes)
 
@@ -571,7 +618,6 @@ Every query and base vector file was read completely. A row is non-finite when i
 - **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
 - **Cohere Wikipedia text (text search lane, unscored)**: not downloadable: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings answers HTTP 401 anonymously and 404 when logged in (checked 2026-12-04), so the row alignment with the published vectors cannot be checked and the design drops that check; the only Cohere Wikipedia dataset left in the organisation is CohereLabs/wikipedia-2023-11-embed-multilingual-v3, a different release that has not been shown to align with the vectors.
 - **Semantic Scholar Open Data (cross-model lane)**: the public part is pinned (`semantic-scholar-sample`, 26 sample files); the release listing answers without credentials (release 2026-12-01, 11 datasets) but the file URLs of every dataset answer HTTP 401 without the partner credential, so the full data is not fetched here and the lane stays on the Caselaw vectors with the CourtListener citation map (`caselaw-courtlistener-join`); with the credential the Datasets API is to be retried with a pause after any HTTP 429.
-- **TPC-H SF10 from the official dbgen 3.0.1 (table lanes, large size)**: not pinned: the official kit is downloaded by hand from tpc.org after a registration form (single-use link), so the owner has to run `dbgen -v -f -s 10` with the pinned zip (SHA-256 in `tpch-sf1`) and give the SHA-256 of the eight files; the stand-in entry `tpch-sf10-standin` is labelled and is not this.
 
 <!-- datasets-table:end -->
 

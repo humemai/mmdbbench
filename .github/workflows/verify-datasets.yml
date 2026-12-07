@@ -351,10 +351,15 @@ jobs:
         run: uv run --no-project --with duckdb==2.0.1 python -I experiments/tools/check_tpch_standin.py --out "$RUNNER_TEMP/tpch"
 
   tpcc:
-    name: TPC-C data regenerated and checked (10 warehouses)
+    name: TPC-C data regenerated and checked (${{ matrix.id }})
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.jobs == '' || contains(format(',{0},', inputs.jobs), ',tpcc,'))) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # 10 warehouses (about 1 minute) and 100 warehouses (the large size, about 16 minutes on one laptop core)
+        id: [tpcc-small, tpcc-large]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -367,7 +372,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Generate, compare with the manifest, check the twelve conditions
-        run: uv run --no-project python -I experiments/tools/check_tpcc_data.py --out "$RUNNER_TEMP/tpcc"
+        run: uv run --no-project python -I experiments/tools/check_tpcc_data.py --id ${{ matrix.id }} --out "$RUNNER_TEMP/tpcc"
 
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.

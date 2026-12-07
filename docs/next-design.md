@@ -969,7 +969,7 @@ Settled, and stated in the lane sections: full text, time series and key-value a
 
 Every item below is a statement above that we could not check. The cells and sizes it touches stay marked until it is checked.
 
-1. TPC-H SF10 row counts and size (linear scaling of the SF1 table, not read in the specification).
+1. Resolved on 2026-12-07: TPC-H SF10 is generated with the official dbgen 3.0.1 and pinned (`tpch-sf10-official`): 86,586,082 rows in the eight tables, 11,232,136,268 bytes, every count equal to the specification, with the refresh data of 150 update sets. The DuckDB `dbgen` entry stays as a labelled stand-in that a runner can regenerate, and is not the data of the lanes.
 2. Resolved: the official `dbgen` 3.0.1 output equals the 2.17.3 output of the kit we used before. All eight SF1 tables are byte for byte equal (same SHA-256), so data generated with either kit is the same. The 3.0.1 kit needs no patch; the 2.17.3 kit needed the `PR_END` macro restored.
 3. The OpenAlex `2026-10-14` release may be replaced at its source by a later release. This does not block the run: our seeded subset is archived with its checksum, as the permutation file and the manifest ([5](#5-runs)), and a run can be reproduced from it. What stays to check is that the archive is complete and its checksum matches.
 4. The record size of the real OpenAlex subset, and with it the sizes (about 1M and up to about 4M works, bounded by memory).

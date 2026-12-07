@@ -165,7 +165,10 @@ def durability_record(a, commits=300):
     for cls in [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(key) else []):
         run = p(a.work, "run", f"dur-{a.backend}-{cls}")
         e = make_engine(a.backend, a, cls)
-        e.probe_open(run + "-open")
+        if getattr(ENGINES[a.backend], "klass", "") == "served":
+            e.open(p(a.work, "store", a.backend), run + "-open", True)      # a served engine has no in-process probe: its class is read back from a run on a copy of the store
+        else:
+            e.probe_open(run + "-open")
         ok, bad = e.settings_ok()
         fields = e.durability_fields()
         e.close()

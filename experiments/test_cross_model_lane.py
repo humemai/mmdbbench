@@ -267,7 +267,8 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 def test_the_lane_is_registered_in_the_adapter_smoke():
     assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("reference", "sqlite,duckdb")]
+    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("reference", "sqlite,duckdb")]
+    assert "@sha256:" in jobs[0]["pull_image"] and "latest" not in jobs[0]["pull_image"]
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}
     steps, _ = ci.lane_steps("cross_model", "w", "0-1", 2)
@@ -283,3 +284,25 @@ def test_run_ab_names_every_phase_and_parses():
     for phase in ("inputs", "check", "load", "qualify", "solo", "plan", "parallel", "analyze", "par"):
         assert re.search(rf"^\s+{phase}\)", text, re.M), phase
     assert os.access(sh, os.X_OK)
+
+
+# ---------------------------------------------------------------- PostgreSQL with pgvector (the text and the pin; the container runs in the adapter smoke)
+
+def test_postgres_statements_have_one_parameter_per_placeholder_in_the_order_of_the_text():
+    e = ce.CmPostgres(cpus="0", mem_gb=1, durability=bc.BOUNDED)
+    e.dim = 3
+    b = {"q": [0.5, -0.25, 1.0], "year": [1960, 1990]}
+    for filt in (False, True):
+        sql = e._p(e.top_sql(filt))
+        params = e.top_params(b, filt)
+        assert sql.count("%s") == len(params) and "?" not in sql
+        assert params[0] == params[-1] == "[0.5,-0.25,1.0]"
+        assert ("BETWEEN" in sql) == filt and (params[1:3] == [1960, 1990]) == filt
+        assert "ORDER BY v.v <#>" in sql and "LIMIT 10" in sql, "the documented index form: order by the distance operator, nothing else"
+    assert "vector(3)" in " ".join(e.schema_ddl()) and "USING hnsw (v vector_ip_ops)" in " ".join(e.index_ddl())
+    assert ce.CmPostgres.MODELS == {"vector": "extension (pgvector)", "graph": "none (the hop is a join on the edge table)", "record": "table row"}
+
+
+def test_the_postgres_image_is_the_vector_lanes_digest_and_is_stated_in_comparators():
+    assert ce.PGVECTOR_IMAGE.split("@")[-1] in open(os.path.join(HERE, "COMPARATORS.md")).read()
+    assert f'PG_IMAGE = "{ce.PGVECTOR_IMAGE}"' in open(os.path.join(HERE, "vector_lane", "engines.py")).read()

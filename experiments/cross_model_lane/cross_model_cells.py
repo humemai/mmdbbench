@@ -1,0 +1,363 @@
+"""The cells of the cross-model lane (design 3.10) as data, the grading of an answer, and the executor of one run.
+
+A cell is (backend, lane, scale, workload, durability class), the key format of the table lanes (`table_core.cell_id`). The workload is the operation id of docs/naming.md:
+
+  CM01 vector top-10, then the record fields of the hits           CM06 read a paper and its references, update a counter and a validity field, one transaction
+  CM02 vector top-10 restricted by a year range (exact candidates) CM07 vector top-10, one hop, `views = views + 1` on each touched paper, one transaction
+  CM03 vector top-10, then the papers each hit cites (1 hop)       CM08 insert a paper with its vector and its edges, one transaction
+  CM04 vector top-10, 2 hops, year at least Y, the 10 most cited   CM09 delete a paper, its vector and its edges, one transaction, then check it is gone
+  CM05 text and vector fused: parked until the text lane runs      CM10 atomicity trial, 40 trials, torn count (untimed: run by `qualify`, no timed cell)
+
+The third step of CM06 and CM07 is "a record update" (a document, a table row, or a node's properties; humemai/mmdbbench#47): what each engine provides natively
+for it is in PREREG-cross-model-lane.md, section 3, and every adapter declares it in `MODELS`.
+
+CM06 to CM09 write, so they are registered in the class `bounded` (design 3.0) and CM06, the lane's smallest write operation, once more in the class `strict` as the check
+cell, solo, n=3, never in the parallel pass. Design 3.10 says the writes run in `strict`; 3.0 says every write cell runs in `bounded` with one `strict` check cell per
+lane. The two sentences disagree, this kit follows 3.0 and says so in the PREREG (section 11, a decision to confirm): the class of a cell is one constant here (`WRITE_CLASS`).
+"""
+import os
+import statistics
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TL = os.path.join(os.path.dirname(HERE), "table_lanes")
+for p_ in (HERE, TL, os.path.dirname(HERE)):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import bounded_class as bc  # noqa: E402
+
+import cross_model_data as data  # noqa: E402
+import table_cells as tcells  # noqa: E402
+import table_core as core  # noqa: E402
+
+HARNESS = "cross_model_lane/1"
+LANE_READ, LANE_WRITE = "cross_model_read", "cross_model_write"
+WRITE_CLASS = bc.BOUNDED       # design 3.0; design 3.10 says `strict` (PREREG section 11)
+CHECK_REPS = 3
+LOGICAL = {
+    "CM01": "vector top-10 for a query vector, then fetch title, year, court and citation count of the hits",
+    "CM02": "vector top-10 restricted by a record attribute (a year range), exact candidate set",
+    "CM03": "vector top-10, then the papers each hit cites (1 hop), with attributes",
+    "CM04": "vector top-10, then 2 hops, keep year at least Y, return the 10 most cited",
+    "CM06": "read a paper and its references, then update one counter and one validity field, in one transaction",
+    "CM07": "vector top-10, one hop, `views = views + 1` on each touched paper, in one transaction",
+    "CM08": "insert a paper with its vector and its edges in one transaction",
+    "CM09": "delete a paper, its vector and its edges in one transaction, then check that CM01 and CM03 never return it",
+    "CM10": "atomicity trial: inject a failure between the record write and the vector write, 40 trials, count torn state",
+}
+EVIDENCE = {"CM01": "code", "CM02": "code", "CM03": "code", "CM04": "code (pattern), designed (filter and order)", "CM06": "code", "CM07": "designed", "CM08": "code",
+            "CM09": "code (delete), designed (check)", "CM10": "designed"}
+PARKED = {"CM05": "text and vector fused by reciprocal rank fusion: parked until the text lane runs (design 3.10)"}
+READS, WRITES = list(data.READ_OPS), list(data.WRITE_OPS)
+OPS = READS + WRITES
+TRIAL = "CM10"
+CHECK_OP = "CM06"
+CHECK_SCALES = tuple(f"caselaw_{p}" for p in ("small", "smoke", "micro"))      # the small size and the two test profiles
+ENGINE_DESIGN_ROW = {"sqlite": "sqlite", "duckdb": "duckdb", "postgresql": "postgresql", "arangodb": "arangodb", "arcadedb_embedded": "arcadedb", "arcadedb_server": "arcadedb",
+                     "mongodb": "mongodb", "neo4j": "neo4j", "memgraph": "memgraph", "ladybugdb": "ladybugdb", "surrealdb_embedded": "surrealdb_embedded",
+                     "surrealdb_server": "surrealdb_served", "composed_qdrant_neo4j_sqlite": None, "composed_sqlite_lance_ladybug": None}
+
+
+def scale_name(profile):
+    return f"caselaw_{profile}"
+
+
+def check_cell_applies(backend, scale):
+    key = ENGINE_DESIGN_ROW.get(backend)
+    return scale in CHECK_SCALES and key is not None and bc.has_check_cell(key)
+
+
+def is_check_cell(cell):
+    return cell.get("durability_class") == bc.STRICT
+
+
+def is_write(cell):
+    return cell["workload"] in WRITES
+
+
+def cell_list(backends, scale):
+    out = []
+    for b in backends:
+        for w in READS:
+            out.append({"backend": b, "lane": LANE_READ, "scale": scale, "workload": w, "durability_class": "-"})
+        for w in WRITES:
+            out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": w, "durability_class": WRITE_CLASS})
+        if check_cell_applies(b, scale):
+            out.append({"backend": b, "lane": LANE_WRITE, "scale": scale, "workload": CHECK_OP, "durability_class": bc.STRICT})
+    return out
+
+
+# ---------------------------------------------------------------- grading
+
+class Grader:
+    """Checks an answer against the oracle (design 3.10, the answers table). The exact top-10 of every vector step is in the golden file; the rest (the records, the
+    hop, the filter, the post-state) is recomputed by the harness from the ids the engine returned, from the corpus read once, lazily (it is not needed when the engine
+    returned the exact seeds and the golden rows are enough, but the stand-in is small and the real corpus has its own reader, PREREG section 11)."""
+
+    def __init__(self, data_root, params, golden):
+        self.root, self.params, self.golden = data_root, params, golden
+        self._corpus = None
+
+    @property
+    def corpus(self):
+        if self._corpus is None:
+            self._corpus = data.Corpus(self.root)
+        return self._corpus
+
+    def seeds_ok(self, op, i, seeds):
+        """(ok, recall, note): ten distinct ids that exist, each satisfying the filter of CM02, recall@10 at least the floor against the exact top-10."""
+        b, exact = self.params[op][i], self.golden[op][i]["exact"]
+        if len(seeds) != len(set(seeds)):
+            return False, 0.0, "a seed is returned twice"
+        if len(seeds) != len(exact):
+            return False, len(set(seeds) & set(exact)) / max(len(exact), 1), f"{len(seeds)} seeds, expected {len(exact)}"
+        rec = self.corpus.rec
+        for s in seeds:
+            if s not in rec:
+                return False, 0.0, f"seed {s} does not exist"
+            if op == "CM02" and not b["year"][0] <= rec[s][1] <= b["year"][1]:
+                return False, 0.0, f"seed {s} is outside the year range"
+        recall = len(set(seeds) & set(exact)) / len(exact)
+        return recall >= data.RECALL_FLOOR, recall, "" if recall >= data.RECALL_FLOOR else f"recall {recall:.2f} is under {data.RECALL_FLOOR}"
+
+    def expected_rows(self, op, i, seeds):
+        c, b = self.corpus, self.params[op][i]
+        if op in ("CM01", "CM02"):
+            return c.cm01(seeds)
+        if op == "CM03":
+            return c.cm03(seeds)
+        if op == "CM04":
+            return c.cm04(seeds, b["year_min"])
+        raise ValueError(op)
+
+    def read(self, op, i, got):
+        """(ok, recall, note) of one read answer {"seeds", "rows"}."""
+        ok, recall, note = self.seeds_ok(op, i, list(got["seeds"]))
+        if not ok:
+            return False, recall, note
+        want = _canon(self.expected_rows(op, i, list(got["seeds"])))
+        have = _canon(got["rows"])
+        if have != want:
+            return False, recall, f"rows differ from the expected rows of the returned seeds (got {len(have)}, expected {len(want)})"
+        return True, recall, ""
+
+
+def _canon(rows):
+    """Rows as lists of plain values; CM01, CM02 in seed order, the rest as the oracle orders them."""
+    return [list(r) for r in rows]
+
+
+def post_state_problems(eng, op, grader, results):
+    """The post-state of a write cell after all its operations: every touched record changed once and nothing else changed (state digest of the touched ids and the
+    totals of the tables against the oracle's own copy with the same operations applied)."""
+    corpus0 = grader.corpus
+    exp = corpus0.copy()
+    touched = set()
+    bs = grader.params[op]
+    for b, r in zip(bs, results):
+        if op == "CM06":
+            exp.apply_cm06(b)
+            touched.add(b["id"])
+        elif op == "CM07":
+            touched |= set(exp.touched_cm07(r["seeds"]))
+            exp.apply_cm07(r["seeds"])
+        elif op == "CM08":
+            exp.apply_cm08(b)
+            touched |= {b["id"], *b["refs"]}
+        elif op == "CM09":
+            touched |= {b["id"], *corpus0.out.get(b["id"], []), *corpus0.inn.get(b["id"], [])}
+            exp.apply_cm09(b)
+    probs = []
+    got_state, want_state = eng.state_of(sorted(touched)), exp.state_of(sorted(touched))
+    bad = [k for k in want_state if _norm(got_state.get(k)) != _norm(want_state[k])]
+    if bad:
+        probs.append(f"state of {len(bad)} touched ids differs (first {bad[0]}: got {got_state.get(bad[0])}, expected {want_state[bad[0]]})")
+    gt, wt = eng.totals(), exp.totals()
+    if gt != wt:
+        probs.append(f"totals differ: got {gt}, expected {wt}")
+    if op == "CM09":
+        for b in bs:
+            gone = []
+            v = corpus0.vec[b["id"]]
+            top = eng.cm01({"q": v})
+            gone.append(b["id"] not in top["seeds"])
+            hop = eng.cm03({"q": v})
+            gone.append(all(row[1] != b["id"] for row in hop["rows"]) and b["id"] not in {x[0] for x in hop["rows"]})
+            if not all(gone):
+                probs.append(f"deleted id {b['id']} is still returned by CM01 or CM03")
+    if op == "CM08":
+        for b in bs:
+            if b["id"] not in eng.cm01({"q": b["vector"]})["seeds"]:
+                probs.append(f"inserted id {b['id']} is not returned by CM01 for its own vector")
+    return probs
+
+
+def _norm(x):
+    import json
+    return json.loads(json.dumps(x, sort_keys=True))
+
+
+# ---------------------------------------------------------------- the executor
+
+def forms_of(eng, op):
+    return eng.FORMS.get(op, [op.lower()])
+
+
+def call(eng, method, binding):
+    return getattr(eng, method)(binding)
+
+
+def run_reads(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S, w=core.W_TIMED):
+    """One cold execution of every binding (answers checked, median printed as `cold_ms`), then W timed executions of every binding; the figure is the median over all."""
+    op = cell["workload"]
+    binds = params[op]
+
+    def one(b):
+        with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            t0 = time.perf_counter()
+            r = call(eng, method, b)
+            return r, time.perf_counter() - t0
+
+    cold, ok_cold, recalls = [], True, []
+    for i, b in enumerate(binds):
+        r, dt = one(b)
+        cold.append(dt)
+        ok, recall, note = grader.read(op, i, r)
+        ok_cold &= ok
+        recalls.append(recall)
+        if not ok:
+            row.setdefault("answer_note", note)
+    reps = 1 if max(cold) > core.COLD_REDUCE_S else w
+    times, ok_last, rows_n = [], True, []
+    for _ in range(reps):
+        res = []
+        for b in binds:
+            r, dt = one(b)
+            times.append(dt * 1000)
+            res.append(r)
+        ok_last = all(grader.read(op, i, r)[0] for i, r in enumerate(res))
+        rows_n = [len(r["rows"]) for r in res]
+    row.update({"iters": len(times), "bindings": len(binds), "w_reduced": reps != w, "cold_ms": statistics.median(cold) * 1000, "answer_ok": bool(ok_last and ok_cold),
+                "answer_cold_ok": bool(ok_cold), "answer_rows": rows_n, "recall10": min(recalls) if recalls else None, "metrics": {"median_ms": statistics.median(times)},
+                "median_ms": statistics.median(times), "min_ms": min(times), "max_ms": max(times)})
+    return row
+
+
+def run_writes(eng, cell, method, params, grader, row, on_cap, cap_s=core.CAP_S):
+    """Every binding once, each in its own transaction (a write changes the state: no repeat), then the post-state check. Counts of committed, rolled back and error."""
+    op = cell["workload"]
+    times, results, committed, rolled_back, errors = [], [], 0, 0, 0
+    for b in params[op]:
+        with tcells.Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
+            t0 = time.perf_counter()
+            try:
+                r = call(eng, method, b)
+                committed += 1
+            except Exception as e:      # noqa: BLE001
+                errors += 1
+                row.setdefault("error", f"{type(e).__name__}: {e}"[:300])
+                r = None
+            dt = time.perf_counter() - t0
+        if r is not None:
+            times.append(dt * 1000)
+            results.append(r)
+    probs = post_state_problems(eng, op, grader, results) if committed == len(params[op]) else [f"{errors} of {len(params[op])} operations failed"]
+    if op == "CM07":
+        for i, r in enumerate(results):
+            ok, _, note = grader.seeds_ok("CM07", i, list(r["seeds"]))
+            if not ok:
+                probs.append(f"CM07 seeds of binding {i}: {note}")
+    if op == "CM06":
+        for b, r in zip(params[op], results):
+            c = grader.corpus
+            if r["paper"] != [b["id"], *c.rec[b["id"]]] or sorted(r["refs"]) != sorted(c.out.get(b["id"], [])):
+                probs.append(f"the read of paper {b['id']} is not the corpus's")
+                break
+    row.update({"iters": len(times), "bindings": len(params[op]), "committed": committed, "rolled_back": rolled_back, "txn_errors": errors, "answer_ok": not probs,
+                "answer_note": "; ".join(probs)[:400], "metrics": {"median_ms": statistics.median(times)} if times else {}, "median_ms": statistics.median(times) if times else None,
+                "min_ms": min(times) if times else None, "max_ms": max(times) if times else None})
+    return row
+
+
+def execute(cell, eng, store, run_dir, forms, params, grader, claim_cpus, emit):
+    """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row)."""
+    op = cell["workload"]
+    if cell["durability_class"] != bc.NO_CLASS and cell["durability_class"] != eng.durability:
+        raise ValueError(f"the cell {core.cell_id(cell)} is in the class {cell['durability_class']!r} and its engine was opened in {eng.durability!r}")
+    eng.dim = params["dim"]
+
+    def body(row, on_cap):
+        row["generator_kind"] = params.get("generator", {}).get("kind")
+        row["exec_t0"] = time.time()
+        f = forms.get(op, {})
+        if not f.get("method"):
+            row.update({"outcome": f.get("outcome", "not run"), "error": f.get("error", "no form was qualified"), "tried": f.get("tried"), "metrics": {}})
+            return
+        row.update({"form": f["form"], "method": f["method"], "form_outcome": f["outcome"], "models": getattr(eng, "MODELS", None)})
+        (run_writes if is_write(cell) else run_reads)(eng, cell, f["method"], params, grader, row, on_cap)
+        row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
+
+    return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
+
+
+# ---------------------------------------------------------------- qualify: pick the form of each operation, untimed
+
+def qualify_op(eng, op, params, grader, classify, open_writable=None):
+    """Try the engine's forms of one operation in order on the first binding; the first with a right answer wins (`answered` for the first form, `rewrite` for a later
+    one). A write operation runs on a writable copy that `open_writable()` returns (already opened) and is judged by its post-state. Returns {"form", "method", "outcome"}
+    or {"outcome", "error", "tried"}; `form` is the printed property of the cell (`one`, `txn`, `glue`)."""
+    tried, kinds, last = [], set(), None
+    one_binding = {**params, op: params[op][:1]}
+    for k, method in enumerate(forms_of(eng, op)):
+        e = eng if op in READS else open_writable()
+        try:
+            if not hasattr(e, method):
+                raise NotImplementedError(f"the engine class has no form {method}")
+            e.dim = params["dim"]
+            if op in READS:
+                r = call(e, method, params[op][0])
+                ok, recall, note = grader.read(op, 0, r)
+            else:
+                res = [call(e, method, params[op][0])]
+                g1 = Grader(grader.root, one_binding, grader.golden)
+                g1._corpus = grader.corpus
+                probs = post_state_problems(e, op, g1, res)
+                ok, note = not probs, "; ".join(probs)
+                if ok and op == "CM06" and res[0]["paper"] != [params[op][0]["id"], *grader.corpus.rec[params[op][0]["id"]]]:
+                    ok, note = False, "the read of the paper is not the corpus's"
+            tried.append({"form": method, "status": "ok" if ok else "wrong", "note": note})
+            if ok:
+                return {"form": eng.KIND[op], "method": method, "outcome": "answered" if k == 0 else "rewrite", "tried": tried}
+            kinds.add("wrong")
+            last = note
+        except NotImplementedError as ex:
+            tried.append({"form": method, "status": "error", "error": f"{type(ex).__name__}: {ex}"[:400]})
+            kinds.add("syntax")
+            last = str(ex)[:400]
+        except Exception as ex:      # noqa: BLE001
+            err = f"{type(ex).__name__}: {ex}"[:500]
+            tried.append({"form": method, "status": "error", "error": err})
+            kinds.add(classify(ex))
+            last = err
+        finally:
+            if op in WRITES:
+                e.close()
+    outcome = "wrong" if "wrong" in kinds else ("cannot express" if kinds == {"syntax"} else "error")
+    return {"outcome": outcome, "error": last, "tried": tried}
+
+
+def qualify_trial(eng_factory, params):
+    """CM10: `trials` times, an engine inserts the record, fails before the vector write, and the state is read: a record or a vector left behind is torn. Untimed, a count.
+    An engine with one transaction over both models rolls back and counts 0; the outcome is `answered` whatever the count (the count is the finding), `error` when the trial
+    itself cannot run."""
+    eng = eng_factory()
+    try:
+        n = params["CM10"]["trials"]
+        torn = eng.trial_atomicity(n, params["CM10"]["id0"], params["dim"])
+        return {"outcome": "answered", "form": eng.KIND[TRIAL], "method": "trial_atomicity", "trials": n, "torn": int(torn), "torn_state": "none" if torn == 0 else "record without vector"}
+    except NotImplementedError as ex:
+        return {"outcome": "cannot express", "error": str(ex)[:400]}
+    finally:
+        eng.close()

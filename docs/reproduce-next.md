@@ -688,6 +688,27 @@ $TX plan --data-root $ROOT --work $W --run-name YY.MM && $TX parallel --data-roo
 
 `experiments/text_search_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny synthetic BEIR-shaped data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$TX smoke --work $HOME/build-scratch/text_search_lane-smoke`, and `--parallel` also plans and runs the parallel pass.
 
+## Cross-model lane: harness and smoke
+
+The harness of the cross-model lane (a vector search, a one-hop graph expansion from what it found, and a record update behind each hit in one transaction, with the reads and writes that make up its parts; section 3.10 of [The next design](next-design.md)) is `experiments/cross_model_lane`, and its rules, with what each engine of the roster provides natively for each step, are fixed in `experiments/cross_model_lane/PREREG-cross-model-lane.md` before any timed run. It runs the solo pass and the two-slot parallel pass of the table lanes (the same driver, schedule, A/A control and verdict code, with the lane names changed). The cells are CM01 to CM04 (reads, class `-`) and CM06 to CM09 (writes, class `bounded`, CM06 once more at `strict` as the check cell); CM10, the atomicity trial, is untimed and is run and recorded by `qualify`. SQLite (with a brute-force vector function) and DuckDB (list inner product) are the reference adapters; the other engines of the roster have stub classes whose cells are rows that say `not run` and why.
+
+The registered data is the Caselaw cases joined to the CourtListener citation map (`caselaw-courtlistener-join` in `datasets/manifest.json`). That derived set is not built yet, so `generate` writes only the labelled stand-in (`--standin`, profiles `smoke` and `micro`), which is never data of a published figure, and the profile `small` refuses.
+
+```bash
+CM="uv run --no-project --with duckdb==2.0.1 python -I experiments/cross_model_lane/cross_model_cli.py"
+ROOT=$HOME/bench-data/cross_model_lane-inputs W=$HOME/bench-data/cross_model_lane-study
+$CM generate --data-root $ROOT --profile smoke --standin
+$CM check-data --data-root $ROOT --work $W --deep
+$CM prepare --data-root $ROOT --work $W                  # seeded bindings, the exact top-10 of every vector step
+for b in sqlite duckdb; do
+  $CM load --data-root $ROOT --work $W --backend $b      # bulk load into a store for the read cells
+  $CM qualify --data-root $ROOT --work $W --backend $b   # untimed: the form of each operation, the CM10 trial, the loaded state equal to the manifest, the class settings read back
+done
+$CM solo --data-root $ROOT --work $W --run-name YY.MM
+```
+
+`experiments/cross_model_lane/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny stand-in data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$CM smoke --work $HOME/build-scratch/cross_model_lane-smoke`. The adapter smoke of CI runs it per engine: `uv run --no-project python -I experiments/adapter_ci.py run --lane cross_model --backend sqlite,duckdb`.
+
 ## Licences
 
 - TPC-H: the data is generated with TPC's own tools under the TPC EULA. A result made with it must say that it is not comparable to a TPC Benchmark result, and the kit is not re-hosted.

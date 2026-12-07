@@ -24,6 +24,7 @@ import csv
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -123,6 +124,9 @@ class TextMixin:
             if time.perf_counter() - t0 > VISIBLE_CAP_S:
                 raise RuntimeError(f"the inserted document {doc['id']} was not searchable after {VISIBLE_CAP_S} s")
             time.sleep(0.001)
+
+    def settle(self):
+        """Make every acknowledged write searchable, outside the clock (an engine with a refresh interval overrides it). T09 does not call it: it polls."""
 
     def insert_one(self, doc):
         raise NotImplementedError("no single-document insert form")
@@ -720,6 +724,255 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
         return "to_tsvector(regconfig, text) with 'simple' or 'english'; CREATE TEXT SEARCH CONFIGURATION for a custom chain"
 
 
+# ---------------------------------------------------------------- Elasticsearch
+
+# server 9.5.4 by digest: the pin of the other lanes and of the durability audit (COMPARATORS.md); the same value as the document lanes' class
+ES_IMAGE = os.environ.get("TEXTLANE_ES_IMAGE", "docker.elastic.co/elasticsearch/elasticsearch@sha256:33178ff49e06da93e3c51c5d87401b26e7a6dea0ef9bb26539cfddc46478b420")
+ES_INDEX = "docs"
+ES_DATA = "/usr/share/elasticsearch/data"
+ES_BULK_CHUNK, ES_BULK_BYTES, ES_BULK_THREADS = 2000, 15 * 1024 * 1024, 4
+
+
+class TextElasticsearch(TextMixin, tl.Engine):
+    """Elasticsearch: a served engine (a container of the pinned image, the Python client over HTTP), one index of one shard and no replica, BM25 (Lucene).
+    Aligned: a custom analyzer, the `pattern` tokenizer splitting on every run of characters that are not letters or digits, then `lowercase` (no stop words, no stemming),
+    one field, and the BM25 parameters set to k1 1.2 and b 0.75 on the index. Vendor: the built-in `english` analyzer on two fields `title` and `text`, the default similarity.
+    The index is near real time: a document is searchable after the next refresh (1 s by default), which T09 measures; `settle` refreshes outside the clock for the checks
+    that are not T09. The load is the `_bulk` API through `parallel_bulk`, refresh off, then one refresh, one force-merge to one segment and one flush (the settle step of the
+    other lanes, FAIRNESS.md)."""
+    name = "elasticsearch"
+    klass = "served"
+    DESIGN_ROW = "elasticsearch"
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"index.translog.durability": "async", "index.translog.sync_interval": "1s"},
+                      tl.CLASS_STRICT: {"index.translog.durability": "request"}}
+    FIELDS = {"aligned": ["contents"], "vendor": ["title", "text"]}
+    ANALYZER = {
+        "aligned": {"analyzer": "custom analyzer: `pattern` tokenizer on `[^\\p{L}\\p{N}]+`, then `lowercase`: Unicode letters and digits as tokens, no stop words, no stemming",
+                    "bm25": "index similarity `default` = BM25 with k1 1.2 and b 0.75, set explicitly", "fields": "one indexed field `contents`",
+                    "index": "text field `contents` with the custom analyzer; keyword `id`; integer `share`"},
+        "vendor": {"analyzer": "the built-in `english` analyzer (English stemming and stop words) on `title` and `text`", "bm25": "the default similarity (BM25, k1 1.2, b 0.75 as shipped)",
+                   "fields": "two indexed fields `title` and `text`", "index": "text fields `title` and `text` with analyzer `english`; keyword `id`; integer `share`"},
+    }
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
+        super().__init__(cpus, mem_gb, durability)
+        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self.es = config, dataset, None, False, None, None
+
+    def _index_body(self, refresh):
+        props = {"id": {"type": "keyword"}, "share": {"type": "integer"}}
+        settings = {"number_of_shards": 1, "number_of_replicas": 0, "refresh_interval": "-1" if refresh is False else "1s", **self.CLASS_SETTINGS[bc.BOUNDED]}
+        if self.config == "aligned":
+            props["contents"] = {"type": "text", "analyzer": "aligned"}
+            settings["analysis"] = {"tokenizer": {"aligned_tok": {"type": "pattern", "pattern": "[^\\p{L}\\p{N}]+"}},
+                                    "analyzer": {"aligned": {"type": "custom", "tokenizer": "aligned_tok", "filter": ["lowercase"]}}}
+            settings["similarity"] = {"default": {"type": "BM25", "k1": 1.2, "b": 0.75}}
+        else:
+            props["title"] = props["text"] = {"type": "text", "analyzer": "english"}
+        return settings, {"dynamic": False, "properties": props}
+
+    # the container ------------------------------------------------------
+    def _start(self, volume):
+        from elasticsearch import Elasticsearch
+        import vendor_memory
+        cname = f"tl-es-{tl.uuid.uuid4().hex[:10]}"
+        heap = vendor_memory.elasticsearch_heap(f"{int(self.mem_gb * 1024) // 2}m", f"{self.mem_gb}g")
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
+                "--memory", f"{self.mem_gb}g", "--memory-swap", f"{self.mem_gb}g", "-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
+                "-e", "ingest.geoip.downloader.enabled=false", "-e", f"ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}", "-v", f"{volume}:{ES_DATA}", "-p", "127.0.0.1::9200", ES_IMAGE]
+        r = tl.subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.cname = cname
+        port = int(tl._sh("docker", "port", cname, "9200/tcp").stdout.split(":")[-1].strip())
+        es = Elasticsearch(f"http://127.0.0.1:{port}", request_timeout=600, max_retries=0, retry_on_timeout=False)      # no retry: a retried request would hide a failure
+        deadline = time.time() + 300
+        while True:
+            try:
+                es.cluster.health(wait_for_status="yellow", timeout="5s")
+                break
+            except Exception:
+                if time.time() > deadline:
+                    raise RuntimeError("elasticsearch did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                time.sleep(1)
+        self.port, self.es, self.cx = port, es, es
+        return es
+
+    def open(self, store, run_dir, writable):
+        if self.fresh:
+            os.makedirs(run_dir, exist_ok=True)
+            self.store_dir = run_dir
+            self.golden_vol = f"tl_es_golden_{tl.uuid.uuid4().hex[:8]}"
+            tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
+            es = self._start(self.golden_vol)
+            settings, mappings = self._index_body(refresh=False)
+            es.indices.create(index=ES_INDEX, settings=settings, mappings=mappings)
+            return
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        self.run_vol = f"tl_es_run_{tl.uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = tl.subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
+                               "-v", f"{self.run_vol}:/to", ES_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        es = self._start(self.run_vol)
+        es.cluster.health(index=ES_INDEX, wait_for_status="green", timeout="120s")
+        es.indices.put_settings(index=ES_INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))      # the class, set explicitly and read back by `settings()`
+
+    def close(self):
+        try:
+            if self.fresh and self._loaded and self.es is not None:
+                self.es.close()
+                self.es = None
+                tl._sh("docker", "stop", "-t", "120", self.cname)
+                with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
+                    json.dump({"volume": self.golden_vol, "image": ES_IMAGE}, fh)
+                self._loaded = False
+            if self.es is not None:
+                self.es.close()
+        finally:
+            self.es = self.cx = None
+            if getattr(self, "cname", None):
+                tl._sh("docker", "rm", "-f", self.cname, check=False)
+            if self.run_vol:
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+
+    run_stats_container = tl.PostgresEngine.run_stats
+
+    def run_stats(self):
+        return {**self.run_stats_container(), **TextMixin.run_stats(self)}
+
+    def version(self):
+        return "elasticsearch " + self.es.info()["version"]["number"] + " image " + ES_IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        s = self.es.indices.get_settings(index=ES_INDEX, flat_settings=True, include_defaults=True)[ES_INDEX]
+        flat = {**s.get("defaults", {}), **s.get("settings", {})}
+        return {k: flat.get(k) for k in ("index.translog.durability", "index.translog.sync_interval", "index.number_of_shards", "index.number_of_replicas")}
+
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability])
+
+    def durability_readback(self):
+        s = self.settings()
+        return {k: s[k] for k in ("index.translog.durability", "index.translog.sync_interval")}
+
+    def is_syntax_error(self, exc):
+        if getattr(getattr(exc, "meta", None), "status", None) != 400:
+            return False
+        kind = str(getattr(exc, "error", "")) + " " + str(getattr(exc, "body", ""))
+        return bool(re.search(r"\b(parsing_exception|x_content_parse_exception|illegal_argument_exception|query_shard_exception)\b", kind))
+
+    # load -------------------------------------------------------------
+    def prepare_rows(self, prep, run_dir):
+        return [(i, share, data.flat_text(t, x)) for i, share, t, x in prep] if self.config == "aligned" else [(i, share, t, x) for i, share, t, x in prep]
+
+    def _source(self, row):
+        return ({"id": row[0], "share": row[1], "contents": row[2]} if self.config == "aligned" else {"id": row[0], "share": row[1], "title": row[2], "text": row[3]})
+
+    def ingest_rows(self, rows, run_dir):
+        from elasticsearch import helpers
+        t0 = time.perf_counter()
+        actions = ({"_index": ES_INDEX, "_id": r[0], "_source": self._source(r)} for r in rows)
+        for ok, item in helpers.parallel_bulk(self.es, actions, thread_count=ES_BULK_THREADS, chunk_size=ES_BULK_CHUNK, max_chunk_bytes=ES_BULK_BYTES, request_timeout=600):
+            if not ok:
+                raise RuntimeError(f"bulk item failed: {item}")
+        t1 = time.perf_counter()
+        self.es.indices.put_settings(index=ES_INDEX, settings={"refresh_interval": "1s"})
+        self.es.indices.refresh(index=ES_INDEX)
+        self.es.indices.forcemerge(index=ES_INDEX, max_num_segments=1)
+        self.es.indices.flush(index=ES_INDEX)
+        t2 = time.perf_counter()
+        return {"path": "`parallel_bulk` (the `_bulk` API), refresh off during the load, then refresh, force-merge to one segment and flush", "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+
+    def finish_store(self):
+        self._loaded = True
+
+    def store_bytes(self):
+        return int(self.es.indices.stats(index=ES_INDEX, metric="store")["_all"]["primaries"]["store"]["size_in_bytes"])
+
+    def settle(self):
+        self.es.indices.refresh(index=ES_INDEX)
+
+    def count(self):
+        self.settle()
+        return int(self.es.count(index=ES_INDEX)["count"])
+
+    def digest(self):
+        from elasticsearch import helpers
+        flat = (lambda s: s["contents"]) if self.config == "aligned" else (lambda s: s["title"] + "\n" + s["text"] if s["title"] else s["text"])
+        return data.table_digest((h["_source"]["id"], h["_source"]["share"], flat(h["_source"])) for h in helpers.scan(self.es, index=ES_INDEX, query={"query": {"match_all": {}}}))
+
+    # queries ----------------------------------------------------------
+    def _query(self, b):
+        op, terms, fields = b["op"], b["terms"], self.FIELDS[self.config]
+        text = " ".join(terms)
+        if op == "prefix":
+            clauses = [{"prefix": {f: {"value": terms[0]}}} for f in fields]
+            q = clauses[0] if len(clauses) == 1 else {"bool": {"should": clauses, "minimum_should_match": 1}}
+        elif op == "phrase":
+            q = {"multi_match": {"query": text, "fields": fields, "type": "phrase"}}
+        elif op == "and":
+            q = {"multi_match": {"query": text, "fields": fields, "type": "cross_fields", "operator": "and"}}
+        else:
+            q = {"multi_match": {"query": text, "fields": fields, "type": "best_fields", "operator": "or"}}
+        if b.get("filter"):
+            q = {"bool": {"must": [q], "filter": [{"range": {"share": {"lt": b["filter"]["share_lt"]}}}]}}
+        return q
+
+    def _top(self, b, k, total=False):
+        if not b["terms"]:
+            return {"ids": [], "total": 0 if total else None}
+        r = self.es.search(index=ES_INDEX, query=self._query(b), size=k, sort=[{"_score": "desc"}, {"id": "asc"}], source=False, docvalue_fields=["id"], track_total_hits=bool(total))
+        return {"ids": [h["fields"]["id"][0] for h in r["hits"]["hits"]], "total": int(r["hits"]["total"]["value"]) if total else None}
+
+    def q_term(self, b):
+        return self._top(b, b["k"])
+
+    q_or = q_and = q_phrase = q_prefix = q_filtered = q_term
+
+    def q_count(self, b):
+        return self._top(b, b["k"], total=True)
+
+    def count_hits(self, b):
+        return int(self.es.count(index=ES_INDEX, query=self._query(b))["count"]) if b["terms"] else 0
+
+    def match_all(self, b):
+        from elasticsearch import helpers
+        if not b["terms"]:
+            return []
+        return [h["_id"] for h in helpers.scan(self.es, index=ES_INDEX, query={"query": self._query(b), "_source": False})]
+
+    # writes -----------------------------------------------------------
+    def insert_batch(self, docs):
+        from elasticsearch import helpers
+        helpers.bulk(self.es, ({"_index": ES_INDEX, "_id": d["id"], "_source": self._source(self._doc_row(d))} for d in docs), refresh=False)
+
+    def _doc_row(self, d):
+        return (d["id"], d["share"], data.flat_text(d["title"], d["text"])) if self.config == "aligned" else (d["id"], d["share"], d["title"], d["text"])
+
+    def insert_one(self, doc):
+        self.es.index(index=ES_INDEX, id=doc["id"], document=self._source(self._doc_row(doc)), refresh=False)      # visible after the next refresh: T09 polls for it
+
+    def vector_top(self, qvec, k):
+        raise NotImplementedError("not implemented in this class yet: the engine has `dense_vector` and `knn` search (Elasticsearch documentation), the hybrid class is the next change of #332")
+
+    def cap_bm25_params(self):
+        body = {"similarity": {"default": {"type": "BM25", "k1": 0.9, "b": 0.4}}, "number_of_shards": 1, "number_of_replicas": 0}
+        self.es.indices.create(index="probe_bm25", settings=body)
+        try:
+            got = self.es.indices.get_settings(index="probe_bm25", flat_settings=True)["probe_bm25"]["settings"]
+            if got.get("index.similarity.default.k1") != "0.9":
+                raise RuntimeError(f"k1 was not taken: {got}")
+        finally:
+            self.es.indices.delete(index="probe_bm25")
+        return "PUT index settings similarity.default = {type: BM25, k1: 0.9, b: 0.4}, read back"
+
+    def cap_analyzer_choice(self):
+        self.es.indices.analyze(analyzer="english", text="running dogs")
+        return "analysis.analyzer with a built-in (`english`) or custom analyzer (tokenizer, token filters) per field"
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -754,8 +1007,8 @@ def _stub(name, klass, note=""):
                                                 "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]})
 
 
-ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres)}
+ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch)}
 STUBS = {n: _stub(n, k, note) for n, k, note in (
-    ("elasticsearch", "served", ""), ("arcadedb", "in-process", "embedded and server"), ("arangodb", "served", "ArangoSearch"),
+    ("arcadedb", "in-process", "embedded and server"), ("arangodb", "served", "ArangoSearch"),
     ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"), ("neo4j", "served", "fulltext index"),
     ("cratedb", "served", ""), ("surrealdb", "served", ""))}

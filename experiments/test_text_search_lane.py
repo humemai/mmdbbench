@@ -552,11 +552,11 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("elasticsearch", "arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j", "cratedb", "surrealdb"):
+    for name in ("arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j", "cratedb", "surrealdb"):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
-    a = argparse.Namespace(work=str(tmp_path), backends="elasticsearch,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
+    a = argparse.Namespace(work=str(tmp_path), backends="arcadedb,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
-    assert cells["elasticsearch/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["elasticsearch/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
+    assert cells["arcadedb/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["arcadedb/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
     assert cells["sqlite/text_search_load/beir_nq_small/bulk-load.aligned@-"]["form"] == "ingest"
     monkeypatch.setattr(te.TextDuckDB, "unavailable_reason", classmethod(lambda cls: "the duckdb package is not installed in this environment"))
     a2 = argparse.Namespace(work=str(tmp_path), backends="duckdb", only="T02", datasets="nq", configs="aligned,vendor")
@@ -709,7 +709,7 @@ def test_prereg_has_no_results_and_neutral_wording():
 # ---------------------------------------------------------------- the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
-    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and te.STUBS["elasticsearch"]().durability == "bounded"
+    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and te.STUBS["arcadedb"]().durability == "bounded"
     assert te.TextSQLite(durability="strict").durability == "strict"
     for bad in ("loose", "none", ""):
         with pytest.raises(ValueError, match="bounded"):
@@ -811,7 +811,7 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
 
 
 def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
-    assert te.TextDuckDB().class_flag() == "stricter" and te.STUBS["neo4j"]().class_flag() == "stricter" and te.STUBS["elasticsearch"]().class_flag() is None
+    assert te.TextDuckDB().class_flag() == "stricter" and te.STUBS["neo4j"]().class_flag() == "stricter" and te.TextElasticsearch().class_flag() is None
     f = bc.row_fields("duckdb", "bounded", {"fsync": "at commit"})
     assert f["durability_setting"] == "none: no relaxed setting" and f["loss_window_fits_1s"] == "not applicable"
 
@@ -890,3 +890,31 @@ def test_postgres_text_says_what_it_cannot_express():
     for f in (lambda: e.vector_top([0.0], 3), e.cap_bm25_params):
         with pytest.raises(NotImplementedError):
             f()
+
+
+# ---------------------------------------------------------------- Elasticsearch (no docker here: the requests and settings; the running engine is the adapter smoke's)
+
+def test_elasticsearch_text_class_is_real_and_not_a_stub():
+    assert "elasticsearch" in te.ENGINES and "elasticsearch" not in te.STUBS and te.TextElasticsearch.klass == "served" and not te.TextElasticsearch.STUB
+    assert set(te.TextElasticsearch.ANALYZER) == set(data.CONFIGS) and te.TextElasticsearch.DESIGN_ROW == data.ENGINE_DESIGN_ROW["elasticsearch"]
+    assert "sha256:" in te.ES_IMAGE and ":latest" not in te.ES_IMAGE
+
+
+def test_elasticsearch_text_class_settings_and_requests():
+    b, s = te.TextElasticsearch(durability="bounded"), te.TextElasticsearch(durability="strict")
+    assert b.expected_settings() == {"index.translog.durability": "async", "index.translog.sync_interval": "1s"} and s.expected_settings() == {"index.translog.durability": "request"}
+    assert b.class_flag() is None
+    assert b._query({"op": "and", "terms": ["a", "b"]}) == {"multi_match": {"query": "a b", "fields": ["contents"], "type": "cross_fields", "operator": "and"}}
+    assert b._query({"op": "phrase", "terms": ["a", "b"]})["multi_match"]["type"] == "phrase"
+    assert b._query({"op": "prefix", "terms": ["ab"]}) == {"prefix": {"contents": {"value": "ab"}}}
+    f = b._query({"op": "filtered", "terms": ["a"], "filter": {"share_lt": 7}})
+    assert f["bool"]["filter"] == [{"range": {"share": {"lt": 7}}}]
+    v = te.TextElasticsearch(config="vendor")
+    assert v._query({"op": "prefix", "terms": ["ab"]})["bool"]["should"] == [{"prefix": {"title": {"value": "ab"}}}, {"prefix": {"text": {"value": "ab"}}}]
+    settings, mappings = b._index_body(refresh=False)
+    assert settings["similarity"]["default"] == {"type": "BM25", "k1": 1.2, "b": 0.75} and settings["refresh_interval"] == "-1" and mappings["properties"]["contents"]["analyzer"] == "aligned"
+    assert "similarity" not in v._index_body(refresh=False)[0] and v._index_body(refresh=False)[1]["properties"]["title"]["analyzer"] == "english"
+
+
+def test_settle_is_a_noop_for_engines_without_a_refresh_interval():
+    assert te.TextPostgres().settle() is None and te.TextSQLite().settle() is None

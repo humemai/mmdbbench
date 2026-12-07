@@ -46,7 +46,7 @@ LANES = {
     },
     "text_search": {
         "dir": "text_search_lane", "cli": "text_search_cli.py", "registry": "text_search_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "elasticsearch==9.5.1"],
     },
 }
 # files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file

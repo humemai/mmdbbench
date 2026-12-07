@@ -1,0 +1,239 @@
+# Result transport, native against JVM: smoke
+
+Cells: native / JVM time ratio, median of the per-round ratios [95% interval]; below 1 native is faster. N native faster, J JVM faster, = no difference, ? not resolved, W weak, I invalid, E error. 1k rows are reported only (round 0 dropped by ab.py).
+
+## narrow
+
+| path | 1k (reported) | 100k | 1M |
+|---|---|---|---|
+| iter_get | W | W | W |
+| iter_dict | W | W | W |
+| iter_dicts | W | W | W |
+| list_rs | W | W | W |
+| to_list | W | W | W |
+| first | W | W | W |
+| count | W | W | W |
+| to_json_list | W | W | W |
+| iter_json_batches | W | W | W |
+| to_columns | W | W | W |
+| to_arrow | W | W | W |
+| to_dataframe | W | W | W |
+| to_polars | W | W | W |
+| to_list_rec | W | W | W |
+| iter_get_rec | W | W | W |
+
+Median milliseconds as native / JVM (rounds after 0):
+
+| path | 1k | 100k | 1M |
+|---|---|---|---|
+| iter_get | 0.947 / 5.67 | 9.04 / 20.2 | 89.5 / 215 |
+| iter_dict | 0.963 / 5.1 | 9.23 / 37.2 | 91.4 / 394 |
+| iter_dicts | 0.957 / 3.91 | 9.39 / 37.3 | 90.7 / 410 |
+| list_rs | 0.912 / 1.61 | 8.33 / 9.23 | 84.6 / 89.5 |
+| to_list | 0.862 / 1.42 | 7.61 / 6.54 | 74 / 97.1 |
+| first | 0.865 / 0.907 | 1.21 / 0.645 | 1.24 / 0.537 |
+| count | 0.909 / 0.862 | 8.68 / 2.43 | 84.5 / 18.5 |
+| to_json_list | 0.887 / 2.63 | 7.6 / 9.14 | 77.3 / 118 |
+| iter_json_batches | 0.875 / 1.55 | 7.78 / 7.91 | 76.4 / 97.2 |
+| to_columns | 1.1 / 1.76 | 10.6 / 5.07 | 104 / 32.6 |
+| to_arrow | 1.01 / 1.83 | 9.92 / 3.22 | 96.4 / 24.9 |
+| to_dataframe | 1.47 / 2.36 | 10.2 / 4.7 | 94.7 / 35.6 |
+| to_polars | 1.32 / 1.99 | 10.3 / 3.65 | 95.5 / 25.8 |
+| to_list_rec | 0.646 / 1.21 | 7.74 / 6.29 | 78.9 / 56.8 |
+| iter_get_rec | 0.72 / 1.54 | 9.17 / 17.5 | 94.4 / 167 |
+
+peak_rss_mib, reported only: native 239, JVM 478, native / JVM no pairs
+
+timed_phase_s, reported only: native 24.1, JVM 26.4, native / JVM no pairs
+
+Fastest path of this run per wheel, by median, among the figures that were read (read it with the intervals above):
+
+| count | native rows | JVM rows | native columnar | JVM columnar |
+|---|---|---|---|---|
+| 100k | - | - | - | - |
+| 1M | - | - | - | - |
+
+## wide
+
+| path | 1k (reported) | 100k | 1M |
+|---|---|---|---|
+| iter_get | W | W | W |
+| iter_dict | W | W | W |
+| iter_dicts | W | W | W |
+| list_rs | W | W | W |
+| to_list | W | W | W |
+| first | W | W | W |
+| count | W | W | W |
+| to_json_list | W | W | W |
+| iter_json_batches | W | W | W |
+| to_columns | W | W | W |
+| to_arrow | W | W | W |
+| to_dataframe | W | W | W |
+| to_polars | W | W | W |
+| to_list_rec | W | W | W |
+| iter_get_rec | W | W | W |
+
+Median milliseconds as native / JVM (rounds after 0):
+
+| path | 1k | 100k | 1M |
+|---|---|---|---|
+| iter_get | 6.95 / 41 | 119 / 59.9 | 1.27e+03 / 526 |
+| iter_dict | 6.23 / 58.4 | 119 / 141 | 1.28e+03 / 1.3e+03 |
+| iter_dicts | 6.3 / 10.2 | 126 / 122 | 1.29e+03 / 1.33e+03 |
+| list_rs | 6.12 / 3.8 | 123 / 41.3 | 1.25e+03 / 541 |
+| to_list | 6.05 / 6.46 | 120 / 85.4 | 1.23e+03 / 960 |
+| first | 6.1 / 1.26 | 15.2 / 0.794 | 15.3 / 0.681 |
+| count | 6.18 / 2.7 | 151 / 34 | 1.37e+03 / 327 |
+| to_json_list | 6.03 / 9.22 | 148 / 130 | 1.21e+03 / 1.23e+03 |
+| iter_json_batches | 6.09 / 6.6 | 126 / 110 | 1.23e+03 / 1.26e+03 |
+| to_columns | 8.16 / 8.52 | 169 / 61.2 | 1.88e+03 / 834 |
+| to_arrow | 8.2 / 6.05 | 155 / 61.6 | 1.7e+03 / 545 |
+| to_dataframe | 8.72 / 6.65 | 144 / 66.3 | 1.47e+03 / 820 |
+| to_polars | 9.08 / 5.53 | 158 / 49.8 | 1.7e+03 / 535 |
+| to_list_rec | 5.61 / 5.43 | 114 / 82.7 | 1.09e+03 / 850 |
+| iter_get_rec | 5.74 / 1.72 | 117 / 17.4 | 1.12e+03 / 168 |
+
+peak_rss_mib, reported only: native 370, JVM 1.81e+03, native / JVM no pairs
+
+timed_phase_s, reported only: native 81.7, JVM 55.2, native / JVM no pairs
+
+Fastest path of this run per wheel, by median, among the figures that were read (read it with the intervals above):
+
+| count | native rows | JVM rows | native columnar | JVM columnar |
+|---|---|---|---|---|
+| 100k | - | - | - | - |
+| 1M | - | - | - | - |
+
+## vec128
+
+| path | 1k (reported) | 100k | 1M |
+|---|---|---|---|
+| iter_get | W | W | W |
+| iter_dict | W | W | W |
+| iter_dicts | W | W | W |
+| list_rs | W | W | W |
+| to_list | W | W | W |
+| first | W | W | W |
+| count | W | W | W |
+| to_json_list | W | W | W |
+| iter_json_batches | W | W | W |
+| to_columns | W | W | W |
+| to_arrow | W | W | W |
+| to_dataframe | W | W | W |
+| to_polars | W | W | W |
+| to_list_rec | W | W | W |
+| iter_get_rec | W | W | W |
+
+Median milliseconds as native / JVM (rounds after 0):
+
+| path | 1k | 100k | 1M |
+|---|---|---|---|
+| iter_get | 1.96 / 13.2 | 29.9 / 21.8 | 299 / 222 |
+| iter_dict | 2 / 16.9 | 29.4 / 67 | 310 / 658 |
+| iter_dicts | 1.59 / 9.72 | 29.6 / 59.6 | 313 / 542 |
+| list_rs | 1.37 / 1.99 | 23.3 / 10.6 | 310 / 93.3 |
+| to_list | 1.3 / 2.6 | 21.9 / 29.5 | 284 / 303 |
+| first | 1.47 / 0.931 | 3.65 / 0.752 | 3.98 / 0.638 |
+| count | 1.54 / 1.08 | 28.5 / 3.2 | 329 / 19.6 |
+| to_json_list | 1.34 / 11.4 | 22.5 / 153 | 287 / 1.52e+03 |
+| iter_json_batches | 1.46 / 7.51 | 26.2 / 124 | 318 / 1.55e+03 |
+| to_columns | 4.18 / 2.99 | 77.7 / 6.33 | 859 / 91.8 |
+| to_arrow | 2.23 / 4.8 | 36 / 5.59 | 431 / 74.3 |
+| to_dataframe | 2.23 / 2.3 | 26.7 / 7.4 | 317 / 58.2 |
+| to_polars | 2.66 / 2.21 | 37.6 / 6.29 | 436 / 46 |
+| to_list_rec | 1.34 / 2.15 | 22.2 / 24.6 | 276 / 284 |
+| iter_get_rec | 1.53 / 1.66 | 29.1 / 18.1 | 317 / 168 |
+
+peak_rss_mib, reported only: native 460, JVM 897, native / JVM no pairs
+
+timed_phase_s, reported only: native 30.5, JVM 39.7, native / JVM no pairs
+
+Fastest path of this run per wheel, by median, among the figures that were read (read it with the intervals above):
+
+| count | native rows | JVM rows | native columnar | JVM columnar |
+|---|---|---|---|---|
+| 100k | - | - | - | - |
+| 1M | - | - | - | - |
+
+## vec768
+
+| path | 1k (reported) | 100k | 1M |
+|---|---|---|---|
+| iter_get | W | W | W |
+| iter_dict | W | W | - |
+| iter_dicts | W | W | - |
+| list_rs | W | W | - |
+| to_list | W | W | - |
+| first | W | W | W |
+| count | W | W | W |
+| to_json_list | W | - | - |
+| iter_json_batches | W | - | - |
+| to_columns | W | - | - |
+| to_arrow | W | - | - |
+| to_dataframe | W | - | - |
+| to_polars | W | - | - |
+| to_list_rec | W | - | - |
+| iter_get_rec | W | - | - |
+
+Median milliseconds as native / JVM (rounds after 0):
+
+| path | 1k | 100k | 1M |
+|---|---|---|---|
+| iter_get | 4.99 / 39.8 | 125 / 22.6 | 1.14e+03 / 235 |
+| iter_dict | 4.41 / 18.4 | 126 / 98.7 | - |
+| iter_dicts | 4.33 / 11.8 | 120 / 89.7 | - |
+| list_rs | 3.22 / 1.92 | 102 / 12.1 | - |
+| to_list | 3.19 / 3.62 | 97.3 / 80 | - |
+| first | 4.23 / 1.05 | 11.5 / 0.815 | 11.9 / 0.822 |
+| count | 4.34 / 1.4 | 143 / 4.48 | 1.22e+03 / 33.5 |
+| to_json_list | 3.21 / 36.7 | - | - |
+| iter_json_batches | 4 / 36.9 | - | - |
+| to_columns | 16.6 / 4.57 | - | - |
+| to_arrow | 6.68 / 7.36 | - | - |
+| to_dataframe | 4.08 / 7.09 | - | - |
+| to_polars | 7.18 / 3.5 | - | - |
+| to_list_rec | 3.28 / 3.28 | - | - |
+| iter_get_rec | 4.27 / 1.71 | - | - |
+
+peak_rss_mib, reported only: native 569, JVM 630, native / JVM no pairs
+
+timed_phase_s, reported only: native 21, JVM 14, native / JVM no pairs
+
+Fastest path of this run per wheel, by median, among the figures that were read (read it with the intervals above):
+
+| count | native rows | JVM rows | native columnar | JVM columnar |
+|---|---|---|---|---|
+| 100k | - | - | - | - |
+| 1M | - | - | - | - |
+
+## Verdicts of the gating figures (100k and 1M rows)
+
+| figure | verdict | clean pairs | native / JVM [95% CI] | A/A native Z / A [95% CI] | why not read |
+|---|---|---|---|---|---|
+
+Outliers (a read gating figure where one wheel is more than 1.5 times slower):
+
+- none
+
+Errors (a path that no run of one wheel produced):
+
+- none
+
+Decoded rows that differ between the wheels:
+
+- vec128: the decoded first 20 rows of to_json_list differ between the wheels
+- vec768: the decoded first 20 rows of to_json_list differ between the wheels
+
+## Checks
+
+No unit check failed.
+
+narrow PASS, wide PASS, vec128 PASS, vec768 PASS
+
+Identity, first finished run of each arm:
+
+- A: {"backend": "native", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}, cpus [10, 11]
+- B: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [10, 11]
+- Z: {"backend": "native", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}, cpus [10, 11]
+
+Decision: READ

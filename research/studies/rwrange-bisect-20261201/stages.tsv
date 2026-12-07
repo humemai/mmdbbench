@@ -1,0 +1,15 @@
+# stages.tsv: w0-longwarm (A against B, 20,000 warm-up executions: does the gap survive?), then one stage per adjacent pair of arms.tsv; the ten pairs chain A..B without a gap:
+# the four candidate pairs first, then the segments between them. OUT=warm runs w0 only, OUT=bisect the ten pairs only, any other OUT all eleven (run_ab.sh).
+# Same columns as ../rwbisect-1527488fb5-20261201/stages.tsv; every stage is its minmaxsql-warm row with other arms. Program path relative to repros/. ref = A side, test = B side.
+# stage	program	args	envs (KEY=VAL;KEY=VAL)	jdk	rounds0	want	max	timeout s	xmx	mem	ok regex	key regex	cols	ref	test
+w0-longwarm	rwrange-bisect-20261201/LongWarmRange.java	1000000 20000 2000	-	25	12	10	16	900	2g	3g	^RESULT	RESULT	0	A	B
+c1-8b2d	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	P8b	c8b
+c2-e360-e108	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	P8	e10
+c3-680b	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	m840	c680
+c4-dbcc	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	P4	dbcc
+g1-A-e82	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	A	e82
+g2-e82-p604	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	e82	P4
+g3-605-p800	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	dbcc	P8
+g4-810-854	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	e10	P8b
+g5-859-965	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	c8b	m840
+g6-967-B	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	c680	B

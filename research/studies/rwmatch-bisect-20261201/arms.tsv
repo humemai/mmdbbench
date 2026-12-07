@@ -1,0 +1,41 @@
+# arms.tsv: TAB separated: label, position (first-parent commits after 8964e4f3ce; B = 1056), full commit, library dir ($HOME expanded), source, subject.
+# Every library is ~/build-scratch/jars-964f2838e1/arcadedb-lib with only the engine jar replaced. tb-lib = built on this laptop by earlier studies; rwmatch/lib = engine jar built on CI.
+# p0000z is the A/A arm: the library of p0000 under a second label.
+p0000	0	8964e4f3ce06a8f2b7af1e2509b547cdf43070d9	$HOME/build-scratch/tb-lib/8964e4f3ce/arcadedb-lib	tb-lib	fix(#11501): SQL MATCH while:/maxDepth: streams its paths; LIMIT, command timeout and heap limits bo
+p0000z	0	8964e4f3ce06a8f2b7af1e2509b547cdf43070d9	$HOME/build-scratch/tb-lib/8964e4f3ce/arcadedb-lib	tb-lib	A/A arm
+p0035	35	9eafb92d7f26ee921dc49f8f0fc2128687ac65b5	$HOME/build-scratch/rwmatch/lib/9eafb92d7f/arcadedb-lib	ci	fix(#11568,#11569): persisted vector metadata validated at load without taking the schema down; orph
+p0070	70	5453ca437a3a38832f60413e8ea84d8282a54115	$HOME/build-scratch/rwmatch/lib/5453ca437a/arcadedb-lib	ci	fix(#11446): createIndexes refuses index options and kinds the MongoDB plugin cannot honour (#11759)
+p0071	71	6fdbd3fb20393fe909342d13b171b4cf6594cad9	$HOME/build-scratch/rwmatch/lib/6fdbd3fb20/arcadedb-lib	ci	fix(#11618): a record matching several scoring arms of an OR gets its best $score whatever the plan
+p0109	109	1dbca43b1363b4e8412e9d1fbfad73ec269171f7	$HOME/build-scratch/rwmatch/lib/1dbca43b13/arcadedb-lib	ci	chore(deps): bump the github-actions group with 2 updates (#11867) [skip ci]
+p0147	147	56c93c99a6115b4401a2132b5ef565cc281f5582	$HOME/build-scratch/rwmatch/lib/56c93c99a6/arcadedb-lib	ci	refactor(ha-raft): split ArcadeStateMachine and RaftHAServer by responsibility (#12300)
+p0148	148	c8e0bf9311d32f47ce12c250e4212ebe306cea9d	$HOME/build-scratch/rwmatch/lib/c8e0bf9311/arcadedb-lib	ci	fix: maxFlow direction, MORE-like-this scores in a scoring OR, classified missing-object refusals, m
+p0194	194	0e82385d13c0aca8c00b103295affa955bfacd3a	$HOME/build-scratch/tb-lib/0e82385d13/arcadedb-lib	tb-lib	fix(#11682): IN-list lookup of text with an isolated surrogate (review fix that missed #11696's merg
+p0195	195	cbd7860f448642ca29106d8bdec0445d174dd039	$HOME/build-scratch/tb-lib/cbd7860f44/arcadedb-lib	tb-lib	perf(#11873): openCypher runs function filters, large-range label scans and top-k ORDER BY in the wo
+p0250	250	ba67c81420aa76546fda1539cab1be30da0b89d5	$HOME/build-scratch/rwmatch/lib/ba67c81420/arcadedb-lib	ci	fix(#11684): openCypher FOREACH writes are visible in the same statement through collected lists and
+p0308	308	6e38abbc719a0d05d1a80ec0ea2720bf2e36937b	$HOME/build-scratch/tb-lib/6e38abbc71/arcadedb-lib	tb-lib	fix(#12554): algo calls without a view hold the graph as RIDs and price it (#12561)
+p0309	309	1747c4d010d93be4ab2763e558e21855447ef08c	$HOME/build-scratch/tb-lib/1747c4d010/arcadedb-lib	tb-lib	fix(#10115): charge the TRAVERSE frontier to the heap budget (#12577)
+p0326	326	2b01f1af5d1f4209d4b20044aa446f5f6dbe8840	$HOME/build-scratch/rwmatch/lib/2b01f1af5d/arcadedb-lib	ci	fix(#11831): a write to a record a concurrent commit deleted after this transaction read it is a ret
+p0327	327	00af4d95509d53808c403a609436e1e15471075c	$HOME/build-scratch/rwmatch/lib/00af4d9550/arcadedb-lib	ci	fix(#11812): the query heap estimate charges a large collection the rows of one buffer share once (#
+p0480	480	998f922e30e6af0cbb3d82dedbb1baeca33c9511	$HOME/build-scratch/rwmatch/lib/998f922e30/arcadedb-lib	ci	perf(#12149): openCypher starts a hop from an unlabelled source at the target a UNIQUE index pins (#
+p0602	602	8fa95ced1b63e69aa1fcd05ada3cc509ad26be73	$HOME/build-scratch/tb-lib/8fa95ced1b/arcadedb-lib	tb-lib	fix(#12535): SEARCH_INDEX with a filter no index decides keeps the LIMIT and the fetch order; the co
+p0657	657	e4a435b6fe2ff1b1a3c35f64713db6c3293bf014	$HOME/build-scratch/rwmatch/lib/e4a435b6fe/arcadedb-lib	ci	fix(#12706): date/datetime plus or minus a duration out of range and epochMillis overflow are arithm
+p0658	658	07176037a6c82ebf4caf0299f812e4e2f39cfce6	$HOME/build-scratch/rwmatch/lib/07176037a6/arcadedb-lib	ci	perf(#12713): a WHERE converts a constant string operand once per query, not once per record (#12721
+p0766	766	69c4e4ff13236212d2d93622acbf32fb6197a23d	$HOME/build-scratch/rwmatch/lib/69c4e4ff13/arcadedb-lib	ci	fix(opencypher): allow exists(pattern) in SET values (#13466) (#13467)
+p0767	767	003d99bf50ceda62c4567395e45d5d1af96db398	$HOME/build-scratch/rwmatch/lib/003d99bf50/arcadedb-lib	ci	fix(#13523): evaluate date('<const>', '<format>') once per execution in a WHERE (#13530)
+p0768	768	21fd48c52f94c818df2e16be9afab1542a98c07f	$HOME/build-scratch/tb-lib/21fd48c52f/arcadedb-lib	tb-lib	fix: improved checks in HTTP request metrics (#13546)
+p0851	851	2cfb8a2864cccff10f320e76137b1508f5f828f4	$HOME/build-scratch/rwmatch/lib/2cfb8a2864/arcadedb-lib	ci	fix(#12927): algo config options of the wrong type and a negative voteRank topK are refused by name
+p0852	852	bc6bad6824e33e29dcb338a5acf45d02569dca40	$HOME/build-scratch/rwmatch/lib/bc6bad6824/arcadedb-lib	ci	fix(#12921): SQL comparisons of a typed property with a literal answer the same whichever side the l
+p0854	854	94766ff54658f0bc3713af36deb27fe9846a37fa	$HOME/build-scratch/tb-lib/94766ff546/arcadedb-lib	tb-lib	fix(#12932): CREATE PROPERTY refuses a collection or embedded declaration that existing stored value
+p0855	855	84001eb123d694db1a32059c8179d8e6b9d9556b	$HOME/build-scratch/tb-lib/84001eb123/arcadedb-lib	tb-lib	fix(#12937): a forward MATCH hop takes the type, bucket and rid the pattern gives its target alias (
+p0859	859	31472c3a7328ed44c9b216a8d8e69e5e964ff6b0	$HOME/build-scratch/rwmatch/lib/31472c3a73/arcadedb-lib	ci	fix(#12945): the pathAlias of a while hop walked from its target is reported from the source to the
+p0862	862	cd22988192e4368f66fc1f045b73270abc9d6016	$HOME/build-scratch/rwmatch/lib/cd22988192/arcadedb-lib	ci	perf(#12976): a WHERE with an OR that has an unindexed branch is one scan of the type, not one scan
+p0863	863	6738d8bef8fe5cd910b3ff855aa37762580a78f3	$HOME/build-scratch/rwmatch/lib/6738d8bef8/arcadedb-lib	ci	perf(#12979): propertiesOf reads a stored record in one pass, without the name set and the second ma
+p0912	912	7b587f73bf5b6fdb5e992d8a3e1af95fe6973c21	$HOME/build-scratch/tb-lib/7b587f73bf/arcadedb-lib	tb-lib	feat(bench): mixed and hybrid-rag workloads (#13677) [skip ci]
+p0946	946	185333f0680eaa4a96d285cb63875d57aed3f263	$HOME/build-scratch/tb-lib/185333f068/arcadedb-lib	tb-lib	docs(bolt): refresh driver compatibility matrix [skip ci]
+p0975	975	0cb7c29c26d2fe09d57728613845df402df7dd9b	$HOME/build-scratch/rwmatch/lib/0cb7c29c26/arcadedb-lib	ci	chore(deps): bump ch.qos.logback:logback-classic from 1.6.7 to 1.6.8 (#13496) [skip ci]
+p1006	1006	7903a2ed43ad07f18c78f0fccbb87530e232de5c	$HOME/build-scratch/rwmatch/lib/7903a2ed43/arcadedb-lib	ci	fix: improved checks in the server permission checks (per-type grants follow schema changes) (#13329
+p1007	1007	705437d4fd75c953060cabe9a2c6b3d1db62b8f6	$HOME/build-scratch/rwmatch/lib/705437d4fd/arcadedb-lib	ci	fix: improved checks in the query heap estimate (#13416)
+p1039	1039	5c0a63ed52a3c99cb1d5fcbc0b59cfe198b3353d	$HOME/build-scratch/rwmatch/lib/5c0a63ed52/arcadedb-lib	ci	test(#13946): Issue12936IndexVersusScanCoercionTest pins the database zone to UTC, its epoch bounds
+p1040	1040	fa358ab0f30bbcc6847296093237a1fdb01fd6da	$HOME/build-scratch/rwmatch/lib/fa358ab0f3/arcadedb-lib	ci	perf(engine): RidSet allocates its bitmap in pages, only where a RID falls (#13951)
+p1048	1048	09be2a44c920009eea23c49d7363888ea4bbd24e	$HOME/build-scratch/rwmatch/lib/09be2a44c9/arcadedb-lib	ci	fix: improved checks in MCP request logging (names and messages) (#13902)
+p1056	1056	1527488fb52326f513fa1916eba4d1f0714c69bf	$HOME/build-scratch/tb-lib/1527488fb5/arcadedb-lib	tb-lib	ci: classify-pr triages fork PRs again (allow_fork_prs) (#14035) [skip ci]

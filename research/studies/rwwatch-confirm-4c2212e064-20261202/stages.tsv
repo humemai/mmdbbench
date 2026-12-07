@@ -1,0 +1,12 @@
+# stage	program	args	envs	jdk	rounds0	want	max	timeout s	xmx	mem	ok regex	key regex	cols	ref	test   (order = priority; run_ab.sh skips a stage whose condition in README.md is not met)
+v-total	rwwatch-confirm-4c2212e064-20261202/WarmVectorProbe.java	20000 10000 2000	-	25	11	10	17	600	2g	3g	^RESULT	RESULT	0	A	B
+v-aa	rwwatch-confirm-4c2212e064-20261202/WarmVectorProbe.java	20000 10000 2000	-	25	11	10	17	600	2g	3g	^RESULT	RESULT	0	A	A2
+v-flat	rwwatch-confirm-4c2212e064-20261202/WarmVectorProbe.java	20000 10000 2000 flat	-	25	11	10	17	600	2g	3g	^RESULT	RESULT	0	A	B
+v-range	rwwatch-confirm-4c2212e064-20261202/WarmVectorProbe.java	20000 10000 2000	-	25	11	10	17	600	2g	3g	^RESULT	RESULT	0	P	B
+s-total	rwwatch-confirm-4c2212e064-20261202/WarmScanProbe.java	500000 200 100	-	25	11	10	17	600	2g	3g	^RESULT	RESULT	0	A	B
+s-aa	rwwatch-confirm-4c2212e064-20261202/WarmScanProbe.java	500000 200 100	-	25	11	10	17	600	2g	3g	^RESULT	RESULT	0	A	A2
+l-total	rehearsal-2611-20261009/lsqb-q4q7/LsqbQ4Q7.java	30000 200	-	21	11	10	17	600	2g	3g	ms	view	0	A	B
+l-aa	rehearsal-2611-20261009/lsqb-q4q7/LsqbQ4Q7.java	30000 200	-	21	11	10	17	600	2g	3g	ms	view	0	A	A2
+l-rep	rehearsal-2611-20261009/lsqb-q4q7/LsqbQ4Q7.java	30000 200	-	21	11	10	17	600	2g	3g	ms	view	0	A	B
+l-j25	rehearsal-2611-20261009/lsqb-q4q7/LsqbQ4Q7.java	30000 200	-	25	11	10	17	600	2g	3g	ms	view	0	A	B
+l-range	rehearsal-2611-20261009/lsqb-q4q7/LsqbQ4Q7.java	30000 200	-	21	11	10	17	600	2g	3g	ms	view	0	P	B

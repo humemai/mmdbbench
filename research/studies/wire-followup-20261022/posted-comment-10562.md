@@ -1,0 +1,7 @@
+A third trigger for the same stale handle: `drop database` followed by `create database` with the same name leaves the MongoDB protocol broken until a server restart, while HTTP, Postgres, Bolt, Redis and gRPC serve the new database at once.
+
+Repro (fresh server, nothing closed or restored before, JDK 25, all plugins): create database `pdb` (document type S with 5 rows), count S over MongoDB (`count_documents({})` -> 5), `drop database pdb`, `create database pdb`, create S again with 7 rows. Counts afterwards: HTTP 7, Postgres 7, Bolt 7, gRPC 7, Redis `HGET` finds the rows, MongoDB `OperationFailure: Error on executing MongoDB 'aggregate' command` and the server log has `DatabaseIsClosedException: pdb` at `MongoDBDatabaseWrapper.wireException`. A second drop + create (9 rows) fails the same way.
+
+Seen on main 564fcc964f and on 26.10.2 (same result on both). It is not covered by #10564: that PR changes `MongoDBBackend` to code a held database as `TemporarilyUnavailable` (365) and does not touch the per-name `MongoDBDatabaseWrapper` that `openOrCreateDatabase` caches, so after it the failure is still the uncoded `DatabaseIsClosedException`.
+
+Also seen on a restore of a 280 MB backup (11.8 s) with all six protocols reading and writing during it: after the swap every MongoDB read and write fails (166 `DatabaseIsClosedException` in the log), every other protocol serves the restored data.

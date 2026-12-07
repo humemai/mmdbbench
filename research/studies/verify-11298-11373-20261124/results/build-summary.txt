@@ -1,0 +1,73 @@
+######## 11298-before jdk25 start 2026-11-24T08:36:59Z
+build 11298-before jdk25 rc=0 end 2026-11-24T08:39:50Z
+[INFO] BUILD SUCCESS
+[INFO] Total time:  02:45 min (Wall Clock)
+jar engine: arcadedb-engine-26.12.1-SNAPSHOT.jar
+jar count: 35
+43e3fe1534aca35b32774ee58370eab6fd089e7226ed05b0e086454116bdca64  arcadedb-engine-26.12.1-SNAPSHOT.jar
+######## 11298-merge jdk25 start 2026-11-24T08:39:51Z
+build 11298-merge jdk25 rc=0 end 2026-11-24T08:42:45Z
+[INFO] BUILD SUCCESS
+[INFO] Total time:  02:51 min (Wall Clock)
+jar engine: arcadedb-engine-26.12.1-SNAPSHOT.jar
+jar count: 35
+bb590bdd19d47a6c44eed6b4f8cdfc24d317d2a559b103b010989bbd9542cc14  arcadedb-engine-26.12.1-SNAPSHOT.jar
+######## 11373-before jdk25 start 2026-11-24T08:42:45Z
+build 11373-before jdk25 rc=0 end 2026-11-24T08:47:13Z
+[INFO] BUILD SUCCESS
+[INFO] Total time:  04:25 min (Wall Clock)
+jar engine: arcadedb-engine-26.12.1-SNAPSHOT.jar
+jar network: arcadedb-network-26.12.1-SNAPSHOT.jar
+jar server: arcadedb-server-26.12.1-SNAPSHOT.jar
+jar mongodbw: arcadedb-mongodbw-26.12.1-SNAPSHOT.jar
+jar count: 92
+DUPLICATE ARTIFACT: snakeyaml
+877d7d69f76120b658474776cb515f9fe71f041b7a00b9edec252ee1eadbb337  arcadedb-engine-26.12.1-SNAPSHOT.jar
+######## 11373-cur jdk25 start 2026-11-24T08:47:13Z
+build 11373-cur jdk25 rc=0 end 2026-11-24T08:52:12Z
+[INFO] BUILD SUCCESS
+[INFO] Total time:  04:55 min (Wall Clock)
+jar engine: arcadedb-engine-26.12.1-SNAPSHOT.jar
+jar network: arcadedb-network-26.12.1-SNAPSHOT.jar
+jar server: arcadedb-server-26.12.1-SNAPSHOT.jar
+jar mongodbw: arcadedb-mongodbw-26.12.1-SNAPSHOT.jar
+jar count: 92
+DUPLICATE ARTIFACT: snakeyaml
+a113329118fa51c9def4361bdc39387ea0543612d12760fcf94f51db64f06a92  arcadedb-engine-26.12.1-SNAPSHOT.jar
+######## 11298-before jdk21 start 2026-11-24T08:52:12Z
+build 11298-before jdk21 rc=0 end 2026-11-24T08:55:08Z
+[INFO] BUILD SUCCESS
+[INFO] Total time:  02:52 min (Wall Clock)
+jar engine: arcadedb-engine-26.12.1-SNAPSHOT.jar
+jar count: 35
+0c93ef6b5e6f989034ed3850206b00e3fca103607b1c8b18be363687742f7493  arcadedb-engine-26.12.1-SNAPSHOT.jar
+######## 11298-merge jdk21 start 2026-11-24T08:55:08Z
+build 11298-merge jdk21 rc=0 end 2026-11-24T08:58:03Z
+[INFO] BUILD SUCCESS
+[INFO] Total time:  02:52 min (Wall Clock)
+jar engine: arcadedb-engine-26.12.1-SNAPSHOT.jar
+jar count: 35
+2b715e8018bcd09c64e20ddb1a1f5b96a294c14455d00e35177bc4d190c27623  arcadedb-engine-26.12.1-SNAPSHOT.jar
+######## 11373-before jdk21 start 2026-11-24T08:58:03Z
+build 11373-before jdk21 rc=0 end 2026-11-24T09:02:12Z
+[INFO] BUILD SUCCESS
+[INFO] Total time:  04:06 min (Wall Clock)
+jar engine: arcadedb-engine-26.12.1-SNAPSHOT.jar
+jar network: arcadedb-network-26.12.1-SNAPSHOT.jar
+jar server: arcadedb-server-26.12.1-SNAPSHOT.jar
+jar mongodbw: arcadedb-mongodbw-26.12.1-SNAPSHOT.jar
+jar count: 92
+DUPLICATE ARTIFACT: snakeyaml
+2a300999d90973b362076f59e31cdabbff6761e7b3cfcbe096b690b48afc6a58  arcadedb-engine-26.12.1-SNAPSHOT.jar
+######## 11373-cur jdk21 start 2026-11-24T09:02:12Z
+build 11373-cur jdk21 rc=0 end 2026-11-24T09:06:49Z
+[INFO] BUILD SUCCESS
+[INFO] Total time:  04:33 min (Wall Clock)
+jar engine: arcadedb-engine-26.12.1-SNAPSHOT.jar
+jar network: arcadedb-network-26.12.1-SNAPSHOT.jar
+jar server: arcadedb-server-26.12.1-SNAPSHOT.jar
+jar mongodbw: arcadedb-mongodbw-26.12.1-SNAPSHOT.jar
+jar count: 92
+DUPLICATE ARTIFACT: snakeyaml
+a0e9ec89ff189cfd766288cac58131c33db63e9e4e693df5ca0e4c3fbf322d34  arcadedb-engine-26.12.1-SNAPSHOT.jar
+BUILD ALL DONE 2026-11-24T09:06:49Z

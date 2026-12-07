@@ -1,0 +1,98 @@
+# insert_many and graph_batch against plain SQL and Cypher loads: main
+
+Ratio = statement arm / wrapper (A) of `total_s`, the median of the per-round ratios [95% interval]; above 1 the statement form is slower than the wrapper. Speedup of the wrapper = 1 / ratio. Verdict per arm: EARNS (lower end above 1.05), REDUNDANT (upper end below 1.03), CLOSE otherwise; the cell verdict is REDUNDANT if any statement arm is, EARNS if every one is, else CLOSE. Round 0 is dropped by ab.py.
+
+## jdocs: JVM wheel (arcadedb-jvm), docs
+
+| arm | form | clean pairs | S / A [95% CI] | wrapper speedup [95% CI] | verdict | why not read |
+|---|---|---|---|---|---|---|
+| B | INSERT ... CONTENT :rows (list parameter) | 8 | 2.608 [2.528, 2.673] | 0.38 [0.37, 0.40] | INVALID (A/A) | 8 clean pairs; A/A of total_s has fewer than 10 clean pairs; A/A median of peak_rss_mib outside [0.95, 1.05] |
+| C | one INSERT ... SET per row | 9 | 3.827 [3.708, 3.866] | 0.26 [0.26, 0.27] | INVALID (A/A) | 9 clean pairs; A/A of total_s has fewer than 10 clean pairs; A/A median of peak_rss_mib outside [0.95, 1.05] |
+| D | openCypher UNWIND ... CREATE | 9 | 2.710 [2.685, 2.763] | 0.37 [0.36, 0.37] | INVALID (A/A) | 9 clean pairs; A/A of total_s has fewer than 10 clean pairs; A/A median of peak_rss_mib outside [0.95, 1.05] |
+| E | INSERT ... CONTENT as JSON text | 6 | - | - | INVALID (A/A) | no pairs; A/A of total_s has fewer than 10 clean pairs; A/A median of peak_rss_mib outside [0.95, 1.05] |
+
+Cell verdict: not read. A/A control (Z / A of total_s): 1.018 [0.963, 1.026], 8 clean pairs; A/A peak_rss_mib: 0.912
+
+Medians over the rounds after 0 (reported only):
+
+| arm | total_s | gen_s | lookup_s | peak_rss_mib | db_bytes |
+|---|---|---|---|---|---|
+| A | 27.2 | 4.28 | 0.675 | 1.03e+03 | 1.14e+08 |
+| B | 69.8 | 4.15 | 0.521 | 808 | 1.14e+08 |
+| C | 103 | 3.99 | 0.513 | 737 | 1.14e+08 |
+| D | 73.7 | 4.17 | 0.545 | 820 | 1.42e+08 |
+| E | 117 | 11.7 | 4.32 | 3.49e+03 | 1.14e+08 |
+| Z | 27.2 | 4.32 | 0.679 | 1.08e+03 | 1.14e+08 |
+
+## jgraph: JVM wheel (arcadedb-jvm), graph
+
+| arm | form | clean pairs | S / A [95% CI] | wrapper speedup [95% CI] | verdict | why not read |
+|---|---|---|---|---|---|---|
+| B | SQL CREATE EDGE per edge | 8 | 5.105 [4.981, 5.253] | 0.20 [0.19, 0.20] | INVALID (A/A) | 8 clean pairs; A/A of total_s has fewer than 10 clean pairs |
+| C | openCypher UNWIND ... MATCH ... CREATE | 9 | 3.220 [3.064, 3.305] | 0.31 [0.30, 0.33] | INVALID (A/A) | 9 clean pairs; A/A of total_s has fewer than 10 clean pairs |
+
+Cell verdict: not read. A/A control (Z / A of total_s): 0.987 [0.957, 1.024], 9 clean pairs; A/A peak_rss_mib: 1.037
+
+Medians over the rounds after 0 (reported only):
+
+| arm | total_s | gen_s | lookup_s | peak_rss_mib | db_bytes |
+|---|---|---|---|---|---|
+| A | 11.3 | 0 | 0.711 | 925 | 4.48e+07 |
+| B | 58.2 | 0 | 0.166 | 1.19e+03 | 5.79e+07 |
+| C | 36.6 | 0 | 0.369 | 1.38e+03 | 5.79e+07 |
+| Z | 11.2 | 0 | 0.738 | 1.07e+03 | 4.48e+07 |
+
+## ndocs: native wheel (arcadedb), docs
+
+| arm | form | clean pairs | S / A [95% CI] | wrapper speedup [95% CI] | verdict | why not read |
+|---|---|---|---|---|---|---|
+| B | INSERT ... CONTENT :rows (list parameter) | 8 | 1.117 [1.113, 1.124] | 0.90 [0.89, 0.90] | INVALID (A/A) | 8 clean pairs; A/A of total_s has fewer than 10 clean pairs |
+| C | one INSERT ... SET per row | 7 | 2.324 [2.322, 2.339] | 0.43 [0.43, 0.43] | INVALID (A/A) | 7 clean pairs; A/A of total_s has fewer than 10 clean pairs |
+| D | openCypher UNWIND ... CREATE | 7 | 1.349 [1.332, 1.354] | 0.74 [0.74, 0.75] | INVALID (A/A) | 7 clean pairs; A/A of total_s has fewer than 10 clean pairs |
+| E | INSERT ... CONTENT as JSON text | 4 | - | - | INVALID (A/A) | no pairs; A/A of total_s has fewer than 10 clean pairs |
+
+Cell verdict: not read. A/A control (Z / A of total_s): 1.002 [0.995, 1.006], 9 clean pairs; A/A peak_rss_mib: 1.000
+
+Medians over the rounds after 0 (reported only):
+
+| arm | total_s | gen_s | lookup_s | peak_rss_mib | db_bytes |
+|---|---|---|---|---|---|
+| A | 29.6 | 3.69 | 0.114 | 407 | 1.14e+08 |
+| B | 33 | 3.72 | 0.126 | 684 | 1.14e+08 |
+| C | 69.1 | 3.64 | 0.129 | 449 | 1.14e+08 |
+| D | 39.8 | 3.73 | 0.111 | 734 | 1.42e+08 |
+| E | 232 | 3.66 | 0.112 | 3.71e+03 | 1.14e+08 |
+| Z | 29.6 | 3.7 | 0.115 | 407 | 1.14e+08 |
+
+## ngraph: native wheel (arcadedb), graph
+
+| arm | form | clean pairs | S / A [95% CI] | wrapper speedup [95% CI] | verdict | why not read |
+|---|---|---|---|---|---|---|
+| B | SQL CREATE EDGE per edge | 9 | 12.239 [12.053, 12.570] | 0.08 [0.08, 0.08] | WEAK | 9 clean pairs |
+| C | openCypher UNWIND ... MATCH ... CREATE | 11 | 5.594 [5.559, 5.821] | 0.18 [0.17, 0.18] | EARNS |  |
+
+Cell verdict: not read. A/A control (Z / A of total_s): 0.998 [0.992, 1.026], 14 clean pairs; A/A peak_rss_mib: 1.002
+
+Medians over the rounds after 0 (reported only):
+
+| arm | total_s | gen_s | lookup_s | peak_rss_mib | db_bytes |
+|---|---|---|---|---|---|
+| A | 7.16 | 0 | 0.0862 | 383 | 4.48e+07 |
+| B | 88.1 | 0 | 0.0895 | 670 | 5.79e+07 |
+| C | 40.2 | 0 | 0.101 | 635 | 5.79e+07 |
+| Z | 7.16 | 0 | 0.0857 | 383 | 4.48e+07 |
+
+## Checks
+
+No unit check failed.
+
+Identity, first finished run of each arm:
+
+- A: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [6, 7]
+- B: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [6, 7]
+- C: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [6, 7]
+- D: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [6, 7]
+- E: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [6, 7]
+- Z: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [6, 7]
+
+Decision: NOT-READ-FULLY

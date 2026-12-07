@@ -1,0 +1,83 @@
+== m21-COSINE-d64-n20000-vertex | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 21.0.12 | COSINE dim=64 n=20000 seed=13 buckets=1 meta= vertex=true | last line: exit 0
+   structural BAD check labels (phases): maxDistance=rank15 k=50 [18 phases]
+   EDGE BAD: none
+   stability lines with a difference: 11-compact (INFO, graph changes) stability pre-compact vs post-compact k=10: differing ordered lists 11/30, differing sets 11/30
+   max deleted RIDs reused by live records: 25
+== m21-COSINE-d8-n2000 | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 21.0.12 | COSINE dim=8 n=2000 seed=11 buckets=1 meta= vertex=false | last line: exit 0
+   structural BAD check labels (phases): none
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 60
+== m21-DOT_PRODUCT-d64-n20000-vertex | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 21.0.12 | DOT_PRODUCT dim=64 n=20000 seed=13 buckets=1 meta= vertex=true | last line: exit 0
+   structural BAD check labels (phases): maxDistance=rank15 k=50 [18 phases]
+   EDGE BAD: none
+   stability lines with a difference: 11-compact (INFO, graph changes) stability pre-compact vs post-compact k=10: differing ordered lists 11/30, differing sets 11/30
+   max deleted RIDs reused by live records: 25
+== m21-DOT_PRODUCT-d8-n2000 | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 21.0.12 | DOT_PRODUCT dim=8 n=2000 seed=11 buckets=1 meta= vertex=false | last line: exit 0
+   structural BAD check labels (phases): none
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 60
+== m21-EUCLIDEAN-d64-n20000-vertex | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 21.0.12 | EUCLIDEAN dim=64 n=20000 seed=13 buckets=1 meta= vertex=true | last line: exit 0
+   structural BAD check labels (phases): maxDistance=rank15 k=50 [18 phases]
+   EDGE BAD: none
+   stability lines with a difference: 11-compact (INFO, graph changes) stability pre-compact vs post-compact k=10: differing ordered lists 18/30, differing sets 18/30
+   max deleted RIDs reused by live records: 25
+== m21-EUCLIDEAN-d8-n2000 | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 21.0.12 | EUCLIDEAN dim=8 n=2000 seed=11 buckets=1 meta= vertex=false | last line: exit 0
+   structural BAD check labels (phases): none
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 60
+== m25-COSINE-d32-n10000-b4-graphvec | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | COSINE dim=32 n=10000 seed=12 buckets=4 meta=, "storeVectorsInGraph": true vertex=false | last line: exit 0
+   structural BAD check labels (phases): none
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 162
+== m25-COSINE-d64-n20000-vertex | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | COSINE dim=64 n=20000 seed=13 buckets=1 meta= vertex=true | last line: exit 0
+   structural BAD check labels (phases): maxDistance=rank15 k=50 [18 phases]
+   EDGE BAD: none
+   stability lines with a difference: 11-compact (INFO, graph changes) stability pre-compact vs post-compact k=10: differing ordered lists 11/30, differing sets 11/30
+   max deleted RIDs reused by live records: 25
+== m25-COSINE-d8-n2000 | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | COSINE dim=8 n=2000 seed=11 buckets=1 meta= vertex=false | last line: exit 0
+   structural BAD check labels (phases): none
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 60
+== m25-DOT_PRODUCT-d32-n10000-b4-graphvec | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | DOT_PRODUCT dim=32 n=10000 seed=12 buckets=4 meta=, "storeVectorsInGraph": true vertex=false | last line: exit 0
+   structural BAD check labels (phases): none
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 162
+== m25-DOT_PRODUCT-d64-n20000-vertex | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | DOT_PRODUCT dim=64 n=20000 seed=13 buckets=1 meta= vertex=true | last line: exit 0
+   structural BAD check labels (phases): maxDistance=rank15 k=50 [18 phases]
+   EDGE BAD: none
+   stability lines with a difference: 11-compact (INFO, graph changes) stability pre-compact vs post-compact k=10: differing ordered lists 11/30, differing sets 11/30
+   max deleted RIDs reused by live records: 25
+== m25-DOT_PRODUCT-d8-n2000 | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | DOT_PRODUCT dim=8 n=2000 seed=11 buckets=1 meta= vertex=false | last line: exit 0
+   structural BAD check labels (phases): none
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 60
+== m25-EUCLIDEAN-d32-n10000-b4-graphvec | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | EUCLIDEAN dim=32 n=10000 seed=12 buckets=4 meta=, "storeVectorsInGraph": true vertex=false | last line: exit 0
+   structural BAD check labels (phases): maxDistance=rank15 k=50 [6 phases]
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 162
+== m25-EUCLIDEAN-d64-n20000-vertex | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | EUCLIDEAN dim=64 n=20000 seed=13 buckets=1 meta= vertex=true | last line: exit 0
+   structural BAD check labels (phases): maxDistance=rank15 k=50 [18 phases]
+   EDGE BAD: none
+   stability lines with a difference: 11-compact (INFO, graph changes) stability pre-compact vs post-compact k=10: differing ordered lists 18/30, differing sets 18/30
+   max deleted RIDs reused by live records: 25
+== m25-EUCLIDEAN-d8-n2000 | 26.11.1-SNAPSHOT build ea180479d70ed2afc8f4103ba14c09204cf6e17c java 25.0.4 | EUCLIDEAN dim=8 n=2000 seed=11 buckets=1 meta= vertex=false | last line: exit 0
+   structural BAD check labels (phases): none
+   EDGE BAD: none
+   stability lines with a difference: none
+   max deleted RIDs reused by live records: 60
+
+== recall (set overlap at k, tie tolerant) over all phases, mean [min] per config and similarity
+m21 COSINE       plain k=10 0.834 [0.503] | plain k=100 0.963 [0.908] | filter RID list cat=c k=10 1.000 [1.000] | query by id-string key k=10 0.961 [0.890] | rerank (SELECT cat=c) k=10 cos 1.000 [1.000]
+m21 DOT_PRODUCT  plain k=10 0.842 [0.507] | plain k=100 0.965 [0.910] | filter RID list cat=c k=10 1.000 [1.000] | query by id-string key k=10 0.962 [0.890] | rerank (SELECT cat=c) k=10 cos 1.000 [1.000]
+m21 EUCLIDEAN    plain k=10 0.839 [0.523] | plain k=100 0.966 [0.912] | filter RID list cat=c k=10 1.000 [1.000] | query by id-string key k=10 0.919 [0.783] | rerank (SELECT cat=c) k=10 cos 1.000 [1.000]
+m25 COSINE       plain k=10 0.889 [0.503] | plain k=100 0.975 [0.908] | filter RID list cat=c k=10 1.000 [1.000] | query by id-string key k=10 0.974 [0.890] | rerank (SELECT cat=c) k=10 cos 1.000 [1.000]
+m25 DOT_PRODUCT  plain k=10 0.893 [0.507] | plain k=100 0.976 [0.910] | filter RID list cat=c k=10 1.000 [1.000] | query by id-string key k=10 0.974 [0.890] | rerank (SELECT cat=c) k=10 cos 1.000 [1.000]
+m25 EUCLIDEAN    plain k=10 0.890 [0.523] | plain k=100 0.977 [0.912] | filter RID list cat=c k=10 1.000 [1.000] | query by id-string key k=10 0.946 [0.787] | rerank (SELECT cat=c) k=10 cos 1.000 [1.000]

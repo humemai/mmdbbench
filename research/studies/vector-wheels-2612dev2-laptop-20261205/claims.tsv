@@ -1,0 +1,13 @@
+# QUEUED 2026-12-05: smoke, main-n1, big-n1 (pos 4 to 6 on compare2). Rules posted as ArcadeData/arcadedb-python#359 issuecomment-7433100789 (kit sha256 3a0d2454df328dfc4834c2791057145b6b51d3fc84d774e7cb7760f1f2503b29).
+# queue_add_many claims for this kit (nothing is queued by this file). Queue only after the pins are filled and the rules are posted; any hour does (the Worker confines the desktop to cores 0-3 for the job, humem-ops#633).
+# the pins are the 26.12.1.dev2 wheels of both packages (newest on PyPI on 2026-12-05); the final 26.12.1 is a new kit
+# claim memory_gb is 4 because that is the cap of a laptop compare lane (a larger figure is refused at the start); a compare job gets no cgroup cap, vec128m is the unit to watch (peak_rss_mib in analysis.txt)
+# cell_class compute: so that the lane can run beside the other compare lane (two qualified lanes), the A/A control carries the noise
+# hours are ESTIMATES from the full-shape seconds of the dry run of the study of 2026-10-26 (vec128 285, vec768 848, vec1536 1516, vec128m 5121 per round of three arms) plus gates. Labels *-n2 and *-n3 are queued as soon as the run before ended with exit 7 (partial).
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+vector-wheels-2612dev2-laptop-20261205	smoke	ArcadeData/arcadedb-python#359	laptop	compare2	compute	4		0.4	rehearsal of the vector study never a result
+vector-wheels-2612dev2-laptop-20261205	main-n1	ArcadeData/arcadedb-python#359	laptop	compare2	compute	4	vector-wheels-2612dev2-laptop-20261205@smoke	10.5 (up to the 11 h time limit)	vector build and search 100k units run 1
+vector-wheels-2612dev2-laptop-20261205	main-n2	ArcadeData/arcadedb-python#359	laptop	compare2	compute	4		0 to 6.7	vector 100k units run 2 only after main-n1 ended with exit 7
+vector-wheels-2612dev2-laptop-20261205	big-n1	ArcadeData/arcadedb-python#359	laptop	compare2	compute	4	vector-wheels-2612dev2-laptop-20261205@smoke	10.5 (up to the 11 h time limit)	vector 1M by 128 unit run 1; not in the hours of main
+vector-wheels-2612dev2-laptop-20261205	big-n2	ArcadeData/arcadedb-python#359	laptop	compare2	compute	4		0 to 11	vector 1M by 128 unit run 2 only after big-n1 ended with exit 7
+vector-wheels-2612dev2-laptop-20261205	big-n3	ArcadeData/arcadedb-python#359	laptop	compare2	compute	4		0 to 11	vector 1M by 128 unit run 3 only after big-n2 ended with exit 7

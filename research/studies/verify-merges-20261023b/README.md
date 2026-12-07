@@ -1,0 +1,8 @@
+<!-- REMOVE WHEN: see mvn_job.sh -->
+# Verification of three ArcadeData/arcadedb merges (2026-10-23): #10627 04cfdd9693 (closes #10579), #10631 e1aa2ba9b0 (closes #10562), #10630 486af00a9f (closes #10573), plus #10624 a9d0dd382e (closes #10581, native -march)
+Launched 17:25 KST behind tools/quiet_build.sh (cores 4,5,8-15; servers on 8-11; never 6-7). Untimed. Nothing is posted. Chain on 3ff2a7c -> 04cfdd9693 (#10627) -> 486af00a9f (#10630) -> e1aa2ba9b0 (#10631); a9d0dd382e (#10624) is later on main.
+- `mvn_job.sh` (two queued jobs): per commit a JDK 21 docker maven build of `package` (+ the PR's tests; the studio module's npm test = frontend unit tests incl. the licence gate), keeps the distribution in ~/build-scratch/vmb/dist-SHA10 and the studio jar in jar-SHA10; JDK 25 test runs for #10630 (server) and #10631 (mongodbw).
+- `native_job.sh`: native server image of a9d0dd382e (one build for #10630 and #10624), tag arcadedb:vmb-a9d0dd382e-native, with the merge's own build-native-docker.sh (patched copy: container cpuset + -m 13g).
+- `chain.sh` -> `probe.sh studio|mongo|openapi` as soon as the distributions exist; `finish.sh` -> SCORE.md (score.py: everything extracted) when `logs/all.done` and `logs/native.done` exist.
+- Read: `logs/*-dist.state` / `logs/native.state` (progress), `logs/tests-*.txt`, `SCORE.md`, raw `logs/mongo-*`, `logs/openapi-*`, `logs/e2e-*`, `studio_jar.py` output inside SCORE.md.
+- openapi: the JVM comparison server is the distribution of 486af00a9f (a9d0dd382e changes only native build files and docs), JDK 21 and 25; "before" natives are the released 26.10.2-native and 26.11.1-SNAPSHOT-native images, not a parent build.

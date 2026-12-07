@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# ab_run.sh MODE NAME JDK N CMD...: interleaved A/B timing run, old build (d0b8c6e0d0 CI jars) against new build (fd407f1bc0 CI jars).
+# Runs k = 0..N; run 0 of each arm is the warm-up (ab_stats.py discards it); the order inside each pair alternates (new,old then old,new ...).
+# Output ab/NAME-jdkJDK/{old,new}.K.txt (stdout of the run; header lines start with '#').
+#   MODE run1:   CMD = JAVAFILE [program args...], run through run1.sh (cores 6-7, container cap MEM); the caller exports MEM XMX TMO JVMFLAGS TZUTC NODB CLIB as the sweep's list line had them.
+#   MODE runner: CMD = a runner script and its args, with @IMG@ replaced by the arm's image (the runner's own args name cores 6-7).
+# One JVM at a time; MemAvailable minus the container cap (MEM, default 4g; the runner mode uses the runner's own 4g) must stay >= 8 GiB (waits up to an hour).
+set -u
+S=$(cd "$(dirname "$0")" && pwd)
+MODE=$1; NAME=$2; JDK=$3; N=$4; shift 4
+OLDLIB=$HOME/build-scratch/sweep-d0b8c6e0d0/lib; NEWLIB=$HOME/build-scratch/ci-37842207157/arcadedb-lib
+OLDIMG=arcadedb-snap:sweep-d0b8c6e0d0-ci; NEWIMG=arcadedb-snap:sweep-fd407f1bc0-ci
+O=$S/ab/$NAME-jdk$JDK; mkdir -p "$O"
+CAP=${MEM:-4g}; CAP=${CAP%g}
+gate() { local a; for i in $(seq 1 60); do a=$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo); [ $((a - CAP)) -ge 8 ] && return 0; sleep 60; done; return 1; }
+# 2026-10-09: per run a sidecar $f.meta (t0, t1 UTC epoch, pkg_c at start, core_throttle_count delta on cores 6-7) for tools/ab.py via ab_jsonl.py
+thr() { echo $(( $(cat /sys/devices/system/cpu/cpu6/thermal_throttle/core_throttle_count) + $(cat /sys/devices/system/cpu/cpu7/thermal_throttle/core_throttle_count) )); }
+thrms() { echo $(( $(cat /sys/devices/system/cpu/cpu6/thermal_throttle/core_throttle_total_time_ms) + $(cat /sys/devices/system/cpu/cpu7/thermal_throttle/core_throttle_total_time_ms) )); }
+one() { # one ARM K
+  local arm=$1 k=$2 lib img f=$O/$1.$2
+  [ -s "$f.txt" ] && return 0
+  if [ "$arm" = old ]; then lib=$OLDLIB; img=$OLDIMG; else lib=$NEWLIB; img=$NEWIMG; fi
+  gate || { echo "gate timeout" > "$f.txt"; return 1; }
+  local t0 p0 th0 th1; t0=$(date +%s.%N); p0=$(( $(cat /sys/class/thermal/thermal_zone7/temp) / 1000 )); th0=$(thr); TMS0=$(thrms)
+  if [ "$MODE" = run1 ]; then
+    "$S/run1.sh" "$CMD1" "$lib" "$JDK" "$f" "${CMDR[@]}"
+  else
+    local args=() a
+    for a in "${CMDR_ALL[@]}"; do args+=("${a//@IMG@/$img}"); done
+    { echo "# cmd: ${args[*]}"; "${args[@]}"; echo "# exit $?"; } > "$f.txt" 2>&1
+  fi
+  th1=$(thr); echo "{\"t0\": $t0, \"t1\": $(date +%s.%N), \"pkg_c\": $p0, \"throttle\": $((th1 - th0)), \"throttle_ms\": $(( $(thrms) - TMS0 ))}" > "$f.meta"
+  "$S/cleanup_sweep.sh" >/dev/null
+  echo "$(date +%T) $NAME $arm $k jdk$JDK done"
+}
+CMD1=${1:-}; CMDR=("${@:2}"); CMDR_ALL=("$@")
+for k in $(seq 0 "$N"); do
+  if [ $((k % 2)) = 0 ]; then one new $k; one old $k; else one old $k; one new $k; fi
+done
+echo AB-DONE "$NAME" jdk"$JDK"

@@ -1,0 +1,4 @@
+order	queue_call	host	lane	cell_class	memory_gb	issue	study	out	resource locks	estimated hours (not a queue argument)	note
+1	queue_add (after the pins are filled and preflight is OK)	mini	solo	-	5	humemai/mmdbbench#107	vector-crash-concurrency-2612-20261127	smoke	-	0.50 (cap 1.0)	download, compile, seed, short A and B on both JDKs; never a result
+2	queue_add (after the smoke is judged OK)	mini	solo	-	3	humemai/mmdbbench#107	vector-crash-concurrency-2612-20261127	a	-	2.5 (cap 4.0)	study A: 6 kill points x 20 valid kills and 40 controls per JDK
+3	queue_add (after claim 2 ended)	mini	solo	-	5	humemai/mmdbbench#107	vector-crash-concurrency-2612-20261127	b	-	3.0 (cap 4.5)	study B: concurrent cells and many small indexes

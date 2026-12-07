@@ -1,0 +1,13 @@
+# stages.tsv: phase 1, fixed before any timed run. TAB separated: stage, ref position, test position, what it holds. Positions are first-parent
+# commits after 8964e4f3ce (arms.tsv). Candidates first (c1..c5, in the order of code-reading plausibility), then the segments (g1..g5).
+# Together the ten pairs chain 0..1056 without a gap. plan.py reads this file in order.
+c1-condition	657	852	SQL condition path: 07176037a6 (#12721, 658), 003d99bf50 (#13530, 767), bc6bad6824 (#12935, 852); ROOT-CAUSE section 3, experiment 2
+c2-orblock	70	148	OrBlock lambda: 6fdbd3fb20 (#11624, 71), c8e0bf9311 (#12204, 148); ROOT-CAUSE section 3, experiment 2
+c3-frontier	308	309	1747c4d010 (#12577) alone: heap estimator and TRAVERSE frontier (upstream #13766 traced TRAVERSE breadth first to it)
+c4-matchhop	852	863	MATCH hop and WHERE planning: 84001eb123 (#12944, 855), 31472c3a73 (#12953, 859), cd22988192 (#12976, 862)
+c5-heap-ridset	1006	1040	705437d4fd (heap estimate, 1007) and fa358ab0f3 (#13951, RidSet pages, 1040; used by DISTINCT)
+g1-0-70	0	70	segment
+g2-148-308	148	308	segment (holds 7fdd5f9b3b, 198, which changes MatchEdgeTraverser)
+g3-309-657	309	657	segment (holds 00af4d9550, 327, heap estimate, and eb925e52b2, 507, MATCH)
+g4-863-1006	863	1006	segment (holds 8654a749c0, 982)
+g5-1040-1056	1040	1056	segment

@@ -1,0 +1,1 @@
+Lanes: this kit accepts the laptop lanes compare1, compare2, compare3 and compare4 (run_ab.sh refuses any other lane, or a lane whose cores are not exactly two); each lane takes its own per-core-pair timed lock, so kits on different lanes run side by side. The nights of one kit (main-n1, main-n2, ...) share one folder and go one after another, never on two lanes at once.

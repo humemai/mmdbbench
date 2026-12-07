@@ -1,0 +1,8 @@
+image arcadedata/arcadedb:26.10.1-SNAPSHOT buildNumber = 0ce6fa7ce5294a53716f2b2531af7edc554e7670 jdk 21 heap 4g cpus 0-3 n 100000
+engine 26.10.1-SNAPSHOT 0ce6fa7ce5294a53716f2b2531af7edc554e7670
+engine uses a fallback runtime that does not support runtime compilation to native code.
+RESULT loaded 100,000 docs in 18.9 s, compacted 1 sub-index(es) in 1.9 s
+RESULT recall@10 0.9950 over 1000 queries
+RESULT index  topK() on the sub-index           p50    8.288 ms  p99   23.535 ms  (median of 5 rounds after a warm-up round)
+RESULT sql    vector.sparseNeighbors(...) AS n  p50    8.563 ms  p99   25.213 ms  (median of 5 rounds after a warm-up round)
+RESULT lane   expand(...) + toJSON per row      p50    8.696 ms  p99   22.810 ms  (median of 5 rounds after a warm-up round)

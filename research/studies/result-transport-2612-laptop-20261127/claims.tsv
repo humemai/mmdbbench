@@ -1,0 +1,12 @@
+# queue_add_many claims for this kit (nothing is queued by this file). Queue only after the pins are filled and the rules are posted; any hour does (the Worker confines the desktop to cores 0-3 for the job, humem-ops#633).
+# after the release, in this order: 1) uv run --no-project --python 3.12 python -I fill.py pypi 26.12.1   (writes every pin and SHA256SUMS)
+# 2) dry run on the release wheels: fill.py standin <native.whl> <jvm.whl> <env>, then KIT_DRYRUN=1 KIT_OUT_ROOT=<disk dir> KIT_STANDIN_ENV=<env> OUT=smoke bash ./run_ab.sh
+# 3) fill.py prereg <file>, post that text on the issue, record the comment id, commit this folder; 4) queue_add_many
+# claim memory_gb is 4 because that is the cap of compare1 (a larger figure is refused at the start); the unit is not capped. Queue nothing on compare2 beside these.
+# hours are ESTIMATES. Labels *-n2 are queued as soon as the run before ended with exit 7 (partial).
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+result-transport-2612-laptop-20261127	smoke	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4		0.3	rehearsal of the result transport study, never a result
+result-transport-2612-laptop-20261127	main-n1	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4	result-transport-2612-laptop-20261127@smoke	4.8 (cap 6.7)	result transport, the seven weak read paths, run 1
+result-transport-2612-laptop-20261127	main-n2	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4		0 to 6.7	only after main-n1 ended with exit 7
+result-transport-2612-laptop-20261127	rest-n1	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4	result-transport-2612-laptop-20261127@smoke	8.0 (cap 11.2)	result transport, the other eight read paths, run 1; not in the 8.0 h of the plan
+result-transport-2612-laptop-20261127	rest-n2	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4		0 to 11.2	only after rest-n1 ended with exit 7

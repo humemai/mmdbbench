@@ -1,0 +1,14 @@
+# arms.tsv: TAB separated: label, full commit, library dir ($HOME expanded), JVM flags the arm adds (- = none), why. In first-parent order from A to B (position = commits after A, of 1166).
+# Every library is ~/build-scratch/jars-964f2838e1/arcadedb-lib with only the engine jar replaced (BUILD-INFO.txt beside each). tb-lib = built on this laptop by the sweeps;
+# rwrange/lib = engine jar built on CI (ci/rwrange-jars.yml), assembled by build_arms.sh.
+A	0f3bb2238c3cfc79c4a1c2cf2d8c5e36489652c0	$HOME/build-scratch/tb-lib/0f3bb2238c/arcadedb-lib	-	0: 26.11.1, the sweep A
+e82	0e82385d13c0aca8c00b103295affa955bfacd3a	$HOME/build-scratch/tb-lib/0e82385d13/arcadedb-lib	-	304: existing library, splits the first 604 commits (holds 242b032c55, #11936)
+P4	85b0ce03687702418a7ee840294f2add966f0463	$HOME/build-scratch/rwrange/lib/85b0ce0368/arcadedb-lib	-	604: parent of dbcc4532fe
+dbcc	dbcc4532fe237a7eaafa2da3bca80ba0d4fb76d2	$HOME/build-scratch/rwrange/lib/dbcc4532fe/arcadedb-lib	-	605: #12306, $current after an index fetch (candidate)
+P8	d4d87aa5644f82be6c4145fdab880fbcc17c7e6b	$HOME/build-scratch/rwrange/lib/d4d87aa564/arcadedb-lib	-	800: parent of e3604f2c0b
+e10	e1084c0cb4fcbe79b506e4e88078c8c9ee64c370	$HOME/build-scratch/rwrange/lib/e1084c0cb4/arcadedb-lib	-	810: #12814; with e3604f2c0b (#12700, 801) and the 8 commits between (candidates)
+P8b	d45de052abf7e0d3e82b5803c853466478ad2a2d	$HOME/build-scratch/rwrange/lib/d45de052ab/arcadedb-lib	-	854: last commit that compiles before 8b2d3fcc1c (855..858 do not compile)
+c8b	6f3b03ac0f28050b7c6a094dcc6b039a2d57bcbc	$HOME/build-scratch/rwrange/lib/6f3b03ac0f/arcadedb-lib	-	859: first commit that compiles after 8b2d3fcc1c (856, #13060, aggregate plans kept in the plan cache, candidate); 855, 857, 858 and 859 are vector code, one added TransactionContext method, and CI files
+m840	84001eb123d694db1a32059c8179d8e6b9d9556b	$HOME/build-scratch/tb-lib/84001eb123/arcadedb-lib	-	965: existing library; 1da76546b7 (966, parent of 680b97b665) changes no engine/src/main file and nothing under engine/ or pom.xml
+c680	680b97b665b8b2e4ccba99e876bbb9336777b852	$HOME/build-scratch/rwrange/lib/680b97b665/arcadedb-lib	-	967: #12948, numeric-string and boolean bounds (candidate)
+B	1527488fb52326f513fa1916eba4d1f0714c69bf	$HOME/build-scratch/tb-lib/1527488fb5/arcadedb-lib	-	1166: the sweep B (main 2026-11-30)

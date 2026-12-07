@@ -1,0 +1,85 @@
+image arcadedata/arcadedb:26.10.1-SNAPSHOT buildNumber = 0ce6fa7ce5294a53716f2b2531af7edc554e7670 cpus 0-3
+=== jdk 25 -XX:+UseCompactObjectHeaders buckets 1
+buckets 1, cores 4
+RESULT buckets 1  no WHERE                             1444.4 ms   answer 99931976692.1436,2000000,
+    + FETCH FROM TYPE LineItem ()
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 0 RECORDS ()
+RESULT buckets 1  WHERE every row passes               1734.3 ms   answer 99931976692.1436,2000000,
+    + FETCH FROM TYPE LineItem WITH FILTER ()
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) ()
+RESULT buckets 1  WHERE one year (~1/7)                1586.2 ms   answer 14280741634.6701,285926,
+    + FETCH FROM TYPE LineItem WITH FILTER ()
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) ()
+RESULT buckets 1  same, filter outside a subquery      2208.1 ms   answer 14280741634.6701,285926,
+    + FETCH FROM SUBQUERY
+    + FETCH FROM TYPE LineItem ()
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 0 RECORDS ()
+=== jdk 25 -XX:+UseCompactObjectHeaders buckets 4
+buckets 4, cores 4
+RESULT buckets 4  no WHERE                             1235.2 ms   answer 99931976692.1435,2000000,
+    + FETCH FROM TYPE LineItem (parallel) ()
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 2 (LineItem_1) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 3 (LineItem_2) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 4 (LineItem_3) ASC = 0 RECORDS ()
+RESULT buckets 4  WHERE every row passes               1794.7 ms   answer 99931976692.1420,2000000,
+    + FETCH FROM TYPE LineItem WITH FILTER ()
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) ()
+    + SCAN WITH FILTER BUCKET 2 (LineItem_1) ()
+    + SCAN WITH FILTER BUCKET 3 (LineItem_2) ()
+    + SCAN WITH FILTER BUCKET 4 (LineItem_3) ()
+RESULT buckets 4  WHERE one year (~1/7)                1552.3 ms   answer 14280741634.6700,285926,
+    + FETCH FROM TYPE LineItem WITH FILTER ()
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) ()
+    + SCAN WITH FILTER BUCKET 2 (LineItem_1) ()
+    + SCAN WITH FILTER BUCKET 3 (LineItem_2) ()
+    + SCAN WITH FILTER BUCKET 4 (LineItem_3) ()
+RESULT buckets 4  same, filter outside a subquery      2122.3 ms   answer 14280741634.6701,285926,
+    + FETCH FROM SUBQUERY
+    + FETCH FROM TYPE LineItem (parallel) ()
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 2 (LineItem_1) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 3 (LineItem_2) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 4 (LineItem_3) ASC = 0 RECORDS ()
+=== jdk 21  buckets 1
+buckets 1, cores 4
+RESULT buckets 1  no WHERE                             1438.4 ms   answer 99931976692.1436,2000000,
+    + FETCH FROM TYPE LineItem ()
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 0 RECORDS ()
+RESULT buckets 1  WHERE every row passes               1716.7 ms   answer 99931976692.1436,2000000,
+    + FETCH FROM TYPE LineItem WITH FILTER ()
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) ()
+RESULT buckets 1  WHERE one year (~1/7)                1568.9 ms   answer 14280741634.6701,285926,
+    + FETCH FROM TYPE LineItem WITH FILTER ()
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) ()
+RESULT buckets 1  same, filter outside a subquery      2261.8 ms   answer 14280741634.6701,285926,
+    + FETCH FROM SUBQUERY
+    + FETCH FROM TYPE LineItem ()
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 0 RECORDS ()
+=== jdk 21  buckets 4
+buckets 4, cores 4
+RESULT buckets 4  no WHERE                             1355.2 ms   answer 99931976692.1444,2000000,
+    + FETCH FROM TYPE LineItem (parallel) ()
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 2 (LineItem_1) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 3 (LineItem_2) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 4 (LineItem_3) ASC = 0 RECORDS ()
+RESULT buckets 4  WHERE every row passes               1941.8 ms   answer 99931976692.1420,2000000,
+    + FETCH FROM TYPE LineItem WITH FILTER ()
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) ()
+    + SCAN WITH FILTER BUCKET 2 (LineItem_1) ()
+    + SCAN WITH FILTER BUCKET 3 (LineItem_2) ()
+    + SCAN WITH FILTER BUCKET 4 (LineItem_3) ()
+RESULT buckets 4  WHERE one year (~1/7)                1685.7 ms   answer 14280741634.6700,285926,
+    + FETCH FROM TYPE LineItem WITH FILTER ()
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) ()
+    + SCAN WITH FILTER BUCKET 2 (LineItem_1) ()
+    + SCAN WITH FILTER BUCKET 3 (LineItem_2) ()
+    + SCAN WITH FILTER BUCKET 4 (LineItem_3) ()
+RESULT buckets 4  same, filter outside a subquery      2357.6 ms   answer 14280741634.6701,285926,
+    + FETCH FROM SUBQUERY
+    + FETCH FROM TYPE LineItem (parallel) ()
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 2 (LineItem_1) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 3 (LineItem_2) ASC = 0 RECORDS ()
+    + FETCH FROM BUCKET 4 (LineItem_3) ASC = 0 RECORDS ()

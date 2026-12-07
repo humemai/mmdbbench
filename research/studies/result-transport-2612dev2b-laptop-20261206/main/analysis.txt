@@ -1,0 +1,223 @@
+# Result transport, native against JVM: main
+
+Cells: native / JVM time ratio, median of the per-round ratios [95% interval]; below 1 native is faster. N native faster, J JVM faster, = no difference, ? not resolved, W weak, I invalid, E error. 1k rows are reported only (round 0 dropped by ab.py).
+
+## narrow
+
+| path | 1k (reported) | 100k | 1M |
+|---|---|---|---|
+| first | 0.372 [0.275, 0.531] W | 1.285 [1.140, 1.372] W | 1.473 [1.399, 1.534] J |
+| iter_json_batches | 0.308 [0.250, 0.369] W | 0.958 [0.947, 0.989] N | 1.036 [1.015, 1.065] J |
+| to_arrow | 0.952 [0.739, 1.048] W | 3.067 [2.463, 3.257] W | 3.257 [3.125, 3.356] J |
+| to_columns | 0.794 [0.532, 0.864] W | 1.992 [1.887, 2.551] W | 2.660 [2.625, 2.710] J |
+| to_dataframe | 0.981 [0.797, 1.277] W | 2.257 [2.165, 2.353] J | 2.262 [2.222, 2.358] J |
+| to_json_list | 0.188 [0.141, 0.239] W | 0.902 [0.875, 0.937] N | 1.055 [1.041, 1.081] J |
+| to_polars | 1.355 [1.114, 1.524] W | 3.322 [3.049, 3.597] W | 3.289 [3.165, 3.344] J |
+
+Median milliseconds as native / JVM (rounds after 0):
+
+| path | 1k | 100k | 1M |
+|---|---|---|---|
+| first | 1.57 / 3.32 | 1.24 / 0.956 | 1.25 / 0.827 |
+| iter_json_batches | 4.12 / 13.9 | 383 / 399 | 3.82e+03 / 3.69e+03 |
+| to_arrow | 5.26 / 6.06 | 494 / 179 | 5.03e+03 / 1.54e+03 |
+| to_columns | 5.53 / 7.98 | 540 / 275 | 5.44e+03 / 2.1e+03 |
+| to_dataframe | 5.67 / 6.5 | 484 / 216 | 4.91e+03 / 2.16e+03 |
+| to_json_list | 5.04 / 26.3 | 405 / 447 | 4.16e+03 / 3.94e+03 |
+| to_polars | 5.65 / 4.16 | 492 / 146 | 5.03e+03 / 1.53e+03 |
+
+peak_rss_mib, reported only: native 675, JVM 836, native / JVM 0.799 [0.742, 0.821], 11 clean pairs
+
+timed_phase_s, reported only: native 41.2, JVM 33.7, native / JVM 1.225 [1.189, 1.256], 11 clean pairs
+
+Fastest path of this run per wheel, by median, among the figures that were read (read it with the intervals above):
+
+| count | native rows | JVM rows | native columnar | JVM columnar |
+|---|---|---|---|---|
+| 100k | iter_json_batches 383 ms | iter_json_batches 399 ms | to_dataframe 484 ms | to_dataframe 216 ms |
+| 1M | iter_json_batches 3.82e+03 ms | iter_json_batches 3.69e+03 ms | to_dataframe 4.91e+03 ms | to_polars 1.53e+03 ms |
+
+## wide
+
+| path | 1k (reported) | 100k | 1M |
+|---|---|---|---|
+| first | W | W | W |
+| iter_json_batches | W | W | W |
+| to_arrow | W | W | W |
+| to_columns | W | W | W |
+| to_dataframe | W | W | W |
+| to_json_list | W | W | W |
+| to_polars | W | W | W |
+
+Median milliseconds as native / JVM (rounds after 0):
+
+| path | 1k | 100k | 1M |
+|---|---|---|---|
+| first | 16.4 / 5.2 | 15.1 / 1.15 | 15.4 / 1.11 |
+| iter_json_batches | 58.9 / 79.7 | 6.04e+03 / 5.74e+03 | 5.92e+04 / 5.53e+04 |
+| to_arrow | 74.5 / 37.2 | 8.75e+03 / 3.02e+03 | 8.72e+04 / 2.44e+04 |
+| to_columns | 79.7 / 52.5 | 9.97e+03 / 3.98e+03 | 9.95e+04 / 3.27e+04 |
+| to_dataframe | 70.1 / 40.2 | 7.39e+03 / 3.89e+03 | 7.44e+04 / 3.44e+04 |
+| to_json_list | 58.5 / 170 | 6.17e+03 / 6.34e+03 | 6.18e+04 / 5.77e+04 |
+| to_polars | 75.6 / 29.1 | 8.8e+03 / 3.1e+03 | 8.73e+04 / 2.47e+04 |
+
+peak_rss_mib, reported only: native 4.7e+03, JVM 4.57e+03, native / JVM no pairs
+
+timed_phase_s, reported only: native 524, JVM 260, native / JVM no pairs
+
+Fastest path of this run per wheel, by median, among the figures that were read (read it with the intervals above):
+
+| count | native rows | JVM rows | native columnar | JVM columnar |
+|---|---|---|---|---|
+| 100k | - | - | - | - |
+| 1M | - | - | - | - |
+
+## vec128
+
+| path | 1k (reported) | 100k | 1M |
+|---|---|---|---|
+| first | W | W | W |
+| iter_json_batches | W | W | W |
+| to_arrow | W | W | W |
+| to_columns | W | W | W |
+| to_dataframe | W | W | W |
+| to_json_list | W | W | W |
+| to_polars | W | W | W |
+
+Median milliseconds as native / JVM (rounds after 0):
+
+| path | 1k | 100k | 1M |
+|---|---|---|---|
+| first | 3.99 / 3.33 | 3.65 / 1.04 | 3.89 / 0.943 |
+| iter_json_batches | 12.6 / 110 | 1.63e+03 / 6.95e+03 | 1.74e+04 / 6.34e+04 |
+| to_arrow | 18 / 9.97 | 2.68e+03 / 417 | 3.33e+04 / 2.65e+03 |
+| to_columns | 38.9 / 9.96 | 4.86e+03 / 523 | 5.31e+04 / 3.61e+03 |
+| to_dataframe | 13.9 / 8.86 | 2.03e+03 / 428 | 2.46e+04 / 3.55e+03 |
+| to_json_list | 11 / 144 | 2.1e+03 / 8.48e+03 | 2.47e+04 / 1.14e+05 |
+| to_polars | 19.6 / 7.03 | 2.71e+03 / 448 | 3.28e+04 / 2.97e+03 |
+
+peak_rss_mib, reported only: native 7.76e+03, JVM 4.13e+03, native / JVM no pairs
+
+timed_phase_s, reported only: native 217, JVM 222, native / JVM no pairs
+
+Fastest path of this run per wheel, by median, among the figures that were read (read it with the intervals above):
+
+| count | native rows | JVM rows | native columnar | JVM columnar |
+|---|---|---|---|---|
+| 100k | - | - | - | - |
+| 1M | - | - | - | - |
+
+## vec768
+
+| path | 1k (reported) | 100k | 1M |
+|---|---|---|---|
+| first | 3.891 [1.996, 4.310] W | 9.174 [8.621, 9.434] J | 9.524 [9.009, 9.901] J |
+| iter_json_batches | 0.135 [0.129, 0.138] N | - | - |
+| to_arrow | 3.058 [2.660, 3.717] W | - | - |
+| to_columns | 3.030 [2.950, 3.247] J | - | - |
+| to_dataframe | 2.262 [2.198, 2.950] W | - | - |
+| to_json_list | 0.108 [0.103, 0.113] N | - | - |
+| to_polars | 4.545 [3.559, 7.576] W | - | - |
+
+Median milliseconds as native / JVM (rounds after 0):
+
+| path | 1k | 100k | 1M |
+|---|---|---|---|
+| first | 14.7 / 5.97 | 11.1 / 1.2 | 11 / 1.14 |
+| iter_json_batches | 55.4 / 417 | - | - |
+| to_arrow | 76.7 / 25 | - | - |
+| to_columns | 179 / 59 | - | - |
+| to_dataframe | 46.3 / 20.4 | - | - |
+| to_json_list | 47.8 / 449 | - | - |
+| to_polars | 72.5 / 14.7 | - | - |
+
+peak_rss_mib, reported only: native 472, JVM 689, native / JVM 0.693 [0.680, 0.706], 11 clean pairs
+
+timed_phase_s, reported only: native 5.65, JVM 6.67, native / JVM 0.856 [0.818, 0.874], 11 clean pairs
+
+Fastest path of this run per wheel, by median, among the figures that were read (read it with the intervals above):
+
+| count | native rows | JVM rows | native columnar | JVM columnar |
+|---|---|---|---|---|
+| 100k | - | - | - | - |
+| 1M | - | - | - | - |
+
+## Verdicts of the gating figures (100k and 1M rows)
+
+| figure | verdict | clean pairs | native / JVM [95% CI] | A/A native Z / A [95% CI] | why not read |
+|---|---|---|---|---|---|
+| narrow/first_100k | WEAK | 11 | 1.285 [1.140, 1.372] | 1.007 [0.994, 1.013] | interval wider than 0.10 x median |
+| narrow/first_1M | JVM faster | 11 | 1.473 [1.399, 1.534] | 0.990 [0.975, 1.012] |  |
+| narrow/iter_json_batches_100k | native faster | 11 | 0.958 [0.947, 0.989] | 0.997 [0.989, 1.004] |  |
+| narrow/iter_json_batches_1M | JVM faster | 11 | 1.036 [1.015, 1.065] | 0.996 [0.990, 1.003] |  |
+| narrow/to_arrow_100k | WEAK | 11 | 3.067 [2.463, 3.257] | 0.995 [0.987, 1.002] | interval wider than 0.10 x median |
+| narrow/to_arrow_1M | JVM faster | 11 | 3.257 [3.125, 3.356] | 0.995 [0.988, 1.005] |  |
+| narrow/to_columns_100k | WEAK | 11 | 1.992 [1.887, 2.551] | 0.997 [0.994, 1.002] | interval wider than 0.10 x median |
+| narrow/to_columns_1M | JVM faster | 11 | 2.660 [2.625, 2.710] | 0.994 [0.990, 1.000] |  |
+| narrow/to_dataframe_100k | JVM faster | 11 | 2.257 [2.165, 2.353] | 0.994 [0.990, 1.002] |  |
+| narrow/to_dataframe_1M | JVM faster | 11 | 2.262 [2.222, 2.358] | 0.994 [0.991, 0.998] |  |
+| narrow/to_json_list_100k | native faster | 11 | 0.902 [0.875, 0.937] | 0.998 [0.991, 1.006] |  |
+| narrow/to_json_list_1M | JVM faster | 11 | 1.055 [1.041, 1.081] | 0.995 [0.987, 1.005] |  |
+| narrow/to_polars_100k | WEAK | 11 | 3.322 [3.049, 3.597] | 0.998 [0.991, 1.003] | interval wider than 0.10 x median |
+| narrow/to_polars_1M | JVM faster | 11 | 3.289 [3.165, 3.344] | 0.996 [0.994, 0.997] |  |
+| wide/first_100k | WEAK | 0 | - | - | no pairs |
+| wide/first_1M | WEAK | 0 | - | - | no pairs |
+| wide/iter_json_batches_100k | WEAK | 0 | - | - | no pairs |
+| wide/iter_json_batches_1M | WEAK | 0 | - | - | no pairs |
+| wide/to_arrow_100k | WEAK | 0 | - | - | no pairs |
+| wide/to_arrow_1M | WEAK | 0 | - | - | no pairs |
+| wide/to_columns_100k | WEAK | 0 | - | - | no pairs |
+| wide/to_columns_1M | WEAK | 0 | - | - | no pairs |
+| wide/to_dataframe_100k | WEAK | 0 | - | - | no pairs |
+| wide/to_dataframe_1M | WEAK | 0 | - | - | no pairs |
+| wide/to_json_list_100k | WEAK | 0 | - | - | no pairs |
+| wide/to_json_list_1M | WEAK | 0 | - | - | no pairs |
+| wide/to_polars_100k | WEAK | 0 | - | - | no pairs |
+| wide/to_polars_1M | WEAK | 0 | - | - | no pairs |
+| vec128/first_100k | WEAK | 0 | - | - | no pairs |
+| vec128/first_1M | WEAK | 0 | - | - | no pairs |
+| vec128/iter_json_batches_100k | WEAK | 0 | - | - | no pairs |
+| vec128/iter_json_batches_1M | WEAK | 0 | - | - | no pairs |
+| vec128/to_arrow_100k | WEAK | 0 | - | - | no pairs |
+| vec128/to_arrow_1M | WEAK | 0 | - | - | no pairs |
+| vec128/to_columns_100k | WEAK | 0 | - | - | no pairs |
+| vec128/to_columns_1M | WEAK | 0 | - | - | no pairs |
+| vec128/to_dataframe_100k | WEAK | 0 | - | - | no pairs |
+| vec128/to_dataframe_1M | WEAK | 0 | - | - | no pairs |
+| vec128/to_json_list_100k | WEAK | 0 | - | - | no pairs |
+| vec128/to_json_list_1M | WEAK | 0 | - | - | no pairs |
+| vec128/to_polars_100k | WEAK | 0 | - | - | no pairs |
+| vec128/to_polars_1M | WEAK | 0 | - | - | no pairs |
+| vec768/first_100k | JVM faster | 11 | 9.174 [8.621, 9.434] | 0.999 [0.989, 1.021] |  |
+| vec768/first_1M | JVM faster | 11 | 9.524 [9.009, 9.901] | 1.009 [0.998, 1.049] |  |
+
+Outliers (a read gating figure where one wheel is more than 1.5 times slower):
+
+- narrow to_arrow_1M: native / JVM 3.26 [3.12, 3.36]
+- narrow to_columns_1M: native / JVM 2.66 [2.62, 2.71]
+- narrow to_dataframe_100k: native / JVM 2.26 [2.16, 2.35]
+- narrow to_dataframe_1M: native / JVM 2.26 [2.22, 2.36]
+- narrow to_polars_1M: native / JVM 3.29 [3.16, 3.34]
+- vec768 first_100k: native / JVM 9.17 [8.62, 9.43]
+- vec768 first_1M: native / JVM 9.52 [9.01, 9.90]
+
+Errors (a path that no run of one wheel produced):
+
+- none
+
+Decoded rows that differ between the wheels:
+
+- vec128: the decoded first 20 rows of to_json_list differ between the wheels
+- vec768: the decoded first 20 rows of to_json_list differ between the wheels
+
+## Checks
+
+No unit check failed.
+
+Identity, first finished run of each arm:
+
+- A: {"backend": "native", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}, cpus [10, 11]
+- B: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [10, 11]
+- Z: {"backend": "native", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}, cpus [10, 11]
+
+Decision: NOT-READ-FULLY

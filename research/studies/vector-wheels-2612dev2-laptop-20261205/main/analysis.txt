@@ -1,0 +1,166 @@
+# Vector build and search, native wheel against JVM wheel: main
+
+Ratios are native / JVM, median of the per-round ratios [95% interval]. Time and memory: below 1 native is faster or smaller. Rate (qps): above 1 native is faster. Round 0 is dropped by ab.py. gate = the figure decides.
+
+| unit | figure | gate | clean pairs | native / JVM [95% CI] | verdict | A/A native Z / A [95% CI] | why not read |
+|---|---|---|---|---|---|---|---|
+| vec128 | build_s | yes | 0 | - | WEAK | - | no pairs |
+| vec128 | fn_def_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec128 | fn_safe_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec128 | sql_def_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec128 | sql_safe_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec128 | vec_load_s |  | 0 | - | WEAK | - |  |
+| vec128 | peak_rss_build_mib |  | 0 | - | WEAK | - |  |
+| vec128 | peak_rss_mib |  | 0 | - | WEAK | - |  |
+| vec128 | fn_def_p99_ms |  | 0 | - | WEAK | - |  |
+| vec128 | fn_safe_p99_ms |  | 0 | - | WEAK | - |  |
+| vec128 | sql_def_p99_ms |  | 0 | - | WEAK | - |  |
+| vec128 | sql_safe_p99_ms |  | 0 | - | WEAK | - |  |
+| vec128 | fn_def_qps |  | 0 | - | WEAK | - |  |
+| vec128 | fn_safe_qps |  | 0 | - | WEAK | - |  |
+| vec128 | sql_def_qps |  | 0 | - | WEAK | - |  |
+| vec128 | sql_safe_qps |  | 0 | - | WEAK | - |  |
+| vec768 | build_s | yes | 0 | - | WEAK | - | no pairs |
+| vec768 | fn_def_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec768 | fn_safe_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec768 | sql_def_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec768 | sql_safe_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec768 | vec_load_s |  | 0 | - | WEAK | - |  |
+| vec768 | peak_rss_build_mib |  | 0 | - | WEAK | - |  |
+| vec768 | peak_rss_mib |  | 0 | - | WEAK | - |  |
+| vec768 | fn_def_p99_ms |  | 0 | - | WEAK | - |  |
+| vec768 | fn_safe_p99_ms |  | 0 | - | WEAK | - |  |
+| vec768 | sql_def_p99_ms |  | 0 | - | WEAK | - |  |
+| vec768 | sql_safe_p99_ms |  | 0 | - | WEAK | - |  |
+| vec768 | fn_def_qps |  | 0 | - | WEAK | - |  |
+| vec768 | fn_safe_qps |  | 0 | - | WEAK | - |  |
+| vec768 | sql_def_qps |  | 0 | - | WEAK | - |  |
+| vec768 | sql_safe_qps |  | 0 | - | WEAK | - |  |
+| vec1536 | build_s | yes | 0 | - | WEAK | - | no pairs |
+| vec1536 | fn_def_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec1536 | fn_safe_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec1536 | sql_def_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec1536 | sql_safe_p50_ms | yes | 0 | - | WEAK | - | no pairs |
+| vec1536 | vec_load_s |  | 0 | - | WEAK | - |  |
+| vec1536 | peak_rss_build_mib |  | 0 | - | WEAK | - |  |
+| vec1536 | peak_rss_mib |  | 0 | - | WEAK | - |  |
+| vec1536 | fn_def_p99_ms |  | 0 | - | WEAK | - |  |
+| vec1536 | fn_safe_p99_ms |  | 0 | - | WEAK | - |  |
+| vec1536 | sql_def_p99_ms |  | 0 | - | WEAK | - |  |
+| vec1536 | sql_safe_p99_ms |  | 0 | - | WEAK | - |  |
+| vec1536 | fn_def_qps |  | 0 | - | WEAK | - |  |
+| vec1536 | fn_safe_qps |  | 0 | - | WEAK | - |  |
+| vec1536 | sql_def_qps |  | 0 | - | WEAK | - |  |
+| vec1536 | sql_safe_qps |  | 0 | - | WEAK | - |  |
+
+## What a user pays: median over the rounds after 0 (absolute; seconds, milliseconds, MiB; descriptive)
+
+| unit | figure | native (A, Z) | JVM (B) |
+|---|---|---|---|
+| vec128 | build_s | 124 | 41.4 |
+| vec128 | vec_load_s | 0.468 | 0.86 |
+| vec128 | fn_def_p50_ms | 0.617 | 0.468 |
+| vec128 | fn_safe_p50_ms | 0.617 | 0.443 |
+| vec128 | sql_def_p50_ms | 0.532 | 0.5 |
+| vec128 | sql_safe_p50_ms | 0.53 | 0.482 |
+| vec128 | fn_def_p99_ms | 0.778 | 0.616 |
+| vec128 | fn_safe_p99_ms | 0.761 | 0.568 |
+| vec128 | sql_def_p99_ms | 0.665 | 0.678 |
+| vec128 | sql_safe_p99_ms | 0.662 | 0.615 |
+| vec128 | fn_def_qps | 1.65e+03 | 2.17e+03 |
+| vec128 | fn_safe_qps | 1.65e+03 | 2.3e+03 |
+| vec128 | sql_def_qps | 1.92e+03 | 2.02e+03 |
+| vec128 | sql_safe_qps | 1.92e+03 | 2.1e+03 |
+| vec128 | peak_rss_build_mib | 583 | 926 |
+| vec128 | peak_rss_mib | 597 | 978 |
+| vec768 | build_s | 256 | 98.5 |
+| vec768 | vec_load_s | 1.8 | 1.54 |
+| vec768 | fn_def_p50_ms | 0.693 | 0.419 |
+| vec768 | fn_safe_p50_ms | 0.717 | 0.403 |
+| vec768 | sql_def_p50_ms | 0.507 | 0.466 |
+| vec768 | sql_safe_p50_ms | 0.506 | 0.444 |
+| vec768 | fn_def_p99_ms | 1.81 | 1.06 |
+| vec768 | fn_safe_p99_ms | 1.2 | 0.758 |
+| vec768 | sql_def_p99_ms | 0.939 | 0.861 |
+| vec768 | sql_safe_p99_ms | 0.946 | 0.798 |
+| vec768 | fn_def_qps | 1.29e+03 | 2.09e+03 |
+| vec768 | fn_safe_qps | 1.33e+03 | 2.32e+03 |
+| vec768 | sql_def_qps | 1.86e+03 | 2.03e+03 |
+| vec768 | sql_safe_qps | 1.86e+03 | 2.14e+03 |
+| vec768 | peak_rss_build_mib | 1.81e+03 | 2.52e+03 |
+| vec768 | peak_rss_mib | 1.81e+03 | 2.92e+03 |
+| vec1536 | build_s | 417 | 170 |
+| vec1536 | vec_load_s | 3.31 | 2.43 |
+| vec1536 | fn_def_p50_ms | 1.09 | 0.622 |
+| vec1536 | fn_safe_p50_ms | 1.06 | 0.614 |
+| vec1536 | sql_def_p50_ms | 0.724 | 0.671 |
+| vec1536 | sql_safe_p50_ms | 0.726 | 0.651 |
+| vec1536 | fn_def_p99_ms | 3.25 | 1.5 |
+| vec1536 | fn_safe_p99_ms | 2.09 | 1.33 |
+| vec1536 | sql_def_p99_ms | 1.6 | 1.43 |
+| vec1536 | sql_safe_p99_ms | 1.6 | 1.39 |
+| vec1536 | fn_def_qps | 795 | 1.4e+03 |
+| vec1536 | fn_safe_qps | 869 | 1.48e+03 |
+| vec1536 | sql_def_qps | 1.25e+03 | 1.37e+03 |
+| vec1536 | sql_safe_qps | 1.25e+03 | 1.4e+03 |
+| vec1536 | peak_rss_build_mib | 3.14e+03 | 4.07e+03 |
+| vec1536 | peak_rss_mib | 3.14e+03 | 4.67e+03 |
+
+## Recall at k = 10 of the four modes (300 queries, exact answers by numpy; reported, never timed, never a ratio)
+
+| unit | mode | native (A, Z) | JVM (B) | native minus JVM | flagged (above 0.01) |
+|---|---|---|---|---|---|
+| vec128 | fn_def | 0.992 | 0.992 | +0.000 |  |
+| vec128 | fn_safe | 0.992 | 0.992 | +0.000 |  |
+| vec128 | sql_def | 0.992 | 0.992 | +0.000 |  |
+| vec128 | sql_safe | 0.992 | 0.992 | +0.000 |  |
+| vec768 | fn_def | 0.995 | 0.995 | +0.000 |  |
+| vec768 | fn_safe | 0.995 | 0.995 | +0.000 |  |
+| vec768 | sql_def | 0.995 | 0.995 | +0.000 |  |
+| vec768 | sql_safe | 0.995 | 0.995 | +0.000 |  |
+| vec1536 | fn_def | 0.994 | 0.994 | +0.000 |  |
+| vec1536 | fn_safe | 0.994 | 0.994 | +0.000 |  |
+| vec1536 | sql_def | 0.994 | 0.994 | +0.000 |  |
+| vec1536 | sql_safe | 0.994 | 0.994 | +0.000 |  |
+
+## The price of the safe beam inside one wheel (safe p50 / default p50, median [min, max] over the rounds after 0), and the recall it buys
+
+| unit | wheel | call | safe / default | recall gain (safe minus default) | safe beam recommended (gain at least 0.02) |
+|---|---|---|---|---|---|
+| vec128 | native | find_nearest | 1.00 [0.94, 1.07] | +0.000 | no, default adequate |
+| vec128 | native | SQL vectorNeighbors | 1.00 [0.96, 1.05] | +0.000 | no, default adequate |
+| vec128 | JVM | find_nearest | 0.95 [0.91, 0.98] | +0.000 | no, default adequate |
+| vec128 | JVM | SQL vectorNeighbors | 0.96 [0.95, 1.00] | +0.000 | no, default adequate |
+| vec768 | native | find_nearest | 1.04 [1.02, 1.11] | +0.000 | no, default adequate |
+| vec768 | native | SQL vectorNeighbors | 1.00 [0.94, 1.03] | +0.000 | no, default adequate |
+| vec768 | JVM | find_nearest | 0.96 [0.94, 0.99] | +0.000 | no, default adequate |
+| vec768 | JVM | SQL vectorNeighbors | 0.95 [0.93, 0.99] | +0.000 | no, default adequate |
+| vec1536 | native | find_nearest | 0.97 [0.94, 1.06] | +0.000 | no, default adequate |
+| vec1536 | native | SQL vectorNeighbors | 1.00 [0.95, 1.05] | +0.000 | no, default adequate |
+| vec1536 | JVM | find_nearest | 0.97 [0.95, 1.01] | +0.000 | no, default adequate |
+| vec1536 | JVM | SQL vectorNeighbors | 0.97 [0.85, 0.98] | +0.000 | no, default adequate |
+
+## The earlier build gap (vec128, 100,000 x 128-d)
+
+- not read
+
+## Rows for the docs (native / JVM, 95% CI, verdict; only read figures)
+
+- **Index build**
+- **find_nearest, default beam, p50**
+- **find_nearest, safe beam, p50**
+- **SQL vectorNeighbors, default beam, p50**
+- **SQL vectorNeighbors, safe beam, p50**
+- **Peak memory of the process**
+
+## Checks
+
+No unit check failed.
+
+Identity, first finished run of each arm:
+
+- A: {"backend": "native", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}, cpus [10, 11]
+- B: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [10, 11]
+- Z: {"backend": "native", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}, cpus [10, 11]
+
+Decision: NOT-READ-FULLY

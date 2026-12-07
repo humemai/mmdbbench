@@ -1,0 +1,4 @@
+UNTIMED laptop smoke, 2026-10-22, tiny sizes (N_ITEM 2000, N_SQL 300, N_LOOKUP 200, N_P 500, N_VEC 500 x 32, TPUT 2 s, INSUB_ROWS 3000). NOT A MEASUREMENT: loaded laptop (other agents' jobs), lane = E cores 12,13, client 14,15, one run per arm, docker started directly (a tiny smoke, not through quiet_build.sh).
+direct/   smoke_direct.sh: one srvrun.py run per arm A, B, C (27 CHECK ok = 3 x 9) and the --insub mode for A and B (CHECK ok insub).
+driver-run/   test_driver.sh: mini_driver.sh end to end in a fake HOME (real lane_lib.sh, lane_check.py, stage_lib.sh, mini_noise.py, ab.py), ROUNDS=1 MAXR=1 INSUB_ROUNDS=1 WITH_C=1: rounds 0..1 of A B C | C B A, then X Y | Y X, DONE rc=0.
+  ab.py dropped round 1 of every figure as noisy (the laptop was busy), so summary.txt / ab.txt / abI.txt show 0 clean pairs ("too few clean pairs"): the scoring pipeline ran, no ratio or verdict was produced. Medians in summary.txt are single runs.

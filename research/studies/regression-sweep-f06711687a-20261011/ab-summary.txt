@@ -1,0 +1,126 @@
+| figure set | figures | clean pairs (min..max) | N worse | N better | no difference | too few pairs |
+|---|---|---|---|---|---|---|
+| coldcypher-jdk25 | 20 | 23..23 | 11 | 1 | 8 | 0 |
+| cypherindexedcount-jdk21 | 5 | 13..13 | 1 | 2 | 2 | 0 |
+| cypherindexedcount-jdk25 | 5 | 12..12 | 1 | 3 | 1 | 0 |
+| cyphernestsoe-jdk21 | 10 | 11..11 | 2 | 1 | 7 | 0 |
+| cyphernestsoe-jdk25 | 10 | 11..11 | 3 | 0 | 7 | 0 |
+| cypherpointlookupparams-jdk25 | 0 | 0..0 | 0 | 0 | 0 | 0 |
+| cypherwrites-createset-jdk25 | 4 | 11..11 | 0 | 0 | 4 | 0 |
+| cypherwrites-mergeprops-jdk25 | 6 | 9..9 | 0 | 0 | 6 | 0 |
+| expandcount-jdk25 | 6 | 11..11 | 0 | 0 | 6 | 0 |
+| gavasyncreopen-jdk25 | 22 | 14..14 | 5 | 0 | 17 | 0 |
+| gavlifecycle-jdk25 | 45 | 0..12 | 2 | 2 | 41 | 0 |
+| gavlsqbshape-jdk25 | 12 | 10..10 | 0 | 1 | 11 | 0 |
+| gavplancache-jdk25 | 21 | 4..4 | 0 | 0 | 0 | 21 |
+| literalchurn-jdk25 | 12 | 10..10 | 0 | 11 | 1 | 0 |
+| lsqbq4q7-jdk21 | 10 | 13..13 | 1 | 0 | 9 | 0 |
+| lsqbq4q7-jdk25 | 10 | 12..12 | 0 | 0 | 10 | 0 |
+| minmaxsql-jdk21 | 18 | 10..10 | 5 | 2 | 11 | 0 |
+| minmaxsql-jdk25 | 18 | 9..9 | 4 | 3 | 11 | 0 |
+| prefixandmin-jdk25 | 8 | 9..9 | 0 | 0 | 8 | 0 |
+| sqlnestguard-jdk21 | 19 | 10..11 | 10 | 0 | 9 | 0 |
+| sqlnestguard-jdk25 | 22 | 0..12 | 11 | 0 | 8 | 3 |
+| traversecost-jdk25 | 9 | 8..8 | 7 | 0 | 2 | 0 |
+| tsfieldpredicate-jdk25 | 9 | 12..12 | 0 | 6 | 3 | 0 |
+| tslastpoint-jdk25 | 4 | 12..12 | 1 | 0 | 3 | 0 |
+
+Figures with an interval excluding 1.0 (ratio N/O; > 1 means N is worse):
+| figure set | figure | clean pairs | median ratio N/O | 95% interval | verdict |
+|---|---|---|---|---|---|
+| coldcypher-jdk25 | `('RESULT cypher count a = <N> calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 0, 'us')` | 23 | 1.104 | [1.026, 1.150] | B worse by 3 to 15 percent |
+| coldcypher-jdk25 | `('RESULT cypher count a = <N> calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 2, 'us')` | 23 | 2.912 | [2.775, 4.094] | B worse by 177 to 309 percent |
+| coldcypher-jdk25 | `('RESULT cypher count a = <N> calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 3, 'us')` | 23 | 4.246 | [1.555, 5.451] | B worse by 55 to 445 percent |
+| coldcypher-jdk25 | `('RESULT cypher max(a) calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 0, 'us')` | 23 | 0.969 | [0.951, 0.987] | B better by 1 to 5 percent |
+| coldcypher-jdk25 | `('RESULT cypher min(a) a > <N> calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 0, 'us')` | 23 | 1.345 | [1.308, 1.374] | B worse by 31 to 37 percent |
+| coldcypher-jdk25 | `('RESULT cypher min(a) a > <N> calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 2, 'us')` | 23 | 5.444 | [3.755, 7.065] | B worse by 276 to 607 percent |
+| coldcypher-jdk25 | `('RESULT cypher order by limit calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 0, 'us')` | 23 | 1.297 | [1.222, 1.321] | B worse by 22 to 32 percent |
+| coldcypher-jdk25 | `('RESULT cypher order by limit calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 2, 'us')` | 23 | 11.271 | [9.367, 14.626] | B worse by 837 to 1363 percent |
+| coldcypher-jdk25 | `('RESULT cypher order by limit calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 3, 'us')` | 23 | 1.177 | [1.094, 1.379] | B worse by 9 to 38 percent |
+| coldcypher-jdk25 | `('RESULT sql count a = <N> calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 1, 'us')` | 23 | 1.142 | [1.054, 1.211] | B worse by 5 to 21 percent |
+| coldcypher-jdk25 | `('RESULT sql count a = <N> calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 2, 'us')` | 23 | 3.080 | [2.725, 5.188] | B worse by 172 to 419 percent |
+| coldcypher-jdk25 | `('RESULT sql count a = <N> calls <N>-<N> p<N> <N> us (call <N> <N> us, call <N> <N> us, call <N> <N> us) #0', 3, 'us')` | 23 | 1.137 | [1.041, 1.195] | B worse by 4 to 20 percent |
+| cypherindexedcount-jdk21 | `('RESULT cypher count a = $p median <N> us per call (min <N> max <N>) answer <N> #0', 0, 'us')` | 13 | 0.872 | [0.855, 0.902] | B better by 10 to 15 percent |
+| cypherindexedcount-jdk21 | `('RESULT cypher count a = <N> median <N> us per call (min <N> max <N>) answer <N> #0', 0, 'us')` | 13 | 0.876 | [0.830, 0.904] | B better by 10 to 17 percent |
+| cypherindexedcount-jdk21 | `('RESULT sql count a = <N> median <N> us per call (min <N> max <N>) answer <N> #0', 0, 'us')` | 13 | 1.142 | [1.091, 1.201] | B worse by 9 to 20 percent |
+| cypherindexedcount-jdk25 | `('RESULT cypher count a = $p median <N> us per call (min <N> max <N>) answer <N> #0', 0, 'us')` | 12 | 0.876 | [0.851, 0.929] | B better by 7 to 15 percent |
+| cypherindexedcount-jdk25 | `('RESULT cypher count a = <N> median <N> us per call (min <N> max <N>) answer <N> #0', 0, 'us')` | 12 | 0.850 | [0.813, 0.886] | B better by 11 to 19 percent |
+| cypherindexedcount-jdk25 | `('RESULT cypher rows a = <N> median <N> us per call (min <N> max <N>) answer <N> #0', 0, 'us')` | 12 | 0.969 | [0.946, 0.999] | B better by 0 to 5 percent |
+| cypherindexedcount-jdk25 | `('RESULT sql count a = <N> median <N> us per call (min <N> max <N>) answer <N> #0', 0, 'us')` | 12 | 1.175 | [1.102, 1.258] | B worse by 10 to 26 percent |
+| cyphernestsoe-jdk21 | `('EXISTS { ... EXISTS { x<N> chars=<N> <N> ms com.arcadedb.exception.CommandParsingException [Expression is too deeply nested (parentheses, list/map l` | 11 | 0.978 | [0.965, 0.996] | B better by 0 to 4 percent |
+| cyphernestsoe-jdk21 | `('MATCH (n:Person {id: <N>}) ... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandParsingException [Query has too many clauses - exceeds the maximu` | 11 | 1.130 | [1.041, 1.221] | B worse by 4 to 22 percent |
+| cyphernestsoe-jdk21 | `('pattern parentheses x<N> chars=<N> <N> ms com.arcadedb.exception.CommandParsingException [Expression is too deeply nested (parentheses, list/map lit` | 11 | 3.000 | [1.333, 5.000] | B worse by 33 to 400 percent |
+| cyphernestsoe-jdk25 | `('MATCH (n:Person {id: <N>}) ... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandParsingException [Query has too many clauses - exceeds the maximu` | 11 | 1.090 | [1.016, 2.129] | B worse by 2 to 113 percent |
+| cyphernestsoe-jdk25 | `('expression parentheses x<N> chars=<N> <N> ms com.arcadedb.exception.CommandParsingException [Expression is too deeply nested (parentheses, list/map ` | 11 | 1.143 | [1.075, 1.203] | B worse by 7 to 20 percent |
+| cyphernestsoe-jdk25 | `('pattern parentheses x<N> chars=<N> <N> ms com.arcadedb.exception.CommandParsingException [Expression is too deeply nested (parentheses, list/map lit` | 11 | 3.667 | [2.600, 5.000] | B worse by 160 to 400 percent |
+| gavasyncreopen-jdk25 | `('RESULT dropped and rebuilt in the reopened session <N>-hop ms x<N>: <N> ms <N> ms <N> ms <N> ms <N> ms #0', 3, 'ms')` | 14 | 1.294 | [1.115, 1.403] | B worse by 11 to 40 percent |
+| gavasyncreopen-jdk25 | `('RESULT fresh build <N>-hop ms x<N>: <N> ms <N> ms <N> ms <N> ms <N> ms #0', 4, 'ms')` | 14 | 1.198 | [1.001, 1.407] | B worse by 0 to 41 percent |
+| gavasyncreopen-jdk25 | `('RESULT no view <N>-hop ms x<N>: <N> ms <N> ms <N> ms <N> ms <N> ms #0', 2, 'ms')` | 14 | 1.032 | [1.002, 1.063] | B worse by 0 to 6 percent |
+| gavasyncreopen-jdk25 | `('RESULT no view <N>-hop ms x<N>: <N> ms <N> ms <N> ms <N> ms <N> ms #0', 4, 'ms')` | 14 | 1.038 | [1.018, 1.056] | B worse by 2 to 6 percent |
+| gavasyncreopen-jdk25 | `('RESULT restored from disk <N>-hop ms x<N>: <N> ms <N> ms <N> ms <N> ms <N> ms #0', 2, 'ms')` | 14 | 1.127 | [1.042, 1.330] | B worse by 4 to 33 percent |
+| gavlifecycle-jdk25 | `('RESULT ASYNCHRONOUS mutated status at check BUILDING READY after <N> ms | answer ok | first <N> ms, second <N> ms | disk: database.lck(<N>K) #0', 0,` | 12 | 1.117 | [1.021, 1.353] | B worse by 2 to 35 percent |
+| gavlifecycle-jdk25 | `('RESULT OFF mutated status at check STALE READY after <N> ms | answer ok | first <N> ms, second <N> ms | disk: database.lck(<N>K) #0', 0, 'ms')` | 12 | 1.000 | [1.000, 1.000] | B better by 0 to 0 percent |
+| gavlifecycle-jdk25 | `('RESULT OFF reopened status at check BUILDING READY after <N> ms | answer ok | first <N> ms, second <N> ms | disk: database.lck(<N>K) last-tx-id.bin(` | 12 | 0.931 | [0.876, 0.983] | B better by 2 to 12 percent |
+| gavlifecycle-jdk25 | `('RESULT SYNCHRONOUS mutated status at check READY READY after <N> ms | answer ok | first <N> ms, second <N> ms | disk: database.lck(<N>K) #0', 2, 'ms` | 12 | 1.094 | [1.042, 1.245] | B worse by 4 to 25 percent |
+| gavlsqbshape-jdk25 | `('TIME gav tagcreator nogav <N> ms view <N> ms #0', 1, 'ms')` | 10 | 0.828 | [0.671, 0.970] | B better by 3 to 33 percent |
+| literalchurn-jdk25 | `('RESULT cypher parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #0', 0, 'ms')` | 10 | 0.852 | [0.846, 0.920] | B better by 8 to 15 percent |
+| literalchurn-jdk25 | `('RESULT cypher parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #0', 1, 'ms')` | 10 | 0.862 | [0.828, 0.925] | B better by 7 to 17 percent |
+| literalchurn-jdk25 | `('RESULT cypher parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #1', 0, 'ms')` | 10 | 0.535 | [0.515, 0.540] | B better by 46 to 49 percent |
+| literalchurn-jdk25 | `('RESULT cypher parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #1', 1, 'ms')` | 10 | 0.460 | [0.443, 0.483] | B better by 52 to 56 percent |
+| literalchurn-jdk25 | `('RESULT cypher parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #2', 0, 'ms')` | 10 | 0.450 | [0.437, 0.458] | B better by 54 to 56 percent |
+| literalchurn-jdk25 | `('RESULT cypher parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #2', 1, 'ms')` | 10 | 0.388 | [0.367, 0.424] | B better by 58 to 63 percent |
+| literalchurn-jdk25 | `('RESULT sql parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #0', 0, 'ms')` | 10 | 0.532 | [0.506, 0.542] | B better by 46 to 49 percent |
+| literalchurn-jdk25 | `('RESULT sql parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #0', 1, 'ms')` | 10 | 0.463 | [0.449, 0.506] | B better by 49 to 55 percent |
+| literalchurn-jdk25 | `('RESULT sql parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #1', 0, 'ms')` | 10 | 0.973 | [0.904, 0.987] | B better by 1 to 10 percent |
+| literalchurn-jdk25 | `('RESULT sql parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #2', 0, 'ms')` | 10 | 0.401 | [0.369, 0.430] | B better by 57 to 63 percent |
+| literalchurn-jdk25 | `('RESULT sql parameterized lookup, <N> embedded-value lookups between calls: p<N> <N> ms p<N> <N> ms #2', 1, 'ms')` | 10 | 0.388 | [0.309, 0.435] | B better by 56 to 69 percent |
+| lsqbq4q7-jdk21 | `('q<N> n=<N> median <N> ms min <N> ms #0', 0, 'ms')` | 13 | 1.119 | [1.061, 1.504] | B worse by 6 to 50 percent |
+| minmaxsql-jdk21 | `('RESULT Cypher ORDER BY LIMIT <N> WHERE a > <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 10 | 0.865 | [0.757, 0.941] | B better by 6 to 24 percent |
+| minmaxsql-jdk21 | `('RESULT Cypher count WHERE a < <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 10 | 0.924 | [0.818, 0.984] | B better by 2 to 18 percent |
+| minmaxsql-jdk21 | `('RESULT SQL ORDER BY a LIMIT <N> WHERE a > <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 10 | 1.279 | [1.173, 1.307] | B worse by 17 to 31 percent |
+| minmaxsql-jdk21 | `('RESULT SQL a ORDER BY a LIMIT <N> WHERE a > <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 10 | 1.203 | [1.160, 1.291] | B worse by 16 to 29 percent |
+| minmaxsql-jdk21 | `('RESULT count(*) WHERE a = <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 10 | 1.219 | [1.123, 1.299] | B worse by 12 to 30 percent |
+| minmaxsql-jdk21 | `('RESULT max(a) WHERE a < <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 10 | 1.192 | [1.127, 1.278] | B worse by 13 to 28 percent |
+| minmaxsql-jdk21 | `('RESULT min(a) WHERE a > <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 10 | 1.217 | [1.154, 1.304] | B worse by 15 to 30 percent |
+| minmaxsql-jdk25 | `('RESULT Cypher ORDER BY LIMIT <N> WHERE a > <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 9 | 0.912 | [0.837, 0.953] | B better by 5 to 16 percent |
+| minmaxsql-jdk25 | `('RESULT Cypher count WHERE a = <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 9 | 0.817 | [0.796, 0.861] | B better by 14 to 20 percent |
+| minmaxsql-jdk25 | `('RESULT Cypher min(a) index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 9 | 0.922 | [0.833, 0.979] | B better by 2 to 17 percent |
+| minmaxsql-jdk25 | `('RESULT SQL ORDER BY a LIMIT <N> WHERE a > <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 9 | 1.245 | [1.150, 1.468] | B worse by 15 to 47 percent |
+| minmaxsql-jdk25 | `('RESULT SQL a ORDER BY a LIMIT <N> WHERE a > <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 9 | 1.256 | [1.111, 1.989] | B worse by 11 to 99 percent |
+| minmaxsql-jdk25 | `('RESULT count(*) WHERE a = <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 9 | 1.212 | [1.148, 1.302] | B worse by 15 to 30 percent |
+| minmaxsql-jdk25 | `('RESULT max(a) WHERE a < <N> index p<N> <N> ms <N> check <N> ok #0', 0, 'ms')` | 9 | 1.181 | [1.073, 1.238] | B worse by 7 to 24 percent |
+| sqlnestguard-jdk21 | `('<N> + <N> + ... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [The statement is nested or chained too deeply to be execute` | 11 | 1.739 | [1.429, 1.900] | B worse by 43 to 90 percent |
+| sqlnestguard-jdk21 | `('CASE WHEN true THEN x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [Expression nesting exceeds the maximum allowed depth of` | 11 | 1.800 | [1.667, 2.250] | B worse by 67 to 125 percent |
+| sqlnestguard-jdk21 | `('list [ x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [Expression nesting exceeds the maximum allowed depth of <N> ...] #0'` | 11 | 2.000 | [1.833, 2.200] | B worse by 83 to 120 percent |
+| sqlnestguard-jdk21 | `('m.k.k.k... x<N> chars=<N> <N> ms OK rows=<N> #0', 0, 'ms')` | 11 | 1.737 | [1.375, 2.286] | B worse by 38 to 129 percent |
+| sqlnestguard-jdk21 | `('m.k.k.k... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [The statement is nested or chained too deeply to be executed...]` | 11 | 1.684 | [1.320, 2.389] | B worse by 32 to 139 percent |
+| sqlnestguard-jdk21 | `('map {"a": x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [Expression nesting exceeds the maximum allowed depth of <N> ...] ` | 11 | 7.000 | [6.000, 8.000] | B worse by 500 to 700 percent |
+| sqlnestguard-jdk21 | `('name.toLowerCase()... x<N> chars=<N> <N> ms OK rows=<N> #0', 0, 'ms')` | 11 | 1.286 | [1.214, 1.818] | B worse by 21 to 82 percent |
+| sqlnestguard-jdk21 | `('parentheses x<N> (guarded) chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [Expression nesting exceeds the maximum allowed depth ` | 11 | 1.333 | [1.200, 2.000] | B worse by 20 to 100 percent |
+| sqlnestguard-jdk21 | `('tags[<N>][<N>]... x<N> chars=<N> <N> ms OK rows=<N> #0', 0, 'ms')` | 11 | 1.655 | [1.116, 2.000] | B worse by 12 to 100 percent |
+| sqlnestguard-jdk21 | `('tags[<N>][<N>]... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [The statement is nested or chained too deeply to be execu` | 11 | 1.733 | [1.404, 3.000] | B worse by 40 to 200 percent |
+| sqlnestguard-jdk25 | `('<N> + <N> + ... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [The statement is nested or chained too deeply to be execute` | 12 | 1.530 | [1.373, 1.983] | B worse by 37 to 98 percent |
+| sqlnestguard-jdk25 | `('CASE WHEN true THEN x<N> chars=<N> <N> ms OK rows=<N> #0', 0, 'ms')` | 12 | 1.339 | [1.183, 2.062] | B worse by 18 to 106 percent |
+| sqlnestguard-jdk25 | `('CASE WHEN true THEN x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [Expression nesting exceeds the maximum allowed depth of` | 12 | 1.833 | [1.464, 2.583] | B worse by 46 to 158 percent |
+| sqlnestguard-jdk25 | `('list [ x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [Expression nesting exceeds the maximum allowed depth of <N> ...] #0'` | 12 | 2.100 | [1.833, 2.450] | B worse by 83 to 145 percent |
+| sqlnestguard-jdk25 | `('m.k.k.k... x<N> chars=<N> <N> ms OK rows=<N> #0', 0, 'ms')` | 12 | 1.281 | [1.029, 2.012] | B worse by 3 to 101 percent |
+| sqlnestguard-jdk25 | `('m.k.k.k... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [The statement is nested or chained too deeply to be executed...]` | 12 | 1.625 | [1.536, 1.943] | B worse by 54 to 94 percent |
+| sqlnestguard-jdk25 | `('map {"a": x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [Expression nesting exceeds the maximum allowed depth of <N> ...] ` | 12 | 6.500 | [4.000, 7.000] | B worse by 300 to 600 percent |
+| sqlnestguard-jdk25 | `('name.toLowerCase()... x<N> chars=<N> <N> ms OK rows=<N> #0', 0, 'ms')` | 12 | 1.348 | [1.205, 1.561] | B worse by 21 to 56 percent |
+| sqlnestguard-jdk25 | `('name.toLowerCase()... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [The statement is nested or chained too deeply to be e` | 11 | 1.571 | [1.357, 1.800] | B worse by 36 to 80 percent |
+| sqlnestguard-jdk25 | `('tags[<N>][<N>]... x<N> chars=<N> <N> ms OK rows=<N> #0', 0, 'ms')` | 12 | 1.296 | [1.026, 1.355] | B worse by 3 to 36 percent |
+| sqlnestguard-jdk25 | `('tags[<N>][<N>]... x<N> chars=<N> <N> ms com.arcadedb.exception.CommandSQLParsingException [The statement is nested or chained too deeply to be execu` | 9 | 1.647 | [1.389, 2.826] | B worse by 39 to 183 percent |
+| traversecost-jdk25 | `('RESULT SQL MATCH maxDepth: <N> p<N> <N> ms answers ok #0', 0, 'ms')` | 8 | 1.058 | [1.048, 1.075] | B worse by 5 to 8 percent |
+| traversecost-jdk25 | `('RESULT SQL MATCH while $depth < <N> p<N> <N> ms answers ok #0', 0, 'ms')` | 8 | 1.083 | [1.039, 1.103] | B worse by 4 to 10 percent |
+| traversecost-jdk25 | `('RESULT SQL MATCH while, no where p<N> <N> ms differs <N>x (e.g. got <N> want <N>) #0', 0, 'ms')` | 8 | 1.057 | [1.047, 1.061] | B worse by 5 to 6 percent |
+| traversecost-jdk25 | `('RESULT SQL traverse BREADTH_FIRST p<N> <N> ms answers ok (<N> us per vertex reached; API <N>) #0', 0, 'ms')` | 8 | 1.118 | [1.110, 1.146] | B worse by 11 to 15 percent |
+| traversecost-jdk25 | `('RESULT SQL traverse BREADTH_FIRST p<N> <N> ms answers ok (<N> us per vertex reached; API <N>) #0', 1, 'us')` | 8 | 1.117 | [1.096, 1.137] | B worse by 10 to 14 percent |
+| traversecost-jdk25 | `('RESULT SQL traverse p<N> <N> ms answers ok (<N> us per vertex reached; API <N>) #0', 0, 'ms')` | 8 | 1.075 | [1.046, 1.112] | B worse by 5 to 11 percent |
+| traversecost-jdk25 | `('RESULT SQL traverse p<N> <N> ms answers ok (<N> us per vertex reached; API <N>) #0', 1, 'us')` | 8 | 1.077 | [1.044, 1.123] | B worse by 4 to 12 percent |
+| tsfieldpredicate-jdk25 | `('RESULT count, window + uu><N> median <N> ms | <N> ns per candidate sample | <N> counted (expected <N>) #0', 0, 'ms')` | 12 | 0.044 | [0.039, 0.052] | B better by 95 to 96 percent |
+| tsfieldpredicate-jdk25 | `('RESULT count, window + uu><N> median <N> ms | <N> ns per candidate sample | <N> counted (expected <N>) #0', 1, 'ns')` | 12 | 0.044 | [0.039, 0.052] | B better by 95 to 96 percent |
+| tsfieldpredicate-jdk25 | `('RESULT count, window only median <N> ms | <N> ns per candidate sample | <N> counted (expected <N>) #0', 0, 'ms')` | 12 | 0.001 | [0.001, 0.001] | B better by 100 to 100 percent |
+| tsfieldpredicate-jdk25 | `('RESULT count, window only median <N> ms | <N> ns per candidate sample | <N> counted (expected <N>) #0', 1, 'ns')` | 12 | 0.001 | [0.001, 0.001] | B better by 100 to 100 percent |
+| tsfieldpredicate-jdk25 | `('RESULT rows (host,ts,uu), window + uu><N> median <N> ms | <N> ns per candidate sample | <N> rows (expected <N>) #0', 0, 'ms')` | 12 | 0.301 | [0.279, 0.308] | B better by 69 to 72 percent |
+| tsfieldpredicate-jdk25 | `('RESULT rows (host,ts,uu), window + uu><N> median <N> ms | <N> ns per candidate sample | <N> rows (expected <N>) #0', 1, 'ns')` | 12 | 0.301 | [0.279, 0.308] | B better by 69 to 72 percent |
+| tslastpoint-jdk25 | `('TIMESERIES type, last point <N> ms #0', 0, 'ms')` | 12 | 1.225 | [1.096, 1.276] | B worse by 10 to 28 percent |

@@ -32,6 +32,8 @@ on:
         default: false
   schedule:
     - cron: '41 2 * * 1'
+  push:
+    branches: [ci/quant-screen-106]   # TEMPORARY: proves mode full before the merge, removed before it
   pull_request:
     paths:
       - 'experiments/quant_screen/**'

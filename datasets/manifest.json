@@ -706,7 +706,40 @@
      "sha256": "0d56264a388720addeb30cc6d5cd15f52c22505b87cc6cbff448ae4f30c2615d",
      "version": "SF1, merged-fk",
      "host_md5": "936f5f65dbc21c4e771f12f4c165ae35",
-     "md5": "936f5f65dbc21c4e771f12f4c165ae35"
+     "md5": "936f5f65dbc21c4e771f12f4c165ae35",
+     "counts": {
+      "node_tables": {
+       "City": 1343,
+       "Comment": 2580332,
+       "Company": 1575,
+       "Continent": 6,
+       "Country": 111,
+       "Forum": 109617,
+       "Person": 11000,
+       "Post": 1229275,
+       "Tag": 16080,
+       "TagClass": 71,
+       "University": 6380
+      },
+      "edge_tables": {
+       "City_isPartOf_Country": 3,
+       "Comment_hasTag_Tag": 3148317,
+       "Company_isLocatedIn_Country": 1,
+       "Country_isPartOf_Continent": 2,
+       "Forum_hasMember_Person": 3268415,
+       "Forum_hasTag_Tag": 354213,
+       "Person_hasInterest_Tag": 255596,
+       "Person_knows_Person": 226293,
+       "Person_likes_Comment": 1668015,
+       "Person_likes_Post": 853145,
+       "Person_studyAt_University": 8880,
+       "Person_workAt_Company": 23600,
+       "Post_hasTag_Tag": 815205,
+       "University_isLocatedIn_City": 1
+      },
+      "total_nodes": 3955790,
+      "total_edges": 10621686
+     }
     },
     {
      "path": "lsqb-sf1/social-network-sf1-projected-fk.tar.zst",
@@ -716,7 +749,51 @@
      "sha256": "a92b8799c9b8077c62fd70aaf8e91f3d5c53cf1b36acd30dddd3fbaea63a9404",
      "version": "SF1, projected-fk",
      "host_md5": "ba5a3656e0a45f8b8adba4eb1fbfbe97",
-     "md5": "ba5a3656e0a45f8b8adba4eb1fbfbe97"
+     "md5": "ba5a3656e0a45f8b8adba4eb1fbfbe97",
+     "counts": {
+      "node_tables": {
+       "City": 1343,
+       "Comment": 2580332,
+       "Company": 1575,
+       "Continent": 6,
+       "Country": 111,
+       "Forum": 109617,
+       "Person": 11000,
+       "Post": 1229275,
+       "Tag": 16080,
+       "TagClass": 71,
+       "University": 6380
+      },
+      "edge_tables": {
+       "City_isPartOf_Country": 1343,
+       "Comment_hasCreator_Person": 2580332,
+       "Comment_hasTag_Tag": 3148317,
+       "Comment_isLocatedIn_Country": 2580332,
+       "Comment_replyOf_Comment": 1305740,
+       "Comment_replyOf_Post": 1274592,
+       "Company_isLocatedIn_Country": 1575,
+       "Country_isPartOf_Continent": 111,
+       "Forum_containerOf_Post": 1229275,
+       "Forum_hasMember_Person": 3268415,
+       "Forum_hasModerator_Person": 109617,
+       "Forum_hasTag_Tag": 354213,
+       "Person_hasInterest_Tag": 255596,
+       "Person_isLocatedIn_City": 11000,
+       "Person_knows_Person": 226293,
+       "Person_likes_Comment": 1668015,
+       "Person_likes_Post": 853145,
+       "Person_studyAt_University": 8880,
+       "Person_workAt_Company": 23600,
+       "Post_hasCreator_Person": 1229275,
+       "Post_hasTag_Tag": 815205,
+       "Post_isLocatedIn_Country": 1229275,
+       "TagClass_isSubclassOf_TagClass": 70,
+       "Tag_hasType_TagClass": 16080,
+       "University_isLocatedIn_City": 6380
+      },
+      "total_nodes": 3955790,
+      "total_edges": 22196676
+     }
     }
    ]
   },

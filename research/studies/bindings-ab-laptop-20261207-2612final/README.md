@@ -1,0 +1,5 @@
+Lanes: this kit accepts the laptop lanes compare1, compare2, compare3 and compare4 (run_ab.sh refuses any other lane, or a lane whose cores are not exactly two); each lane takes its own per-core-pair timed lock, so kits on different lanes run side by side. The nights of one kit (main-n1, main-n2, ...) share one folder and go one after another, never on two lanes at once.
+
+Owner cores: ab.py does not count other benchmark load on cores 0-3 as OTHER-BENCH (PREREG paragraph of 2026-12-07); load on the bulk cores 12-15 and on lanes that are not accepted compare lanes still drops a pair. `uv run --no-project python -I selftest.py` shows the cases.
+
+Source: bindings-ab-2612dev2c-laptop-20261207 (the kit of the run on the dev2 wheels). Final-wheel kit, made 2026-12-07 before the release (arcadedb-python#550). Nothing is filled: every pin is PENDING and there is no SHA256SUMS. After the release: `bash ~/build-scratch/release-prep-26121/fill_all.sh 26.12.1` (checks the wheel content, then `fill.py pypi 26.12.1` here), then `fill.py prereg <file>`, the owner posts the rules, then claims.tsv.

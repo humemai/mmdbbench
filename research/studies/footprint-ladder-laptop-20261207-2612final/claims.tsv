@@ -1,0 +1,6 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# lane solo or bulk (its own cores); memory figures do not depend on speed
+# run_ab.sh refuses PENDING pins
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+footprint-ladder-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#346	laptop	bulk		4		0.1	rehearsal on the final wheels, never a result
+footprint-ladder-laptop-20261207-2612final	main	ArcadeData/arcadedb-python#346	laptop	bulk		4	footprint-ladder-laptop-20261207-2612final@smoke	0.2	resident memory at each step of a small service-like life, five engines, 5 reps; the memory baseline for #346 and #348

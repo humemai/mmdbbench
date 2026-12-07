@@ -1,0 +1,7 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# the dev2 declared rerun (main-r2) took 8.3 h wall with turbo off and three other compare lanes busy
+# lane: any of compare1 to compare4
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+wrapper-vs-dsl-load-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4		0.3	rehearsal of the load study on the final wheels, never a result
+wrapper-vs-dsl-load-laptop-20261207-2612final	main-n1	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4	wrapper-vs-dsl-load-laptop-20261207-2612final@smoke	8.4 (cap 11)	insert_many and graph_batch against plain SQL and Cypher loads, run 1
+wrapper-vs-dsl-load-laptop-20261207-2612final	main-n2	ArcadeData/arcadedb-python#356	laptop	compare2	compute	4		0 to 11	only after main-n1 ended with exit 7

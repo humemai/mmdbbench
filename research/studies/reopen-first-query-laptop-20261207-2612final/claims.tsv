@@ -1,0 +1,6 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# lane: any of compare1 to compare4
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+reopen-first-query-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#355	laptop	compare2		4		0.6	rehearsal of the reopen study on the final wheels, never a result; READ the top10 counts of d4 and d4w in it before main-n1 is queued
+reopen-first-query-laptop-20261207-2612final	main-n1	ArcadeData/arcadedb-python#355	laptop	compare2		4	reopen-first-query-laptop-20261207-2612final@smoke	about 3.5 (c2 read d1 to d3 in 0.4 h, the vector units need about 3 h; cap 11)	reopen and first queries, document, graph and vector units, run 1
+reopen-first-query-laptop-20261207-2612final	main-n2	ArcadeData/arcadedb-python#355	laptop	compare2		4		0 to 11	only after main-n1 ended with exit 7

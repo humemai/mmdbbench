@@ -1,0 +1,4 @@
+Kit of the JVM cold-start study (ArcadeData/arcadedb-python#313, the measurement half). Lanes: run_ab.sh accepts the laptop lanes compare1 to compare4 (exactly two cores, its own per-core-pair timed lock); the nights of the kit (main-n1, main-n2, ...) share one folder and go one after another.
+Pins: `uv run --no-project --python 3.12 python fill.py pypi 26.11.1 26.12.1` (W1 W2; nothing is typed by hand). The text to post: `fill.py prereg OUTFILE`. Check: `selftest.py`, `sha256sum -c SHA256SUMS`.
+Arms A B C Y Z (plan.py), pairs B/A, B/C. Finding that shaped it: the wheels 26.11.1 and 26.12.1.dev0/dev2 hold no `.jsa` (the dev wheels were uploaded 2026-11-07, before #332, so they are not in this kit); 26.11.1.post1 to post4 do (classes_coh.jsa, applies with -Xshare:auto for heaps up to 32 GB).
+Scorer: ab.py is the amended scorer of bindings-ab-2612dev2c-laptop-20261207 (load on owner cores 0-3 is not OTHER-BENCH), byte for byte.

@@ -1,4 +1,5 @@
-# Runs the scoring and gating scripts published under research/tools/ with their own tests: the A/B scorer (ab.py), the noise sampler
+# Runs the scoring and gating scripts published under research/tools/ with their own tests, and checks that the study kits under
+# research/studies/ parse and that a kit with a PENDING pin refuses to run (research/tools/check_kits.py). The scripts under research/tools/: the A/B scorer (ab.py), the noise sampler
 # profile reader, the pin check and the timed-idle check. The tests are plain scripts that print PASS lines and exit non-zero on a
 # failure, so each runs as `python -I test_X.py`. No Docker, no engine and no benchmark host. About 30 seconds.
 # It also runs by hand (workflow_dispatch) for a check outside a pull request.
@@ -8,12 +9,14 @@ on:
   pull_request:
     paths:
       - 'research/tools/**'
+      - 'research/studies/**'
       - '.github/workflows/test-research-tools.yml'
   push:
     branches:
       - main
     paths:
       - 'research/tools/**'
+      - 'research/studies/**'
       - '.github/workflows/test-research-tools.yml'
   workflow_dispatch:
 
@@ -56,6 +59,9 @@ jobs:
             uv run --no-project python -I -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$f"
           done
           for f in *.sh; do bash -n "$f"; done
+
+      - name: Every published kit parses and guards its PENDING pins
+        run: uv run --no-project python -I research/tools/check_kits.py research/studies
 
       # The tests make their temporary directories under ~/build-scratch, the scratch directory of the original host.
       - name: Run the tests

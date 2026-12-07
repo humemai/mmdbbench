@@ -1,0 +1,8 @@
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+bindings-ab-2612dev2-laptop-20261205	smoke	ArcadeData/arcadedb-python#353	laptop	compare1	bw_heavy	4		0.5	rehearsal of the bindings ingest UDF and callback A/B, never a result
+bindings-ab-2612dev2-laptop-20261205	main-n1	ArcadeData/arcadedb-python#353	laptop	compare1	bw_heavy	4	bindings-ab-2612dev2-laptop-20261205@smoke	10.75 (27.4 h model in all, an upper bound)	bindings ingest UDF and callback A/B on the dev2 wheels, run 1
+bindings-ab-2612dev2-laptop-20261205	main-n2	ArcadeData/arcadedb-python#353	laptop	compare1	bw_heavy	4		0 to 10.75	only after main-n1 ended with exit 7
+bindings-ab-2612dev2-laptop-20261205	main-n3	ArcadeData/arcadedb-python#353	laptop	compare1	bw_heavy	4		0 to 10.75	only after main-n2 ended with exit 7
+# queue_add_many claims for this kit (nothing is queued by this file). The pins are the newest on PyPI on 2026-12-05 (26.12.1.dev2, equal to the pins of the reopen and result-transport kits); the final 26.12.1 is a new kit (fill.py pypi 26.12.1 in a copy).
+# Dry run of the kit on stand-in wheels (cores 14,15, tiny sizes): fill.py standin <native.whl> <jvm.whl> <env>, then KIT_DRYRUN=1 KIT_OUT_ROOT=<disk dir> KIT_STANDIN_ENV=<env> OUT=smoke bash ./run_ab.sh
+# claim memory_gb is 4 because that is the cap of compare1. Labels *-n2 and *-n3 are queued as soon as the run before ended with exit 7 (partial). The text to post before main-n1 starts: fill.py prereg <file>.

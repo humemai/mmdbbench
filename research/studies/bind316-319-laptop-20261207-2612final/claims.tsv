@@ -1,0 +1,7 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# hours are the dev2 plan (1.2 and 3.6); turbo is off since 2026-12-06, so expect up to twice that
+# lane: any of compare1 to compare4
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+bind316-319-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#316	laptop	compare2	bw_heavy	4		0.3	rehearsal of every unit and arm at tiny sizes, never a result
+bind316-319-laptop-20261207-2612final	d316-main	ArcadeData/arcadedb-python#316	laptop	compare2	bw_heavy	4	bind316-319-laptop-20261207-2612final@smoke	1.2	#316: date32 against int32 in insert_arrow, native 26.12.1
+bind316-319-laptop-20261207-2612final	v319-main	ArcadeData/arcadedb-python#319	laptop	compare2	bw_heavy	4	bind316-319-laptop-20261207-2612final@d316-main	3.6	#319: vertex loads on each wheel as shipped, 26.11.1 against 26.12.1

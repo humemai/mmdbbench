@@ -1,0 +1,8 @@
+# queue_add_many rows for this kit; nothing is queued by this file. Queue only after the pins are filled, the content check passed and the rules are posted.
+# the dev2c run on compare1 took more than 11 h per night (KIT_NIGHTS=3): this study is the longest of the laptop set, queue it first
+# lane: any of compare1 to compare4
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+bindings-ab-laptop-20261207-2612final	smoke	ArcadeData/arcadedb-python#353	laptop	compare1	bw_heavy	4		0.5	rehearsal of the bindings ingest, UDF and callback A/B on the final wheels, never a result
+bindings-ab-laptop-20261207-2612final	main-n1	ArcadeData/arcadedb-python#353	laptop	compare1	bw_heavy	4	bindings-ab-laptop-20261207-2612final@smoke	11 (the 11 h time limit)	bindings ingest UDF and callback A/B on the 26.12.1 wheels, run 1
+bindings-ab-laptop-20261207-2612final	main-n2	ArcadeData/arcadedb-python#353	laptop	compare1	bw_heavy	4		0 to 11	only after main-n1 ended with exit 7
+bindings-ab-laptop-20261207-2612final	main-n3	ArcadeData/arcadedb-python#353	laptop	compare1	bw_heavy	4		0 to 11	only after main-n2 ended with exit 7

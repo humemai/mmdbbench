@@ -1,0 +1,16 @@
+rows 39, rounds with data 12
+B/A: median 1.0033 [0.9887, 1.0112] over 12 clean pairs (below 1.00 means B is faster or smaller)
+Z/A: median 1.0017 [0.9920, 1.0156] over 12 clean pairs (below 1.00 means Z is faster or smaller)
+A/A control: clean (needs 10 clean pairs and an interval that holds 1.00 or lies inside [0.97, 1.03])
+info A control_insert_us median 27.09
+info A control_read_us median 16.67
+info A probe_keys median 2
+info A value median 86.26
+info B control_insert_us median 27.31
+info B control_read_us median 16.81
+info B probe_keys median 1
+info B value median 86.06
+info Z control_insert_us median 27.02
+info Z control_read_us median 16.73
+info Z probe_keys median 2
+info Z value median 86.44

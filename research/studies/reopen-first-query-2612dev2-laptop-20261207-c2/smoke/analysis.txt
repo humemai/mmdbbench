@@ -1,0 +1,214 @@
+# Reopening an existing database, native against JVM: smoke
+
+Ratios are native / JVM, median of the per-round ratios [95% interval]; below 1 native is faster (time) or smaller (memory). Each round's value is the median of 3 fresh processes. Round 0 is dropped by ab.py. gate = the figure decides.
+
+| unit | figure | gate | clean pairs | native / JVM [95% CI] | verdict | A/A native Z / A [95% CI] | why not read |
+|---|---|---|---|---|---|---|---|
+| d1 | first_query_s |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | open_s |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | peak_rss_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | close_s |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | import_s |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | lookup_by_key_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | open_only_s |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | q_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | ready_s |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | rss_close_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | rss_end_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | rss_first_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | rss_open_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d1 | total_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | first_query_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | open_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | peak_rss_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | close_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | first_g_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | g_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | import_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | lookup_by_key_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | open_only_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | q_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | ready_s |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | rss_close_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | rss_end_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | rss_first_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | rss_open_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d2 | total_s |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | first_query_s |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | open_s |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | peak_rss_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | close_s |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | import_s |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | open_only_s |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | q_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | ready_s |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | rss_close_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | rss_end_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | rss_first_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | rss_open_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d3 | total_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | first_query_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | open_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | peak_rss_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | close_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | handle_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | import_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | lookup_first_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | lookup_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | open_only_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | q_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | ready_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | rss_close_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | rss_end_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | rss_first_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | rss_open_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | total_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4 | vec_sql_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | first_query_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | open_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | peak_rss_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | warm_up_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | close_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | handle_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | import_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | lookup_first_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | lookup_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | open_only_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | q_med_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | ready_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | rss_close_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | rss_end_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | rss_first_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | rss_open_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | rss_warm_mib |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | total_s |  | 0 | - | not read (rehearsal) | - |  |
+| d4w | vec_sql_med_s |  | 0 | - | not read (rehearsal) | - |  |
+
+## What a user pays: median over the rounds after 0 (absolute; seconds and MiB; descriptive)
+
+| unit | figure | native (A, Z) | JVM (B) |
+|---|---|---|---|
+| d1 | open_s | 0.159 | 1.21 |
+| d1 | import_s | 0.143 | 0.152 |
+| d1 | open_only_s | 0.0163 | 1.06 |
+| d1 | first_query_s | 0.0178 | 0.609 |
+| d1 | q_med_s | 4.9e-05 | 0.000524 |
+| d1 | ready_s | 0.177 | 1.82 |
+| d1 | close_s | 0.00158 | 0.0645 |
+| d1 | total_s | 0.198 | 2.23 |
+| d1 | rss_open_mib | 74 | 126 |
+| d1 | rss_first_mib | 95.1 | 145 |
+| d1 | rss_end_mib | 97.1 | 148 |
+| d1 | peak_rss_mib | 103 | 164 |
+| d1 | lookup_by_key_med_s | 3.15e-05 | 0.000174 |
+| d2 | open_s | 0.16 | 1.22 |
+| d2 | import_s | 0.143 | 0.153 |
+| d2 | open_only_s | 0.017 | 1.07 |
+| d2 | first_query_s | 0.0179 | 0.593 |
+| d2 | q_med_s | 5.18e-05 | 0.000552 |
+| d2 | ready_s | 0.179 | 1.83 |
+| d2 | close_s | 0.0016 | 0.0656 |
+| d2 | total_s | 0.218 | 2.44 |
+| d2 | rss_open_mib | 74.3 | 126 |
+| d2 | rss_first_mib | 95.5 | 147 |
+| d2 | rss_end_mib | 107 | 162 |
+| d2 | peak_rss_mib | 109 | 165 |
+| d2 | first_g_s | 0.00724 | 0.154 |
+| d2 | g_med_s | 0.000151 | 0.00152 |
+| d2 | lookup_by_key_med_s | 3.36e-05 | 0.000131 |
+| d3 | open_s | 0.16 | 1.23 |
+| d3 | import_s | 0.143 | 0.152 |
+| d3 | open_only_s | 0.0166 | 1.07 |
+| d3 | first_query_s | 0.0224 | 0.711 |
+| d3 | q_med_s | 0.000363 | 0.00316 |
+| d3 | ready_s | 0.182 | 1.93 |
+| d3 | close_s | 0.00161 | 0.0637 |
+| d3 | total_s | 0.233 | 2.68 |
+| d3 | rss_open_mib | 74.2 | 126 |
+| d3 | rss_first_mib | 99.3 | 152 |
+| d3 | rss_end_mib | 112 | 156 |
+| d3 | peak_rss_mib | 117 | 164 |
+| d4 | open_s | 0.167 | 1.34 |
+| d4 | import_s | 0.148 | 0.153 |
+| d4 | open_only_s | 0.0184 | 1.19 |
+| d4 | handle_s | 0.016 | 0.102 |
+| d4 | first_query_s | 0.0323 | 0.442 |
+| d4 | q_med_s | 0.00168 | 0.00215 |
+| d4 | ready_s | 0.216 | 1.86 |
+| d4 | close_s | 0.00157 | 0.059 |
+| d4 | total_s | 0.567 | 3.25 |
+| d4 | rss_open_mib | 85.5 | 137 |
+| d4 | rss_first_mib | 133 | 187 |
+| d4 | rss_end_mib | 159 | 215 |
+| d4 | peak_rss_mib | 160 | 249 |
+| d4 | vec_sql_med_s | 0.00148 | 0.00245 |
+| d4 | lookup_first_s | 0.00196 | 0.0868 |
+| d4 | lookup_med_s | 3.89e-05 | 0.000356 |
+| d4w | open_s | 0.167 | 1.34 |
+| d4w | import_s | 0.148 | 0.156 |
+| d4w | open_only_s | 0.019 | 1.18 |
+| d4w | handle_s | 0.0168 | 0.0967 |
+| d4w | warm_up_s | 0.033 | 0.105 |
+| d4w | first_query_s | 0.00928 | 0.338 |
+| d4w | q_med_s | 0.00171 | 0.00203 |
+| d4w | ready_s | 0.227 | 1.88 |
+| d4w | close_s | 0.00177 | 0.0728 |
+| d4w | total_s | 0.582 | 3.39 |
+| d4w | rss_open_mib | 85.5 | 133 |
+| d4w | rss_first_mib | 135 | 207 |
+| d4w | rss_end_mib | 159 | 201 |
+| d4w | peak_rss_mib | 161 | 244 |
+| d4w | vec_sql_med_s | 0.00151 | 0.00224 |
+| d4w | lookup_first_s | 0.00203 | 0.0766 |
+| d4w | lookup_med_s | 3.91e-05 | 0.00036 |
+
+## Heap sweep (untimed, information only): d4 at an explicit maximum heap
+
+| wheel | -Xmx | runs ok / runs | first_query_s, median of ok runs | peak_rss_mib, median of ok runs | an error line of a failed run |
+|---|---|---|---|---|---|
+| native | 512m | 2 / 2 | 0.0327 | 160 |  |
+| native | 768m | 2 / 2 | 0.033 | 160 |  |
+| native | 1g | 2 / 2 | 0.0321 | 160 |  |
+| native | 1536m | 2 / 2 | 0.0336 | 160 |  |
+| native | 2g | 2 / 2 | 0.0323 | 160 |  |
+| native | 3g | 2 / 2 | 0.0328 | 160 |  |
+| JVM | 512m | 2 / 2 | 0.413 | 224 |  |
+| JVM | 768m | 2 / 2 | 0.459 | 216 |  |
+| JVM | 1g | 2 / 2 | 0.431 | 245 |  |
+| JVM | 1536m | 2 / 2 | 0.442 | 233 |  |
+| JVM | 2g | 2 / 2 | 0.425 | 222 |  |
+| JVM | 3g | 2 / 2 | 0.445 | 240 |  |
+
+Smallest tested heap from which every run passed: native none, JVM none
+
+## Warm-up reading (descriptive medians; worth it if d4 first > 3 x d4 median AND d4w first <= 1.5 x d4w median AND warm_up + first within 20% of d4 first)
+
+- native: d4 first / median = 19.2; warm_up_s = 0.033, first query after it / median = 5.4; warm_up + first = 0.0423 s against d4 first = 0.0323 s: warm-up worth it: no
+- JVM: d4 first / median = 205.1; warm_up_s = 0.105, first query after it / median = 166.5; warm_up + first = 0.443 s against d4 first = 0.442 s: warm-up worth it: no
+
+## Native start-up advantage after the first vector query (erased if the interval lies above 0.5)
+
+- not read
+
+## Rows for the docs (native / JVM, 95% CI, verdict; only read figures)
+
+- **Open an existing database**
+- **First query**
+- **Warm-up call**
+- **Time to the first answer**
+- **Median of 100 further queries**
+- **Peak memory of the process**
+
+## Checks
+
+No unit check failed.
+
+d1 PASS, d2 PASS, d3 PASS, d4 PASS, d4w PASS
+
+Identity, first finished run of each arm:
+
+- A: {"backend": "native", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}, cpus [6, 7]
+- B: {"backend": "jvm", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "", "version": "26.12.1.dev2"}, cpus [6, 7]
+- Z: {"backend": "native", "engine": "26.12.1-SNAPSHOT (build 4a91847a1f8c65239a33e860ee8801bcff546f9b/1793989868950/main)", "from_tree": true, "source_commit": "4b8a5b18ea7b54deac8fc7874248f691973133aa", "version": "26.12.1.dev2"}, cpus [6, 7]
+
+Decision: READ

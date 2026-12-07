@@ -1,0 +1,35 @@
+
+native vs JVM image defaults (ratio = native / JVM image defaults; > 1 = native worse; lower-is-better figures use time or MiB, ops/s uses --higher-is-better)
+figure                          unit    JVM image de median   native median  ratio [95% CI]             pairs  verdict
+agg_1st_ms                      ms                   340.65          196.55  0.545 [0.486, 0.687]          11  B better by 31 to 51 percent
+agg_warm_ms                     ms                   123.76          180.34  1.470 [1.276, 1.634]          11  B worse by 28 to 63 percent
+batch_graph_ms                  ms                   854.16          769.17  0.936 [0.809, 0.994]          11  B better by 1 to 19 percent
+batch_items_first_chunk_ms      ms                   840.31          464.13  0.554 [0.547, 0.578]          11  B better by 42 to 45 percent
+batch_items_ms                  ms                  2983.51         3660.98  1.223 [1.205, 1.249]          11  B worse by 21 to 25 percent
+batch_vec_load_ms               ms                   666.45          774.23  1.120 [1.098, 1.385]          11  B worse by 10 to 38 percent
+create_db_ms                    ms                   203.45           38.09  0.189 [0.182, 0.219]          11  B better by 78 to 82 percent
+cypher_2hop_1st_ms              ms                   182.53           42.28  0.233 [0.216, 0.248]          11  B better by 75 to 78 percent
+cypher_2hop_warm_ms             ms                    52.53           39.70  0.816 [0.773, 0.838]          11  B better by 16 to 23 percent
+end_rss_mib                     mib                 3172.43          346.70  0.109 [0.106, 0.115]          11  B better by 89 to 89 percent
+first_select1_ms                ms                   211.10           28.52  0.131 [0.125, 0.139]          11  B better by 86 to 87 percent
+idle_rss_mib                    mib                  184.84          118.39  0.640 [0.638, 0.642]          11  B better by 36 to 36 percent
+lookup_1st_ms                   ms                  1557.50          979.44  0.629 [0.622, 0.730]          11  B better by 27 to 38 percent
+lookup_first100_ms              ms                   107.32           20.62  0.177 [0.161, 0.218]          11  B better by 78 to 84 percent
+lookup_warm_ms                  ms                   653.08         1264.70  1.479 [1.392, 2.352]          11  B worse by 39 to 135 percent
+peak_rss_mib                    mib                 3177.30          390.76  0.124 [0.122, 0.132]          11  B better by 87 to 88 percent
+ready_ms                        ms                  1473.64          397.78  0.268 [0.244, 0.275]          11  B better by 72 to 76 percent
+rss_after_ingest_mib            mib                 2948.97          212.50  0.073 [0.063, 0.099]          11  B better by 90 to 94 percent
+sql_insert_first500_ms          ms                   659.56          202.58  0.306 [0.294, 0.333]          11  B better by 67 to 71 percent
+sql_insert_last500_ms           ms                    95.55          176.84  1.849 [1.746, 2.116]          11  B worse by 75 to 112 percent
+sql_insert_ms                   ms                  7498.03         7265.06  0.969 [0.959, 0.987]          11  B better by 1 to 4 percent
+tput_mix_c1_ops_s               ops/s               2011.10         1215.85  1.633 [1.597, 1.654]          11  B worse by 60 to 65 percent
+tput_mix_c4_ops_s               ops/s               3514.35         2170.65  1.607 [1.584, 1.638]          11  B worse by 58 to 64 percent
+tput_mix_c8_ops_s               ops/s               3756.60         2159.90  1.720 [1.699, 1.756]          11  B worse by 70 to 76 percent
+vec_build_ms                    ms                  4744.21         7808.52  1.679 [1.510, 1.775]          11  B worse by 51 to 77 percent
+vec_search_1st_ms               ms                   703.60          395.10  0.552 [0.533, 0.565]          11  B better by 43 to 47 percent
+vec_search_warm_ms              ms                   250.29          240.81  0.985 [0.934, 1.014]          11  no detectable difference
+
+native vs JVM defaults, IN/NOT IN (ratio = native / JVM defaults, IN/NOT IN; > 1 = native worse; lower-is-better figures use time or MiB, ops/s uses --higher-is-better)
+figure                          unit    JVM defaults median   native median  ratio [95% CI]             pairs  verdict
+insub_in_ms                     ms                 21221.65        40750.31  1.908 [1.792, 1.950]           7  B worse by 79 to 95 percent
+insub_notin_ms                  ms                 21105.60        40721.48  1.928 [1.872, 1.953]           7  B worse by 87 to 95 percent

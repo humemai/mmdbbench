@@ -1,0 +1,37 @@
+## Repro.java (4 writers x 50 inserts, 300 base vectors, one transaction per insert, search for the committed vector right after each commit)
+
+| engine | JDK | scenarios | committed inserts | scenarios with a miss | inserts missed | search exceptions | still missing after all writers ended |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| main `7298640353` (merge base) | 21.0.12 | 500 | 100,000 | 3 | 0 | 3 (RecordNotFoundException 3) | 0 |
+| main `7298640353` (merge base) | 25.0.5 | 500 | 100,000 | 5 | 0 | 5 (RecordNotFoundException 5) | 0 |
+| PR head `3d6fb7ccad` | 21.0.12 | 500 | 100,000 | 0 | 0 | 0 | 0 |
+| PR head `3d6fb7ccad` | 25.0.5 | 500 | 100,000 | 0 | 0 | 0 | 0 |
+
+## Per cell, other counters
+
+| engine | JDK | scenarios with any problem | insert failures | count mismatches | drop errors | hung | re-search found / still missing | `Recovered N vectors` lines | `Graph build left N unreachable` lines | elapsed s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| base | 21 | 3 | 0 | 0 | 0 | 0 | 1 / 2 | 137 | 0 | 161 |
+| base | 25 | 5 | 0 | 0 | 0 | 0 | 4 / 1 | 136 | 0 | 154 |
+| head | 21 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 95 | 0 | 159 |
+| head | 25 | 0 | 0 | 0 | 0 | 0 | 0 / 0 | 117 | 0 | 157 |
+
+## PhaseSplitRepro (a graph rebuild between the two commit phases; 5 rounds)
+
+| engine | JDK | rounds with the committed vector missing after the commit |
+| --- | --- | --- |
+| main `7298640353` (merge base) | 21 | 0 of 5 |
+| main `7298640353` (merge base) | 25 | 0 of 5 |
+| PR head `3d6fb7ccad` | 21 | 0 of 5 |
+| PR head `3d6fb7ccad` | 25 | 0 of 5 |
+
+## PhaseWindowSearchRepro (a search on another thread between the two commit phases; 5 rounds)
+
+| engine | JDK | the search returned the in-flight RID | a returned RID failed to load | search threw | search blocked | record missing after the commit |
+| --- | --- | --- | --- | --- | --- | --- |
+| main `7298640353` (merge base) | 21 | 5 of 5 | 5 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| main `7298640353` (merge base) | 25 | 5 of 5 | 5 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| PR head `3d6fb7ccad` | 21 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+| PR head `3d6fb7ccad` | 25 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 | 0 of 5 |
+
+PROBLEMS: none

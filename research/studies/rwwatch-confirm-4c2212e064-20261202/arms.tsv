@@ -1,0 +1,5 @@
+# arms.tsv: label, full commit, library dir, JVM flags (- = none), why. All libraries are the sweeps own (template jars-964f2838e1, only the engine jar replaced).
+A	0f3bb2238c3cfc79c4a1c2cf2d8c5e36489652c0	$HOME/build-scratch/tb-lib/0f3bb2238c/arcadedb-lib	-	26.11.1, laptop build
+A2	0f3bb2238c3cfc79c4a1c2cf2d8c5e36489652c0	$HOME/build-scratch/tb-lib/0f3bb2238c/arcadedb-lib	-	the same library as A (A/A control)
+P	1527488fb52326f513fa1916eba4d1f0714c69bf	$HOME/build-scratch/tb-lib/1527488fb5/arcadedb-lib	-	the previous sweep B, laptop build
+B	4c2212e064d6743466b093ac3cac71470211b536	$HOME/build-scratch/tb-lib/4c2212e064/arcadedb-lib	-	this sweep B, CI build

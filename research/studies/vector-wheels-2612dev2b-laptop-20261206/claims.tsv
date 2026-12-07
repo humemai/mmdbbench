@@ -1,0 +1,8 @@
+# dev2b kit (2026-12-06): a copy of vector-wheels-2612final-laptop-20261206 (amended sibling-lane scorer, per-core-pair timed lock, lanes compare1..compare4) filled with the 26.12.1.dev2 wheels, the same pins as vector-wheels-2612dev2-laptop-20261205 whose main-n1 read nothing (0 clean pairs, strict OTHER-BENCH rule). The -2612final- folder is untouched and waits for the real wheel.
+# rules posted as ArcadeData/arcadedb-python#359 issuecomment-7459150183 (kit sha256 c24e452939a72d84281d2aef51836c5bf46cec5e28ad045e7deebf9f5b8d86f7). Turbo is off on the laptop (E cores 1.7 GHz): hours are about twice the turbo-on estimates.
+# memory_gb 5.5 = the largest peak of main (vec1536 JVM 4.7 GB RSS in the dev2 run) plus margin; big-n* (vec128m) is not queued here.
+# Labels main-n2 is queued as soon as main-n1 ended with exit 7 (partial). A compare lane takes a claim for 14 h at most.
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+vector-wheels-2612dev2b-laptop-20261206	smoke	ArcadeData/arcadedb-python#359	laptop	compare3	compute	5.5		0.8	rehearsal of the vector study on the dev2b kit, never a result
+vector-wheels-2612dev2b-laptop-20261206	main-n1	ArcadeData/arcadedb-python#359	laptop	compare3	compute	5.5	vector-wheels-2612dev2b-laptop-20261206@smoke	11 (the 11 h time limit)	vector build and search 100k units, dev2b run 1
+vector-wheels-2612dev2b-laptop-20261206	main-n2	ArcadeData/arcadedb-python#359	laptop	compare3	compute	5.5		0 to 11	only after main-n1 ended with exit 7

@@ -1,0 +1,119 @@
+image arcadedata/arcadedb:26.10.1-SNAPSHOT buildNumber = 0ce6fa7ce5294a53716f2b2531af7edc554e7670
+=== jdk 25 -XX:+UseCompactObjectHeaders buckets 1
+26.10.1-SNAPSHOT (build 0ce6fa7ce5294a53716f2b2531af7edc554e7670/1790514766796/main), 2,000,000 rows loaded in 66.0 s
+buckets 1 [LineItem_0], cores 4
+RESULT q1         buckets 1  SQL   6018.3 ms  loop 1 thread  2175.6 ms  loop 1 thread/bucket  2111.6 ms  SQL/loop  2.8x  SQL/parallel  2.9x  identical true
+    + FETCH FROM TYPE LineItem WITH FILTER (735,558μs)
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) (735,558μs)
+    + CALCULATE PROJECTIONS (3,185,033μs)
+    + CALCULATE AGGREGATE PROJECTIONS (1,670,183μs)
+    + CALCULATE PROJECTIONS (117μs)
+    + ORDER BY l_returnflag ASC, l_linestatus ASC (59μs)
+RESULT q6         buckets 1  SQL   1551.4 ms  loop 1 thread  1005.8 ms  loop 1 thread/bucket  1066.8 ms  SQL/loop  1.5x  SQL/parallel  1.5x  identical true
+    + FETCH FROM TYPE LineItem WITH FILTER (1,360,686μs)
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) (1,360,686μs)
+    + CALCULATE PROJECTIONS (19,878μs)
+    + CALCULATE AGGREGATE PROJECTIONS (11,554μs)
+    + GUARANTEE SINGLE ROW FOR EMPTY AGGREGATION
+    + CALCULATE PROJECTIONS (45μs)
+RESULT top_parts  buckets 1  SQL   4399.9 ms  loop 1 thread  1732.4 ms  loop 1 thread/bucket  1706.5 ms  SQL/loop  2.5x  SQL/parallel  2.6x  identical true
+    + FETCH FROM TYPE LineItem (803,580μs)
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 2000000 RECORDS (803,580μs)
+    + CALCULATE PROJECTIONS (1,605,658μs)
+    + CALCULATE AGGREGATE PROJECTIONS (2,603,523μs)
+    + CALCULATE PROJECTIONS (33,637μs)
+    + ORDER BY rev DESC, l_partkey ASC (32,648μs)
+    + LIMIT ( LIMIT 10)
+=== jdk 25 -XX:+UseCompactObjectHeaders buckets 4
+26.10.1-SNAPSHOT (build 0ce6fa7ce5294a53716f2b2531af7edc554e7670/1790514766796/main), 2,000,000 rows loaded in 87.3 s
+buckets 4 [LineItem_0, LineItem_1, LineItem_2, LineItem_3], cores 4
+RESULT q1         buckets 4  SQL   5751.1 ms  loop 1 thread  2279.0 ms  loop 1 thread/bucket  1458.2 ms  SQL/loop  2.5x  SQL/parallel  3.9x  identical true
+    + FETCH FROM TYPE LineItem WITH FILTER (722,993μs)
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) (189,722μs)
+    + SCAN WITH FILTER BUCKET 2 (LineItem_1) (176,327μs)
+    + SCAN WITH FILTER BUCKET 3 (LineItem_2) (169,487μs)
+    + SCAN WITH FILTER BUCKET 4 (LineItem_3) (187,456μs)
+    + CALCULATE PROJECTIONS (2,846,143μs)
+    + CALCULATE AGGREGATE PROJECTIONS (1,617,906μs)
+    + CALCULATE PROJECTIONS (101μs)
+    + ORDER BY l_returnflag ASC, l_linestatus ASC (55μs)
+RESULT q6         buckets 4  SQL   1707.9 ms  loop 1 thread  1062.5 ms  loop 1 thread/bucket   646.9 ms  SQL/loop  1.6x  SQL/parallel  2.6x  identical true
+    + FETCH FROM TYPE LineItem WITH FILTER (1,288,958μs)
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) (335,694μs)
+    + SCAN WITH FILTER BUCKET 2 (LineItem_1) (336,293μs)
+    + SCAN WITH FILTER BUCKET 3 (LineItem_2) (301,293μs)
+    + SCAN WITH FILTER BUCKET 4 (LineItem_3) (315,677μs)
+    + CALCULATE PROJECTIONS (18,497μs)
+    + CALCULATE AGGREGATE PROJECTIONS (10,635μs)
+    + GUARANTEE SINGLE ROW FOR EMPTY AGGREGATION
+    + CALCULATE PROJECTIONS (61μs)
+RESULT top_parts  buckets 4  SQL   4374.3 ms  loop 1 thread  1740.5 ms  loop 1 thread/bucket   960.8 ms  SQL/loop  2.5x  SQL/parallel  4.6x  identical true
+    + FETCH FROM TYPE LineItem (parallel) (747,315μs)
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 500000 RECORDS (188,610μs)
+    + FETCH FROM BUCKET 2 (LineItem_1) ASC = 500000 RECORDS (186,366μs)
+    + FETCH FROM BUCKET 3 (LineItem_2) ASC = 500000 RECORDS (186,431μs)
+    + FETCH FROM BUCKET 4 (LineItem_3) ASC = 500000 RECORDS (185,907μs)
+    + CALCULATE PROJECTIONS (1,610,142μs)
+    + CALCULATE AGGREGATE PROJECTIONS (2,517,941μs)
+    + CALCULATE PROJECTIONS (44,967μs)
+    + ORDER BY rev DESC, l_partkey ASC (32,589μs)
+    + LIMIT ( LIMIT 10)
+=== jdk 21  buckets 1
+26.10.1-SNAPSHOT (build 0ce6fa7ce5294a53716f2b2531af7edc554e7670/1790514766796/main), 2,000,000 rows loaded in 72.0 s
+buckets 1 [LineItem_0], cores 4
+RESULT q1         buckets 1  SQL   6793.9 ms  loop 1 thread  2129.4 ms  loop 1 thread/bucket  2226.5 ms  SQL/loop  3.2x  SQL/parallel  3.1x  identical true
+    + FETCH FROM TYPE LineItem WITH FILTER (758,401μs)
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) (758,401μs)
+    + CALCULATE PROJECTIONS (3,625,481μs)
+    + CALCULATE AGGREGATE PROJECTIONS (1,782,805μs)
+    + CALCULATE PROJECTIONS (83μs)
+    + ORDER BY l_returnflag ASC, l_linestatus ASC (57μs)
+RESULT q6         buckets 1  SQL   1627.7 ms  loop 1 thread  1050.0 ms  loop 1 thread/bucket  1014.9 ms  SQL/loop  1.6x  SQL/parallel  1.6x  identical true
+    + FETCH FROM TYPE LineItem WITH FILTER (1,269,319μs)
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) (1,269,319μs)
+    + CALCULATE PROJECTIONS (21,286μs)
+    + CALCULATE AGGREGATE PROJECTIONS (11,076μs)
+    + GUARANTEE SINGLE ROW FOR EMPTY AGGREGATION
+    + CALCULATE PROJECTIONS (49μs)
+RESULT top_parts  buckets 1  SQL   4555.4 ms  loop 1 thread  1771.5 ms  loop 1 thread/bucket  1774.9 ms  SQL/loop  2.6x  SQL/parallel  2.6x  identical true
+    + FETCH FROM TYPE LineItem (778,881μs)
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 2000000 RECORDS (778,881μs)
+    + CALCULATE PROJECTIONS (1,718,735μs)
+    + CALCULATE AGGREGATE PROJECTIONS (2,667,071μs)
+    + CALCULATE PROJECTIONS (37,720μs)
+    + ORDER BY rev DESC, l_partkey ASC (37,896μs)
+    + LIMIT ( LIMIT 10)
+=== jdk 21  buckets 4
+26.10.1-SNAPSHOT (build 0ce6fa7ce5294a53716f2b2531af7edc554e7670/1790514766796/main), 2,000,000 rows loaded in 85.7 s
+buckets 4 [LineItem_0, LineItem_1, LineItem_2, LineItem_3], cores 4
+RESULT q1         buckets 4  SQL   6184.2 ms  loop 1 thread  2263.4 ms  loop 1 thread/bucket  1531.0 ms  SQL/loop  2.7x  SQL/parallel  4.0x  identical true
+    + FETCH FROM TYPE LineItem WITH FILTER (729,972μs)
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) (181,035μs)
+    + SCAN WITH FILTER BUCKET 2 (LineItem_1) (178,284μs)
+    + SCAN WITH FILTER BUCKET 3 (LineItem_2) (186,507μs)
+    + SCAN WITH FILTER BUCKET 4 (LineItem_3) (184,144μs)
+    + CALCULATE PROJECTIONS (3,199,677μs)
+    + CALCULATE AGGREGATE PROJECTIONS (1,723,719μs)
+    + CALCULATE PROJECTIONS (106μs)
+    + ORDER BY l_returnflag ASC, l_linestatus ASC (57μs)
+RESULT q6         buckets 4  SQL   1687.0 ms  loop 1 thread  1030.4 ms  loop 1 thread/bucket   690.0 ms  SQL/loop  1.6x  SQL/parallel  2.4x  identical true
+    + FETCH FROM TYPE LineItem WITH FILTER (1,296,602μs)
+    + SCAN WITH FILTER BUCKET 1 (LineItem_0) (332,857μs)
+    + SCAN WITH FILTER BUCKET 2 (LineItem_1) (320,216μs)
+    + SCAN WITH FILTER BUCKET 3 (LineItem_2) (315,003μs)
+    + SCAN WITH FILTER BUCKET 4 (LineItem_3) (328,525μs)
+    + CALCULATE PROJECTIONS (20,483μs)
+    + CALCULATE AGGREGATE PROJECTIONS (11,336μs)
+    + GUARANTEE SINGLE ROW FOR EMPTY AGGREGATION
+    + CALCULATE PROJECTIONS (43μs)
+RESULT top_parts  buckets 4  SQL   4485.6 ms  loop 1 thread  1752.4 ms  loop 1 thread/bucket  1021.0 ms  SQL/loop  2.6x  SQL/parallel  4.4x  identical true
+    + FETCH FROM TYPE LineItem (parallel) (765,155μs)
+    + FETCH FROM BUCKET 1 (LineItem_0) ASC = 500000 RECORDS (189,097μs)
+    + FETCH FROM BUCKET 2 (LineItem_1) ASC = 500000 RECORDS (185,027μs)
+    + FETCH FROM BUCKET 3 (LineItem_2) ASC = 500000 RECORDS (181,326μs)
+    + FETCH FROM BUCKET 4 (LineItem_3) ASC = 500000 RECORDS (209,703μs)
+    + CALCULATE PROJECTIONS (1,639,332μs)
+    + CALCULATE AGGREGATE PROJECTIONS (2,728,024μs)
+    + CALCULATE PROJECTIONS (38,619μs)
+    + ORDER BY rev DESC, l_partkey ASC (35,260μs)
+    + LIMIT ( LIMIT 10)

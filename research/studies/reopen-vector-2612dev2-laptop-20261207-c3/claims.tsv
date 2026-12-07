@@ -1,0 +1,7 @@
+# c3 kit (2026-12-07): the vector units d4 and d4w (and the d4 heap runs) of the reopen study with an amended validity check (PREREG.md, "Amendment of 2026-12-07"). Same 26.12.1.dev2 pins as the c2 kit. A new study: not pooled with c2 or the first kit. d1 to d3 are not rerun.
+# rules posted as ArcadeData/arcadedb-python#355 (comment URL in the PREREG header of the post). Turbo is off on the laptop.
+# memory_gb 4: the run uses the 3 GB heap and peaked at 3.8 GB at most in the sibling load study. No cell_class (a plain study). Label main-n2 is queued only after main-n1 ended with exit 7.
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+reopen-vector-2612dev2-laptop-20261207-c3	smoke	ArcadeData/arcadedb-python#355	laptop	compare2		4		0.1	rehearsal of the vector units of the reopen study on the c3 kit, never a result
+reopen-vector-2612dev2-laptop-20261207-c3	main-n1	ArcadeData/arcadedb-python#355	laptop	compare2		4	reopen-vector-2612dev2-laptop-20261207-c3@smoke	about 3 (up to 11, the time limit)	vector units d4 and d4w with the amended check, dev2 wheels, run 1
+reopen-vector-2612dev2-laptop-20261207-c3	main-n2	ArcadeData/arcadedb-python#355	laptop	compare2		4		0 to 11	only after main-n1 ended with exit 7

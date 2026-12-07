@@ -1,0 +1,7 @@
+# c2 kit (2026-12-07): a copy of reopen-first-query-2612dev2-laptop-20261205 with the lane check of reopen-first-query-2612final-laptop-20261206 (compare1 to compare4, per-core-pair timed lock), same 26.12.1.dev2 pins; scripts otherwise byte-identical. The first kit's main-r2-n1 on compare1 is closed in the queue and not run: this kit replaces it as a new study.
+# rules posted as ArcadeData/arcadedb-python#355 issuecomment-7466951727 (kit sha256 32fe1ad8ebba125e41a550e25314134ece7703a9708ae7904cbfbf3273f02f72), the amended OTHER-BENCH rule as issuecomment-7466950095. Turbo is off on the laptop: hours are about twice the turbo-on estimates.
+# memory_gb 4: the run uses the 3 GB heap and peaked at 3.8 GB at most in the sibling load study. No cell_class (a plain study, as the first kit's claims were). Label main-n2 is queued only after main-n1 ended with exit 7.
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+reopen-first-query-2612dev2-laptop-20261207-c2	smoke	ArcadeData/arcadedb-python#355	laptop	compare2		4		0.6	rehearsal of the reopen study on the c2 kit, never a result
+reopen-first-query-2612dev2-laptop-20261207-c2	main-n1	ArcadeData/arcadedb-python#355	laptop	compare2		4	reopen-first-query-2612dev2-laptop-20261207-c2@smoke	up to 11 (the 11 h time limit)	reopen and first queries on dev2 wheels, new kit on compare2, run 1
+reopen-first-query-2612dev2-laptop-20261207-c2	main-n2	ArcadeData/arcadedb-python#355	laptop	compare2		4		0 to 11	only after main-n1 ended with exit 7

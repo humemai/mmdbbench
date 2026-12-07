@@ -1,0 +1,4 @@
+order	queue_call	host	lane	cell_class	memory_gb	issue	study	out	resource locks	estimated hours (not a queue argument)	note
+1	queue_add	mini	solo	-	24	humemai/tiervec#72	sq8screen-20261127	smoke	-	0.80 (cap 2.0)	every 100k cell once and one native pair on dbpedia768 at 1M; builds the native image; never a result
+2	queue_add (after the smoke is judged OK)	mini	solo	-	10	humemai/tiervec#72	sq8screen-20261127	main100k	-	1.5 (cap 3.0)	four cells at 100,000 rows, 5 rounds
+3	queue_add (after claim 1 was read; re-estimate from its 1M pair)	mini	solo	-	24	humemai/tiervec#72	sq8screen-20261127	main1m	-	8.0 (6 to 15)	four cells at 1M rows, 5 rounds, up to 8 for unclean runs

@@ -1,0 +1,6 @@
+# arms.tsv: TAB separated: label, full commit, library dir ($HOME expanded), JVM flags the arm adds to the stage's JVMFLAGS (- = none), why.
+# Every library is ~/build-scratch/jars-964f2838e1/arcadedb-lib with only the engine jar replaced (BUILD-INFO.txt beside each). All exist: nothing to build.
+A	0f3bb2238c3cfc79c4a1c2cf2d8c5e36489652c0	$HOME/build-scratch/tb-lib/0f3bb2238c/arcadedb-lib	-	26.11.1, the sweep's A
+B	1527488fb52326f513fa1916eba4d1f0714c69bf	$HOME/build-scratch/tb-lib/1527488fb5/arcadedb-lib	-	the sweep's B (main 2026-11-30)
+Bflat	1527488fb52326f513fa1916eba4d1f0714c69bf	$HOME/build-scratch/tb-lib/1527488fb5/arcadedb-lib	-Dwatch.addHierarchy=false	B, vector index built flat (the default before 4f2a4c8600, #12616)
+m11503	8964e4f3ce06a8f2b7af1e2509b547cdf43070d9	$HOME/build-scratch/tb-lib/8964e4f3ce/arcadedb-lib	-	#11503 (upstream #13766), for the residual after it

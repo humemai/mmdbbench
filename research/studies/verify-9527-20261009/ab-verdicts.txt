@@ -1,0 +1,20 @@
+== q1 (A = main 6e067d99dd, B = main fd407f1bc0)
+clean pairs 13, dropped 0
+median ratio B vs A 0.458  95% CI [0.448, 0.466]  (>1 = B worse)
+sign test: B worse in 0, better in 13 of 13 pairs, p = 0.000244
+VERDICT: B better by 53 to 55 percent
+== top_parts (A = main 6e067d99dd, B = main fd407f1bc0)
+clean pairs 13, dropped 0
+median ratio B vs A 0.420  95% CI [0.417, 0.434]  (>1 = B worse)
+sign test: B worse in 0, better in 13 of 13 pairs, p = 0.000244
+VERDICT: B better by 57 to 58 percent
+== q6 (A = main 6e067d99dd, B = main fd407f1bc0)
+clean pairs 13, dropped 0
+median ratio B vs A 0.899  95% CI [0.873, 0.910]  (>1 = B worse)
+sign test: B worse in 2, better in 11 of 13 pairs, p = 0.0225
+VERDICT: B better by 9 to 13 percent
+== ship_mode (A = main 6e067d99dd, B = main fd407f1bc0)
+clean pairs 13, dropped 0
+median ratio B vs A 0.669  95% CI [0.660, 0.681]  (>1 = B worse)
+sign test: B worse in 0, better in 13 of 13 pairs, p = 0.000244
+VERDICT: B better by 32 to 34 percent

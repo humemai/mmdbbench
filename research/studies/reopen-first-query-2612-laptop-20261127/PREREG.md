@@ -1,0 +1,72 @@
+I am writing the rules of this measurement down before its first run.
+
+**Question.** What does it cost to reopen an existing database and run its first queries on the native wheel (`arcadedb`) and on the JVM wheel (`arcadedb-jvm`) at @VERSION@? Is calling `warm_up()` after the open worth it? What is the smallest heap with which a reopen with a vector index works?
+
+| Arm | wheel | role |
+|---|---|---|
+| A | `arcadedb` @VERSION@ (native) | reference |
+| B | `arcadedb-jvm` @VERSION@ | compared |
+| Z | A again | A/A control |
+
+Each run is one fresh process that imports the wheel, opens a fresh copy of an existing database, runs one first query, then 100 more of the same kind, and closes it.
+
+| unit | database | first query |
+|---|---|---|
+| d1 | 100,000 documents, unique index | indexed point lookup |
+| d2 | 1,000,000 documents, unique and non-unique index | indexed point lookup |
+| d3 | graph, 100,000 vertices and 500,000 edges | 2-hop `MATCH` |
+| d4 | 100,000 vectors of 768 dimensions with an `LSM_VECTOR` index (SQL defaults), and 100,000 documents | first `find_nearest` (k = 10), which loads or builds the vector graph |
+| d4w | as d4 | `warm_up()` first, then `find_nearest` |
+
+The deciding figures of every unit are the time to open (from before the import to the return of `open_database`), the time of the first query, and the peak memory of the process; d4w also the time of `warm_up()`. The other times and memory readings are reported only.
+
+**Verdict.** Per figure, the median of the per-round ratios native / JVM with a 95% bootstrap interval (10,000 resamples, seed 1). Below 1.00 the native wheel is faster, or smaller for memory. The value of a round is the median of 3 fresh processes per arm.
+
+| verdict | condition |
+|---|---|
+| no difference | the interval lies inside [0.97, 1.03] |
+| not resolved | the interval contains 1.00 and leaves that band |
+| native faster (smaller) | the upper end is below 1.00 |
+| JVM faster (smaller) | the lower end is above 1.00 |
+
+**Warm-up advice**, per wheel, from medians: `warm_up()` is worth it if the first query of d4 takes more than 3 times its later queries, the first query after `warm_up()` takes at most 1.5 times its later queries, and warm-up plus that first query lie within 20% of the first query without warm-up.
+
+**Start-up advantage.** I call the native start-up advantage erased by the first vector query only if the interval of the d4 time to the first answer, native / JVM, lies above 0.5.
+
+**Heap floor** (untimed). d4 runs on both wheels with a maximum heap of 512 MB, 768 MB, 1 GB, 1.5 GB, 2 GB, and 3 GB, three runs each. The floor of a wheel is the smallest tested heap from which every run at it and at every larger tested heap passed its checks. I quote the error of a failed run. It is one data size, so it is a sizing point and not a formula.
+
+<details>
+<summary>Pins, validity, throttle rule, repetitions, and limits</summary>
+
+**Pins.**
+
+| What | Pin |
+|---|---|
+| native wheel, linux x86_64 | sha256 `@NATIVE_SHA@` |
+| JVM wheel, linux x86_64 | sha256 `@JVM_SHA@` |
+| bindings commit | `@COMMIT@` |
+| engine | @VERSION@, one engine version and build commit in every run |
+| Python | 3.12, JPype1 1.7.1 (JVM arm only), numpy 2.5.4 (to build the databases only) |
+| settings | every setting is the wheel's default. Heap: the JVM wheel's default (half of the physical memory); the native wheel gets the equal `-Xmx`, which is its default written out |
+| databases | built once, before the first timed run, by the pinned native wheel, and pinned by checksum |
+| host | my laptop (Core Ultra X9 388H, Linux), two pinned E cores, turbo on, `powersave` governor, editor, browser, and agent sessions held on other cores. The figures are relative only |
+| kit | the checksum file of the scripts has sha256 `@KIT@` |
+
+**Validity, checked before any verdict.** A unit is INVALID when a run did not use the wheel of its arm, a wheel version, commit, engine version, or engine build commit differs from the pins or between runs, the runs of one wheel did not all get the same maximum heap, or the throttle counters cannot be read. A run counts only when all 101 answers are right (for d4 the stored vector asked for is the first hit in at least 95% of them), the record counts are right, and the query plan uses the index. A run that fails is left out and listed; a unit stops after a failed run in its first round, or after 3 failed runs in a row. A figure is INVALID when the A/A control has fewer than 10 clean pairs, when a difference is claimed while the A/A interval neither contains 1.00 nor lies inside [0.97, 1.03] and the interval of B against A does not lie wholly outside [0.90, 1.10], or when another timed job overlapped. A figure is WEAK with fewer than 10 clean pairs, or with an interval wider than 0.10 times its median. INVALID and WEAK report no result.
+
+**Throttle and interference rule.** A run starts when the package is at most 70 C (after the first run of a round also at most 2 C above that run's start), after at most 180 s of waiting. A pair is dropped when the two arms' throttled share of the timed window (core throttle time of the two cores) differs by more than 1 percentage point, when their start temperatures differ by more than 5 C, or when my interference sampler marked either one (more than half a core of other work on a group of cores, other benchmark work, a camera, or a suspend).
+
+**Repetitions and stopping.** In a round, each unit runs the three arms, each as 3 processes back to back, the order of the arms rotated and reversed from round to round. Rounds 0 to 12 (round 0 is dropped), then 2 more for a unit that has a weak figure, at most up to round 24. The heap runs follow d4 in rounds 0 to 2. No round starts that is not expected to end 15 minutes before the 11-hour time limit of a run. A study that is not complete then goes on in the next run, at most 3 runs, and nothing is read between the runs. After the last run the verdict is read from the finished rounds under the same rules. No round is added because a result looks close.
+
+**Rehearsal.** All units run 2 rounds at one fiftieth of the sizes first, heap runs included. It checks the setup and is never read as a result. A unit whose rehearsal fails a check is not run.
+
+**Reruns and changes.** A read verdict is final, including "not resolved". After WEAK or INVALID, one unchanged rerun replaces only the figures that reported nothing. A change of units, sizes, thresholds, or pins after a timed run is a new study with a new comment first.
+
+**Limits.**
+
+- The database files are warm in the page cache (the copy is made right before each process). This is not a first open after a reboot, and not a recovery after a crash.
+- Every database is written by the native wheel and read by both.
+- One size and one dimension for the vector index; no read-only open and no server mode.
+- One laptop, relative figures only. Native against JVM compares two runtimes on one engine version.
+
+</details>

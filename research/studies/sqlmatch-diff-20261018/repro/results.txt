@@ -1,0 +1,21 @@
+# Cand1
+26.11.1-SNAPSHOT rows=102 (expected 1) (1,2) (109,3) (108,3) (107,3) (106,3)   MATCH {type: V, as: a}.outE('R2'){as: e}.inV(){type: A, as: b} RETURN a.id as a, b.id as b
+26.11.1-SNAPSHOT rows=1 (expected 1) (1,2)   MATCH {type: V, as: a}.outE('R2'){as: e}.inV(){as: b} RETURN a.id as a, b.id as b
+26.10.1 rows=102 (expected 1) (1,2) (109,3) (108,3) (107,3) (106,3)   MATCH {type: V, as: a}.outE('R2'){as: e}.inV(){type: A, as: b} RETURN a.id as a, b.id as b
+26.10.1 rows=1 (expected 1) (1,2)   MATCH {type: V, as: a}.outE('R2'){as: e}.inV(){as: b} RETURN a.id as a, b.id as b
+# Cand2
+26.11.1-SNAPSHOT rows=1   MATCH {type: A, as: a}.out('R'){type: C, as: b, while: ($depth < 2)} RETURN a.id as a, b.id as b
+26.11.1-SNAPSHOT rows=1   MATCH {type: A, as: a}.out('R'){as: b, while: ($depth < 2), where: ($depth >= 1)} RETURN a.id as a, b.id as b
+26.11.1-SNAPSHOT rows=0   MATCH {type: A, as: a}.out('R'){type: C, as: b, while: ($depth < 2), where: ($depth >= 1)} RETURN a.id as a, b.id as b
+26.11.1-SNAPSHOT rows=0   MATCH {type: A, as: a}.out('R'){type: C, as: b, maxDepth: 2, where: ($depth >= 1)} RETURN a.id as a, b.id as b
+26.10.1 rows=1   MATCH {type: A, as: a}.out('R'){type: C, as: b, while: ($depth < 2)} RETURN a.id as a, b.id as b
+26.10.1 rows=1   MATCH {type: A, as: a}.out('R'){as: b, while: ($depth < 2), where: ($depth >= 1)} RETURN a.id as a, b.id as b
+26.10.1 rows=0   MATCH {type: A, as: a}.out('R'){type: C, as: b, while: ($depth < 2), where: ($depth >= 1)} RETURN a.id as a, b.id as b
+26.10.1 rows=0   MATCH {type: A, as: a}.out('R'){type: C, as: b, maxDepth: 2, where: ($depth >= 1)} RETURN a.id as a, b.id as b
+# Cand3
+26.11.1-SNAPSHOT 1 (expected 1)   MATCH (a:A)-[:R3]-(b:A) RETURN count(*) AS c
+26.11.1-SNAPSHOT 1 (expected 1)   MATCH (a:A)-[:R3]-(b) RETURN count(*) AS c
+26.11.1-SNAPSHOT 1 (expected 1)   MATCH (a)-[r:R3]-(b) RETURN count(*) AS c
+26.10.1 2 (expected 1)   MATCH (a:A)-[:R3]-(b:A) RETURN count(*) AS c
+26.10.1 2 (expected 1)   MATCH (a:A)-[:R3]-(b) RETURN count(*) AS c
+26.10.1 1 (expected 1)   MATCH (a)-[r:R3]-(b) RETURN count(*) AS c

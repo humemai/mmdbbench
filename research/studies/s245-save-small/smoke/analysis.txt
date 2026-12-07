@@ -1,0 +1,15 @@
+rows 9, rounds with data 2
+B/A: 2 clean pairs, too few for an interval
+Z/A: 2 clean pairs, too few for an interval
+info A control_insert_us median 28.09
+info A control_read_us median 16.99
+info A probe_keys median 2
+info A value median 93.14
+info B control_insert_us median 28.46
+info B control_read_us median 16.8
+info B probe_keys median 1
+info B value median 93.71
+info Z control_insert_us median 28.97
+info Z control_read_us median 16.87
+info Z probe_keys median 2
+info Z value median 95.41

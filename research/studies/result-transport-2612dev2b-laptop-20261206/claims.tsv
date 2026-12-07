@@ -1,0 +1,7 @@
+# dev2b kit (2026-12-06): a copy of result-transport-2612final-laptop-20261206 (amended sibling-lane scorer, per-core-pair timed lock, lanes compare1..compare4) filled with the 26.12.1.dev2 wheels, the pins of result-transport-2612dev2-laptop-20261205 whose main-r2-n1 read 29 of 44 deciding figures. The -2612final- folder is untouched and waits for the real wheel.
+# rules posted as ArcadeData/arcadedb-python#358 issuecomment-7459150398 (kit sha256 6999af9092a0d17fa0f5fb6211ffeecb902fb4d4c4062420c156ac5e41437bf4). Turbo is off on the laptop: hours are about twice the turbo-on estimates.
+# memory_gb 8.5 = the peak of vec128 native in main-r2 (7.77 GB RSS) plus margin. Part 2 (rest) is not queued here.
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+result-transport-2612dev2b-laptop-20261206	smoke	ArcadeData/arcadedb-python#358	laptop	compare4	bw_heavy	8.5		0.6	rehearsal of the result transport study on the dev2b kit, never a result
+result-transport-2612dev2b-laptop-20261206	main-n1	ArcadeData/arcadedb-python#358	laptop	compare4	bw_heavy	8.5	result-transport-2612dev2b-laptop-20261206@smoke	11 (the 11 h time limit)	result transport part 1, dev2b run 1
+result-transport-2612dev2b-laptop-20261206	main-n2	ArcadeData/arcadedb-python#358	laptop	compare4	bw_heavy	8.5		0 to 11	only after main-n1 ended with exit 7

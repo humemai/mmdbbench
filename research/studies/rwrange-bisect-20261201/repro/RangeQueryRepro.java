@@ -1,0 +1,93 @@
+import com.arcadedb.database.*;
+import com.arcadedb.query.sql.executor.*;
+import java.util.*;
+
+/**
+ * Indexed queries over one NOTUNIQUE LSM_TREE index, SQL and openCypher. V(a LONG MANDATORY NOTNULL, indexed; b LONG), n vertices.
+ * Each statement runs `executions` times in turn in one JVM; the printed p50 is over the second half of them. Every answer is checked
+ * against the same query on a + 0, which cannot use the index.
+ *
+ *   java -Xmx2g -XX:+UseCompactObjectHeaders --add-modules=jdk.incubator.vector --enable-native-access=ALL-UNNAMED \
+ *     -cp "lib/*" RangeQueryRepro.java <dbDir> 1000000 2000
+ */
+public class RangeQueryRepro {
+  public static void main(String[] args) {
+    final int n = Integer.parseInt(args[1]);
+    final int execs = args.length > 2 ? Integer.parseInt(args[2]) : 20;
+    System.out.println("\nRESULT engine " + com.arcadedb.Constants.getRawVersion() + " " + com.arcadedb.Constants.getBuildNumber() + ", java "
+        + System.getProperty("java.version") + ", n=" + n);
+    final DatabaseFactory f = new DatabaseFactory(args[0]);
+    if (f.exists())
+      f.open().drop();
+    final Database db = f.create();
+    for (String ddl : new String[] { "CREATE VERTEX TYPE V", "CREATE PROPERTY V.a LONG (mandatory true, notnull true)", "CREATE PROPERTY V.b LONG",
+        "CREATE INDEX ON V (a) NOTUNIQUE" })
+      db.command("sql", ddl);
+    final Random rnd = new Random(31);
+    db.begin();
+    for (int i = 0; i < n; i++) {
+      db.newVertex("V").set("a", (long) rnd.nextInt(1_000_000), "b", (long) rnd.nextInt(1000)).save();
+      if ((i + 1) % 10_000 == 0) {
+        db.commit();
+        db.begin();
+      }
+    }
+    db.commit();
+    final String[][] qs = { // label, lang, query, check query (no index)
+        { "min(a)", "sql", "SELECT min(a) AS c FROM V", "SELECT min(a + 0) AS c FROM V" },
+        { "max(a)", "sql", "SELECT max(a) AS c FROM V", "SELECT max(a + 0) AS c FROM V" },
+        { "count(*) WHERE a = 777", "sql", "SELECT count(*) AS c FROM V WHERE a = 777", "SELECT count(*) AS c FROM V WHERE a + 0 = 777" },
+        { "count(*) WHERE a < 1000", "sql", "SELECT count(*) AS c FROM V WHERE a < 1000", "SELECT count(*) AS c FROM V WHERE a + 0 < 1000" },
+        { "count(*) WHERE a BETWEEN 1000 AND 50000", "sql", "SELECT count(*) AS c FROM V WHERE a BETWEEN 1000 AND 50000",
+          "SELECT count(*) AS c FROM V WHERE a + 0 >= 1000 AND a + 0 <= 50000" },
+        { "min(a) WHERE a > 500000", "sql", "SELECT min(a) AS c FROM V WHERE a > 500000", "SELECT min(a + 0) AS c FROM V WHERE a + 0 > 500000" },
+        { "max(a) WHERE a < 500000", "sql", "SELECT max(a) AS c FROM V WHERE a < 500000", "SELECT max(a + 0) AS c FROM V WHERE a + 0 < 500000" },
+        { "Cypher min(a) WHERE a > 500000", "opencypher", "MATCH (v:V) WHERE v.a > 500000 RETURN min(v.a) AS c",
+          "MATCH (v:V) WHERE v.a + 0 > 500000 RETURN min(v.a + 0) AS c" },
+        { "Cypher max(a) WHERE a < 500000", "opencypher", "MATCH (v:V) WHERE v.a < 500000 RETURN max(v.a) AS c",
+          "MATCH (v:V) WHERE v.a + 0 < 500000 RETURN max(v.a + 0) AS c" },
+        { "SQL ORDER BY a LIMIT 1 WHERE a > 500000", "sql", "SELECT a AS c FROM V WHERE a > 500000 ORDER BY a LIMIT 1",
+          "SELECT min(a + 0) AS c FROM V WHERE a + 0 > 500000" },
+        { "SQL a ORDER BY a LIMIT 1 WHERE a > 500000", "sql", "SELECT a FROM V WHERE a > 500000 ORDER BY a ASC LIMIT 1",
+          "SELECT min(a + 0) AS c FROM V WHERE a + 0 > 500000" },
+        { "Cypher ORDER BY LIMIT 1 WHERE a > 500000", "opencypher", "MATCH (v:V) WHERE v.a > 500000 RETURN v.a AS c ORDER BY v.a ASC LIMIT 1",
+          "MATCH (v:V) WHERE v.a + 0 > 500000 RETURN min(v.a + 0) AS c" },
+        { "Cypher min(a)", "opencypher", "MATCH (v:V) RETURN min(v.a) AS c", "MATCH (v:V) RETURN min(v.a + 0) AS c" },
+        { "Cypher max(a)", "opencypher", "MATCH (v:V) RETURN max(v.a) AS c", "MATCH (v:V) RETURN max(v.a + 0) AS c" },
+        { "Cypher count WHERE a = 777", "opencypher", "MATCH (v:V) WHERE v.a = 777 RETURN count(*) AS c",
+          "MATCH (v:V) WHERE v.a + 0 = 777 RETURN count(*) AS c" },
+        { "Cypher count WHERE a < 1000", "opencypher", "MATCH (v:V) WHERE v.a < 1000 RETURN count(*) AS c",
+          "MATCH (v:V) WHERE v.a + 0 < 1000 RETURN count(*) AS c" } };
+    for (String[] q : qs) {
+      String plan;
+      try (ResultSet rs = db.query(q[1], "EXPLAIN " + q[2])) {
+        final Result r = rs.next();
+        final Object po = r.getProperty("executionPlanAsString") != null ? r.getProperty("executionPlanAsString") : r.toJSON().toString();
+        plan = po.toString().toUpperCase().contains("INDEX") ? "index" : "SCAN";
+        if (Boolean.getBoolean("plans"))
+          System.out.println("\nRESULT plan " + q[0] + ": " + po.toString().replace("\n", " | ").replaceAll("\\s+", " "));
+      }
+      final int e = q[0].contains("BETWEEN") ? Math.min(execs, 200) : execs, w = e == 20 ? 5 : e / 2;
+      final double[] ms = new double[e - w];
+      String v = null;
+      for (int i = 0; i < e; i++) {
+        final long t0 = System.nanoTime();
+        v = one(db, q[1], q[2]);
+        if (i >= w)
+          ms[i - w] = (System.nanoTime() - t0) / 1e6;
+      }
+      Arrays.sort(ms);
+      final String check = one(db, q[1], q[3]);
+      System.out.printf("%nRESULT %-40s %-6s p50 %9.3f ms  %-8s check %-8s %s%n", q[0], plan, ms[ms.length / 2], v, check, v.equals(check) ? "ok" : "WRONG");
+    }
+    db.close();
+  }
+
+  static String one(Database db, String lang, String q) {
+    try (ResultSet rs = db.query(lang, q)) {
+      final Result r = rs.next();
+      final Object o = r.hasProperty("c") ? r.getProperty("c") : r.getProperty("a");
+      return o == null ? "null" : String.valueOf(((Number) o).longValue());
+    }
+  }
+}

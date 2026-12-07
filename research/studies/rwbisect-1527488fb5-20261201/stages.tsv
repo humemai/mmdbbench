@@ -1,0 +1,7 @@
+# stages.tsv: the experiments, run in this order (ROOT-CAUSE.md of the sweep). TAB separated. Program path relative to repros/. Like the sweep's figures.tsv:
+# rounds 0..rounds0 (round 0 dropped by ab.py), then +2 until every keyed figure has `want` clean pairs, at most `max` rounds. ref = A side, test = B side of the pair.
+# stage	program	args	envs (KEY=VAL;KEY=VAL)	jdk	rounds0	want	max	timeout s	xmx	mem	ok regex	key regex	cols	ref	test
+minmaxsql-warm	rwbisect-1527488fb5-20261201/MinMaxSqlWarm.java	1000000 2000	-	25	12	10	22	1800	2g	3g	^RESULT	RESULT	0	A	B
+cypherpointlookupparams-warm	CypherPointLookupParams.java	-	NODB=1;JVMFLAGS=-Drepro.dir=/w/disk -Drepro.n=20000 -Drepro.iters=20000	25	12	10	22	900	2g	3g	Cypher|SQL	, 0,	1	A	B
+watch-vector-hier	rwbisect-1527488fb5-20261201/WatchProbeHier.java	vector 20000	-	25	12	10	22	900	2g	3g	^RESULT	RESULT	0	Bflat	B
+traversecost-residual	traverse-cost/TraverseCost.java	200000 5 100	-	25	12	10	22	900	2g	3g	^RESULT	Cypher \[\*|SQL MATCH	0	m11503	B

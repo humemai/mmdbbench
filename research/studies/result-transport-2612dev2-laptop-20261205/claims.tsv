@@ -1,0 +1,19 @@
+# queue_add_many claims for this kit (nothing is queued by this file). Queue only after the pins are filled and the rules are posted; any hour does (the Worker confines the desktop to cores 0-3 for the job, humem-ops#633).
+# after the release, in this order: 1) uv run --no-project --python 3.12 python -I fill.py pypi 26.12.1   (writes every pin and SHA256SUMS)
+# 2) dry run on the release wheels: fill.py standin <native.whl> <jvm.whl> <env>, then KIT_DRYRUN=1 KIT_OUT_ROOT=<disk dir> KIT_STANDIN_ENV=<env> OUT=smoke bash ./run_ab.sh
+# 3) fill.py prereg <file>, post that text on the issue, record the comment id, commit this folder; 4) queue_add_many
+# claim memory_gb is 4 because that is the cap of compare1 (a larger figure is refused at the start); the unit is not capped. Queue nothing on compare2 beside these.
+# hours are ESTIMATES. Labels *-n2 are queued as soon as the run before ended with exit 7 (partial).
+# 2026-12-05 AMENDED SCORER (humem-ops#767, PR #768): the first kit (sha 596deff5f853...) ran smoke and main-n1 (Tower job result-transport-2612dev2-laptop-20261205@main-n1, done 14:44Z, exit 3) with the strict OTHER-BENCH rule: NOT-READ-FULLY, every gating figure WEAK with 0 clean pairs. Their outputs smoke/ and main/ stay as they are and are not rescored.
+# This kit has the new ab.py (kit sha e7ba9da0d6d6...): the rehearsal of the old kit is void (its PASS files hold the old kit sha), so the labels are smoke2 and main-r2-n1 (the declared rerun, its own folder main-r2/, allowed because main/verdict.json has rerun_allowed true). Claim ids are <study>@smoke2 and <study>@main-r2-n1. NOTE: the study id of the Tower claims is the folder name result-transport-2612dev2-laptop-20261205, the rows of the first kit below carry an older name and were never what was queued.
+# These claims come after the last laptop lane-layout claim (lane-layout-20261205@sys, humem-ops#765) because the layout tests need both compare lanes drained. The rest-n1 and rest-n2 rows are not part of this rerun.
+# history, rows of the first kit (already run or not queued, do not queue again):
+# result-transport-2612-laptop-20261127	smoke	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4		0.3	rehearsal of the result transport study, never a result
+# result-transport-2612-laptop-20261127	main-n1	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4	result-transport-2612-laptop-20261127@smoke	4.8 (cap 6.7)	result transport, the seven weak read paths, run 1
+# result-transport-2612-laptop-20261127	main-n2	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4		0 to 6.7	only after main-n1 ended with exit 7
+# result-transport-2612-laptop-20261127	rest-n1	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4	result-transport-2612-laptop-20261127@smoke	8.0 (cap 11.2)	result transport, the other eight read paths, run 1; not in the 8.0 h of the plan
+# result-transport-2612-laptop-20261127	rest-n2	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4		0 to 11.2	only after rest-n1 ended with exit 7
+study	out	issue	host	lane	cell_class	memory_gb	after	est_hours	note
+result-transport-2612dev2-laptop-20261205	smoke2	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4	lane-layout-20261205@sys	0.3	rehearsal of the kit with the sibling lane scorer, never a result
+result-transport-2612dev2-laptop-20261205	main-r2-n1	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4	result-transport-2612dev2-laptop-20261205@smoke2	7.0 (cap 11)	declared rerun with the sibling lane scorer, run 1
+result-transport-2612dev2-laptop-20261205	main-r2-n2	ArcadeData/arcadedb-python#358	laptop	compare1	bw_heavy	4		0 to 11	only after main-r2-n1 ended with exit 7

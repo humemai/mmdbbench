@@ -1,0 +1,5 @@
+order	queue_call	host	lane	cell_class	memory_gb	issue	study	out	resource locks	estimated hours (not a queue argument)	note
+1	queue_add	mini	solo	-	24	humemai/mmdbbench#211	cmp-sdblife-2611-smoke-20261127-b1	m1-sdbsmoke	-	0.10	smoke of the SurrealDB lifecycle kit: 9 cells once (8 at lc10k, 1 at lc1m), solo lane, never a result
+2	queue_add_many (after the smoke is judged OK)	mini	solo	-	24	humemai/mmdbbench#211	cmp-sdblife-2611-s-20261127-b1	s1-sdblife	-	1.85	SurrealDB 2.3.10 lifecycle cells at the 26.11.1 comparator pin, rep 1 of 3, solo lane, for the 26.12.1 landing (cells at their cap end the job as failed: expected)
+3	queue_add_many (after the smoke is judged OK)	mini	solo	-	24	humemai/mmdbbench#211	cmp-sdblife-2611-s-20261127-b1	s2-sdblife	-	0.85	SurrealDB 2.3.10 lifecycle cells at the 26.11.1 comparator pin, rep 2 of 3, solo lane, for the 26.12.1 landing
+4	queue_add_many (after the smoke is judged OK)	mini	solo	-	24	humemai/mmdbbench#211	cmp-sdblife-2611-s-20261127-b1	s3-sdblife	-	0.85	SurrealDB 2.3.10 lifecycle cells at the 26.11.1 comparator pin, rep 3 of 3, solo lane, for the 26.12.1 landing

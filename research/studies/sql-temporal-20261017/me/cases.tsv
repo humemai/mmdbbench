@@ -1,0 +1,16 @@
+m00	C1a cross-type d1 >= t1	SELECT id FROM E WHERE d1 >= t1
+m01	C1b cross-type d1 = t1	SELECT id FROM E WHERE d1 = t1
+m02	C1c cross-type d1 < t1	SELECT id FROM E WHERE d1 < t1
+m03	C1d cross-type d1 >= t2	SELECT id FROM E WHERE d1 >= t2
+m04	C2a asDate(pattern) 2021-02-30	SELECT s.asDate('yyyy-MM-dd') AS v FROM E WHERE id = 2
+m05	C2b asDate(pattern) 2021-04-31	SELECT s.asDate('yyyy-MM-dd') AS v FROM E WHERE id = 3
+m06	C2c asDate() default 2021-02-30	SELECT s.asDate() AS v FROM E WHERE id = 2
+m07	C2d where d1 = invalid literal	SELECT id FROM E WHERE d1 = '2021-02-30'
+m08	C3 asDateTime(pattern) 24:00:00	SELECT s.asDateTime('yyyy-MM-dd HH:mm:ss') AS v FROM E WHERE id = 4
+m09	C4a asDate() year 0000	SELECT s.asDate() AS v FROM E WHERE id = 5
+m10	C4b asDate(pattern) year 0000	SELECT s.asDate('yyyy-MM-dd') AS v FROM E WHERE id = 5
+m11	C5a DATE.format(HH)	SELECT d1.format('HH') AS v FROM E WHERE id = 1
+m12	C5b DATE.format(date+time pattern)	SELECT d1.format('yyyy-MM-dd HH:mm:ss') AS v FROM E WHERE id = 1
+m13	ctl DATE.format(date pattern)	SELECT d1.format('yyyy-MM-dd') AS v FROM E WHERE id = 1
+m14	C6a (d1 - t3), gap 321 years	SELECT (d1 - t3) AS v FROM E WHERE id = 6
+m15	C6b ctl (d1 - t2), same gap, micros	SELECT (d1 - t2) AS v FROM E WHERE id = 6

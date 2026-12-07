@@ -552,7 +552,7 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j", "cratedb", "surrealdb"):
+    for name in ("arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j", "surrealdb"):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
     a = argparse.Namespace(work=str(tmp_path), backends="arcadedb,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
@@ -914,3 +914,16 @@ def test_elasticsearch_text_class_settings_and_requests():
 
 def test_settle_is_a_noop_for_engines_without_a_refresh_interval():
     assert te.TextPostgres().settle() is None and te.TextSQLite().settle() is None
+
+
+def test_cratedb_is_a_served_class_and_builds_its_match_predicates():
+    assert "cratedb" in te.ENGINES and "cratedb" not in te.STUBS and te.TextCrateDB.klass == "served" and te.TextCrateDB.IMAGE.startswith("crate@sha256:")
+    e = te.TextCrateDB(config="aligned")
+    assert e._where({"op": "phrase", "terms": ["a", "b"]}) == ("MATCH(contents, ?) USING phrase", ["a b"])
+    assert e._where({"op": "and", "terms": ["a", "b"], "filter": {"share_lt": 5}}) == ("MATCH(contents, ?) USING best_fields WITH (operator = 'and') AND share < ?", ["a b", 5])
+    v = te.TextCrateDB(config="vendor")
+    assert v._where({"op": "and", "terms": ["a"]})[0] == "MATCH((title, text), ?) USING cross_fields WITH (operator = 'and')"
+    assert v._where({"op": "prefix", "terms": ["ab"]})[0] == "MATCH((title, text), ?) USING phrase_prefix"
+    assert "TOKEN_FILTERS" not in e._ddl() and "'aligned'" in e._ddl() and "'english'" in v._ddl() and "SHARDS" in e._ddl()
+    with pytest.raises(NotImplementedError):
+        e.cap_bm25_params()

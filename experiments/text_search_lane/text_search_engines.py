@@ -37,6 +37,7 @@ for p_ in (HERE, TL):
 
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import table_engine_cratedb as tc  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -973,6 +974,231 @@ class TextElasticsearch(TextMixin, tl.Engine):
         return "analysis.analyzer with a built-in (`english`) or custom analyzer (tokenizer, token filters) per field"
 
 
+# ---------------------------------------------------------------- CrateDB
+
+class TextCrateDB(TextMixin, tc.CrateEngine):
+    """CrateDB: a served engine (the pinned image of the table lanes, the `crate` client over HTTP), one table `docs` of one shard and no replica, a `FULLTEXT` index per text
+    column, searched with `MATCH` and ranked by `_score`. The reference documents `_score` as a relative relevance value and names no similarity, so the BM25 label is not claimed.
+    Aligned: a custom analyzer, the `pattern` tokenizer on `[^\\p{L}\\p{N}]+` then `lowercase` (the same chain as the Elasticsearch class). Vendor: the built-in `english` analyzer
+    on `title` and `text`. A row is searchable after the next refresh (1 s by default), which T09 measures; `settle` runs `REFRESH TABLE` outside the clock. The load is the
+    client's bulk insert (`executemany`), refresh off, then one refresh and one `OPTIMIZE` to one segment. The translog is set with `ALTER TABLE` and read back from
+    `information_schema.tables`."""
+    name = "cratedb"
+    klass = "served"
+    DESIGN_ROW = "cratedb"
+    IMAGE = tc.CRATE_IMAGE
+    FIELDS = {"aligned": ["contents"], "vendor": ["title", "text"]}
+    ANALYZER = {
+        "aligned": {"analyzer": "custom analyzer: `pattern` tokenizer on `[^\\p{L}\\p{N}]+`, then `lowercase`: Unicode letters and digits as tokens, no stop words, no stemming",
+                    "bm25": "none claimed: `_score` is documented as a relative relevance value, with no named similarity and no k1 or b setting", "fields": "one indexed column `contents`",
+                    "index": "contents TEXT INDEX USING FULLTEXT WITH (analyzer = 'aligned'); id TEXT PRIMARY KEY; share INTEGER"},
+        "vendor": {"analyzer": "the built-in `english` analyzer (English stemming and stop words) on `title` and `text`", "bm25": "none claimed: `_score` at its defaults",
+                   "fields": "two indexed columns `title` and `text`", "index": "title and text TEXT INDEX USING FULLTEXT WITH (analyzer = 'english'); id TEXT PRIMARY KEY; share INTEGER"},
+    }
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
+        super().__init__(cpus, mem_gb, durability)
+        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol = config, dataset, None, False, None
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("crate") else "the `crate` client is not installed"
+
+    def _ddl(self):
+        cols = ("contents TEXT INDEX USING FULLTEXT WITH (analyzer = 'aligned')" if self.config == "aligned" else
+                "title TEXT INDEX USING FULLTEXT WITH (analyzer = 'english'), text TEXT INDEX USING FULLTEXT WITH (analyzer = 'english')")
+        c = self.CLASS_SETTINGS[bc.BOUNDED]
+        return (f"CREATE TABLE docs (id TEXT PRIMARY KEY, share INTEGER, {cols}) CLUSTERED INTO 1 SHARDS WITH (number_of_replicas = 0, \"translog.durability\" = '{c['translog.durability']}', "
+                f"\"translog.sync_interval\" = '{c['translog.sync_interval_ms']}ms')")
+
+    def open(self, store, run_dir, writable):
+        if self.fresh:
+            os.makedirs(run_dir, exist_ok=True)
+            self.store_dir = run_dir
+            self.golden_vol = f"tl_crate_golden_{tl.uuid.uuid4().hex[:8]}"
+            tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
+            self._start(self.golden_vol)
+            if self.config == "aligned":
+                self.cur.execute("CREATE ANALYZER aligned (TOKENIZER aligned_tok WITH (type = 'pattern', pattern = '[^\\p{L}\\p{N}]+'), TOKEN_FILTERS (lowercase))")
+            self.cur.execute(self._ddl())
+            self._wait_green()
+            return
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        self.run_vol = f"tl_crate_run_{tl.uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = tl.subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                               tc.CRATE_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        self._wait_green()
+        want = self.CLASS_SETTINGS[self.durability]
+        sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+        self.cur.execute(f"ALTER TABLE docs SET (\"translog.durability\" = '{want['translog.durability']}'{sync})")      # the class, set explicitly and read back by `settings()`
+        self._wait_green()
+
+    def close(self):
+        try:
+            if self.fresh and self._loaded and self.cx is not None:
+                self.cx.close()
+                self.cx = self.cur = None
+                tl._sh("docker", "stop", "-t", "120", self.cname)
+                with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
+                    json.dump({"volume": self.golden_vol, "image": tc.CRATE_IMAGE}, fh)
+                self._loaded = False
+        finally:
+            if self.cx is not None:
+                try:
+                    self.cx.close()
+                except Exception:      # noqa: BLE001
+                    pass
+            self.cx = self.cur = None
+            self._stop_container()
+            if self.run_vol:
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+
+    def run_stats(self):
+        return {**tl.PostgresEngine.run_stats(self), **TextMixin.run_stats(self)}
+
+    def settings(self):
+        self.cur.execute("SELECT settings['translog']['durability'], settings['translog']['sync_interval'], number_of_shards, number_of_replicas FROM information_schema.tables "
+                         "WHERE table_schema = 'doc' AND table_name = 'docs'")
+        d, sync, shards, reps = self.cur.fetchall()[0]
+        return {"translog.durability": d, "translog.sync_interval_ms": int(sync) if sync is not None else None, "shards": shards, "replicas": str(reps)}
+
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability])
+
+    def durability_readback(self):
+        s = self.settings()
+        return {k: s[k] for k in ("translog.durability", "translog.sync_interval_ms")}
+
+    # load -------------------------------------------------------------
+    def prepare_rows(self, prep, run_dir):
+        return [(i, share, data.flat_text(t, x)) for i, share, t, x in prep] if self.config == "aligned" else [(i, share, t, x) for i, share, t, x in prep]
+
+    def _insert_sql(self):
+        return ("INSERT INTO docs (id, share, contents) VALUES (?, ?, ?)" if self.config == "aligned" else "INSERT INTO docs (id, share, title, text) VALUES (?, ?, ?, ?)")
+
+    def ingest_rows(self, rows, run_dir):
+        t0 = time.perf_counter()
+        self.cur.execute("ALTER TABLE docs SET (refresh_interval = 0)")
+        for i in range(0, len(rows), BULK_BATCH):
+            self.many(self._insert_sql(), rows[i:i + BULK_BATCH])
+        t1 = time.perf_counter()
+        self.cur.execute("ALTER TABLE docs SET (refresh_interval = 1000)")
+        self.cur.execute("REFRESH TABLE docs")
+        self.cur.execute("OPTIMIZE TABLE docs WITH (max_num_segments = 1)")
+        self.cur.execute("ANALYZE")
+        t2 = time.perf_counter()
+        return {"path": "the client's bulk insert (`executemany`), refresh off during the load, then refresh, `OPTIMIZE` to one segment and `ANALYZE`", "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+
+    def finish_store(self):
+        self._loaded = True
+
+    def store_bytes(self):
+        self.cur.execute("SELECT coalesce(sum(size), 0) FROM sys.shards WHERE schema_name = 'doc' AND table_name = 'docs' AND \"primary\"")
+        return int(self.cur.fetchall()[0][0])
+
+    def settle(self):
+        self.cur.execute("REFRESH TABLE docs")
+
+    def count(self):
+        self.settle()
+        self.cur.execute("SELECT count(*) FROM docs")
+        return int(self.cur.fetchall()[0][0])
+
+    def digest(self):
+        self.settle()
+        flat = "contents" if self.config == "aligned" else "title, text"
+        self.cur.execute(f"SELECT id, share, {flat} FROM docs")
+        rows = [(r[0], r[1], r[2] if self.config == "aligned" else (r[2] + "\n" + r[3] if r[2] else r[3])) for r in self.cur.fetchall()]
+        return data.table_digest(rows)
+
+    # queries ----------------------------------------------------------
+    def _where(self, b):
+        """The `MATCH` predicate of a binding (the terms are the bound text, analysed by the column's analyzer) and its parameters."""
+        op, cols = b["op"], self.FIELDS[self.config]
+        target = cols[0] if len(cols) == 1 else "(" + ", ".join(cols) + ")"
+        if op == "phrase":
+            using = "USING phrase"
+        elif op == "prefix":
+            using = "USING phrase_prefix"
+        elif op == "and":
+            using = "USING best_fields WITH (operator = 'and')" if len(cols) == 1 else "USING cross_fields WITH (operator = 'and')"
+        else:
+            using = "USING best_fields WITH (operator = 'or')"
+        sql, params = f"MATCH({target}, ?) {using}", [" ".join(b["terms"])]
+        if b.get("filter"):
+            sql += " AND share < ?"
+            params.append(b["filter"]["share_lt"])
+        return sql, params
+
+    def _top(self, b, k):
+        if not b["terms"]:
+            return {"ids": [], "total": None}
+        sql, params = self._where(b)
+        self.cur.execute(f"SELECT id FROM docs WHERE {sql} ORDER BY _score DESC, id LIMIT {int(k)}", params)
+        return {"ids": [r[0] for r in self.cur.fetchall()], "total": None}
+
+    def q_term(self, b):
+        return self._top(b, b["k"])
+
+    q_or = q_and = q_phrase = q_prefix = q_filtered = q_term
+
+    def q_count(self, b):
+        r = self._top(b, b["k"])
+        r["total"] = self.count_hits(b)
+        return r
+
+    def count_hits(self, b):
+        if not b["terms"]:
+            return 0
+        sql, params = self._where(b)
+        self.cur.execute(f"SELECT count(*) FROM docs WHERE {sql}", params)
+        return int(self.cur.fetchall()[0][0])
+
+    def match_all(self, b):
+        if not b["terms"]:
+            return []
+        sql, params = self._where(b)
+        self.cur.execute(f"SELECT id FROM docs WHERE {sql}", params)
+        return [r[0] for r in self.cur.fetchall()]
+
+    # writes -----------------------------------------------------------
+    def _doc_row(self, d):
+        return (d["id"], d["share"], data.flat_text(d["title"], d["text"])) if self.config == "aligned" else (d["id"], d["share"], d["title"], d["text"])
+
+    def insert_batch(self, docs):
+        self.many(self._insert_sql(), [self._doc_row(d) for d in docs])
+
+    def insert_one(self, doc):
+        self.cur.execute(self._insert_sql(), self._doc_row(doc))      # one statement, one request, in the engine's class; visible after the next refresh: T09 polls for it
+
+    def attach_vectors(self, ids, matrix):
+        """The vector side of T08: a `FLOAT_VECTOR(dim)` column `vec`, filled by a bulk `UPDATE` by primary key, searched with `knn_match` (CrateDB reference, vector search)."""
+        super().attach_vectors(ids, matrix)
+        dim = len(matrix[0])
+        if getattr(self, "_vec_dim", None) == dim:
+            return
+        self.cur.execute(f"ALTER TABLE docs ADD COLUMN vec FLOAT_VECTOR({dim})")
+        self.many("UPDATE docs SET vec = ? WHERE id = ?", [([float(x) for x in row], i) for i, row in zip(ids, matrix)])
+        self.settle()
+        self._vec_dim = dim
+
+    def vector_top(self, qvec, k):
+        self.cur.execute(f"SELECT id FROM docs WHERE knn_match(vec, ?, ?) ORDER BY _score DESC, id LIMIT {int(k)}", ([float(x) for x in qvec], max(100, 10 * int(k))))
+        return [r[0] for r in self.cur.fetchall()]
+
+    def cap_bm25_params(self):
+        raise NotImplementedError("the reference documents `_score` as a relative relevance value and names no similarity; neither `CREATE TABLE` nor `CREATE ANALYZER` offers k1 or b (CrateDB reference, Full-text search, MATCH predicate)")
+
+    def cap_analyzer_choice(self):
+        self.cur.execute("SELECT 1 FROM information_schema.routines WHERE routine_type = 'ANALYZER' LIMIT 1")
+        return "CREATE ANALYZER with a tokenizer, token filters and char filters, or a built-in analyzer (`english`) per column in `INDEX USING FULLTEXT WITH (analyzer = ...)`"
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1007,8 +1233,8 @@ def _stub(name, klass, note=""):
                                                 "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]})
 
 
-ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch)}
+ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB)}
 STUBS = {n: _stub(n, k, note) for n, k, note in (
     ("arcadedb", "in-process", "embedded and server"), ("arangodb", "served", "ArangoSearch"),
     ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"), ("neo4j", "served", "fulltext index"),
-    ("cratedb", "served", ""), ("surrealdb", "served", ""))}
+    ("surrealdb", "served", ""))}

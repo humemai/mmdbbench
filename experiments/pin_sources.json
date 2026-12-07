@@ -116,7 +116,8 @@
       "version": "v1.20.2",
       "source": "dockerhub",
       "repository": "qdrant/qdrant",
-      "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$"
+      "stable": "^v(?P<v>\\d+\\.\\d+\\.\\d+)$",
+      "exception": "Qdrant server (qdrant_dense, composed_qdrant_neo4j; the Qdrant binary of dbbench:composed)"
     },
     "quay.io/coreos/etcd": {
       "digest": "dc2bdc588d2adc5272204a1fff7f1d89f31e8caacea78fdf509fd409d7162a9d",
@@ -143,7 +144,8 @@
       "version": "8.12.0",
       "source": "dockerhub",
       "repository": "library/redis",
-      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$"
+      "stable": "^(?P<v>\\d+\\.\\d+\\.\\d+)$",
+      "exception": "Redis server (redis_dense, redis_tpc)"
     },
     "surrealdb/surrealdb": {
       "digest": "516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3",

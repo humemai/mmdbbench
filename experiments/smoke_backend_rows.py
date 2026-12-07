@@ -9,7 +9,7 @@ the Python-API ingest stored. Exits nonzero on any failed assertion, so a queue 
       ARRAY_OF_INTEGERS / ARRAY_OF_FLOATS (read back through SQL), the stored arrays equal the generator's (tokens exactly, weights
       to float32), and a top-10 sparse search with plain Python lists as parameters reaches recall >= 0.9 against a brute-force dot
       product over the generator's own corpus (the default INT8 posting quantization keeps it below 1). The lane's database
-      (/tmp/l3_arcade) is removed at the end, so the queue line must start with `test ! -e /tmp/l3_arcade`.
+      (`l3_arcade` under `BENCH_WORKDIR`, default `/tmp`) is removed at the end, so the queue line must start with `test ! -e` on that path.
   l5  the row says engine_backend and carries the cold row: import_ms, engine_load_ms, first_open_ms, cold_process_ms,
       cold_first_query_ms, cold_query_process_ms all positive; jvm_start_ms is null on native and equals engine_load_ms on the JVM.
 """
@@ -21,7 +21,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-L3_DB = "/tmp/l3_arcade"  # nosec B108 - the lane's own fixed scratch path (l3_sparse.ArcadeEmbedded.connect)
+import bench_common  # noqa: E402
+
+L3_DB = bench_common.workdir_path("l3_arcade")  # the lane's own scratch path (l3_sparse.ArcadeEmbedded.connect)
 
 
 def fail(msg):

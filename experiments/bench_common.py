@@ -16,6 +16,18 @@ import statistics as st
 import sys
 import time
 
+# WHERE A CELL'S DATABASE LIVES (#180). Every embedded cell builds its database, and every comparator its file or directory, under one directory read
+# once here from BENCH_WORKDIR. The default is /tmp, so a container run and every published row are unchanged. A hand run on a host that mounts /tmp
+# in memory sets BENCH_WORKDIR to a directory on disk, and two runs that need to coexist set two. Lane scripts build a path with `workdir_path(name)`;
+# test_workdir.py fails when one names a literal /tmp/ path.
+WORKDIR = os.path.abspath(os.environ.get("BENCH_WORKDIR", "").strip() or "/tmp")
+
+
+def workdir_path(name):
+    """`name` (a file or directory name, no slash at the start) under the cell workdir."""
+    return os.path.join(WORKDIR, name)
+
+
 # THE INSTRUMENT VERSION. Rows measured under different query sets, timers, or
 # durability settings cannot share a table, so every row names the instrument
 # it was measured with and make_paper_tables refuses to mix them within a

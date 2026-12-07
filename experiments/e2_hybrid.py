@@ -248,7 +248,7 @@ class ArcadeE2:
         self._a = arcadedb
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         self.db = arcadedb.create_database(
-            "/tmp/e2_arcade",
+            bench_common.workdir_path("e2_arcade"),
             # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
             # txWalFlush explicit at both classes (DECISIONS #90).
             jvm_kwargs={"heap_size": heap,
@@ -605,7 +605,7 @@ class SurrealE2:
     # and only the update is wrapped in a transaction.
     TXN_SCOPE = "update"
     MODELS = {"vector": "built in", "graph": "built in", "record": "document"}
-    URL = "surrealkv:///tmp/e2_surrealkv"
+    URL = "surrealkv://" + bench_common.workdir_path("e2_surrealkv")
     INDEX_DDL = f"DEFINE INDEX pe ON product FIELDS embedding HNSW DIMENSION {DIM} DIST EUCLIDEAN"
     # The embedded core (2.3.10) maintains the index during the insert, so the
     # load is timed with it. The served twin differs (F134, below).
@@ -617,7 +617,7 @@ class SurrealE2:
         surreal_common.apply_durability()
         import shutil
         from surrealdb import Surreal
-        shutil.rmtree("/tmp/e2_surrealkv", ignore_errors=True)
+        shutil.rmtree(bench_common.workdir_path("e2_surrealkv"), ignore_errors=True)
         self.db = Surreal(self.URL)
         self.db.use("bench", "bench")
         try:
@@ -1512,7 +1512,7 @@ class LadybugE2:
     TXN_SCOPE = "whole"
     MODELS = {"vector": "extension (vector)", "graph": "built in", "record": "node properties"}
     FILTER_MODE = "pre-filter: WHERE p.pid IN $ids then ORDER BY array_distance (L2)"
-    PATH = "/tmp/e2_ladybug"
+    PATH = bench_common.workdir_path("e2_ladybug")
 
     def __init__(self):
         import shutil
@@ -1552,7 +1552,7 @@ class LadybugE2:
         import csv as _csv
         self._rows(f"CREATE NODE TABLE Product(pid INT64, views INT64, embedding FLOAT[{DIM}], PRIMARY KEY(pid))")
         self._rows("CREATE REL TABLE RELATED(FROM Product TO Product)")
-        pcsv, rcsv = "/tmp/e2_products.csv", "/tmp/e2_related.csv"
+        pcsv, rcsv = bench_common.workdir_path("e2_products.csv"), bench_common.workdir_path("e2_related.csv")
         with open(pcsv, "w", newline="") as f:
             w = _csv.writer(f)
             for i in range(len(vecs)):
@@ -1661,7 +1661,7 @@ class DuckE2:
     TXN_SCOPE = "whole"
     MODELS = {"vector": "extension (vss)", "graph": "extension (DuckPGQ)", "record": "table row"}
     FILTER_MODE = "pre-filter: WHERE pid IN (bound list) then ORDER BY array_distance (L2)"
-    PATH = "/tmp/e2_duck.db"
+    PATH = bench_common.workdir_path("e2_duck.db")
 
     def __init__(self):
         import duckdb
@@ -2055,9 +2055,9 @@ class ComposedEmbeddedE2:
     CALIBRATION_QUERIES = 200
     FILTER_MODE = ("cross-store pre-filter: the candidate ids are read from LadybugDB "
                    "and pasted into LanceDB's `where` (prefilter), which ranks them")
-    SQLITE_PATH = "/tmp/e2_composed_sqlite.db"
-    LANCE_PATH = "/tmp/e2_composed_lance"
-    LADYBUG_PATH = "/tmp/e2_composed_ladybug"
+    SQLITE_PATH = bench_common.workdir_path("e2_composed_sqlite.db")
+    LANCE_PATH = bench_common.workdir_path("e2_composed_lance")
+    LADYBUG_PATH = bench_common.workdir_path("e2_composed_ladybug")
 
     def __init__(self):
         import importlib.metadata as md
@@ -2132,7 +2132,7 @@ class ComposedEmbeddedE2:
         # and cross-model arms load).
         self._lb("CREATE NODE TABLE Product(pid INT64, views INT64, PRIMARY KEY(pid))")
         self._lb("CREATE REL TABLE RELATED(FROM Product TO Product)")
-        pcsv, rcsv = "/tmp/e2_composed_products.csv", "/tmp/e2_composed_related.csv"
+        pcsv, rcsv = bench_common.workdir_path("e2_composed_products.csv"), bench_common.workdir_path("e2_composed_related.csv")
         with open(pcsv, "w", newline="") as f:
             w = _csv.writer(f)
             for i in range(n):

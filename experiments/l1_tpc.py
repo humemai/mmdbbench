@@ -430,7 +430,7 @@ class DuckTPC:
 
     def connect(self):
         import duckdb
-        self.cx = duckdb.connect("/tmp/tpc_duck.db")
+        self.cx = duckdb.connect(bench_common.workdir_path("tpc_duck.db"))
         # F6: DuckDB sizes its pool from the host (20 threads) under the 12-thread
         # cpuset; only sched_getaffinity sees the cpuset. Same fix as l1_tabular.
         self.cx.execute(f"PRAGMA threads={len(os.sched_getaffinity(0))}")
@@ -530,7 +530,7 @@ class SQLiteTPC:
 
     def connect(self):
         import sqlite3
-        self.cx = sqlite3.connect("/tmp/tpc_sqlite.db")
+        self.cx = sqlite3.connect(bench_common.workdir_path("tpc_sqlite.db"))
         self.cx.execute("PRAGMA foreign_keys=ON")   # no schema here declares one; stated for completeness
         self.cx.execute("PRAGMA journal_mode=WAL")
         # NORMAL at the relaxed class, FULL at the strict one (DECISIONS #90).
@@ -766,7 +766,7 @@ class SurrealTPC:
     Q1/Q6 in SurrealQL, new-order as one BEGIN/COMMIT transaction
     (2026-09-11). The served twin runs the 3.2.4 server on RocksDB."""
     name = "surrealdb_tpc"   # not "surrealdb": that is the cross-model lane's old row name
-    URL = "surrealkv:///tmp/tpc_surrealkv"
+    URL = "surrealkv://" + bench_common.workdir_path("tpc_surrealkv")
     # DECISIONS #81. Every string, and the evidence for the default it
     # names, is in bench_common (one per engine, so two lanes cannot
     # describe the same engine differently).
@@ -779,7 +779,7 @@ class SurrealTPC:
         surreal_common.apply_durability()
         import shutil
         from surrealdb import Surreal
-        shutil.rmtree("/tmp/tpc_surrealkv", ignore_errors=True)
+        shutil.rmtree(bench_common.workdir_path("tpc_surrealkv"), ignore_errors=True)
         self.db = Surreal(self.URL)
         self.db.use("bench", "bench")
         self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
@@ -1062,7 +1062,7 @@ class ArcadeTPC:
         arcadedb = _arcadedb_import.load()
         self._a = arcadedb
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
-        self.db = arcadedb.create_database("/tmp/tpc_arcade",
+        self.db = arcadedb.create_database(bench_common.workdir_path("tpc_arcade"),
                                            # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
                                            # txWalFlush passed EXPLICITLY at both classes
                                            # (DECISIONS #90): 0 relaxed, 2 strict, so the

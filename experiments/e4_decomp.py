@@ -94,10 +94,11 @@ def main():
     os.environ.setdefault("REPS", "15")
     os.environ.setdefault("WARMUP", "3")
     sys.path.insert(0, HERE)
+    import bench_common
     import deployment_decomp_probe as probe
     sys.argv = ["deployment_decomp_probe.py", "--docker", f"http://{host}:{port}",
                 "--docker-password", "dbbenchpass", "--heap", heap,
-                "--out", args.out, "--root", "/tmp/e4_root"]
+                "--out", args.out, "--root", bench_common.workdir_path("e4_root")]
     # THE PROBE'S VERDICT IS THE CELL'S. It returns 1 when its paths disagree
     # (row counts, and since F129 the rows themselves), and this wrapper used to
     # discard that, so a void comparison still produced an ordinary row. The
@@ -116,7 +117,6 @@ def main():
     # while the lane was unregistered: its five rows were discarded upstream
     # of every gate, so the gate that would have caught this never saw them.
     # The lane runs one engine at its default class; the readback says which.
-    import bench_common
     # Asked in SQL (arcade_durability_readback, one path for both builds): the probe took the in-process server's database settings while it was open.
     payload["durability"] = bench_common.arcade_durability_readback()
     payload["durability_class"] = bench_common.DURABILITY_CLASS

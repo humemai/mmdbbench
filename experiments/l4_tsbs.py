@@ -278,7 +278,7 @@ class ArcadeTS(BulkRead):
         arcadedb = _arcadedb_import.load()
         self._arcadedb = arcadedb
         heap = os.environ.get("ARCADEDB_HEAP", "6g")
-        self.db = arcadedb.create_database("/tmp/l4_arcade",
+        self.db = arcadedb.create_database(bench_common.workdir_path("l4_arcade"),
                                            # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
                                            jvm_kwargs={"heap_size": heap,
                                                        "jvm_args": None})
@@ -890,7 +890,7 @@ class DuckTS(BulkRead):
     def connect(self):
         import duckdb
         self._duckdb = duckdb
-        self.cx = duckdb.connect("/tmp/l4_duck.db")
+        self.cx = duckdb.connect(bench_common.workdir_path("l4_duck.db"))
         # F6: DuckDB sizes its pool from the host (20 threads) under the 12-thread
         # cpuset; only sched_getaffinity sees the cpuset. Same fix as l1_tabular.
         self.cx.execute(f"PRAGMA threads={len(os.sched_getaffinity(0))}")
@@ -1000,7 +1000,7 @@ class SQLiteTS:
     def connect(self):
         import sqlite3
         self._sqlite3 = sqlite3
-        self.cx = sqlite3.connect("/tmp/l4_sqlite.db")
+        self.cx = sqlite3.connect(bench_common.workdir_path("l4_sqlite.db"))
         self.cx.execute("PRAGMA foreign_keys=ON")   # no schema here declares one; stated for completeness
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute("PRAGMA synchronous=NORMAL")
@@ -1582,7 +1582,7 @@ class SurrealTS:
     one does the same, 5,000 rows per call.
     """
     name = "surrealdb_ts"
-    URL = "surrealkv:///tmp/l4_surrealkv"
+    URL = "surrealkv://" + bench_common.workdir_path("l4_surrealkv")
     BATCH = 5000
     # DECISIONS #81/#90: the string every SurrealDB embedded arm records, resolved
     # at the cell's class before the store is opened.
@@ -1593,7 +1593,7 @@ class SurrealTS:
         surreal_common.apply_durability()
         import shutil
         from surrealdb import Surreal
-        shutil.rmtree("/tmp/l4_surrealkv", ignore_errors=True)
+        shutil.rmtree(bench_common.workdir_path("l4_surrealkv"), ignore_errors=True)
         self.db = Surreal(self.URL)
         self.db.use("bench", "bench")
         self._ver = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)

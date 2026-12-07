@@ -123,7 +123,7 @@ class Base:
         engines hold a handle. Absent this, l3_sparse held its ArcadeDB
         database open for the life of the process and the lifecycle probe's
         reopen failed outright with "Found active instance of database
-        '/tmp/l3_arcade' already in use". That was our omission, not an engine
+        '<BENCH_WORKDIR>/l3_arcade' already in use". That was our omission, not an engine
         limitation: l2_graph and l3d_dense have closed their databases all
         along, and the same binding call works here.
         """
@@ -191,7 +191,7 @@ class ArcadeEmbedded(Base):
             jvm_args = f"{jvm_args} {extra}".strip()
             print(f"JVM-EXTRA {extra}", flush=True)
         self.db = arcadedb.create_database(
-            "/tmp/l3_arcade",
+            bench_common.workdir_path("l3_arcade"),
             jvm_kwargs={"heap_size": heap, "jvm_args": jvm_args or None})
         self.version = _arcadedb_import.dist_version()
         self.db.command("sql", "CREATE DOCUMENT TYPE Doc")
@@ -218,7 +218,7 @@ class ArcadeEmbedded(Base):
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         self.db = arcadedb.open_database(
-            "/tmp/l3_arcade",
+            bench_common.workdir_path("l3_arcade"),
             jvm_kwargs={"heap_size": heap, "jvm_args": None})
         self.idx_name = "Doc[tokens,weights]"
 

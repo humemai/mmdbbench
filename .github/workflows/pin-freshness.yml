@@ -1,0 +1,143 @@
+# Weekly pin-freshness report, kept as the artifact that the landing reads, and a weekly check of the native server image (humemai/mmdbbench#175, #138).
+#
+# report: `pin_freshness.py --json` reads every comparator pin of the generator against PyPI, Docker Hub, GitHub releases and the PGDG index and says
+# which pin is behind the latest compatible release with no exception line (exit 1), and which source could not be read (exit 2). The JSON is uploaded as
+# the artifact `pin-freshness` (30 days). `land_stage.py` refuses unless `experiments/results/pin_freshness.json` was read within 7 days and lists no
+# `behind` pin; `experiments/tools/fetch_pin_freshness.sh` puts the newest artifact of this workflow on `main` there, so the landing needs no laptop timer.
+# A run that fails on a `behind` pin still keeps the artifact: the landing refuses it with the reason, and the failed run is the notice.
+#
+# native-image: `verify_native_server_image.sh` starts upstream's `arcadedata/arcadedb:<release>-native` server image and asks `SELECT version()` for the
+# engine commit; it must be the pin of that release or one of the equivalent commits that `engine_commit_equiv.json` records with their evidence (#222).
+# The release is the newest entry of `engine_commit_equiv.json`. For a release with no entry (26.12.1 once it is out), dispatch with `release` and `pin` (the
+# 40-hex engine commit of the release).
+#
+# About 1 minute for the report and 2 to 3 minutes for the image (a 350 MB pull). By hand, from `experiments/`:
+#   uv run --no-project python pin_freshness.py --json results/pin_freshness.json
+#   NATIVE_SERVER_EQUIV_SHAS=<equivalents> bash verify_native_server_image.sh arcadedata/arcadedb:<release>-native <pin>
+name: Pin Freshness
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  pull_request:
+    paths:
+      - 'experiments/pin_freshness.py'
+      - 'experiments/pin_sources.json'
+      - 'experiments/comparator_constraints.json'
+      - 'experiments/engine_commit_equiv.json'
+      - 'experiments/verify_native_server_image.sh'
+      - 'experiments/runner.py'
+      - 'experiments/build_images.sh'
+      - 'experiments/Dockerfile.*'
+      - '.github/workflows/pin-freshness.yml'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'ArcadeDB release whose native server image is checked (default: the newest entry of engine_commit_equiv.json)'
+        required: false
+        default: ''
+      pin:
+        description: 'Engine commit of that release (40 hex); needed only when engine_commit_equiv.json has no entry for it'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  report:
+    name: pin freshness report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Read the sources and write the report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}      # only for the rate limit of api.github.com; read-only
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          uv run --no-project python pin_freshness.py --json "$RUNNER_TEMP/report/pin_freshness.json" | tee -a "$GITHUB_STEP_SUMMARY" && rc=0 || rc=${PIPESTATUS[0]}
+          # On a pull request a `behind` pin is drift that the change did not cause (the report reads today's releases), so it is a warning there and
+          # does not block the merge; the weekly run and a dispatch fail on it, which is the notice.
+          if [ "$rc" -ne 0 ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "::warning title=pin_freshness::exit $rc: a pin is behind or a source was unread (see the summary); not blocking this pull request"
+            rc=0
+          fi
+          exit "$rc"
+
+      - name: Keep the report as an artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pin-freshness
+          path: ${{ runner.temp }}/report/pin_freshness.json
+          retention-days: 30
+          if-no-files-found: warn
+
+  native-image:
+    name: native server image is the pinned commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: experiments
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Name the release, its pin and its equivalent commits
+        env:
+          INPUT_RELEASE: ${{ inputs.release }}
+          INPUT_PIN: ${{ inputs.pin }}
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          uv run --no-project python - >> "$GITHUB_ENV" <<'PY'
+          import json, os, re, sys
+          reg = json.load(open("engine_commit_equiv.json"))
+          release = os.environ["INPUT_RELEASE"].strip() or max(reg, key=lambda v: [int(x) for x in v.split(".")])
+          entry = reg.get(release, {})
+          pin = os.environ["INPUT_PIN"].strip() or entry.get("pin", "")
+          if not re.fullmatch(r"[0-9a-f]{40}", pin):
+              sys.exit(f"no 40-hex pin for release {release}: engine_commit_equiv.json has none, so dispatch with `pin`")
+          print(f"NATIVE_RELEASE={release}")
+          print(f"NATIVE_PIN={pin}")
+          print("NATIVE_SERVER_EQUIV_SHAS=" + ",".join(entry.get("equivalent", [])))
+          PY
+
+      - name: Pull the native server image
+        run: docker pull "arcadedata/arcadedb:${NATIVE_RELEASE}-native"
+
+      - name: Verify the engine commit the image reports
+        run: |
+          set -o pipefail
+          bash verify_native_server_image.sh "arcadedata/arcadedb:${NATIVE_RELEASE}-native" "$NATIVE_PIN" | tee -a "$GITHUB_STEP_SUMMARY"

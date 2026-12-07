@@ -1049,7 +1049,8 @@ def main():
     _pin_problems = pin_freshness.landing_check()
     if _pin_problems:
         sys.exit("REFUSING: the pin-freshness report does not allow this landing:\n  - " + "\n  - ".join(_pin_problems)
-                 + "\nRun `uv run python pin_freshness.py --json experiments/results/pin_freshness.json` (it reads PyPI, Docker Hub and GitHub), "
+                 + "\nFetch the weekly report of the `Pin Freshness` workflow with `bash experiments/tools/fetch_pin_freshness.sh`, or run "
+                   "`uv run python pin_freshness.py --json experiments/results/pin_freshness.json` (it reads PyPI, Docker Hub and GitHub), "
                    "then give a pin that stays behind an exception line in comparator_constraints.json. Nothing was pulled or merged.")
     # THE LIBRARIES OF STEP 4 ARE THERE, OR THE LANDING REFUSES HERE, BEFORE THE MERGE. A plain `uv sync` installs neither: the exporter's import ended
     # the run before the pull, and matplotlib was missed only by make_paper_figures.py, after the rows were already in the store.

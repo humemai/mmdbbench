@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Adapter smoke for CI (humemai/mmdbbench#328 to #336): one job per lane and engine, on tiny stand-in data, answers checked, no timing.
+
+  matrix   print the job matrix as JSON (the registries of the lane kits decide which engines have an adapter; a lane with none gets no job)
+  run      one job: build the lane's tiny data root, load one engine through its adapter, qualify every cell against the lane's expected answers
+           (the oracle that `prepare` computes from the data in Python, which the SQLite and DuckDB reference engines are qualified against too),
+           and fail when any cell is not `answered` or `rewrite` (`cannot express` is allowed: it is a declared outcome, listed in the summary)
+
+The engines run as the adapters start them: the pinned image digests are in the adapter files (nothing here says `latest`), and the adapter starts its own
+container with `docker run`. The one exception is Redis, which the key-value adapter reaches over `KV_REDIS_URL`: the workflow starts the pinned image for it.
+
+`EXPECTED_RED` (an environment variable of the workflow, a comma list of `lane/engine`) names the jobs that are known to fail. A listed job that fails ends
+green with a warning; a listed job that passes ends red, so the entry is removed in the same change. The list can only shrink.
+
+Run it the way the workflow does:  uv run --no-project python -I experiments/adapter_ci.py run --lane document --backend postgresql
+"""
+import argparse
+import fnmatch
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"   # 8.12.0, the pin of COMPARATORS.md
+REFERENCE = ("sqlite", "duckdb")
+OK_OUTCOMES = ("answered", "rewrite")
+DECLARED = "cannot express"
+
+# lane id -> kit folder, registry module, packages of the engines' clients (the pins of docs/reproduce-next.md), paths that put the lane in a pull request's matrix
+LANES = {
+    "document": {
+        "dir": "document_lanes", "cli": "document_cli.py", "registry": "document_engines",
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "python-arango==8.3.8", "surrealdb==2.0.0", "pymongo==4.20.2", "elasticsearch==9.5.1", "crate==2.4.0"],
+    },
+    "key_value": {
+        "dir": "key_value_lane", "cli": "key_value_cli.py", "registry": "key_value_engines",
+        "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests"],
+    },
+}
+# files that every lane shares: the table lanes' harness (the engine base classes, the driver, the oracle helpers) and this file
+SHARED = ["experiments/table_lanes/table_*.py", "experiments/bounded_class.py", "experiments/adapter_ci.py", ".github/workflows/adapter-smoke.yml"]
+
+
+def lane_paths(lane):
+    return [f"experiments/{LANES[lane]['dir']}/*", f"experiments/test_{LANES[lane]['dir']}.py"]
+
+
+def served_engines(lane):
+    """The engines of the lane's registry that are real (not a stub) and served, and whether the in-process reference engines are there."""
+    cfg = LANES[lane]
+    sys.path[:0] = [os.path.join(HERE, cfg["dir"]), os.path.join(HERE, "table_lanes")]
+    mod = __import__(cfg["registry"])
+    engines = dict(mod.ENGINES)
+    return [k for k, v in engines.items() if getattr(v, "klass", None) == "served"], [k for k in REFERENCE if k in engines]
+
+
+def services_of(lane, backend):
+    if lane == "key_value" and backend == "redis":
+        return {"image": REDIS_IMAGE, "port": 6379}
+    return {}
+
+
+def build_matrix(changed=None, only_lanes=None, only_backends=None):
+    """`changed` None: every lane. A list of repository paths: the lanes whose files are in it (a shared file brings every lane)."""
+    jobs, skipped = [], []
+    for lane in LANES:
+        if only_lanes and lane not in only_lanes:
+            continue
+        if changed is not None:
+            pats = lane_paths(lane) + SHARED
+            if not any(fnmatch.fnmatch(c, p) for c in changed for p in pats):
+                continue
+        served, ref = served_engines(lane)
+        if not served and not ref:
+            skipped.append(lane)
+            continue
+        entries = [(b, b) for b in served]
+        if ref:
+            entries.append(("reference", ",".join(ref)))
+        for name, backends in entries:
+            if only_backends and name not in only_backends:
+                continue
+            svc = services_of(lane, name)
+            jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0),
+                         "expected_red": f"{lane}/{name}" in expected_red()})
+    return jobs, skipped
+
+
+def expected_red():
+    return {x.strip() for x in os.environ.get("EXPECTED_RED", "").split(",") if x.strip()}
+
+
+def cmd_matrix(a):
+    changed = None
+    if a.changed_from:
+        changed = [x.strip() for x in open(a.changed_from).read().splitlines() if x.strip()]
+    jobs, skipped = build_matrix(changed, set(filter(None, a.lanes.split(","))), set(filter(None, a.backends.split(","))))
+    names = {f"{j['lane']}/{j['name']}" for j in jobs}
+    # a name in the list that is no job in the full matrix is a typo or a job that is gone: the list must not hold it
+    full = {f"{j['lane']}/{j['name']}" for j in build_matrix()[0]}
+    stale = sorted(expected_red() - full)
+    if stale:
+        print(f"EXPECTED_RED names jobs that do not exist: {stale}", file=sys.stderr)
+        return 1
+    out = {"include": jobs, "count": len(names), "skipped_lanes": skipped}
+    print(json.dumps(out))
+    return 0
+
+
+# ---------------------------------------------------------------- one job
+
+def uv(deps, script, args, env_extra=None):
+    cmd = ["uv", "run", "--no-project"]
+    for d in deps:
+        cmd += ["--with", d]
+    cmd += ["python", "-I", script] + list(args)
+    env = dict(os.environ, **(env_extra or {}))
+    print("+", " ".join(cmd[:2]), "...", os.path.basename(script), " ".join(args), flush=True)
+    return subprocess.run(cmd, env=env).returncode
+
+
+def lane_steps(lane, work, cpus, mem_gb):
+    """The untimed steps of the lane before the engines: the tiny data root, its manifest check and the expected answers."""
+    data, study = os.path.join(work, "data"), os.path.join(work, "study")
+    common = ["--data-root", data, "--work", study, "--cpus", cpus, "--mem-gb", str(mem_gb)]
+    if lane == "document":
+        return [["make-synth", "--data-root", data], ["check-data", *common, "--profile", "smoke"], ["prepare", *common, "--profile", "smoke"]], common + ["--profile", "smoke"]
+    if lane == "key_value":
+        return [["make-inputs", "--data-root", data, "--profile", "smoke"], ["check-data", *common], ["prepare", *common]], common
+    raise SystemExit(f"no steps for lane {lane}")
+
+
+def engine_steps(lane, backend):
+    if lane == "document":
+        return ["load", "qualify", "capabilities"]
+    return ["load", "integrity", "qualify"]
+
+
+def read_forms(study, backend):
+    out = {}
+    for fn in sorted(os.listdir(study)) if os.path.isdir(study) else []:
+        if fn.startswith(f"forms_{backend}") and fn.endswith(".json"):
+            out.update(json.load(open(os.path.join(study, fn))))
+    return out
+
+
+def read_caps(study, backend):
+    p = os.path.join(study, f"capabilities_{backend}.json")
+    return json.load(open(p)) if os.path.exists(p) else {}
+
+
+def judge(forms, caps):
+    """(problems, declared): a problem is a cell without an answer equal to the expected one, a capability that errored; declared are `cannot express` cells."""
+    problems, declared = [], []
+    if not forms:
+        problems.append("no cell was qualified (no forms file)")
+    for cell, f in sorted(forms.items()):
+        o = f.get("outcome")
+        if o in OK_OUTCOMES:
+            continue
+        if o == DECLARED:
+            declared.append((cell, (f.get("error") or "")[:160]))
+            continue
+        tried = "; ".join(f"{t.get('form')}: {t.get('status')} {t.get('note') or t.get('error') or ''}"[:200] for t in f.get("tried", []))
+        problems.append(f"{cell}: {o}: {(f.get('error') or '')[:200]} [{tried}]")
+    for k, v in sorted(caps.items()):
+        if v.get("status") == "error":
+            problems.append(f"capability {k}: error: {(v.get('error') or '')[:200]}")
+    return problems, declared
+
+
+def summary_md(lane, backend, forms, caps, problems, declared, seconds):
+    lines = [f"### {lane} / {backend}: {'red' if problems else 'green'} ({seconds:.0f} s)", ""]
+    if forms:
+        lines += ["| cell | outcome | form |", "|---|---|---|"]
+        lines += [f"| {c} | {f.get('outcome')} | {f.get('form', '')} |" for c, f in sorted(forms.items())]
+        lines.append("")
+    for c, why in declared:
+        lines.append(f"- `{c}` cannot express: {why}")
+    for pr in problems:
+        lines.append(f"- PROBLEM {pr}")
+    return "\n".join(lines) + "\n"
+
+
+def run_job(lane, backends, work, expected, cpus, mem_gb):
+    cfg = LANES[lane]
+    script = os.path.join(HERE, cfg["dir"], cfg["cli"])
+    deps = cfg["deps"]
+    steps, common = lane_steps(lane, work, cpus, mem_gb)
+    os.makedirs(work, exist_ok=True)
+    study = os.path.join(work, "study")
+    failures, summary = [], []
+    for st in steps:
+        if uv(deps, script, st):
+            failures.append(f"step {st[0]} failed")
+            break
+    if not failures:
+        for b in backends:
+            t_b = time.time()
+            problems, forms, caps = [], {}, {}
+            for st in engine_steps(lane, b):
+                rc = uv(deps, script, [st, *common, "--backend", b])
+                if rc:
+                    problems.append(f"step {st} exited {rc}")
+                    if st == "load":
+                        break
+            forms, caps = read_forms(study, b), read_caps(study, b)
+            more, declared = judge(forms, caps)
+            problems += more
+            summary.append(summary_md(lane, b, forms, caps, problems, declared, time.time() - t_b))
+            failures += [f"{b}: {x}" for x in problems]
+    text = "".join(summary)
+    print(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+            fh.write(text)
+    if failures:
+        print("\n".join("FAIL " + f for f in failures))
+        if expected:
+            print("::warning::expected red, and it is red: " + f"{lane}/{','.join(backends)}")
+            return 0
+        return 1
+    if expected:
+        print(f"::error::{lane}/{','.join(backends)} is listed in EXPECTED_RED and passes: remove it from the list")
+        return 1
+    return 0
+
+
+def cmd_run(a):
+    backends = a.backend.split(",")
+    return run_job(a.lane, backends, os.path.abspath(a.work), a.expected_red, a.cpus or f"0-{max(os.cpu_count() or 1, 1) - 1}", a.mem_gb)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("matrix")
+    s.add_argument("--changed-from", default="", help="a file with the changed paths, one per line (pull requests); default: every lane")
+    s.add_argument("--lanes", default="", help="comma list: only these lanes")
+    s.add_argument("--backends", default="", help="comma list of job names: only these")
+    s.set_defaults(f=cmd_matrix)
+    s = sub.add_parser("run")
+    s.add_argument("--lane", required=True, choices=list(LANES))
+    s.add_argument("--backend", required=True, help="one engine, or a comma list (the reference job: sqlite,duckdb)")
+    s.add_argument("--work", default="adapter-ci-work")
+    s.add_argument("--cpus", default="")
+    s.add_argument("--mem-gb", type=int, default=3)
+    s.add_argument("--expected-red", action="store_true")
+    s.set_defaults(f=cmd_run)
+    a = ap.parse_args()
+    return a.f(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

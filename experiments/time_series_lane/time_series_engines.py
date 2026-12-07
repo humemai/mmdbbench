@@ -499,6 +499,245 @@ class TsTimescale(TsPostgres):
         return sorted(r[0] for r in self.cx.execute("SELECT hypertable_name FROM timescaledb_information.hypertables").fetchall())
 
 
+# ---------------------------------------------------------------- QuestDB (a container, its own SQL: designated timestamp, SAMPLE BY, LATEST ON)
+
+QUESTDB_IMAGE = os.environ.get("TSLANE_QUESTDB_IMAGE", "questdb/questdb@sha256:931af4156771ee2948ec2431988c3a93b257487d993f1b74771545c8dce5c23d")      # 10.0.1, the pin of COMPARATORS.md
+
+
+def _ilp_escape(v):
+    return str(v).replace("\\", "\\\\").replace(",", "\\,").replace("=", "\\=").replace(" ", "\\ ")
+
+
+def _epoch(v):
+    """A timestamp of a QuestDB answer as epoch seconds (psycopg returns a `datetime`)."""
+    import datetime
+    if isinstance(v, datetime.datetime):
+        return int(v.replace(tzinfo=v.tzinfo or datetime.timezone.utc).timestamp())
+    return v
+
+
+class TsQuestDB(TsPostgres):
+    """QuestDB 10.0.1 in a container (`QUESTDB_IMAGE`, pinned by digest), through its own interfaces. Each measurement is a WAL table with a designated `TIMESTAMP` column `ts` (partitioned by day,
+    the column that QuestDB's time-series operators read) and the lane's `time_s`, the epoch seconds of every other engine, kept as a `LONG` so that the loaded state hashes like theirs. Tags are
+    `SYMBOL`s, `hostname` indexed. The SQL text is QuestDB's own: the window is a predicate on `ts`, a bucket is `SAMPLE BY <width>s` (`ALIGN TO CALENDAR`), the last point per host is
+    `LATEST ON ts PARTITION BY hostname`. Queries and results go over the PostgreSQL wire protocol (port 8812, psycopg, user and password of the image's defaults).
+    Bulk path: InfluxDB line protocol over HTTP (`POST /write` on port 9000, batches of the lane's batch size), the documented bulk path of QuestDB, then a wait until every WAL table has applied
+    its transactions (`wal_tables()`: `writerTxn` equals `sequencerTxn`, none suspended): the ingest returns when the data is queryable, and the wait is inside the clock. The class is
+    `cairo.commit.mode` (`nosync` for `bounded`, `sync` for `strict`, design 6.6), set by the environment variable `QDB_CAIRO_COMMIT_MODE` at the start of the container and read back from
+    `SHOW PARAMETERS`; telemetry is off. One container per run on a clone of the loaded volume, or on an empty volume for an ingest cell. QuestDB has no `JAVA_OPTS` set here: its JVM heap is the image's default."""
+    name = "questdb"
+    DESIGN_ROW = "questdb"
+    IMAGE = QUESTDB_IMAGE
+    TAG_TYPE = "SYMBOL"
+    TYPES = {"i": "LONG", "f": "DOUBLE"}
+    COMMIT_MODE = {bc.BOUNDED: "nosync", bc.STRICT: "sync"}
+    TIME_COL = "time_s"
+    BULK_PATH = "InfluxDB line protocol over HTTP (`POST /write`, port 9000), then a wait for the WAL apply of every table (`wal_tables()`), inside the clock"
+
+    def _flags(self):
+        return ()
+
+    def expected_settings(self):
+        return {"cairo.commit.mode": self.COMMIT_MODE[self.durability]}
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        import subprocess
+        if importlib.util.find_spec("psycopg") is None:
+            return "the psycopg package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def _start(self, volume, data_dir=None, flags=()):
+        import subprocess
+        import uuid
+        import psycopg
+        cname = f"ts-qdb-{uuid.uuid4().hex[:10]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+                "-e", f"QDB_CAIRO_COMMIT_MODE={self.COMMIT_MODE[self.durability]}", "-e", "QDB_TELEMETRY_ENABLED=false",
+                "-v", f"{volume}:/var/lib/questdb", "-p", "127.0.0.1::8812", "-p", "127.0.0.1::9000", self.IMAGE]
+        self.cname = cname          # recorded before the container exists, so close() removes it however `docker run -d` ends
+        with tl.term_deferred():
+            r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.port = int(tl._sh("docker", "port", cname, "8812/tcp").stdout.split("\n")[0].split(":")[-1].strip())
+        self.http_port = int(tl._sh("docker", "port", cname, "9000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
+        self.psycopg = psycopg
+        deadline = time.time() + 180
+        while True:
+            try:
+                cx = self._connect()
+                cx.execute("SELECT 1").fetchall()
+                return cx
+            except Exception:
+                if time.time() > deadline:
+                    raise RuntimeError("questdb did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                time.sleep(0.5)
+
+    def _connect(self):
+        return self.psycopg.connect(host="127.0.0.1", port=self.port, user="admin", password="quest", dbname="qdb", autocommit=True, connect_timeout=3)
+
+    def _create_db(self, cx0):
+        self.cx = cx0           # QuestDB has one database; the connection that proved the start is the working connection
+
+    def open(self, store, run_dir, writable):
+        if self.fresh:
+            TsPostgres.open(self, store, run_dir, writable)
+            return
+        import json
+        import uuid
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        self.run_vol = f"ts_qdb_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = __import__("subprocess").run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
+                                          "-v", f"{self.run_vol}:/to", self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self.cx = self._start(self.run_vol)
+
+    # -- schema
+    def ddl(self, schema):
+        out = []
+        for m, (tags, fields) in schema.m.items():
+            cols = [f"{_q(t)} SYMBOL" + (" INDEX" if t == HOST_COL else "") for t in tags] + [f"{self.TIME_COL} LONG"] + [f"{_q(f)} {self.TYPES[k]}" for f, k in fields] + ["ts TIMESTAMP"]
+            out.append(f"CREATE TABLE {_q(m)} ({', '.join(cols)}) TIMESTAMP(ts) PARTITION BY DAY WAL")
+        return out
+
+    def index_plan(self):
+        return ["every measurement: the designated timestamp `ts` (partitioned by day) and a symbol index on `hostname`, both in the table definition; no separate index build"]
+
+    def create_indexes(self, schema):
+        pass
+
+    def select_cols(self, m):
+        tags, fields = self.schema.m[m]
+        return ", ".join([_q(t) for t in tags] + [self.TIME_COL] + [_q(f) for f, _ in fields])
+
+    def state_digests(self):
+        out = {}
+        for m in self.schema.m:
+            d = data.TableDigest()
+            for r in self.fetch(f"SELECT {self.select_cols(m)} FROM {m}"):
+                d.add(r)
+            out[m] = d.to_json()
+        return out
+
+    # -- ingest
+    def _post(self, body):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.http_port, timeout=300)
+        try:
+            c.request("POST", "/write?precision=n", body=body)
+            r = c.getresponse()
+            msg = r.read()
+            if r.status not in (200, 204):
+                raise RuntimeError(f"questdb /write answered {r.status}: {msg[:300]!r}")
+        finally:
+            c.close()
+
+    def _lines(self, schema, m, rows):
+        tags, fields = schema.m[m]
+        nt = len(tags)
+        out = []
+        for r in rows:
+            tg = ",".join(f"{t}={_ilp_escape(v)}" for t, v in zip(tags, r[:nt]))
+            fl = [f"{self.TIME_COL}={int(r[nt])}i"] + [f"{f}={int(v)}i" if k == "i" else f"{f}={float(v)!r}" for (f, k), v in zip(fields, r[nt + 1:])]
+            out.append(f"{m},{tg} {','.join(fl)} {int(r[nt]) * 1_000_000_000}")
+        return "\n".join(out) + "\n"
+
+    def wait_applied(self, timeout=600):
+        deadline = time.time() + timeout
+        while True:
+            rows = self.cx.execute("SELECT name, suspended, writerTxn, sequencerTxn FROM wal_tables()").fetchall()
+            if any(r[1] for r in rows):
+                raise RuntimeError(f"a WAL table is suspended: {[r[0] for r in rows if r[1]]}")
+            if rows and all(r[2] == r[3] for r in rows):
+                return
+            if time.time() > deadline:
+                raise RuntimeError("the WAL apply did not finish: " + repr(rows)[:300])
+            time.sleep(0.2)
+
+    def ingest_bulk(self, schema, batches, run_dir):
+        for batch in batches:
+            for m, rows in batch.items():
+                self._post(self._lines(schema, m, rows).encode())
+        t0 = time.perf_counter()
+        self.wait_applied()
+        return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": 0.0, "wal_apply_wait_s": time.perf_counter() - t0}
+
+    def load(self, data_dir, store):
+        import json
+        import uuid
+        os.makedirs(store, exist_ok=True)
+        prep = data.prepare_batches(data.files_of(data_dir), 10_000)
+        vol = f"ts_qdb_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0 = time.time()
+        self.cx = self._start(vol)
+        self.create_schema(prep[0], with_indexes=False)
+        info = self.ingest(prep)
+        build = time.time() - t0
+        counts = self.counts()
+        self.cx.close()
+        self.cx = None
+        tl._sh("docker", "stop", "-t", "120", self.cname)
+        tl._sh("docker", "rm", "-f", self.cname)
+        self.cname = None
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan()}
+
+    # -- state and class
+    def version(self):
+        return "questdb " + str(self.cx.execute("SELECT build()").fetchone()[0])[:100] + " image " + self.IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        cur = self.cx.execute("SHOW PARAMETERS")
+        names = [d.name for d in cur.description]
+        rows = [dict(zip(names, r)) for r in cur.fetchall()]
+        key = "property_path" if "property_path" in names else names[0]
+        return {r[key]: r["value"] for r in rows if r[key] == "cairo.commit.mode"}
+
+    def durability_readback(self):
+        return dict(self.settings(), class_flag=self.class_flag())
+
+    # -- queries: QuestDB's own SQL
+    def sql_text(self, qid, b, fields):
+        spec = data.QUERIES[qid]
+        kind = spec["kind"]
+        mets = [_q(m) for m in b.get("metrics", [])]
+        hosts = ", ".join("'" + _q(h) + "'" for h in b.get("hosts", []))
+        hp = f"{HOST_COL} IN ({hosts})" if spec["hosts"] != "all" else ""
+        win = f"ts >= cast({int(b['start']) * 1_000_000} as timestamp) AND ts < cast({int(b['end']) * 1_000_000} as timestamp)" if "start" in b else ""
+        where = " AND ".join(x for x in (hp, win) if x)
+        where = f" WHERE {where}" if where else ""
+        w = spec.get("bucket")
+        if kind == "groupby":
+            aggs = ", ".join(f"max({m})" for m in mets)
+            return f"SELECT ts, {aggs} FROM cpu{where} SAMPLE BY {w}s ALIGN TO CALENDAR"
+        if kind == "double":
+            aggs = ", ".join(f"avg({m})" for m in mets)
+            return f"SELECT ts, {HOST_COL}, {aggs} FROM cpu{where} SAMPLE BY {w}s ALIGN TO CALENDAR"
+        if kind == "high":
+            cols = ", ".join([HOST_COL, self.TIME_COL] + [_q(f) for f in fields])
+            return f"SELECT {cols} FROM cpu{where}{' AND ' if where else ' WHERE '}{_q('usage_user')} > {spec['threshold']}"
+        if kind == "last":
+            cols = ", ".join([HOST_COL, self.TIME_COL] + [_q(f) for f in fields])
+            return f"SELECT {cols} FROM cpu LATEST ON ts PARTITION BY {HOST_COL}"
+        if kind == "toplimit":
+            return (f"SELECT * FROM (SELECT ts, max({mets[0]}) FROM cpu WHERE ts < cast({int(b['end']) * 1_000_000} as timestamp) SAMPLE BY {w}s ALIGN TO CALENDAR) "
+                    f"ORDER BY ts DESC LIMIT {spec['limit']}")
+        raise ValueError(kind)
+
+    def sql(self, qid, binding):
+        text = self.sql_text(qid, binding, self.cpu_fields())
+        return [tuple(_epoch(v) for v in r) for r in self.cx.execute(text).fetchall()]
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -532,9 +771,9 @@ def _stub(name, klass, reason=None, cannot=None):
 # Design 3.8: the generator cannot produce three query types for CrateDB (it exits with an error), so for that engine they are `cannot`, and the cell says so.
 CRATE_CANNOT = {q: "the TSBS query generator exits with an error for this query type on CrateDB (design 3.8)" for q in ("cpu-max-all-1", "cpu-max-all-8", "high-cpu-all")}
 
-ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale)}
+ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB)}
 STUBS = {
     **{n: _stub(n, k, cannot=CRATE_CANNOT if n == "cratedb" else None) for n, k in (
         ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("cratedb", "served"), ("mongodb", "served"),
-        ("questdb", "served"), ("redis", "served"), ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"))},
+        ("redis", "served"), ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"))},
 }

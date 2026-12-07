@@ -81,13 +81,12 @@ def test_arm_class_rules():
     assert verdict.arm_class(["NOT-TIMED", "NOT-DECIDABLE"]) == "UNDECIDED"
 
 
-def test_neighbour_coverage_and_validity():
-    assert verdict.neighbour_coverage((10, 20), [(0, 15), (14, 30)]) == 1.0
-    assert verdict.neighbour_coverage((10, 20), [(12, 18)]) == pytest.approx(0.6)
+def test_busy_share_and_validity():
     ok = dict(row(), started_at=10, ended_at=20, cpus_ok=True)
-    assert verdict.run_valid(ok, {"start_skew_s": 1.0}, [(0, 30)])[0]
-    assert not verdict.run_valid(ok, {"start_skew_s": 6.0}, [(0, 30)])[0]
-    assert not verdict.run_valid(ok, {"start_skew_s": 1.0}, [(12, 18)])[0]
-    assert not verdict.run_valid(dict(ok, cpus_ok=False), None, None)[0]
-    assert not verdict.run_valid(dict(ok, error="boom", outcome="error"), None, None)[0]
-    assert not verdict.run_valid(ok, None, None, foreign_busy_cores=1.5)[0]
+    assert verdict.run_valid(ok, {"busy_fraction": 1.0})[0]
+    assert verdict.run_valid(ok, {"busy_fraction": 0.9})[0]
+    assert not verdict.run_valid(ok, {"busy_fraction": 0.89})[0]
+    assert verdict.run_valid(ok, None)[0]
+    assert not verdict.run_valid(dict(ok, cpus_ok=False), None)[0]
+    assert not verdict.run_valid(dict(ok, error="boom", outcome="error"), None)[0]
+    assert not verdict.run_valid(ok, None, foreign_busy_cores=1.5)[0]

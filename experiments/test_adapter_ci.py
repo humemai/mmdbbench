@@ -124,7 +124,10 @@ def test_the_vector_lane_list_matches_the_kit():
     for arm in listed:
         assert ci.VECTOR_ARMS[arm]["deps"] == vm.ARM_DEPS[arm], arm
         image = getattr(ve.ENGINES[arm], "container_image", None)
-        assert ci.VECTOR_ARMS[arm]["image"] == (image or ""), arm
+        built = ci.VECTOR_ARMS[arm].get("build")
+        assert (built[0] if built else ci.VECTOR_ARMS[arm]["image"]) == (image or ""), arm
+        if built:
+            assert os.path.exists(os.path.join(HERE, "..", built[1])) and "FROM mongo@sha256:" in open(os.path.join(HERE, "..", built[1])).read()
 
 
 def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed():
@@ -151,3 +154,9 @@ def test_a_change_to_the_vector_kit_brings_the_vector_lane_only():
 def test_the_vector_lane_has_a_job_for_the_reference_engines_and_each_served_engine():
     n = names(ci.build_matrix()[0])
     assert {"vector/reference", "vector/pgvector", "vector/qdrant"} <= n
+
+
+def test_the_mongodb_job_builds_its_image_from_the_repository_dockerfile_and_pulls_nothing():
+    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "vector" and j["name"] == "mongodb")
+    assert job["pull_image"] == "" and job["build_image"] == "dbbench:mongo-search" and job["build_file"].endswith("Dockerfile.mongosearch")
+    assert all(j["build_image"] == "" for j in ci.build_matrix()[0] if j["name"] != "mongodb")

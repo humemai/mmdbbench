@@ -21,6 +21,7 @@ ARM_DEPS = {
     "pgvector": ["numpy", "psycopg[binary]", "pgvector"],
     "qdrant": ["numpy", "qdrant-client==1.20.0"],
     "redis": ["numpy", "redis==8.2.0"],
+    "mongodb": ["numpy", "pymongo==4.20.2"],
 }
 
 

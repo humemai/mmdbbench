@@ -367,3 +367,15 @@ def test_redis_is_the_pinned_digest_and_passes_the_class_on_the_command_line_and
         assert e.command() == ["redis-server", "--appendonly", "yes", "--appendfsync", fsync]
         assert e.expected_readback() == {"appendonly": "yes", "appendfsync": fsync}
     assert engines.Redis.DESIGN_ROW == "redis" and bc.flag_of("redis") is None and bc.has_check_cell("redis")
+
+
+def test_mongodb_sets_the_journal_interval_and_the_write_concern_of_the_class_and_reads_both_back():
+    for cls, j in (("bounded", False), ("strict", True)):
+        e = engines.MongoDB(engines.Config(8, "l2", 1, durability=cls))
+        assert e.command() == ["--journalCommitInterval", "100"]
+        assert e.expected_readback() == {"commitIntervalMs": 100, "w": 1, "j": j}
+    assert engines.MongoDB.DESIGN_ROW == "mongodb" and engines.MongoDB.SIMILARITY == {"ip": "dotProduct", "l2": "euclidean", "cosine": "cosine"}
+    with open(os.path.join(HERE, "Dockerfile.mongosearch"), encoding="utf-8") as f:
+        text = f.read()
+    assert "FROM mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d" in text and "mongodb-community-search@sha256:" in text
+    assert "mongodb" in engines.UNSCHEDULED and "mongodb" not in engines.SCHEDULED

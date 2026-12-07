@@ -136,6 +136,14 @@ jobs:
           IMAGE: ${{ matrix.pull_image }}
         run: docker pull "$IMAGE"
 
+      # An image of this repository (the vector lane's MongoDB with mongot): both images it starts from are pinned by digest in the Dockerfile.
+      - name: Build the image
+        if: ${{ matrix.build_image != '' }}
+        env:
+          IMAGE: ${{ matrix.build_image }}
+          FILE: ${{ matrix.build_file }}
+        run: docker build -t "$IMAGE" -f "$FILE" experiments
+
       - name: Load, run and check every cell
         env:
           LANE: ${{ matrix.lane }}

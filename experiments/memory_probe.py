@@ -99,8 +99,17 @@ def _errname(e):
 FORCED_GC_PHASES = ("queries", "idle")
 
 
+V12_GC_ENV = "BENCH_JVM_GC_EACH_PHASE"      # 2026-12: "0" turns the per-phase forced GC off again (the exact peaks and disk stay)
+
+
 def forces_gc(phase):
-    return phase in FORCED_GC_PHASES
+    """2026-11: only `queries` and `idle`. 2026-12 (#103 item 2): every phase ends with a forced full GC, so every phase has a JVM
+    working set. The collection runs at the boundary the lane waits in, outside every timed section, and the row says which phases had
+    one (`jvm_forced_gc_phases`); what it does to the phase that follows is in PROTOCOL "Instrument 2026-12". Under 2026-11 this is
+    the line it was."""
+    if phase in FORCED_GC_PHASES:
+        return True
+    return v12() and phase in PHASES and os.environ.get(V12_GC_ENV, "1") != "0"
 
 
 def phases_for_mark(name):
@@ -343,10 +352,23 @@ class LaneProbe:
         except OSError:
             return {}
 
+    def _pre_stat(self):
+        """2026-12: the lane's own cgroup `memory.stat` (the container's, through the cgroup namespace), read BEFORE the in-process
+        forced GC, so that a phase the 2026-11 instrument reads without a GC keeps its headline reading. {} when unreadable."""
+        try:
+            with open("/sys/fs/cgroup/memory.stat") as fh:
+                return parse_memory_stat(fh.read())
+        except OSError:
+            return {}
+
     def _request(self, phase):
         self.seq += 1
-        body = {"seq": self.seq, "phase": phase, "t": time.time(), "force_gc": forces_gc(phase),
-                "jvm": self._jvm(forces_gc(phase)), "proc": self._proc()}
+        force = forces_gc(phase)
+        pre = self._pre_stat() if (force and phase not in FORCED_GC_PHASES) else None     # only 2026-12 gets here with a phase of this kind
+        body = {"seq": self.seq, "phase": phase, "t": time.time(), "force_gc": force,
+                "jvm": self._jvm(force), "proc": self._proc()}
+        if pre:
+            body["pre_stat"] = pre
         tmp = os.path.join(self.dir, f".req.{self.seq:03d}.tmp")
         with open(tmp, "w") as fh:
             json.dump(body, fh)
@@ -570,10 +592,21 @@ class HostProbe:
         parts = out.split()
         return (parts[0], parts[1]) if rc == 0 and len(parts) == 2 else False
 
+    def _find_jvm_v12(self, cid):
+        """2026-12 (#104 gap 3): the JVM of a server container, found by the first word of `/proc/<pid>/cmdline`. 2026-11 reads
+        `/proc/<pid>/exe`, which `docker exec` (root, without CAP_SYS_PTRACE) cannot read for a process of another user: the composed
+        stack's Neo4j JVM runs as `neo4j` (uid 7474) beside Qdrant, so the search found no JVM and the row had no `jvm_*` fields.
+        `jcmd` as root attaches to it all the same (checked on dbbench:composed)."""
+        rc, out = self.exec(cid, ["sh", "-c",
+                                  'for p in /proc/[0-9]*; do a=$(tr "\\0" "\\n" < "$p/cmdline" 2>/dev/null | head -n 1); '
+                                  'case "$a" in */java) echo "${p#/proc/} ${a%/java}"; break;; esac; done'])
+        parts = out.split()
+        return (parts[0], parts[1]) if rc == 0 and len(parts) == 2 else False
+
     def _server_jvm(self, cid, force):
         """Read the server container's JVM heap, after a forced full GC when `force`. {} when the engine is not a JVM."""
         if self.jvm is None:
-            self.jvm = self._find_jvm(cid)
+            self.jvm = self._find_jvm_v12(cid) if self.v12 else self._find_jvm(cid)
         if not self.jvm:
             return {}
         pid, home = self.jvm
@@ -714,6 +747,13 @@ class HostProbe:
                 v12peak[name] = self._v12_peak(name, pf)
                 if name in self.psamplers:
                     windows[name] = self.psamplers[name].window()[0]
+        # 2026-12: the headline of a phase that 2026-11 reads without a GC is read before the GC too, and the reading after it is added
+        pre_sides = None
+        if self.v12 and req.get("force_gc") and req["phase"] not in FORCED_GC_PHASES:
+            pre_sides = {n: parse_memory_stat(_read(os.path.join(c[0], "memory.stat"))) for n, c in
+                         ((n, self.cgs.get(n)) for n, _s in self.pairs) if c is not None}
+            if not self.served and req.get("pre_stat"):
+                pre_sides = {"client": req["pre_stat"]}              # an embedded engine: the lane collected before it asked
         # 2. a full GC where the engine is a JVM
         jvm = dict(req.get("jvm") or {})
         server = next(((n, s) for n, s in self.pairs if n == "server"), None)
@@ -728,6 +768,11 @@ class HostProbe:
                 continue
             cg, pf = c
             sides[name] = parse_memory_stat(_read(os.path.join(cg, "memory.stat")))
+        post_sides = None
+        if self.v12 and req.get("force_gc"):
+            post_sides = sides
+            if pre_sides is not None:
+                sides = pre_sides
         # io since the previous boundary, read before our own disk work below
         io = {}
         for name, _s in self.pairs:
@@ -757,6 +802,9 @@ class HostProbe:
         if not self.served:
             rec["proc"] = req.get("proc") or {}
         rec["gc_ms"] = (jvm.get("gc_ms") or 0.0)
+        if post_sides is not None:
+            a, sh = sum(st.get("anon", 0) for st in post_sides.values()), sum(st.get("shmem", 0) for st in post_sides.values())
+            rec["after_gc"] = {"anon": a, "shmem": sh, "owned": a + sh}
         if self.v12:
             self._v12_after(req["phase"], v12peak, windows, rec)
             rec["v12"]["probe_s"] = round(time.perf_counter() - t0, 3)
@@ -844,11 +892,16 @@ def fields_from(records, errors, spent_s, peak_reset, row=None, engine_side="cli
             out[f"io_{ph}_write_mib"] = _mib(sum(v["wbytes"] for v in io.values()))
         if r.get("v12"):
             _v12_phase_fields(out, ph, r["v12"])
+        if r.get("after_gc"):                                   # 2026-12 only: the kernel's reading after the phase's forced GC
+            out[p + "owned_after_gc_mib"] = _mib(r["after_gc"]["owned"])
+            out[p + "anon_after_gc_mib"] = _mib(r["after_gc"]["anon"])
         j = r.get("jvm") or {}
         if j.get("used") is not None:
             # named for what it is: a heap read after a forced GC is the working set; one read without is garbage included
             out[f"jvm_{ph}_used_after_gc_mib" if j.get("forced") else f"jvm_{ph}_used_mib"] = _mib(j["used"])
             out[f"jvm_{ph}_committed_mib"] = _mib(j["committed"])
+            if r.get("after_gc") and j.get("gc_ms") is not None:
+                out[f"jvm_{ph}_gc_ms"] = j["gc_ms"]            # 2026-12: what the collection at this boundary cost
         if j.get("direct") is not None:
             out[f"jvm_{ph}_direct_mib"] = _mib(j["direct"])
         pr = r.get("proc") or {}

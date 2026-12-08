@@ -76,7 +76,7 @@ LANES = {
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
     "lifecycle": {
         "dir": "lifecycle_lane", "cli": "lifecycle_cli.py", "registry": "lifecycle_engines",
-        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "crate==2.4.0", "qdrant-client==1.20.0", "lancedb==0.39.0", "pyarrow"],
+        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "crate==2.4.0", "qdrant-client==1.20.0", "lancedb==0.39.0", "pyarrow", "ladybug==0.23.1"],
     },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms

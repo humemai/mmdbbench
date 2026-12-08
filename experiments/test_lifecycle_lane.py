@@ -560,8 +560,7 @@ def test_page_cache_helpers_run_on_a_real_file(tmp_path):
 
 def test_stub_and_class_unreachable_rows(study, lanes):
     assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
-    r = run_cell(study, "ladybugdb", "growth", "strict")
-    assert r["outcome"] == "not run" and r["class_flag"] == "stricter" and "stub" in r["error"]
+    assert not le.STUBS      # every engine of the roster has a class
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
 
 
@@ -625,6 +624,33 @@ def test_every_engine_of_the_lifecycle_roster_has_a_class_or_a_stub_and_a_settin
         assert k in le.BY_KEY, k
     assert "surrealdb_embedded" in le.ENGINES and "surrealdb_served" in le.ENGINES and "surrealdb_embedded" in le.BY_KEY
     assert not set(le.ENGINES) & set(le.STUBS) and not any(k in le.BY_KEY for k in le.DOUBLES)
+
+
+def test_ladybugdb_is_an_embedded_class_flagged_stricter_with_its_own_job_and_no_vector_part():
+    cls = le.ENGINES["ladybugdb"]
+    assert "ladybugdb" not in le.STUBS and cls.key == "ladybugdb" and not cls.served and cls.OWN_JOB and not cls.NO_TXN and not cls.has_vector
+    assert le.classes_of("ladybugdb") == ("bounded",) and le.class_flag("ladybugdb", "strict") == "stricter"
+    assert cls.expected_settings("bounded") == {"settings_read": True} and "INSTALL" in cls.vector_note
+    with pytest.raises(ValueError):
+        cls.expected_settings("loose")
+
+
+def test_ladybugdb_runs_a_write_a_ledger_move_and_a_reopen_where_the_package_is_installed(tmp_path):
+    pytest.importorskip("ladybug")
+    eng = le.ENGINES["ladybugdb"](str(tmp_path), "bounded", 7, 8)
+    info = eng.open(create=True)
+    assert info["settings"]["settings_read"] and info["settings"]["db_version"] and info["settings"]["checkpoint_threshold"]
+    assert eng.FORMS["index"].startswith("cannot express") and eng.FORMS["maintain"].startswith("cannot express")
+    base = eng.ledger()
+    eng.apply({"k": "insert", "lo": 0, "hi": 3}, eng.prepare({"k": "insert", "lo": 0, "hi": 3}))
+    assert eng.count() == 3 and eng.ledger() == (base[0] + 1, base[1] - 1)
+    assert eng.integrity()["status"] == "ok" and eng.point_get(1)[0] == 1
+    eng.apply({"k": "delete", "id": 1}, None)
+    eng.close()
+    eng2 = le.ENGINES["ladybugdb"](str(tmp_path), "bounded", 7, 8)
+    eng2.open()
+    assert eng2.count() == 2 and eng2.ledger() == (base[0] + 2, base[1] - 2)
+    eng2.close()
 
 
 def test_durability_settings_equal_the_table_of_design_66():

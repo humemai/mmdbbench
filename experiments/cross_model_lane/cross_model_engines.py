@@ -1537,9 +1537,11 @@ def _stub(name, klass, design_row):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "DESIGN_ROW": design_row})
 
 
-ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal, CmSurrealEmbedded, CmArcadeEmbedded, CmArcadeServer, CmNeo4j, CmMemgraph)}
+import cross_model_ladybug as cm_ladybug  # noqa: E402
+
+ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal, CmSurrealEmbedded, CmArcadeEmbedded, CmArcadeServer, CmNeo4j, CmMemgraph, *cm_ladybug.CLASSES)}
 STUBS = {n: _stub(n, k, None) for n, k in (
-    ("mongodb", "served"), ("ladybugdb", "in-process"),
+    ("mongodb", "served"),
     ("composed_qdrant_neo4j_sqlite", "composed"), ("composed_sqlite_lance_ladybug", "composed"))}
 
 # the engine classes in their own files (they take their base classes from this module, so they are imported here, after it exists)

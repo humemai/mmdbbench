@@ -268,7 +268,7 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 def test_the_lane_is_registered_in_the_adapter_smoke():
     assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("memgraph", "memgraph"), ("mongodb", "mongodb"), ("reference", "sqlite,duckdb")]
+    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("memgraph", "memgraph"), ("ladybugdb", "ladybugdb"), ("mongodb", "mongodb"), ("reference", "sqlite,duckdb")]
     assert all("@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3])  # the embedded job has no image
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}
@@ -350,3 +350,12 @@ def test_mongodb_is_a_real_class_with_the_search_process_and_a_glue_form_for_cm0
     st = e._vs({"q": [1, 2], "year": [1990, 2000]}, exact=True, filt=True)["$vectorSearch"]
     assert st["exact"] is True and "numCandidates" not in st and st["filter"] == {"year": {"$gte": 1990, "$lte": 2000}} and st["limit"] == 10
     assert e._vs({"q": [1.0]})["$vectorSearch"]["numCandidates"] == 400
+
+
+def test_the_ladybugdb_class_is_real_embedded_and_stricter_than_the_class():
+    import cross_model_engines as cm
+    cls = cm.ENGINES["ladybugdb"]
+    assert "ladybugdb" not in cm.STUBS and cls.klass == "in-process" and cls.OWN_JOB and cls.DESIGN_ROW == "ladybugdb"
+    import bounded_class as bc
+    assert bc.flag_of("ladybugdb") == "stricter" and not cls.has_check_cell()
+    assert cls.KIND_OF["cm04"] == "glue" and cls.FORMS == {"CM07": ["cm07", "cm07_outside"]}

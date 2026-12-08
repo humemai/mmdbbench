@@ -1214,7 +1214,7 @@ def _a(name):
 def aql_text(qid, b, fields):
     """The AQL of one query type for one binding (the engine does not take the lane's SQL text). ArangoDB has no time-series type, so the lane runs on plain collections, as for the SQL
     engines: `time` is the epoch second, a bucket is `d.time - (d.time % w)` (AQL's `%` operator), the aggregates are the `MAX` and `AVERAGE` of `COLLECT ... AGGREGATE`, and the newest row of
-    each host is a nested `FOR` with `SORT time DESC LIMIT 1` on the `(hostname, time)` index (AQL documentation, https://docs.arango.ai/arangodb/3.12/aql/). Returns (text, bind variables)."""
+    each host is a subquery with `SORT time DESC LIMIT 1` on the `(hostname, time)` index (AQL documentation, https://docs.arango.ai/arangodb/3.12/aql/). Returns (text, bind variables)."""
     spec = data.QUERIES[qid]
     kind = spec["kind"]
     mets = [_q(m) for m in b.get("metrics", [])]
@@ -1244,8 +1244,9 @@ def aql_text(qid, b, fields):
         return f"FOR d IN cpu{flt([_a('usage_user') + ' > ' + repr(float(spec['threshold']))])} SORT d.hostname, d.`time` RETURN [{cols}]", bind
     if kind == "last":
         cols = ", ".join(["x." + c for c in ["hostname", "`time`"] + ["`" + _q(f) + "`" for f in fields]])
+        # the LIMIT is inside a subquery: after a nested FOR it would cut the whole stream, not one host
         return ("FOR h IN (FOR d IN cpu COLLECT host = d.hostname RETURN host) SORT h "
-                f"FOR x IN cpu FILTER x.hostname == h SORT x.`time` DESC LIMIT 1 RETURN [{cols}]"), {}
+                f"RETURN FIRST(FOR x IN cpu FILTER x.hostname == h SORT x.`time` DESC LIMIT 1 RETURN [{cols}])"), {}
     if kind == "toplimit":
         return (f"FOR d IN cpu FILTER d.`time` < @end COLLECT bucket = {bucket} AGGREGATE a0 = MAX({_a(mets[0])}) SORT bucket DESC LIMIT {int(spec['limit'])} RETURN [bucket, a0]",
                 {"end": int(b["end"])})

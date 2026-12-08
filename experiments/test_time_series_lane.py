@@ -756,7 +756,7 @@ def test_aql_text_of_the_query_kinds_is_one_statement_each():
     text, bind = te.aql_text("high-cpu-1", {"hosts": ["host_1"], "metrics": ["usage_user"], "start": 0, "end": 3600}, ["usage_user", "usage_idle"])
     assert "d.`usage_user` > 90.0" in text and text.endswith("RETURN [d.`hostname`, d.`time`, d.`usage_user`, d.`usage_idle`]")
     text, bind = te.aql_text("lastpoint", {}, ["usage_user"])
-    assert "SORT x.`time` DESC LIMIT 1" in text and bind == {}
+    assert "RETURN FIRST(FOR x IN cpu FILTER x.hostname == h SORT x.`time` DESC LIMIT 1 RETURN [" in text and bind == {}
     text, bind = te.aql_text("groupby-orderby-limit", {"metrics": ["usage_user"], "end": 3600}, ["usage_user"])
     assert text.endswith("SORT bucket DESC LIMIT 5 RETURN [bucket, a0]") and bind == {"end": 3600}
     with pytest.raises(ValueError):

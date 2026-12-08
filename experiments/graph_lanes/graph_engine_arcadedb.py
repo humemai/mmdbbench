@@ -14,6 +14,7 @@ engine's own SQL (`TRAVERSE`, `MATCH`, `out()`), tried in order by `qualify` (a 
 Durability: `txWalFlush` is a process-start setting (`-Darcadedb.txWalFlush` for the embedded engine, `JAVA_OPTS` for the container) and is read back from
 `SELECT settings FROM schema:database` after the database is opened (design 6.6).
 """
+import itertools
 import json
 import os
 import shutil
@@ -73,22 +74,16 @@ def cypher_params(qid, b):
     return {}
 
 
-def vertex_lines(tables):
-    for pid, name, city in tables["person"]:
-        yield {"@type": "vertex", "@class": "Person", "@id": f"p{pid}", "id": pid, "first_name": name, "city": city}
-    for (mid, _c) in tables["message"]:
-        yield {"@type": "vertex", "@class": "Message", "@id": f"m{mid}", "id": mid}
-    for (tid,) in tables["tag"]:
-        yield {"@type": "vertex", "@class": "Tag", "@id": f"t{tid}", "id": tid}
+def vertex_lines(plan):
+    for label, tag, rows in plan["vertices"]:
+        for r in rows:
+            yield {"@type": "vertex", "@class": label, "@id": f"{tag}{r['id']}", **r}
 
 
-def edge_lines(tables):
-    for s, d, since in tables["knows"]:
-        yield {"@type": "edge", "@class": "KNOWS", "@from": f"p{s}", "@to": f"p{d}", "since": since}
-    for mid, creator in tables["message"]:
-        yield {"@type": "edge", "@class": "HAS_CREATOR", "@from": f"m{mid}", "@to": f"p{creator}"}
-    for mid, tid in tables["has_tag"]:
-        yield {"@type": "edge", "@class": "HAS_TAG", "@from": f"m{mid}", "@to": f"t{tid}"}
+def edge_lines(plan):
+    for etype, pairs, props in plan["edges"]:
+        for k, (a, b) in enumerate(pairs):
+            yield {"@type": "edge", "@class": etype, "@from": a, "@to": b, **(props[k] if props else {})}
 
 
 def wal_flush(settings):
@@ -106,6 +101,28 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
     FORMS = {q: ["cypher"] for q in CYPHER}
     SCAN_CELLS = set()
     CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
+
+    SCHEMA = SCHEMA
+    INDEXES = ["UNIQUE on Person(id), Message(id), Tag(id)"]
+
+    def plan(self, data_dir):
+        """What to load: the schema statements, the vertices as (type, key prefix, rows with an `id`), the edges as (type, [(from key, to key)], properties or None)."""
+        t = data.read_tables(data_dir)
+        self.tables = t
+        return {"schema": self.SCHEMA,
+                "vertices": [("Person", "p", [{"id": p, "first_name": n, "city": c} for p, n, c in t["person"]]), ("Message", "m", [{"id": m} for m, _ in t["message"]]),
+                             ("Tag", "t", [{"id": x} for (x,) in t["tag"]])],
+                "edges": [("KNOWS", [(f"p{a}", f"p{b}") for a, b, _ in t["knows"]], [{"since": x} for _, _, x in t["knows"]]),
+                          ("HAS_CREATOR", [(f"m{m}", f"p{c}") for m, c in t["message"]], None), ("HAS_TAG", [(f"m{m}", f"t{x}") for m, x in t["has_tag"]], None)]}
+
+    def verify_load(self):
+        """The loaded state against the files: the counts per table (raises when a record was lost)."""
+        t = self.tables
+        got = self.counts()
+        want = {"person": len(t["person"]), "knows": len(t["knows"]), "message": len(t["message"]), "tag": len(t["tag"]), "has_tag": len(t["has_tag"])}
+        if got != want:
+            raise SystemExit(f"the load lost records: stored {got}, files {want}")
+        return got
 
     # -- one statement: (language, text, params) -> list of row dicts; subclasses
     def run(self, language, text, params=None):
@@ -129,12 +146,8 @@ class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
         return {"person": one("SELECT count(*) AS n FROM Person"), "knows": one("SELECT count(*) AS n FROM KNOWS"), "message": one("SELECT count(*) AS n FROM Message"),
                 "tag": one("SELECT count(*) AS n FROM Tag"), "has_tag": one("SELECT count(*) AS n FROM HAS_TAG")}
 
-    def check_counts(self, tables):
-        got = self.counts()
-        want = {"person": len(tables["person"]), "knows": len(tables["knows"]), "message": len(tables["message"]), "tag": len(tables["tag"]), "has_tag": len(tables["has_tag"])}
-        if got != want:
-            raise SystemExit(f"the load lost records: stored {got}, files {want}")
-        return got
+    def after_load(self, plan):
+        """Statements that run after the bulk load, inside the clock of the load (the cross-model lane builds its vector index here)."""
 
     def read_wal_flush(self):
         return wal_flush(self.run("sql", "SELECT settings FROM schema:database")[0].get("settings"))
@@ -172,31 +185,30 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, "db")
         shutil.rmtree(path, ignore_errors=True)
-        tables = data.read_tables(data_dir)
+        plan = self.plan(data_dir)
         self.db = arcadedb.create_database(path, **self._kw())
         t0 = time.time()
-        for s in SCHEMA:
-            self.db.command("sql", s)
+        for st in plan["schema"]:
+            self.db.command("sql", st)
         rid = {}
-        with self.db.graph_batch(use_wal=True, expected_edge_count=len(tables["knows"]) + len(tables["message"]) + len(tables["has_tag"])) as gb:
-            for label, tag, rows in (("Person", "p", [{"id": p, "first_name": n, "city": c} for p, n, c in tables["person"]]),
-                                     ("Message", "m", [{"id": m} for m, _ in tables["message"]]), ("Tag", "t", [{"id": t} for (t,) in tables["tag"]])):
+        n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
+        with self.db.graph_batch(use_wal=True, expected_edge_count=n_edges) as gb:
+            for label, tag, rows in plan["vertices"]:
                 for i in range(0, len(rows), BATCH):
                     chunk = rows[i:i + BATCH]
                     for r, v in zip(chunk, gb.create_vertices(label, chunk)):
                         rid[f"{tag}{r['id']}"] = v
-            for etype, ends, props in (("KNOWS", [(f"p{s}", f"p{d}") for s, d, _ in tables["knows"]], [{"since": x} for _, _, x in tables["knows"]]),
-                                       ("HAS_CREATOR", [(f"m{m}", f"p{c}") for m, c in tables["message"]], None),
-                                       ("HAS_TAG", [(f"m{m}", f"t{t}") for m, t in tables["has_tag"]], None)):
+            for etype, ends, props in plan["edges"]:
                 for i in range(0, len(ends), BATCH):
                     chunk = ends[i:i + BATCH]
                     gb.new_edges([rid[a] for a, _ in chunk], etype, [rid[b] for _, b in chunk], props[i:i + BATCH] if props else None)
-        counts = self.check_counts(tables)
+        self.after_load(plan)
+        counts = self.verify_load()
         flush = self.read_wal_flush()
         self.db.close()
         self.db = None
         return {"build_s": time.time() - t0, "rows": counts, "store_bytes": sum(os.path.getsize(os.path.join(a, f)) for a, _, fs in os.walk(path) for f in fs),
-                "bulk_path": self.BULK_PATH, "indexes": ["UNIQUE on Person(id), Message(id), Tag(id)"], "load_durability": {"requested": self.durability, "txWalFlush": flush}}
+                "bulk_path": self.BULK_PATH, "indexes": self.INDEXES, "load_durability": {"requested": self.durability, "txWalFlush": flush}}
 
     def open(self, store, run_dir, writable):
         arcadedb = self._lib()
@@ -285,18 +297,18 @@ class GraphArcadeServer(ArcadeGraphBase):
         os.makedirs(store, exist_ok=True)
         golden = f"gl_adb_{uuid.uuid4().hex[:8]}"
         self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
-        tables = data.read_tables(data_dir)
+        plan = self.plan(data_dir)
         t0 = time.time()
         self._start(golden)
         try:
             self._post("/api/v1/server", {"command": f"create database {DB}"})
-            for s in SCHEMA:
-                self._post(f"/api/v1/command/{DB}", {"language": "sql", "command": s})
-            n_edges = len(tables["knows"]) + len(tables["message"]) + len(tables["has_tag"])
+            for st in plan["schema"]:
+                self._post(f"/api/v1/command/{DB}", {"language": "sql", "command": st})
+            n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
 
             def body():
                 buf = []
-                for ln in list(vertex_lines(tables)) + list(edge_lines(tables)):
+                for ln in itertools.chain(vertex_lines(plan), edge_lines(plan)):
                     buf.append(json.dumps(ln))
                     if len(buf) >= BATCH:
                         yield ("\n".join(buf) + "\n").encode()
@@ -307,13 +319,14 @@ class GraphArcadeServer(ArcadeGraphBase):
                               headers={"Content-Type": "application/x-ndjson"}, timeout=36000)
             if r.status_code >= 300:
                 raise RuntimeError(f"HTTP {r.status_code} /batch: {r.text[:300]}")
-            counts = self.check_counts(tables)
+            self.after_load(plan)
+            counts = self.verify_load()
             flush = self.read_wal_flush()
             version = self.version()
         finally:
             self._stop()
         open(os.path.join(store, "volume.txt"), "w").write(golden)
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": None, "bulk_path": self.BULK_PATH, "indexes": ["UNIQUE on Person(id), Message(id), Tag(id)"],
+        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": None, "bulk_path": self.BULK_PATH, "indexes": self.INDEXES,
                 "volume": golden, "server_version": version, "load_durability": {"requested": self.durability, "txWalFlush": flush}}
 
     def open(self, store, run_dir, writable):

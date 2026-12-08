@@ -271,7 +271,7 @@ def test_the_arcadedb_classes_state_every_cell_in_opencypher_and_ask_for_their_o
     assert emb.EXTRA_DEPS and emb.EXTRA_DEPS[0].startswith("arcadedb-jvm==") and emb.JAVA == "21"
     assert "@sha256:" in srv.IMAGE and srv.klass == "served" and emb.DESIGN_ROW == srv.DESIGN_ROW == "arcadedb"
     assert ga.wal_flush([{"key": "arcadedb.txWalFlush", "value": "1"}]) == 1 and ga.wal_flush([]) is None
-    assert [ln["@class"] for ln in ga.edge_lines({"knows": [(1, 2, 5)], "message": [(7, 1)], "has_tag": [(7, 3)]})] == ["KNOWS", "HAS_CREATOR", "HAS_TAG"]
+    assert [ln["@class"] for ln in ga.edge_lines({"edges": [("KNOWS", [("p1", "p2")], [{"since": 5}]), ("HAS_CREATOR", [("m7", "p1")], None), ("HAS_TAG", [("m7", "t3")], None)]})] == ["KNOWS", "HAS_CREATOR", "HAS_TAG"]
 
 
 def gc_ids():

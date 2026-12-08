@@ -28,7 +28,9 @@ def solo_stats(rows):
         io = med("io_blocks") * 512 / 1048576 + med("server_io_read_mib") + med("server_io_write_mib")
         cpu = med("cpu_s") + med("server_cpu_s")
         heat = (med("temp_max_c", None) or 0) - (med("temp_start_c", None) or 0) if any(r.get("temp_max_c") is not None for r in rs) else cpu
-        out.append({"id": cid, "rss": med("maxrss_mib") + med("server_mem_peak_mib"), "io_rate": io / max(wall, 1e-6),
+        # the admission figure of the shared queue is a peak, not a median: the largest of (client maxrss plus server container peak) over the valid solo runs (#378)
+        peak = max(((r.get("maxrss_mib") or 0.0) + (r.get("server_mem_peak_mib") or 0.0) for r in rs), default=0.0)
+        out.append({"id": cid, "rss": peak, "io_rate": io / max(wall, 1e-6),
                     "cores": cpu / max(wall, 1e-6), "heat": heat, "wall": wall})
     return out
 

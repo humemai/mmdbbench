@@ -434,6 +434,32 @@ def drift_cells(cells):
     return out
 
 
+FALLBACK_WALL_S = 3600.0     # the solo wall time given to a cell that has no solo run: above ANCHOR_MAX_S, so such a cell gets no anchors and no bound
+
+
+def with_cap_peaks(stats, cell_ids, peak_mb):
+    """The solo figures plus every cell of `cell_ids` that has none (or has a peak of 0) at the lane's documented memory cap `peak_mb` (MiB), so the
+    shared queue admits it by its cap instead of keeping it solo only (#378, dated amendment). Every entry says where its peak came from (`peak_source`:
+    `solo` or `cap`); a cap cell has no solo wall time, class figures or anchors. `peak_mb` None or 0 leaves `stats` as they are."""
+    if not peak_mb:
+        return [dict(s, peak_source="solo") for s in stats]
+    out, seen = [], set()
+    for s in stats:
+        seen.add(s["id"])
+        out.append(dict(s, peak_source="solo") if (s.get("rss") or 0) > 0 else dict(s, rss=float(peak_mb), peak_source="cap"))
+    for cid in sorted(set(cell_ids) - seen):
+        out.append({"id": cid, "rss": float(peak_mb), "io_rate": 0.0, "cores": 0.0, "heat": 0.0, "wall": FALLBACK_WALL_S, "peak_source": "cap"})
+    return out
+
+
+def plan_stats(solo, cell_ids, peak_fallback_gb=None):
+    """What a lane's `plan` builds the schedule from: the solo figures, the cells without a peak at the fallback cap if one is given, minus the check cells."""
+    if not peak_fallback_gb:
+        return schedulable(with_cap_peaks(solo, [], None))
+    ids = cell_ids() if callable(cell_ids) else cell_ids       # a callable: the study cells are read only when a fallback is asked for
+    return schedulable(with_cap_peaks(solo, ids, int(round(peak_fallback_gb * 1024))))
+
+
 def build_schedule(stats, seed=SEED):
     """stats: [{"id", "rss", "io_rate", "cores", "heat", "wall"}] from the solo runs. Returns the schedule dict (JSON-able).
 
@@ -460,7 +486,7 @@ def build_schedule(stats, seed=SEED):
     drift = drift_cells([c for c in cells if c["id"] in queued])
     units = ([{"kind": "drift", "when": "start", "cell": c} for c in drift] + [a for a in anchors if a["when"] == "start"]
              + [a for a in anchors if a["when"] == "end"] + [{"kind": "drift", "when": "end", "cell": c} for c in drift])
-    return {"seed": seed, "classes": classes, "cells": {c["id"]: {"class": c["class"], "wall": c["wall"]} for c in cells}, "peaks_mb": peaks,
+    return {"seed": seed, "classes": classes, "cells": {c["id"]: {"class": c["class"], "wall": c["wall"]} for c in cells}, "peaks_mb": peaks, "peak_source": {x["id"]: x.get("peak_source", "solo") for x in stats},
             "needed": {c: runs_per_side(c) for c in queued}, "solo_only": solo_only, "units": units, "drift_cells": drift}
 
 

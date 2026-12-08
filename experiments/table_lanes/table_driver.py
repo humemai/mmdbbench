@@ -243,7 +243,7 @@ def have_valid(ctx, cells):
     """Valid parallel data runs of this run name already in rows.jsonl, per cell: a restart of the pass does not repeat them."""
     out = {}
     for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
-        if r.get("mode") == "parallel" and r.get("role") == "data" and r.get("valid") and r.get("run") == ctx.get("run_name") and core.row_key(r) in cells:
+        if r.get("mode") == "parallel" and r.get("role") == "data" and r.get("valid") and not r.get("extra_run") and r.get("run") == ctx.get("run_name") and core.row_key(r) in cells:
             out[core.row_key(r)] = out.get(core.row_key(r), 0) + 1
     return out
 
@@ -262,7 +262,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print):
         sweep_ended()
         c = cells_by_id[job["cell"]]
         return _Proc(Run(c, cpus, claim, ctx, "data", "parallel",
-                         {"queue_job": job["job"], "queue_rep": job["rep"], "queue_block": job["block"], "need_mb": need, "cgroup": cgroup,
+                         {"queue_job": job["job"], "queue_rep": job["rep"], "queue_block": job["block"], "queue_filler": bool(job.get("filler")), "need_mb": need, "cgroup": cgroup,
                           "peak_mb": peaks[job["cell"]], "cell_class": classes.get(job["cell"]), "aa_copy": job["cell"].endswith(core.AA_SUFFIX)}))
 
     def finish(job, proc, rec):
@@ -304,5 +304,8 @@ def parallel_pass(ctx, schedule, cells, log=print):
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     ctx = dict(ctx, claim_cpus=",".join(cfg.workers))
     res = queue_pass(ctx, cfg, queue, schedule, cbid, log)
-    log(f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, never started {len(res['dropped'])}")
+    log(f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, broken {sorted(res.get('broken', {}))}, stopped {sorted(res.get('stopped', {}))}, "
+        f"never started {len(res['dropped'])}, top-up runs {len(res.get('topups', []))}")
+    with open(os.path.join(ctx["work"], "queue_result.json"), "w") as fh:
+        json.dump({k: res.get(k) for k in ("valid", "short", "broken", "stopped", "dropped", "topups")}, fh, indent=1)
     return res

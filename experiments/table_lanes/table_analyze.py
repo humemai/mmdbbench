@@ -1,5 +1,4 @@
 """Verdicts per cell from the rows of a study (PREREG sections 8 to 10). Pure functions over rows; no engine, no host."""
-import json
 import math
 import os
 import statistics
@@ -63,7 +62,8 @@ def verdicts(rows, classes=None):
     There is no solo reference and no anchor: a cell is read from its first 5 valid runs in queue order, and what is said about a cell is that figure with
     its number of valid runs. The A/A control compares the control cell with its copy (`core.AA_SUFFIX`), permuted with all the others."""
     par = {}
-    for r in sorted((r for r in valid(rows, "parallel") if r.get("role") == "data"), key=lambda r: r.get("t0", 0.0)):
+    # a filler (a run of a cell that already had 5 valid runs, started to keep the workers busy) is never data
+    for r in sorted((r for r in valid(rows, "parallel") if r.get("role") == "data" and not r.get("extra_run")), key=lambda r: r.get("t0", 0.0)):
         par.setdefault(core.row_key(r), []).append(r)
     cells = {}
     for key, rs in sorted(par.items()):

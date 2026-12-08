@@ -203,23 +203,27 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     if calibration:
         base = base[:base.index("--out")] + ["--out", rows_path]
     log_path = os.path.join(a.out_dir, f"queue{tag}.jsonl")
-    jobs = {j["job"]: j for j in q["jobs"]}
 
     def argv_for(job):
         arm, ds = schedule.split_cell(job["cell"])
         mode = ["--mode", "calibration", "--calibrate"] if calibration else ["--mode", "parallel", "--calibrate-if-missing"]
         return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + store_args(a, arm), spec)
 
-    have = {}
+    have = {}                       # valid runs of a restart: read from the logged records (they have the cell), never from the first queue: top-up jobs (`t1-000`) are not in it
     qlog = queue_run.read_log(log_path)
+    by_job = {x["job"]: x for x in qlog}
     for r in read_rows(rows_path):
-        if r.get("mode") == ("calibration" if calibration else "parallel") and r.get("job") in jobs:
-            ok, _ = verdict.run_valid(r, None if calibration else next((x for x in qlog if x["job"] == r["job"]), None))
-            if ok:
-                have[jobs[r["job"]]["cell"]] = have.get(jobs[r["job"]]["cell"], 0) + 1
+        rec = by_job.get(r.get("job"))
+        if rec is not None and r.get("mode") == ("calibration" if calibration else "parallel"):
+            ok, _ = verdict.run_valid(r, None if calibration else rec)
+            if ok and not rec.get("filler"):
+                have[rec["cell"]] = have.get(rec["cell"], 0) + 1
     res = queue_run.run_queue_phase(cfg, q, needs, argv_for, lambda: read_rows(rows_path), log_path, cgroup=not a.no_cgroup, have=have, cap_s=s["run_cap_s"],
                                     busy_required=not calibration)
-    print(f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, never started {len(res['dropped'])}")
+    print(f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, broken {res['broken'] or 'none'}, stopped {res['stopped'] or 'none'}, never started {len(res['dropped'])}")
+    with open(os.path.join(a.out_dir, f"result{tag}.json"), "w", encoding="utf-8") as f:       # what the pass says about the cells it could not complete
+        json.dump({"valid": res["valid"], "short": res["short"], "broken": res["broken"], "stopped": res["stopped"], "never_started": len(res["dropped"]),
+                   "topup_blocks": len({j["block"] for j in res["topups"]}) if res.get("topups") else 0}, f, indent=1)
     if calibration:
         learned = queue_run.learn_peaks(qlog=queue_run.read_log(log_path), rows=read_rows(rows_path))
         peaks = dict(peaks, **learned)
@@ -271,15 +275,15 @@ def cmd_verdict(a):
     needed is read by its first 5 in queue order; a copy of the control cell is read by the job's queue cell, not by its arm and dataset."""
     rows = read_rows(os.path.join(a.out_dir, "rows.jsonl"))
     qjson = json.load(open(os.path.join(a.out_dir, "queue.json"), encoding="utf-8"))
-    cell_of = {j["job"]: j["cell"] for j in qjson["jobs"]}
     by_job = {r["job"]: r for r in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl"))}
+    cell_of = {j: r["cell"] for j, r in by_job.items()}         # the logged records have the cell of every run, top-up jobs (`t1-000`) included
     valid, attempts, dnf = {}, {}, {}
-    for r in sorted(rows, key=lambda r: (r.get("job") or "")):
+    for r in sorted(rows, key=lambda r: (by_job.get(r.get("job"), {}).get("start") or 0.0)):      # queue order is the order the runs started
         if r.get("mode") != "parallel" or r.get("role", "data") != "data" or r.get("job") not in cell_of:
             continue
-        rec = by_job.get(r["job"])
-        if rec is None:
-            continue
+        rec = by_job[r["job"]]
+        if rec.get("filler"):
+            continue                    # a filler run keeps the workers busy and is never analysed
         cid = cell_of[r["job"]]
         ok, _ = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
         attempts[cid] = attempts.get(cid, 0) + 1
@@ -297,7 +301,9 @@ def cmd_verdict(a):
         fig["outcomes"] = sorted({r.get("outcome") for r in runs})
         cells[cid] = fig
     ctl = qjson["control"]
-    result = {"cells": cells, "aa_control": dict(verdict.aa_control(valid.get(ctl["cell"], [])[:schedule.NEEDED], valid.get(ctl["copy"], [])[:schedule.NEEDED]), cell=ctl["cell"], copy=ctl["copy"])}
+    rpath = os.path.join(a.out_dir, "result.json")
+    pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
+    result = {"pass": {k: pass_result.get(k) for k in ("short", "broken", "stopped")}, "cells": cells, "aa_control": dict(verdict.aa_control(valid.get(ctl["cell"], [])[:schedule.NEEDED], valid.get(ctl["copy"], [])[:schedule.NEEDED]), cell=ctl["cell"], copy=ctl["copy"])}
     print(json.dumps(result, indent=1))
     return 0
 

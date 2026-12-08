@@ -1086,7 +1086,7 @@ def test_mongodb_class_is_registered_served_reads_the_class_back_and_has_one_nat
     import table_engine_mongodb as tm
     import table_native as nat
     c = engines.ENGINES["mongodb"]
-    assert c.klass == "served" and not c.has_txn and c.has_check_cell() and c.FORM == "mql"
+    assert c.klass == "served" and c.has_txn and c.TXN_CHECK and c.has_check_cell() and c.FORM == "mql"
     assert c.CLASS_SETTINGS[engines.CLASS_STRICT]["write_concern_j"] is True and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["write_concern_j"] is False
     e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
     assert e.forms() == ["mql"] and e.expected_settings()["write_concern_j"] is True and e.expected_settings()["wiredTigerCacheSizeGB"] == 1.0

@@ -54,7 +54,7 @@ LANES = {
     },
     "text_search": {
         "dir": "text_search_lane", "cli": "text_search_cli.py", "registry": "text_search_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "elasticsearch==9.5.1", "crate==2.4.0", "surrealdb==2.0.0"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "elasticsearch==9.5.1", "crate==2.4.0", "surrealdb==2.0.0", "neo4j==6.4.1"],
     },
     # the data is the stand-in of time_series_data.py (the pinned TSBS generator is not run here; the data root says `standin` and no row of a figure comes from it)
     "time_series": {

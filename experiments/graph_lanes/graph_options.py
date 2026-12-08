@@ -58,9 +58,13 @@ OPTIONS = {
         "property_columns": "not stated: filter predicates may name properties, the page does not say whether properties are carried in the projection",
         "source": "read 2026-12-08: docs.ladybugdb.com/extensions/algo (projected graphs) and docs.ladybugdb.com (columnar disk-based storage, CSR adjacency lists and join indices)"},
     "memgraph": {
-        "option": f"storage mode (transactional or analytical): {NOT_READ}", "arms": ARM_DEFAULT,
-        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
-        "source": "the vendor's documentation at the pinned version: to read; whether a storage mode is an analytics option in the sense of #272 is part of it"},
+        "option": "none that builds an analytics structure: the storage mode (`IN_MEMORY_TRANSACTIONAL`, `IN_MEMORY_ANALYTICAL`, `ON_DISK_TRANSACTIONAL`) changes transaction handling, not the graph's layout", "arms": ARM_DEFAULT,
+        "creation": "none to create; the mode is switched by `STORAGE MODE IN_MEMORY_ANALYTICAL;` at run time or by the `--storage-mode` start flag; switching to or from the on-disk mode needs an empty database",
+        "default": "`IN_MEMORY_TRANSACTIONAL`: \"By default, an empty instance will start using in-memory transactional storage mode\"; the kit runs the default, which keeps the class `bounded` and `strict` meaningful",
+        "keep_current": "not applicable: the mode is not a structure that goes stale; the analytical mode drops the deltas, the WAL and the periodic snapshots, so it has no atomicity rollback, no consistency guarantee and weaker isolation, which is why it is not an arm of a lane that checks durability and answers",
+        "memory": "the transactional mode keeps a delta of 56 bytes per change until commit or garbage collection; the analytical mode creates none (the page: \"up to 6 times faster import and less memory consumption\")",
+        "property_columns": "not applicable",
+        "source": "read 2026-12-08: memgraph.com/docs/fundamentals/storage-memory-usage (storage modes, the switch statement, the default, the ACID differences); the page is the current documentation, the pinned server is 3.14.0 (COMPARATORS.md). Decided here: a mode that gives up ACID is not an analytics option in the sense of #272, so one arm"},
     "neo4j": {
         "option": f"in-memory graph projection (a separate library or edition): {NOT_READ}", "arms": ARM_DEFAULT,
         "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,

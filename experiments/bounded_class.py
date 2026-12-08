@@ -43,7 +43,7 @@ ROWS = {
     },
     'humemdb': {
         'label': 'HumemDB',
-        'bounded': '`humemdb.connect(path, durability="relaxed")`: WAL with `synchronous=NORMAL`',
+        'bounded': '`humemdb.connect(path, durability="relaxed")`: WAL with `synchronous=NORMAL`; stated in `report.py`, not read from an audit result, until the HumemDB audit runs',
         'window': 'not verified (the page says the commits since the last sync of the log may be lost at a power cut or an operating system crash; no interval is stated and none was counted)',
         'fits_1s': 'not verified',
         'flag': 'none',

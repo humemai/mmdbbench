@@ -33,11 +33,6 @@ CLASSES = ("memory", "disk", "compute", "heat", "light")
 HIGHER_IS_BETTER = ("ops_per_s",)
 N_RUNS = 5
 CHECK_RUNS = 3   # the strict check cell runs solo, n=3, and is not part of the parallel pass (design 3.0)
-ANCHOR_MAX_S = 15 * 60
-# PREREG-pass-2: table OLTP runs 20 per side, the A/A control takes two cells per engine and lane (the solo wall time nearest one second).
-N_RUNS_OLTP = 20
-N_DRIFT_PER_STRATUM = 2
-DRIFT_NEAR_S = 1.0
 OLTP_HALF = 0.10
 # The lanes of the study. The table lanes are the default; another lane family (experiments/document_lanes) sets its own with `use_lanes` before it
 # builds a schedule or reads a verdict. A cell id has the form backend/lane/scale/workload@durability.
@@ -417,24 +412,24 @@ def assign_classes(stats):
 
 
 def runs_per_side(cell_id):
-    return N_RUNS_OLTP if is_oltp(cell_id) else N_RUNS
+    """Valid runs a cell needs: 5 for every cell (the mixed-load figure of the first 5, PREREG-vector-lane.md section 12 and #378)."""
+    return N_RUNS
 
 
-def drift_cells(cells):
-    """cells: [{"id", "wall"}]. Two cells per engine and lane (the id has the form backend/lane/...), whose solo wall time is nearest to one second;
-    ties by id. The rule does not look at the spread of a cell (PREREG-pass-2 section 4)."""
-    strata = {}
-    for c in cells:
-        b, lane = c["id"].split("/")[:2]
-        strata.setdefault((b, lane), []).append(c)
-    out = []
-    for key in sorted(strata):
-        pick = sorted(strata[key], key=lambda c: (abs(math.log(max(c["wall"], 1e-6) / DRIFT_NEAR_S)), c["id"]))[:N_DRIFT_PER_STRATUM]
-        out += [c["id"] for c in pick]
-    return out
+AA_SUFFIX = "~aa"       # the id of the copy of the control cell: the same cell, run in the same permutation
 
 
-FALLBACK_WALL_S = 3600.0     # the solo wall time given to a cell that has no solo run: above ANCHOR_MAX_S, so such a cell gets no anchors and no bound
+def row_key(row):
+    """The key of a row's cell in the parallel pass: the cell id, with the suffix for a row of the A/A copy."""
+    return cell_id(row) + (AA_SUFFIX if row.get("aa_copy") else "")
+
+
+def aa_cell(cells, queued):
+    """The cell whose copy is the A/A control: the queued cell with the shortest wall time, ties by id (a cheap cell, so five more runs cost little)."""
+    return min(queued, key=lambda c: (cells[c]["wall"], c)) if queued else None
+
+
+FALLBACK_WALL_S = 3600.0     # the solo wall time given to a cell that has no solo run: a long cell for the shuffle's duration estimate
 
 
 def with_cap_peaks(stats, cell_ids, peak_mb):
@@ -461,51 +456,38 @@ def plan_stats(solo, cell_ids, peak_fallback_gb=None):
 
 
 def build_schedule(stats, seed=SEED):
-    """stats: [{"id", "rss", "io_rate", "cores", "heat", "wall"}] from the solo runs. Returns the schedule dict (JSON-able).
+    """stats: [{"id", "rss", "io_rate", "cores", "heat", "wall"}]. Returns the schedule dict (JSON-able).
 
     The parallel pass is one shared queue (shared_queue.py, #378): the queue itself is built by `parallel` from this schedule and the workers config,
-    which has no default. This holds what the queue is built from: every cell with its class, its solo wall time and its measured solo peak (`rss`, in
-    MiB: client maxrss plus server peak), the runs it needs (5, or 20 for a table OLTP cell), and the cells that stay solo because they have no measured
-    peak. It also holds the units that run alone: the A/A drift checks (start and end) and the anchors. A data cell with a short wall time gets as many
-    anchors as it needs runs, half before the queue and half after it, by seeded shuffle; an anchor is the cell alone on the cpus of one worker."""
-    rng = random.Random(seed)
+    which has no default. This holds what the queue is built from: every cell with its class, its wall time and its peak memory (`rss`, in MiB; see
+    `peak_source`), the runs it needs (5), the cells that stay solo because they have no peak, and the A/A control: one queued cell is queued a second
+    time under the id of its copy (`aa`), permuted with the others. There are no anchors and no solo reference."""
     classes = assign_classes(stats)
     cells = [{"id": s["id"], "class": classes[s["id"]], "wall": s["wall"]} for s in stats]
     peaks = {s["id"]: round(s.get("rss") or 0.0, 1) for s in stats}
     solo_only = {c: "no measured solo peak" for c in sorted(peaks) if peaks[c] <= 0}
     queued = [c["id"] for c in cells if c["id"] not in solo_only]
-    wall = {c["id"]: c["wall"] for c in cells}
-    anchors = []
-    for c in queued:
-        if wall[c] <= ANCHOR_MAX_S:
-            n = runs_per_side(c)
-            when = ["start"] * (n // 2) + ["end"] * (n - n // 2)
-            rng.shuffle(when)
-            anchors += [{"kind": "anchor", "cell": c, "when": w, "rep": i + 1} for i, w in enumerate(when)]
-    rng.shuffle(anchors)
-    drift = drift_cells([c for c in cells if c["id"] in queued])
-    units = ([{"kind": "drift", "when": "start", "cell": c} for c in drift] + [a for a in anchors if a["when"] == "start"]
-             + [a for a in anchors if a["when"] == "end"] + [{"kind": "drift", "when": "end", "cell": c} for c in drift])
-    return {"seed": seed, "classes": classes, "cells": {c["id"]: {"class": c["class"], "wall": c["wall"]} for c in cells}, "peaks_mb": peaks, "peak_source": {x["id"]: x.get("peak_source", "solo") for x in stats},
-            "needed": {c: runs_per_side(c) for c in queued}, "solo_only": solo_only, "units": units, "drift_cells": drift}
+    cell_info = {c["id"]: {"class": c["class"], "wall": c["wall"]} for c in cells}
+    source = {x["id"]: x.get("peak_source", "solo") for x in stats}
+    needed = {c: runs_per_side(c) for c in queued}
+    aa = aa_cell(cell_info, queued)
+    if aa:
+        cp = aa + AA_SUFFIX
+        classes[cp], cell_info[cp], peaks[cp], source[cp], needed[cp] = classes[aa], dict(cell_info[aa]), peaks[aa], source[aa], needed[aa]
+    return {"seed": seed, "classes": classes, "cells": cell_info, "peaks_mb": peaks, "peak_source": source, "needed": needed, "solo_only": solo_only,
+            "aa": {"cell": aa, "copy": aa + AA_SUFFIX} if aa else None}
 
 
 def schedule_check(sched):
-    """Problems of a schedule: every queued cell has a measured peak and a class, every data cell with a short wall time has as many anchors as it needs
-    runs (5, or 20 for a table OLTP cell), and some cell is queued at all."""
+    """Problems of a schedule: every queued cell has a peak and a class, needs 5 runs, and some cell is queued at all."""
     problems = []
     if not sched["needed"]:
-        problems.append("no cell has a measured solo peak: nothing to queue")
-    anchors = {}
-    for u in sched["units"]:
-        if u["kind"] == "anchor":
-            anchors[u["cell"]] = anchors.get(u["cell"], 0) + 1
+        problems.append("no cell has a peak: nothing to queue")
     for c, n in sched["needed"].items():
         if c not in sched["classes"] or sched["peaks_mb"].get(c, 0) <= 0:
             problems.append(f"{c}: no class or no peak")
         if n != runs_per_side(c):
             problems.append(f"{c}: needs {n} runs, expected {runs_per_side(c)}")
-        want = n if sched["cells"][c]["wall"] <= ANCHOR_MAX_S else 0
-        if anchors.get(c, 0) != want:
-            problems.append(f"{c}: {anchors.get(c, 0)} anchors, expected {want}")
+    if sched.get("aa") and sched["aa"]["copy"] not in sched["needed"]:
+        problems.append("the A/A copy is not queued")
     return problems

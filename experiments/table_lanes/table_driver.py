@@ -217,38 +217,6 @@ def _cell_by_id(cells):
     return {core.cell_id(c): c for c in cells}
 
 
-def run_unit(ctx, unit, cells_by_id, log=print):
-    """One unit that runs alone: an anchor (one worker's cpus) or a drift check (the solo cpus). Returns the rows written. What an ended run left
-    running is removed before and after."""
-    sweep_ended()
-    try:
-        return _run_unit(ctx, unit, cells_by_id, log)
-    finally:
-        sweep_ended()
-
-
-def _run_unit(ctx, unit, cells_by_id, log=print):
-    claim = ctx["claim_cpus"]
-    rows = []
-    cell = cells_by_id[unit["cell"]]
-    cpus = ctx["anchor_cpus"] if unit["kind"] == "anchor" else ctx["solo_cpus"]
-    mode = unit["kind"]
-    extra = {"when": unit.get("when")}
-    for attempt in range(core.MAX_TOPUP + 1):
-        ok, temp = temp_gate(ctx.get("gate_c", 70.0), ctx.get("gate_wait_s", 900))
-        r = Run(cell, cpus, claim, ctx, "data", mode, dict(extra, topup=attempt, gate_ok=ok, gate_temp_c=temp))
-        while not r.poll():
-            time.sleep(0.2)
-        row = r.finish(ctx)
-        reason = judge(row, ctx)
-        record(ctx, row, reason)
-        rows.append(row)
-        log(f"{mode} {core.cell_id(row)} {row.get('outcome')} {'valid' if not reason else 'INVALID ' + reason}")
-        if not reason:
-            break
-    return rows
-
-
 class _Proc:
     """The `poll`/`kill` of a Popen, over a `Run` (whose `poll` is a bool)."""
 
@@ -275,8 +243,8 @@ def have_valid(ctx, cells):
     """Valid parallel data runs of this run name already in rows.jsonl, per cell: a restart of the pass does not repeat them."""
     out = {}
     for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
-        if r.get("mode") == "parallel" and r.get("role") == "data" and r.get("valid") and r.get("run") == ctx.get("run_name") and core.cell_id(r) in cells:
-            out[core.cell_id(r)] = out.get(core.cell_id(r), 0) + 1
+        if r.get("mode") == "parallel" and r.get("role") == "data" and r.get("valid") and r.get("run") == ctx.get("run_name") and core.row_key(r) in cells:
+            out[core.row_key(r)] = out.get(core.row_key(r), 0) + 1
     return out
 
 
@@ -295,7 +263,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print):
         c = cells_by_id[job["cell"]]
         return _Proc(Run(c, cpus, claim, ctx, "data", "parallel",
                          {"queue_job": job["job"], "queue_rep": job["rep"], "queue_block": job["block"], "need_mb": need, "cgroup": cgroup,
-                          "peak_mb": peaks[job["cell"]], "cell_class": classes.get(job["cell"])}))
+                          "peak_mb": peaks[job["cell"]], "cell_class": classes.get(job["cell"]), "aa_copy": job["cell"].endswith(core.AA_SUFFIX)}))
 
     def finish(job, proc, rec):
         row = proc.run.finish(ctx)
@@ -313,11 +281,14 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print):
 
 
 def parallel_pass(ctx, schedule, cells, log=print):
-    """The whole parallel pass: the start drift checks and anchors, the shared queue, the end anchors and drift checks. The workers config has no
-    default; without it the pass does not start. The queue is a function of the schedule's seed and the config and is written to queue.json (with
-    the config) before the first run. A restart skips the anchors and drift checks that already have a valid row and the valid runs already on disk."""
+    """The whole parallel pass: the shared queue and nothing else (no anchors, no solo reference). The workers config has no default; without it the
+    pass does not start. The queue is a function of the schedule's seed and the config and is written to queue.json (with the config) before the first
+    run. One cell is queued twice, the second time as its A/A copy (`aa` of the schedule), permuted with the others. A restart skips the valid runs
+    already on disk."""
     cfg = queue_config(ctx)
     cbid = {core.cell_id(c): c for c in cells}
+    if schedule.get("aa") and schedule["aa"]["cell"] in cbid:
+        cbid[schedule["aa"]["copy"]] = cbid[schedule["aa"]["cell"]]
     queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], schedule["peaks_mb"], cfg)
     solo_only = dict(schedule.get("solo_only", {}), **solo_only)
     wall = {c: v["wall"] for c, v in schedule["cells"].items()}
@@ -331,27 +302,7 @@ def parallel_pass(ctx, schedule, cells, log=print):
         f"{len(solo_only)} cells stay solo, queue sha256 {core.sha256_file(path)[:16]}")
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
-    ctx = dict(ctx, claim_cpus=",".join(cfg.workers), anchor_cpus=cfg.workers[0])
-    have_u = {}
-    for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
-        if r.get("valid") and r.get("mode") in ("anchor", "drift") and r.get("run") == ctx.get("run_name"):
-            k = (r["mode"], r.get("when"), core.cell_id(r))
-            have_u[k] = have_u.get(k, 0) + 1
-    pre = [u for u in schedule["units"] if u["when"] == "start"]
-    post = [u for u in schedule["units"] if u["when"] == "end"]
-    out = []
-
-    def units(us):
-        for u in us:
-            k = (u["kind"], u["when"], u["cell"])
-            if u["cell"] not in cbid:
-                continue
-            if have_u.get(k, 0) > 0:
-                have_u[k] -= 1
-                continue
-            out.extend(run_unit(ctx, u, cbid, log))
-    units(pre)
+    ctx = dict(ctx, claim_cpus=",".join(cfg.workers))
     res = queue_pass(ctx, cfg, queue, schedule, cbid, log)
     log(f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, never started {len(res['dropped'])}")
-    units(post)
-    return out
+    return res

@@ -198,40 +198,60 @@ def test_schedule_holds_what_the_shared_queue_is_built_from(n, seed):
     s = core.build_schedule(_stats(n), seed)
     assert core.schedule_check(s) == []
     assert s == core.build_schedule(_stats(n), seed)   # the same seed gives the same schedule
-    sizes = sorted(sum(1 for c in s["classes"].values() if c == k) for k in core.CLASSES)
-    assert sizes[-1] - sizes[0] <= 1
-    units = s["units"]
-    n_oltp = sum(1 for c in s["classes"] if "/table_oltp/" in c)
-    assert sum(v for v in s["needed"].values()) == n_oltp * 20 + (n - n_oltp) * 5 and "pair" not in {u["kind"] for u in units}
-    # an anchor is a cell alone on one worker's cpus: as many as the cell needs runs, half before the queue and half after it
-    assert sum(1 for u in units if u["kind"] == "anchor") == n_oltp * 20 + (n - n_oltp) * 5
-    for c, need in s["needed"].items():
-        w = [u["when"] for u in units if u["kind"] == "anchor" and u["cell"] == c]
-        assert sorted(w) == sorted(["start"] * (need // 2) + ["end"] * (need - need // 2))
-    # the start drift checks come first, the end ones last, the same cells
-    kinds = [(u["kind"], u.get("when")) for u in units]
-    k = len(s["drift_cells"])
-    assert kinds[:k] == [("drift", "start")] * k and kinds[-k:] == [("drift", "end")] * k
-    anchors = [u["when"] for u in units if u["kind"] == "anchor"]
-    assert anchors == sorted(anchors, key=lambda w: w != "start")      # start anchors run before the queue, end anchors after it
+    assert "units" not in s and "drift_cells" not in s       # no anchors, no drift checks: the pass is the queue (PREREG-vector-lane.md section 12)
+    aa = s["aa"]
+    assert aa["copy"] == aa["cell"] + core.AA_SUFFIX and aa["cell"] in s["needed"] and aa["copy"] in s["needed"]
+    assert set(s["needed"].values()) == {5} and len(s["needed"]) == n + 1       # every cell needs 5 valid runs, the control cell is queued twice
+    assert s["cells"][aa["cell"]]["wall"] == min(c["wall"] for k, c in s["cells"].items() if not k.endswith(core.AA_SUFFIX))      # the cheapest cell
 
 
-def test_the_a_a_control_takes_two_cells_per_engine_and_lane_nearest_one_second():
-    cells = [{"id": f"{e}/{lane}/tpch_small/c{i}", "wall": w} for e in ("sqlite", "duckdb") for lane in ("table_olap", "table_oltp")
-             for i, w in enumerate((0.01, 0.9, 1.3, 7.0, 30.0))]
-    pick = core.drift_cells(cells)
-    assert len(pick) == 8 and len(set(pick)) == 8
-    for e in ("sqlite", "duckdb"):
-        for lane in ("table_olap", "table_oltp"):
-            assert sorted(c.split("/")[-1] for c in pick if c.startswith(f"{e}/{lane}/")) == ["c1", "c2"]
-    assert core.drift_cells(cells) == pick
+def _mixed(shift_copy=1.0, n=5, trend=1.0):
+    rng = random.Random(4)
+    rows = []
+    t = 0.0
+    for i in range(6):
+        w = f"q{i:02d}"
+        for j in range(n + 1):
+            t += 1.0
+            rows.append(_row(w, "parallel", 50.0 * (1 + i) * math.exp(rng.gauss(0, 0.004)) * trend ** j, t0=t, engine_version="sqlite 3"))
+    for j in range(n):
+        t += 1.0
+        rows.append(dict(_row("q00", "parallel", 50.0 * shift_copy * math.exp(rng.gauss(0, 0.004)), t0=t, engine_version="sqlite 3"), aa_copy=True))
+    return rows
+
+
+def test_a_cell_is_read_by_its_first_five_valid_runs_and_has_no_verdict():
+    v = analyze.verdicts(_mixed())
+    assert set(v["cells"]) == {f"sqlite/table_olap/tpch_small/q{i:02d}@-" for i in range(6)}      # the copy is not a cell
+    c = v["cells"]["sqlite/table_olap/tpch_small/q00@-"]
+    assert c["n"] == 5 and c["n_valid"] == 6 and not c["short"] and "verdict" not in c and c["median_ms"]["geomean"] == pytest.approx(50.0, rel=0.02)
+    few = [r for r in _mixed() if r["workload"] != "q03" or r["t0"] < 23.0]       # q03 keeps 4 of its 6 runs
+    assert analyze.verdicts(few)["cells"]["sqlite/table_olap/tpch_small/q03@-"]["short"]
+
+
+def test_the_a_a_control_passes_for_equal_copies_and_fails_for_a_shifted_copy():
+    v = analyze.verdicts(_mixed())
+    assert v["aa"]["cell"] == "sqlite/table_olap/tpch_small/q00@-" and v["aa"]["copy"].endswith(core.AA_SUFFIX) and v["aa"]["verdict"] == "PASS"
+    assert "A/A control of the pass" in analyze.table(v) and "PASS" in analyze.table(v)
+    v = analyze.verdicts(_mixed(shift_copy=1.4))
+    assert v["aa"]["verdict"] == "FAIL" and v["aa"]["ratio"] == pytest.approx(1.4, rel=0.05)
+    assert analyze.verdicts([r for r in _mixed() if not r.get("aa_copy")])["aa"] is None
+
+
+def test_invalid_filler_and_solo_runs_are_not_read():
+    rows = _mixed()
+    rows.append(_row("q00", "parallel", 9999.0, valid=False))
+    rows.append(_row("q00", "parallel", 9999.0, role="filler"))
+    rows.append(_row("q00", "solo", 9999.0))
+    v = analyze.verdicts(rows)
+    assert v["cells"]["sqlite/table_olap/tpch_small/q00@-"]["median_ms"]["geomean"] == pytest.approx(50.0, rel=0.02)
 
 
 def test_a_cell_without_a_measured_peak_stays_solo():
     st = _stats(10)
     st[4]["rss"] = 0.0
     s = core.build_schedule(st, 7)
-    assert list(s["solo_only"]) == [st[4]["id"]] and st[4]["id"] not in s["needed"] and len(s["needed"]) == 9
+    assert list(s["solo_only"]) == [st[4]["id"]] and st[4]["id"] not in s["needed"] and len(s["needed"]) == 10      # nine cells and the A/A copy
     assert core.schedule_check(s) == []
 
 
@@ -248,7 +268,7 @@ def test_a_fallback_cap_queues_cells_without_a_peak_and_says_so():
     assert s["solo_only"] == {} and s["peaks_mb"][st[2]["id"]] == 24 * 1024 and s["peaks_mb"]["x/lane/s/w@bounded"] == 24 * 1024
     assert "y/lane/s/w@strict" not in s["needed"]
     assert s["peak_source"][st[2]["id"]] == "cap" and s["peak_source"]["x/lane/s/w@bounded"] == "cap" and s["peak_source"][st[0]["id"]] == "solo"
-    assert not [u for u in s["units"] if u["kind"] == "anchor" and u["cell"] == "x/lane/s/w@bounded"]       # no solo wall time: no anchors
+    assert s["aa"]["copy"] in s["needed"] and s["aa"]["cell"] not in ("x/lane/s/w@bounded",)       # a cell with no solo wall time is never the control
     assert core.schedule_check(s) == []
 
 
@@ -336,52 +356,6 @@ def _row(cell, mode, value, role="data", **kw):
     return r
 
 
-def _study(shift, drift=1.0, cells_n=12, solo_shift=1.0, trend=1.0):
-    """Anchors are the baseline (alone on 6 cpus: `solo_shift` times slower than the 12-cpu solo rows); parallel runs are `shift` times the anchors."""
-    rng = random.Random(9)
-    rows = []
-    for i in range(cells_n):
-        w = f"q{i:02d}"
-        base = 50.0 * (1 + i)
-        for _ in range(5):
-            rows.append(_row(w, "solo", base * math.exp(rng.gauss(0, 0.004)), engine_version="sqlite 3"))
-        for j in range(5):   # `trend`: the host slows by this factor from the first round to the last, anchors and pair runs alike
-            rows.append(_row(w, "anchor", base * solo_shift * trend ** (j / 4) * math.exp(rng.gauss(0, 0.004)), engine_version="sqlite 3", t0=1000.0 + j))
-        for j in range(5):
-            rows.append(_row(w, "parallel", base * solo_shift * shift * trend ** (j / 4) * math.exp(rng.gauss(0, 0.004)), slot="A", engine_version="sqlite 3"))
-        for when in ("start", "end"):
-            rows.append(_row(w, "drift", base * drift, when=when))
-    return rows
-
-
-def test_the_baseline_is_the_anchor_and_the_solo_column_is_separate():
-    v = analyze.verdicts(_study(1.0, solo_shift=1.4))
-    c = v["cells"]["sqlite/table_olap/tpch_small/q00@-"]
-    assert {x["verdict"] for x in v["cells"].values()} == {"PASS"}   # a 6-cpu slot 1.4 times slower than 12 cpus is not a neighbour effect
-    assert c["ratio"] == pytest.approx(1.0, abs=0.02) and c["anchor_over_solo"] == pytest.approx(1.4, rel=0.03)
-    assert c["n_anchor"] == 5 and c["n_solo"] == 5 and "solo, 12 cpus" in analyze.table(v)
-
-
-def test_the_bound_comes_from_the_anchors_and_not_from_the_solo_spread():
-    rows = _study(1.0)
-    noisy = [r for r in rows if r["mode"] == "anchor"]
-    rng = random.Random(3)
-    for r in noisy:
-        r["metrics"] = {"median_ms": r["metrics"]["median_ms"] * math.exp(rng.gauss(0, 0.06))}
-    v = analyze.verdicts(rows)
-    assert {c["verdict"] for c in v["cells"].values()} == {"NOT-DECIDABLE"} and all(c["bound"] > core.BOUND_MAX for c in v["cells"].values())
-
-
-def test_a_reused_solo_column_is_dropped_when_the_engine_versions_differ():
-    rows = _study(1.0)
-    for r in rows:
-        if r["mode"] == "solo":
-            r["engine_version"] = "sqlite 2"
-    v = analyze.verdicts(rows)
-    assert not v["solo_column_ok"] and all(c["solo_median"] == {} and c["anchor_over_solo"] is None for c in v["cells"].values())
-    assert "engine versions" in analyze.table(v)
-
-
 def test_an_oltp_cell_is_decided_by_the_interval_of_its_ratio():
     rng = random.Random(2)
     def idx(mu, sd, n):
@@ -394,32 +368,6 @@ def test_an_oltp_cell_is_decided_by_the_interval_of_its_ratio():
     assert core.verdict_oltp(idx(0.0, 0.05, 3), idx(0.0, 0.05, 20), 0)[0] == "UNDECIDED"
 
 
-def test_equal_runs_pass_and_slow_parallel_runs_fail_with_a_clean_control():
-    v = analyze.verdicts(_study(1.0))
-    assert v["aa_clean"] and {c["verdict"] for c in v["cells"].values()} == {"PASS"}
-    v = analyze.verdicts(_study(1.4))
-    assert {c["verdict"] for c in v["cells"].values()} == {"FAIL"} and v["cells"]["sqlite/table_olap/tpch_small/q00@-"]["ratio"] == pytest.approx(1.4, rel=0.05)
-
-
-def test_an_unclean_control_marks_every_verdict():
-    v = analyze.verdicts(_study(1.0, trend=1.3))
-    assert not v["aa_clean"] and all(c["aa_unclean"] for c in v["cells"].values())
-    assert v["aa"]["anchors"]["all"]["median"] > 1.1 and "aa unclean" in analyze.table(v)
-
-
-def test_the_gate_reads_the_anchors_and_reports_the_check_runs():
-    """PREREG-pass-3 section 4: check runs of single short cells are reported (against the solo mean), and only the in-pass anchor drift gates."""
-    v = analyze.verdicts(_study(1.0, drift=1.3))
-    assert v["aa_clean"] and not v["aa"]["checks"]["end"]["clean"] and v["aa"]["checks"]["end"]["median"] == pytest.approx(1.3, rel=0.01)
-    assert v["aa"]["anchors"]["all"]["median"] == pytest.approx(1.0, abs=0.01)
-    assert v["aa"]["checks"]["end_over_start"]["median"] == pytest.approx(1.0, rel=0.01)   # both checks sit 1.3 times above the solo mean
-    assert "A/A control of the pass" in analyze.table(v) and "Check runs (reported, not gating)" in analyze.table(v) and "not clean" in analyze.table(v)
-    # a slow trend inside the band (2 percent) is measured and still clean; with no anchors there is no control
-    v = analyze.verdicts(_study(1.0, trend=1.02))
-    assert v["aa_clean"] and v["aa"]["anchors"]["all"]["median"] == pytest.approx(1.01, abs=0.01)
-    assert analyze.anchor_drift([r for r in _study(1.0) if r["mode"] != "anchor"])["all"]["clean"] is False
-
-
 def test_foreign_top_names_the_processes_outside_the_claim_only():
     before = {1: ("dockerd", 100, 15), 2: ("python", 100, 3), 3: ("sshd", 10, 14)}
     after = {1: ("dockerd", 180, 15), 2: ("python", 900, 3), 3: ("sshd", 40, 14), 4: ("docker", 20, 16)}
@@ -428,15 +376,6 @@ def test_foreign_top_names_the_processes_outside_the_claim_only():
     assert cells.top_foreign(before, before, {0}, 100, 1.0) == []
     got = cells._proc_busy()
     assert os.getpid() in got and got[os.getpid()][1] >= 0
-
-
-def test_invalid_and_filler_runs_are_not_read():
-    rows = _study(1.0)
-    rows.append(_row("q00", "parallel", 9999.0, valid=False))
-    rows.append(_row("q00", "parallel", 9999.0, role="filler"))
-    rows.append(_row("q00", "solo", 9999.0, outcome="error", metrics={}))
-    v = analyze.verdicts(rows)
-    assert v["cells"]["sqlite/table_olap/tpch_small/q00@-"]["verdict"] == "PASS"
 
 
 # ---------------------------------------------------------------- SQLite end to end (tiny data, no docker)
@@ -702,26 +641,24 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
     rows = core.read_rows(str(tmp_path / "rows.jsonl"))
     par = [r for r in rows if r["mode"] == "parallel"]
     q = json.load(open(tmp_path / "queue.json"))
-    assert len(q["jobs"]) == 8 * 6 and q["config"]["workers"] == ["0-1", "2-3", "4-5"] and q["problems"] == []
+    assert len(q["jobs"]) == 9 * 6 and q["config"]["workers"] == ["0-1", "2-3", "4-5"] and q["problems"] == []
     assert {r["cpus"] for r in par} == {"0-1", "2-3", "4-5"} and all(r["role"] == "data" for r in par)
     valid = {}
     for r in par:
         assert {"overlaps", "busy_fraction", "worker", "need_mb", "queue_job", "n_workers"} <= set(r) and r["need_mb"] == 300
         if r["valid"]:
-            valid[core.cell_id(r)] = valid.get(core.cell_id(r), 0) + 1
+            valid[core.row_key(r)] = valid.get(core.row_key(r), 0) + 1
         else:
             assert r["invalid_reason"].startswith("workers not all busy")
-    assert all(valid.get(core.cell_id(c), 0) >= 5 for c in cs)
+    assert all(valid.get(core.cell_id(c), 0) >= 5 for c in cs) and valid.get(sched["aa"]["copy"], 0) >= 5
     # never two runs of one cell at once, and no filler rows any more
     for a in par:
         for b in par:
-            if a is not b and core.cell_id(a) == core.cell_id(b):
+            if a is not b and core.row_key(a) == core.row_key(b):
                 assert a["t1"] <= b["t0"] or b["t1"] <= a["t0"]
     assert not [r for r in rows if r.get("role") == "filler"]
-    # anchors run alone on the first worker's cpus, half before the queue and half after it
-    anchors = [r for r in rows if r["mode"] == "anchor"]
-    assert len(anchors) == 8 * 5 and {r["cpus"] for r in anchors} == {"0-1"}
-    assert max(r["t1"] for r in anchors if r["when"] == "start") <= min(r["t0"] for r in par) <= max(r["t1"] for r in par) <= min(r["t0"] for r in anchors if r["when"] == "end")
+    # no anchors, no drift checks: only queue runs, and the copy of the control cell is among them
+    assert {r["mode"] for r in rows} == {"parallel"} and any(r.get("aa_copy") for r in par) and not any(r.get("aa_copy") for r in par if core.cell_id(r) != sched["aa"]["cell"])
 
 
 def test_the_second_registration_links_the_first_and_keeps_its_constants():
@@ -936,7 +873,7 @@ def test_the_check_cell_is_never_scheduled_in_the_parallel_pass(tmp_path):
         core.append_row(str(tmp_path / "rows.jsonl"), _solo_row(cid, i))
     assert table_cli.cmd_plan(argparse.Namespace(work=str(tmp_path), allow_problems=True)) in (0, 1)
     sched = json.load(open(tmp_path / "schedule.json"))
-    assert len(sched["classes"]) == len(ids) - 1 and "read_modify_write@strict" not in json.dumps(sched)
+    assert len(sched["classes"]) == len(ids) and "read_modify_write@strict" not in json.dumps(sched)
     assert [s["id"] for s in core.schedulable([{"id": i} for i in ids])] == ids[:-1]
 
 

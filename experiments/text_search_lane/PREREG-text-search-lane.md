@@ -203,3 +203,13 @@ Statements this kit could not check (none is a claim):
 ## 13. Not claimed
 
 No figure here is a row of a run until its own registration says so. Nothing about sizes above the small size, and nothing about production search: the text suites and nightly benchmarks are kept by engine authors, no production share per query class exists for full text, and the only query-log study found is from 1998 and is web search (design 3.7, "Evidence"). A PASS says that the baseline figure was recovered within the bound beside a neighbour in this layout. Cache state: a fresh process per run; the page cache is not dropped. A relevance figure of an engine at the aligned configuration is not expected to equal a published Pyserini figure, which uses k1 0.9, b 0.4 and its own analyzer.
+
+
+## Amendment of 2026-12-08: one whole-host parallel pass, no solo reference, no anchors (Refs #195, #378; added before any row of it exists)
+
+The owner decided on 2026-12-08 that the small size gets no solo passes. The parallel pass of this registration is therefore the measurement itself, as in `PREREG-vector-lane.md` section 12, and it replaces the anchors, the drift checks, the solo column, the two-slot pairing and the ratio-to-baseline verdicts of the sections above. What stands: the data, the cells, the settings, the durability classes and the check cell (which is not part of the pass).
+
+- **Queue:** one shared queue (`experiments/shared_queue.py`) on six equal pinned workers (`0,1` `2,3` `4,5` `6,7` `8,9` `10,11`), one memory budget of 56 GB, a margin of 1024 MiB; every cell needs 5 valid runs (6 queued, the driver adds runs for cells that lack them); a run is valid only when all workers were busy for at least 90 percent of it.
+- **Figure:** per cell, the mixed-load figure of its first 5 valid runs in queue order (geometric mean of each metric, mean and standard deviation of the run index). There is no PASS or FAIL per cell and no ratio to a solo figure.
+- **A/A control:** the queued cell with the shortest wall time is queued twice, once under the id of its copy (`~aa`), permuted with all the others. The control is read with `vector_lane/verdict.py` (the same code as the vector lane): the ratio of the copy to the cell, the bound `max(3 percent, exp(3.2 s) - 1)` with the pooled standard deviation, PASS, FAIL, NOT-DECIDABLE or UNDECIDED. A FAIL says that two identical runs differ by more than the noise bound in this placement.
+- **Memory:** the need of a cell is its measured solo peak where an earlier pass has one, otherwise a calibration run, as the kit says; every run has a cgroup limit equal to its need.

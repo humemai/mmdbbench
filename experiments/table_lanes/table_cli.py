@@ -223,7 +223,7 @@ def cmd_plan(a):
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
     # no bounds here: the bound of a cell comes from its anchors of the pass and is computed by `analyze` (PREREG-pass-2 section 3)
-    print(f"schedule: {len(sched['units'])} units, {len(stats)} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
+    print(f"schedule: {len(sched['needed'])} queued cells, {len(stats)} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
     for x in probs[:10]:
         print("  " + x)
     return 1 if probs and not a.allow_problems else 0

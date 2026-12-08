@@ -114,27 +114,32 @@ def _outside(lo, hi, b):
     return lo > math.log(1.0 + b) or hi < math.log(1.0 / (1.0 + b))
 
 
-def cell_figure(rows):
+def cell_figure(rows, index=None, metrics=METRICS, log_of=None):
     """The mixed-load figure of one cell from its valid runs (the first `needed` in queue order): for each decision metric the geometric mean, and
     for the run index the mean and the standard deviation (a spread of the log, about the relative spread). There is no solo reference: the figure is
-    what the cell did beside its neighbours, and the neighbours are in `queue.jsonl`."""
-    idx = [x for x in (run_index(r) for r in rows) if x is not None]
+    what the cell did beside its neighbours, and the neighbours are in `queue.jsonl`. `index`, `metrics` and `log_of` default to the vector lane's
+    (`run_index`, `METRICS`, `log_value`); another lane passes its own index of a row and its metric names (the other lanes keep their metrics in
+    `row["metrics"]`)."""
+    index = index or run_index
+    log_of = log_of or log_value
+    idx = [x for x in (index(r) for r in rows) if x is not None]
     out = {"n": len(idx), "index_mean": statistics.fmean(idx) if idx else None, "index_sd": sd(idx) if idx else None}
-    for m in METRICS:
-        v = [x for x in (log_value(r, m) for r in rows) if x is not None]
+    for m in metrics:
+        v = [x for x in (log_of(r, m) for r in rows) if x is not None]
         if v:
             g = math.exp(statistics.fmean(v))
             out[m] = {"geomean": 1.0 / g if m == "qps" else g, "sd_log": sd(v)}
     return out
 
 
-def aa_control(rows_a, rows_b, min_runs=4):
+def aa_control(rows_a, rows_b, min_runs=4, index=None):
     """The A/A control of PREREG section 12: two copies of one cell run in the same permutation. The figure is the ratio of the mean run index of copy A to
     copy B (1 means no difference) with Welch intervals; the bound is that of section 6 with the pooled standard deviation of the two copies, and the verdict
     is PASS when the 90 percent interval lies inside the bound, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is
-    above 10 percent, UNDECIDED otherwise (also with fewer than `min_runs` valid runs in a copy)."""
-    a = [x for x in (run_index(r) for r in rows_a) if x is not None]
-    b = [x for x in (run_index(r) for r in rows_b) if x is not None]
+    above 10 percent, UNDECIDED otherwise (also with fewer than `min_runs` valid runs in a copy). `index` is the run index of a row (default: the vector lane's)."""
+    index = index or run_index
+    a = [x for x in (index(r) for r in rows_a) if x is not None]
+    b = [x for x in (index(r) for r in rows_b) if x is not None]
     out = {"n_a": len(a), "n_b": len(b)}
     if len(a) < min_runs or len(b) < min_runs:
         out["verdict"] = "UNDECIDED"

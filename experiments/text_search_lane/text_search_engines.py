@@ -1426,6 +1426,244 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         return "DEFINE ANALYZER name TOKENIZERS blank, punct, class, camel FILTERS lowercase, ascii, snowball(english), ngram, edgengram, then FULLTEXT ANALYZER name on the index"
 
 
+# ---------------------------------------------------------------- ArcadeDB embedded
+
+class TextArcadeDB(TextMixin, tl.ArcadeEngine):
+    """ArcadeDB in the process (`arcadedb-jvm`, the pinned release of the lane): a document type `docs`, a `FULL_TEXT` index (Lucene analyzers over the engine's own LSM postings,
+    BM25 as the similarity with `bm25_k1` and `bm25_b` in the index `METADATA`), searched with `SEARCH_INDEX` and `SEARCH_FIELDS` in SQL and ranked by `$score`
+    (ArcadeDB documentation, "Full-text index": https://docs.arcadedb.com/arcadedb/how-to/data-modeling/full-text-index).
+    Aligned: the documented analyzers of the engine are `StandardAnalyzer` (UAX 29 segmentation: an apostrophe, an underscore or a decimal point does not split a token), `SimpleAnalyzer`
+    (letters only, digits dropped) and `WhitespaceAnalyzer`, and none of them splits on every character that is not a letter or a digit, so the aligned configuration is a rewrite:
+    the type carries the published `contents` and a second property `tokens`, the lane's own tokens (`data.tokenize`: lowercase runs of letters and digits) joined by single spaces,
+    made in the client at load and at every insert (the counterpart of PostgreSQL's generated `tsvector` column), and the index is on `tokens` with `WhitespaceAnalyzer`, k1 1.2 and b 0.75 set
+    explicitly. Vendor: `EnglishAnalyzer` on `title` and `text`, one multi-property index, searched with `SEARCH_FIELDS`. A committed document is searchable at commit
+    (there is no refresh step). The load is `insert_many` (the engine's batch insert API), then `CREATE INDEX` on the loaded type. The class is `txWalFlush`, set at process start
+    (JVM argument) and read back from the open database."""
+    name = "arcadedb"
+    klass = "in-process"
+    OWN_JOB = True
+    EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]
+    JAVA = "21"
+    DESIGN_ROW = "arcadedb"
+    DOC_URL = "https://docs.arcadedb.com/arcadedb/how-to/data-modeling/full-text-index"
+    ANALYZER = {
+        "aligned": {"analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into a property `tokens` joined by spaces, indexed with Lucene `WhitespaceAnalyzer`; "
+                                "no stop words, no stemming (no documented analyzer of the engine splits on every non-letter, non-digit character)",
+                    "bm25": "`similarity` BM25 with `bm25_k1` 1.2 and `bm25_b` 0.75 in the index METADATA, set explicitly", "fields": "one indexed property `tokens` (the published text stays in `contents`)",
+                    "index": "CREATE INDEX ON docs (tokens) FULL_TEXT METADATA {\"analyzer\": \"org.apache.lucene.analysis.core.WhitespaceAnalyzer\", \"similarity\": \"BM25\", \"bm25_k1\": 1.2, \"bm25_b\": 0.75}"},
+        "vendor": {"analyzer": "Lucene `EnglishAnalyzer` (English stemming and stop words) on `title` and `text`", "bm25": "BM25 at the index defaults (k1 1.2, b 0.75), set explicitly",
+                   "fields": "two indexed properties `title` and `text`, one multi-property index",
+                   "index": "CREATE INDEX ON docs (title, text) FULL_TEXT METADATA {analyzer EnglishAnalyzer, BM25 k1 1.2 b 0.75}"},
+    }
+    EN = "org.apache.lucene.analysis.en.EnglishAnalyzer"
+    WS = "org.apache.lucene.analysis.core.WhitespaceAnalyzer"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
+        super().__init__(cpus, mem_gb, durability)
+        self.config, self.dataset, self.path, self.db, self.cx, self._vec_dim = config, dataset, None, None, None, None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.metadata as md
+        try:
+            md.version("arcadedb-jvm")
+        except md.PackageNotFoundError:
+            return "the arcadedb-jvm package is not installed in this environment (install it with `uv add arcadedb-jvm`)"
+        return None
+
+    _jvm_started = False       # the JVM arguments and the heap are fixed by the first database of the process
+
+    def _kw(self):
+        if TextArcadeDB._jvm_started:
+            return {}      # a second open in the process (the read-back opens both classes): the class is then applied by `ALTER DATABASE` and a reopen, and read back after it
+        TextArcadeDB._jvm_started = True
+        return tl.ArcadeEngine._kw(self)
+
+    def _meta(self):
+        base = '"similarity": "BM25", "bm25_k1": 1.2, "bm25_b": 0.75'
+        return "{" + f'"analyzer": "{self.WS if self.config == "aligned" else self.EN}", {base}' + "}"
+
+    def _props(self):
+        return ["contents", "tokens"] if self.config == "aligned" else ["title", "text"]
+
+    def _indexed(self):
+        return ["tokens"] if self.config == "aligned" else ["title", "text"]
+
+    def _create_indexes(self):
+        self.db.command("sql", f"CREATE INDEX ON docs ({', '.join(self._indexed())}) FULL_TEXT METADATA {self._meta()}")
+
+    # state ------------------------------------------------------------
+    def open(self, store, run_dir, writable):
+        arcadedb = self._lib()
+        os.makedirs(run_dir, exist_ok=True)
+        dst = os.path.join(run_dir, "db")
+        shutil.rmtree(dst, ignore_errors=True)
+        self.path = dst
+        if self.fresh:
+            self.db = arcadedb.create_database(dst, **self._kw())
+            self.cx = self.db
+            self.db.command("sql", "CREATE DOCUMENT TYPE docs")
+            for c, t in (("id", "STRING"), ("share", "INTEGER"), *[(c, "STRING") for c in self._props()]):
+                self.db.command("sql", f"CREATE PROPERTY docs.{c} {t}")
+            return
+        shutil.copytree(os.path.join(store, "db"), dst)       # one JVM per database directory: every run has its own copy
+        self.db = arcadedb.open_database(dst, **self._kw())
+        self.cx = self.db
+        want = self.CLASS_SETTINGS[self.durability]["txWalFlush"]
+        if self.tx_wal_flush() != want:
+            # a database keeps the `txWalFlush` it was created under; `ALTER DATABASE` reads back at once and takes effect after a close and reopen (ArcadeData/arcadedb#15265)
+            self.db.command("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
+            self.db.close()
+            self.db = self.cx = arcadedb.open_database(dst, **self._kw())
+
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability])
+
+    def durability_readback(self):
+        return {"txWalFlush": self.tx_wal_flush()}
+
+    def run_stats(self):
+        return TextMixin.run_stats(self)
+
+    def prepare_rows(self, prep, run_dir):
+        if self.config == "aligned":
+            return [{"id": i, "share": share, "contents": data.flat_text(t, x), "tokens": " ".join(data.tokenize(data.flat_text(t, x)))} for i, share, t, x in prep]
+        return [{"id": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
+
+    def ingest_rows(self, rows, run_dir):
+        t0 = time.perf_counter()
+        for i in range(0, len(rows), BULK_BATCH):
+            self.db.insert_many("docs", rows[i:i + BULK_BATCH], parallel=True)
+        t1 = time.perf_counter()
+        self._create_indexes()
+        t2 = time.perf_counter()
+        return {"path": "`insert_many(parallel=True)` batches of 5,000 (the engine's batch insert API), then `CREATE INDEX ... FULL_TEXT` on the loaded type", "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+
+    def finish_store(self):
+        pass
+
+    def store_bytes(self):
+        return sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(self.path) for f in fs)
+
+    def count(self):
+        return int(self.db.query("sql", "SELECT count(*) AS n FROM docs").to_list()[0]["n"])
+
+    def digest(self):
+        rows = self.db.query("sql", "SELECT id, share, " + ("contents" if self.config == "aligned" else "title, text") + " FROM docs").to_list()
+        if self.config == "aligned":
+            return data.table_digest([(r["id"], r["share"], r["contents"]) for r in rows])
+        return data.table_digest([(r["id"], r["share"], (r["title"] + "\n" + r["text"]) if r["title"] else r["text"]) for r in rows])
+
+    # queries ----------------------------------------------------------
+    def _search(self):
+        return "SEARCH_INDEX('docs[tokens]', ?)" if self.config == "aligned" else "SEARCH_FIELDS(['title', 'text'], ?)"
+
+    def _lucene(self, b):
+        t = b["terms"]
+        op = b["op"]
+        if op == "and":
+            return " ".join("+" + x for x in t)
+        if op == "prefix":
+            return t[0] + "*"
+        return " ".join(t)
+
+    def _where(self, b):
+        sql, params = f"{self._search()} = true", [self._lucene(b)]
+        if b.get("filter"):
+            sql += " AND share < ?"
+            params.append(b["filter"]["share_lt"])
+        return sql, params
+
+    def _top(self, b, k):
+        if not b["terms"]:
+            return {"ids": [], "total": None}
+        sql, params = self._where(b)
+        rows = self.db.query("sql", f"SELECT id FROM docs WHERE {sql} ORDER BY $score DESC, id LIMIT {int(k)}", *params).to_list()
+        return {"ids": [r["id"] for r in rows], "total": None}
+
+    def q_term(self, b):
+        return self._top(b, b["k"])
+
+    q_or = q_and = q_prefix = q_filtered = q_term
+
+    def q_phrase(self, b):
+        raise NotImplementedError(f"a phrase query matches every record that holds all its terms, in any order, before v26.12.1 (the pinned release is 26.11.1): no phrase form ({self.DOC_URL})")
+
+    def q_count(self, b):
+        r = self._top(b, b["k"])
+        r["total"] = self.count_hits(b)
+        return r
+
+    def count_hits(self, b):
+        if b["op"] == "phrase":
+            self.q_phrase(b)
+        if not b["terms"]:
+            return 0
+        sql, params = self._where(b)
+        return int(self.db.query("sql", f"SELECT count(*) AS n FROM docs WHERE {sql}", *params).to_list()[0]["n"])
+
+    def match_all(self, b):
+        if b["op"] == "phrase":
+            self.q_phrase(b)
+        if not b["terms"]:
+            return []
+        sql, params = self._where(b)
+        return [r["id"] for r in self.db.query("sql", f"SELECT id FROM docs WHERE {sql}", *params).to_list()]
+
+    # writes -----------------------------------------------------------
+    def _doc_row(self, d):
+        if self.config == "aligned":
+            flat = data.flat_text(d["title"], d["text"])
+            return (d["id"], d["share"], flat, " ".join(data.tokenize(flat)))
+        return (d["id"], d["share"], d["title"], d["text"])
+
+    def _insert_sql(self):
+        return "INSERT INTO docs SET id = ?, share = ?, contents = ?, tokens = ?" if self.config == "aligned" else "INSERT INTO docs SET id = ?, share = ?, title = ?, text = ?"
+
+    def insert_batch(self, docs):
+        with self.db.transaction():
+            for d in docs:
+                self.db.command("sql", self._insert_sql(), *self._doc_row(d))
+
+    def insert_one(self, doc):
+        with self.db.transaction():       # one commit per document, in the engine's class; searchable at commit, T09 polls for it
+            self.db.command("sql", self._insert_sql(), *self._doc_row(doc))
+
+    def attach_vectors(self, ids, matrix):
+        """The vector side of T08: an `ARRAY_OF_FLOATS` property `vec` filled by `UPDATE` by id, an `LSM_VECTOR` index (cosine), searched with `vectorNeighbors`."""
+        super().attach_vectors(ids, matrix)
+        dim = len(matrix[0])
+        if self._vec_dim == dim:
+            return
+        conv = getattr(self._lib(), "to_java_float_array", None)
+        self.db.command("sql", "CREATE PROPERTY docs.vec ARRAY_OF_FLOATS")
+        self.db.command("sql", "CREATE INDEX ON docs (id) NOTUNIQUE")
+        for i in range(0, len(ids), 2000):
+            with self.db.transaction():
+                for j in range(i, min(i + 2000, len(ids))):
+                    row = [float(x) for x in matrix[j]]
+                    self.db.command("sql", "UPDATE docs SET vec = ? WHERE id = ?", conv(row) if conv else row, ids[j])
+        self.db.command("sql", f'CREATE INDEX ON docs (vec) LSM_VECTOR METADATA {{ "dimensions": {dim}, "similarity": "COSINE" }}')
+        self._vec_dim = dim
+
+    def vector_top(self, qvec, k):
+        conv = getattr(self._lib(), "to_java_float_array", None)
+        q = [float(x) for x in qvec]
+        rows = self.db.query("sql", "SELECT id FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?))) ORDER BY distance", "docs[vec]", conv(q) if conv else q, int(k), max(100, 10 * int(k))).to_list()
+        return [r["id"] for r in rows]
+
+    def cap_bm25_params(self):
+        stmt = 'CREATE INDEX ON capprobe (t) FULL_TEXT METADATA {"similarity": "BM25", "bm25_k1": 0.9, "bm25_b": 0.4}'
+        self.db.command("sql", "CREATE DOCUMENT TYPE capprobe")
+        self.db.command("sql", "CREATE PROPERTY capprobe.t STRING")
+        self.db.command("sql", stmt)
+        return stmt
+
+    def cap_analyzer_choice(self):
+        return 'CREATE INDEX ON docs (col) FULL_TEXT METADATA {"analyzer": "org.apache.lucene.analysis.en.EnglishAnalyzer"} (any Lucene analyzer class with a no-argument constructor)'
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1460,7 +1698,7 @@ def _stub(name, klass, note=""):
                                                 "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]})
 
 
-ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal)}
+ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal, TextArcadeDB)}
 STUBS = {n: _stub(n, k, note) for n, k, note in (
-    ("arcadedb", "in-process", "embedded and server"), ("arangodb", "served", "ArangoSearch"),
+    ("arangodb", "served", "ArangoSearch"),
     ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"), ("neo4j", "served", "fulltext index"))}

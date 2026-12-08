@@ -2,14 +2,14 @@
 COMPARATORS.md), openCypher through AGE's own `cypher()` table function (humemai/mmdbbench#330).
 
 Graph model: the vertex labels `Person {id, first_name, city}`, `Message {id}` and `Tag {id}`, the edge labels `KNOWS {since}` (once per direction, as the file holds it), `HAS_CREATOR`
-(message to person) and `HAS_TAG`, in the graph `gl`. A label is a PostgreSQL table (`id graphid, properties agtype`; an edge adds `start_id, end_id`).
+(message to person) and `HAS_TAG`, in the graph `glgraph` (AGE wants at least three characters). A label is a PostgreSQL table (`id graphid, properties agtype`; an edge adds `start_id, end_id`).
 
 Bulk load: PostgreSQL's documented bulk path, `COPY ... FROM STDIN` into AGE's label tables. AGE's own CSV loader (`load_labels_from_file`) reads a file on the server, which a served arm
 does not share with its client. Each row carries the graphid its label's sequence would assign (`label id << 48 | n`) and the sequences are advanced past them, so the rows equal what a
 Cypher `CREATE` writes (the same path as the older lane, `l2_graph.PgAgeGraph`). Indexes after the load, inside the clock: AGE creates the primary key on every vertex label and btree
 indexes on every edge label's `start_id` and `end_id`; the kit adds one btree on the `id` property of `Person`, `Message` and `Tag`, then `ANALYZE`.
 
-Forms. Every cell is one openCypher text wrapped as `SELECT * FROM cypher('gl', $$ ... $$, <agtype map>) AS (<one agtype column per RETURN item>)`; the values go through the third
+Forms. Every cell is one openCypher text wrapped as `SELECT * FROM cypher('glgraph', $$ ... $$, <agtype map>) AS (<one agtype column per RETURN item>)`; the values go through the third
 argument, as AGE documents. G03 (shortest path, at most 8 hops): AGE 1.8 has no `shortestPath`, so the engine's own form is the bounded variable-length pattern, which enumerates every
 path and runs under the server's `statement_timeout` of `PATH_ENUMERATION_TIMEOUT_S` (PostgreSQL's documented per-statement limit; a cut is an error and the next form runs); the later form
 `bfs` is a rewrite: a client-driven breadth-first search of one `cypher()` call per level. G02 and G04 have the same later form (`bfs`) in case the variable-length text does not run, and G06
@@ -37,7 +37,7 @@ import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 
-GRAPH = "gl"
+GRAPH = "glgraph"
 DEPTH = data.MAX_DEPTH
 DOC = "https://age.apache.org/age-manual/master/"
 PATH_ENUMERATION_TIMEOUT_S = 20

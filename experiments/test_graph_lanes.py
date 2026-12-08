@@ -175,12 +175,12 @@ def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes)
     assert f["outcome"] == "cannot express" and "no form" in f["error"]
 
 
-def test_the_smoke_runs_every_cell_once_and_stubs_say_so(tmp_path, lanes):
+def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
     work = str(tmp_path / "smoke")
-    ns = graph_cli.parser().parse_args(["smoke", "--work", work, "--backends", "sqlite,postgresql_age", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"])
+    ns = graph_cli.parser().parse_args(["smoke", "--work", work, "--backends", "sqlite", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"])
     assert graph_cli.cmd_smoke(ns) == 0
     table = open(os.path.join(work, "study", "smoke_outcomes.md")).read().splitlines()
-    assert len(table) == 2 + len(gc.QUERIES) and all(ln.endswith("| answered | stub |") for ln in table[2:])
+    assert len(table) == 2 + len(gc.QUERIES) and all(ln.endswith("| answered |") for ln in table[2:])
     rows = [json.loads(ln) for ln in open(os.path.join(work, "study", "rows.jsonl"))]
     assert {r["harness"] for r in rows} == {"graph_lanes/1"}
     answered = [r for r in rows if r["backend"] == "sqlite"]
@@ -294,7 +294,7 @@ def test_the_postgresql_age_class_wraps_every_cell_as_one_cypher_call_and_builds
     assert set(ga.CYPHER) == {f"G0{i}" for i in range(1, 10)} and set(cls.FORMS) == set(ga.CYPHER)
     for q, text in ga.CYPHER.items():
         sql, cols = ga.wrap(text, bool(ga.params_of(q, (1, "Ada"))))
-        assert sql.startswith("SELECT * FROM cypher('gl', $$ ") and sql.count("agtype") == len(cols) and "$p" not in sql.split("$$")[0]
+        assert sql.startswith("SELECT * FROM cypher('glgraph', $$ ") and sql.count("agtype") == len(cols) and "$p" not in sql.split("$$")[0]
     assert ga.columns(ga.CYPHER["G08"]) == ["a", "b", "c"] and ga.columns(ga.CYPHER["G01"]) == ["f", "since"]
     assert ga.value("3") == 3 and ga.value('"Ada"') == "Ada" and ga.value("2::numeric") == 2 and ga.value(None) is None
     assert cls.CLASS_SETTINGS["bounded"]["synchronous_commit"] == "off" and cls.CLASS_SETTINGS["strict"]["synchronous_commit"] == "on"

@@ -26,6 +26,7 @@ if EXPERIMENTS not in sys.path:
     sys.path.insert(0, EXPERIMENTS)
 
 import bounded_class as bc  # noqa: E402
+import memory_peak  # noqa: E402
 
 # postgres:18.7 by digest: the tag can move, the digest cannot.
 PG_IMAGE = os.environ.get("TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328")
@@ -506,7 +507,7 @@ class PostgresEngine(Engine):
             cid = _sh("docker", "inspect", "-f", "{{.Id}}", self.cname).stdout.strip()
             for base in (f"/sys/fs/cgroup/system.slice/docker-{cid}.scope", f"/sys/fs/cgroup/docker/{cid}"):
                 if os.path.isdir(base):
-                    out["server_mem_peak_mib"] = int(open(base + "/memory.peak").read()) / 1048576
+                    out["server_mem_peak_mib"] = memory_peak.container_peak_mib(cid)
                     for ln in open(base + "/cpu.stat"):
                         if ln.startswith("usage_usec"):
                             out["server_cpu_s"] = int(ln.split()[1]) / 1e6

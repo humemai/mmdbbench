@@ -14,6 +14,7 @@ import time
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # experiments/: shared_queue.py
+import memory_peak  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import table_core as core  # noqa: E402
 
@@ -111,10 +112,13 @@ class Run:
         self.t0 = time.time()
         self.p = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=open(self.err, "w"), env=env)
         self.t1 = None
+        self.watch = memory_peak.Watch(self.p.pid) if self.limit_mb else None      # only a run in its own scope has a cgroup of its own to read (the pid of systemd-run is the scope's)
 
     def poll(self):
         if self.t1 is None and self.p.poll() is not None:
             self.t1 = time.time()
+        elif self.t1 is None and self.watch:
+            self.watch.poll()
         return self.t1 is not None
 
     def kill(self):
@@ -149,6 +153,7 @@ class Run:
         row.update({"mode": self.mode, "role": self.role, "cpus": self.cpus, "t0": self.t0, "t1": self.t1, "run_id": self.run_id,
                     "run": ctx.get("run_name"), "foreign_containers": len(self.foreign0) + (0 if ctx.get("allow_foreign") else len(foreign_containers()))})
         row.update(self.extra)
+        row["cgroup_peak_mib"] = self.watch.peak_mib if self.watch else None
         return row
 
 
@@ -291,8 +296,9 @@ PEAK_FACTOR = 1.2       # the need of a cell in the timed queue is 1.2 times its
 
 
 def run_peak_mib(row):
-    """The peak memory of one run: the client's largest resident size plus the server's own peak (a served engine's container, read before it stopped)."""
-    return (row.get("maxrss_mib") or 0.0) + (row.get("server_mem_peak_mib") or 0.0)
+    """The peak memory of one run, measured as in the vector lane (`memory_peak`): the run's cgroup peak (client, children, every thread; not maxrss) plus the
+    server's own container peak, read before it stopped. None when the run had no scope of its own (`--no-cgroup`): the cell then keeps the cap."""
+    return memory_peak.run_peak_mib(row.get("cgroup_peak_mib"), row.get("server_mem_peak_mib"))
 
 
 def read_peaks(ctx):

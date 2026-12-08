@@ -20,6 +20,9 @@ import signal
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # experiments/: memory_peak.py
+import memory_peak  # noqa: E402
+
 LABEL_KEY = "vector_lane"
 LABEL = f"{LABEL_KEY}=1"
 PID_KEY = "vector_lane.pid"
@@ -79,21 +82,7 @@ def sweep_dead_owners(run=subprocess.run, alive=owner_alive):
         return []
 
 
-PEAKS_MIB = {}          # container name -> its peak memory in MiB, read just before it is stopped (see peak_mib)
-
-
-def peak_mib(name, run=subprocess.run, root="/sys/fs/cgroup/system.slice"):
-    """Peak memory of a running container in MiB, from `memory.peak` of its cgroup (Docker with the systemd driver and cgroup v2: `docker-<id>.scope` under
-    `system.slice`). The user scope of a run does not contain dockerd's containers, so the container's own peak is read here. None when it cannot be read."""
-    rc, out, _ = _docker(run, "inspect", "-f", "{{.Id}}", name)
-    cid = out.strip()
-    if rc or not cid:
-        return None
-    try:
-        with open(f"{root}/docker-{cid}.scope/memory.peak", encoding="utf-8") as f:
-            return int(f.read().strip()) / 1048576.0
-    except (OSError, ValueError):
-        return None
+PEAKS_MIB = {}          # container name -> its peak memory in MiB, read just before it is stopped (see memory_peak.container_peak_by_name_mib)
 
 
 def recorded_peak_mib():
@@ -104,7 +93,7 @@ def recorded_peak_mib():
 
 def remove(name, run=subprocess.run):
     """Stop and remove one container by name, the way the cell that made it ends it. Errors are ignored: it may be gone already."""
-    PEAKS_MIB[name] = peak_mib(name, run)
+    PEAKS_MIB[name] = memory_peak.container_peak_by_name_mib(name, run)
     _docker(run, "stop", "-t", "5", name)
     _docker(run, "rm", "-f", name)
 

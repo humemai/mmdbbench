@@ -174,17 +174,11 @@ def test_a_served_engines_container_gets_the_runs_limit_never_above_the_cap():
     assert Config(8, "l2", 2, mem_limit_mb=25088).container_memory() == "24576m"
 
 
-def test_container_peak_is_read_from_its_own_cgroup(tmp_path):
+def test_recorded_container_peak_is_the_highest_of_the_removed_containers():
     from vector_lane import containers
-    scope = tmp_path / "docker-abc123.scope"
-    scope.mkdir()
-    (scope / "memory.peak").write_text(str(3 * 1048576) + "\n")
-    ok = lambda args, **kw: subprocess.CompletedProcess(args, 0, "abc123\n", "")
-    assert containers.peak_mib("c", run=ok, root=str(tmp_path)) == 3.0
-    assert containers.peak_mib("c", run=ok, root=str(tmp_path / "none")) is None
     containers.PEAKS_MIB.clear()
-    containers.PEAKS_MIB["c"] = 3.0
-    assert containers.recorded_peak_mib() == 3.0
+    containers.PEAKS_MIB.update({"c": 3.0, "d": None, "e": 5.0})
+    assert containers.recorded_peak_mib() == 5.0
     containers.PEAKS_MIB.clear()
     assert containers.recorded_peak_mib() is None
 

@@ -29,20 +29,12 @@ import uuid
 import time_series_engines as te  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_engine_mongodb as tm  # noqa: E402
+import mongo_bulk as mb  # noqa: E402
 
 data, bc = te.data, te.bc
 DBNAME = "timeseries"
 HOST_COL = te.HOST_COL
 META = "tags"
-IMPORT_WORKERS_MAX = 8
-
-
-def import_workers(cpus):
-    n = 0
-    for part in str(cpus).split(","):
-        lo, _, hi = part.partition("-")
-        n += (int(hi) - int(lo) + 1) if hi else 1
-    return max(1, min(IMPORT_WORKERS_MAX, n))
 
 
 def _utc(sec):
@@ -184,16 +176,7 @@ class TsMongoDB(te.TsBase, tm.MongoEngine):
         return time.perf_counter() - t0
 
     def ingest_bulk(self, schema, batches, run_dir):
-        wc = "{w: 1, j: %s}" % ("true" if self.durability == tl.CLASS_STRICT else "false")
-        procs = {}
-        for m in schema.m:
-            args = ["docker", "exec", "-i", self.cname, "mongoimport", "--db", DBNAME, "--collection", m, "--numInsertionWorkers", str(import_workers(self.cpus)),
-                    "--writeConcern", wc]
-            procs[m] = (subprocess.Popen(args, stdin=open(os.path.join(self.ndjson_dir, f"{m}.ndjson"), "rb"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT), None)
-        for m, (p, _) in procs.items():
-            out = p.communicate()[0]
-            if p.returncode:
-                raise RuntimeError(f"mongoimport of {m} failed (exit {p.returncode}): {out.decode(errors='replace')[-300:]}")
+        mb.import_files(self.cname, DBNAME, {m: os.path.join(self.ndjson_dir, f"{m}.ndjson") for m in schema.m}, self.cpus, self.durability == tl.CLASS_STRICT)
         t0 = time.perf_counter()
         self.create_indexes(schema)
         return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}

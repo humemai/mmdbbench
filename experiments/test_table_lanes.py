@@ -446,6 +446,20 @@ def test_the_rollback_check_sees_a_class_that_does_not_roll_back(sqlite_engine):
     assert got["status"] == "error" and "partial write" in got["error"], got
 
 
+def test_the_rollback_check_fails_when_the_rollback_request_fails(sqlite_engine):
+    """A rollback that raises must not pass the check: the state reads after it may not see the open transaction's write (#547 review)."""
+    eng, store, run = sqlite_engine
+    eng.open(store, run, True)
+    real = eng.rollback
+    def broken():
+        real()
+        raise RuntimeError("abort request failed")
+    eng.rollback = broken
+    got = cells.rollback_check(eng, _ws())
+    eng.close()
+    assert got["status"] == "error" and "rollback request failed" in got["error"] and "abort request failed" in got["error"], got
+
+
 def test_a_class_without_a_transaction_is_not_rolled_back():
     """CrateDB and Elasticsearch say `has_txn = False`: a failure goes on as it is, and `rollback` is not called on an engine that has none."""
     calls = []

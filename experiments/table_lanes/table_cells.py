@@ -324,8 +324,8 @@ def transaction(eng):
         if eng.has_txn:
             try:
                 eng.rollback()
-            except Exception:
-                pass        # the failure that is being raised is the one to report
+            except Exception as e:      # the failure that is being raised stays the one to raise; `rollback_check` reads this
+                eng.rollback_error = f"{type(e).__name__}: {e}"[:300]
         raise
     eng.commit()
 
@@ -351,6 +351,7 @@ def rollback_check(eng, ws):
     before = state(eng)
     real = eng.exec
     calls = []
+    eng.rollback_error = None
     def failing(sql, params=()):
         if sql.lstrip().upper().startswith(("BEGIN", "COMMIT", "ROLLBACK")):     # a class that sends them through `exec` (SQL engines)
             return real(sql, params)
@@ -366,6 +367,8 @@ def rollback_check(eng, ws):
         pass
     finally:
         del eng.exec        # back to the class's own method
+    if getattr(eng, "rollback_error", None):      # the rollback request failed: the state reads below may not see the open transaction's write
+        return {"status": "error", "error": "the rollback request failed: " + eng.rollback_error, "writes_sent": len(calls)}
     after = state(eng)
     same = all(_close(after[k], before[k]) for k in before)
     out = {"status": "ok" if same else "error", "error": "" if same else f"a partial write stayed after the failure: before {before}, after {after}", "writes_sent": len(calls), "before": before, "after": after}

@@ -64,7 +64,7 @@ LANES = {
     # the data is the stand-in of cross_model_data.py (the Caselaw and CourtListener join is not built; the data root says `standin` and no row of a figure comes from it)
     "cross_model": {
         "dir": "cross_model_lane", "cli": "cross_model_cli.py", "registry": "cross_model_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "python-arango==8.3.8", "surrealdb==2.0.0"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "neo4j==6.4.1", "python-arango==8.3.8", "surrealdb==2.0.0"],
     },
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
     "graph": {

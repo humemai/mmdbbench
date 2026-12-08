@@ -43,6 +43,7 @@ import table_engines as tl  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
 from document_engine_surrealdb import IMAGE as SURREAL_IMAGE, DocSurreal  # noqa: E402
 import graph_engine_arcadedb as ga  # noqa: E402
+import graph_engine_bolt as gb  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -1219,6 +1220,242 @@ class CmSurrealEmbedded(CmSurreal):
         return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA", "unset")}
 
 
+class CmBoltMixin:
+    """Neo4j and Memgraph in the cross-model lane, on the Bolt classes of the graph lanes (`graph_engine_bolt`: the pinned container by digest, the `neo4j` driver, the volume that
+    is stopped cleanly and copied for every run). The corpus in the engines' own graph model, openCypher over Bolt for both: `(:Paper {id, title, year, court, cites, views,
+    valid, embedding})` and `(:Paper)-[:CITES]->(:Paper)`, so a record and its vector are one write. A unique constraint on `id` and an index on `year` are created before the
+    load (`UNWIND $rows` batches, the engines' client bulk path); the vector index is created after it, cosine over fp32, the engine's other index settings at their defaults,
+    and read back. The vector step is the engine's documented procedure; the filtered cell (CM02) is the exact form (a `WHERE`, then a sort by the engine's cosine function).
+    The hop is a pattern, the two-hop reach a variable-length pattern `*1..2`; the seeds and the reach of CM04 are one statement. A write is one explicit transaction over Bolt.
+    CM10 injects the failure as a second write that the engine rejects (the unique constraint) in the same transaction."""
+    MODELS = {"vector": "built in", "graph": "built in", "record": "node properties"}
+    KIND = {**READ_KIND, **TXN_KIND}
+    KIND_OF = {}
+    FORMS = {}
+    CANNOT = {}
+    LOAD_ROWS = 1000
+    VEC_INDEX = "paper_emb"
+    TOP = ""            # the vector step: yields `node` and the engine's ranking value
+    RANK = ""           # the order of that value, best first
+    dim = 0
+
+    def drop_clause(self):
+        return ""
+
+    def make_vector_index(self, s, n):
+        raise NotImplementedError
+
+    def cosine(self):
+        raise NotImplementedError
+
+    def read_session(self, text, **params):
+        with self.driver.session() as s:
+            return [list(r.values()) for r in s.run(text, **params)]
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
+        gb._docker("volume", "create", "--label", tl.LABEL, golden)
+        rec, edges, vec = CmBase.load_rows(self, data_dir)
+        self.dim = len(vec[0][1])
+        vmap = {i: v for i, v in vec}
+        rows = [{"id": r[0], "title": r[1], "year": r[2], "court": r[3], "cites": r[4], "views": r[5], "valid": r[6], "embedding": [float(x) for x in vmap[r[0]]]} for r in rec]
+        t0 = time.time()
+        self._start(golden)
+        try:
+            with self.driver.session() as s:
+                for ddl in self.schema_ddl():
+                    s.run(ddl).consume()
+                for i in range(0, len(rows), self.LOAD_ROWS):
+                    s.run("UNWIND $rows AS r CREATE (:Paper {id: r.id, title: r.title, year: r.year, court: r.court, cites: r.cites, views: r.views, valid: r.valid, "
+                          "embedding: r.embedding})", rows=rows[i:i + self.LOAD_ROWS]).consume()
+                for i in range(0, len(edges), gb.INGEST_BATCH):
+                    s.run("UNWIND $rows AS r MATCH (a:Paper {id: r[0]}), (b:Paper {id: r[1]}) CREATE (a)-[:CITES]->(b)", rows=[list(e) for e in edges[i:i + gb.INGEST_BATCH]]).consume()
+                t_load = time.time() - t0
+                t1 = time.time()
+                self.make_vector_index(s, len(rows))
+                index_s = time.time() - t1
+            counts = self.counts()
+            if counts != {"records": len(rec), "edges": len(edges), "vectors": len(vec)}:
+                raise SystemExit(f"the load lost records: stored {counts}, files {len(rec)} {len(edges)} {len(vec)}")
+            version = self.server_version()
+        finally:
+            self._stop(clean=True)
+        with open(os.path.join(store, "volume.txt"), "w") as fh:
+            fh.write(golden)
+        return {"build_s": time.time() - t0, "load_s": t_load, "index_s": index_s, "rows": counts, "store_bytes": None, "bulk_path": self.BULK_PATH, "indexes": self.INDEXES,
+                "volume": golden, "server_version": version}
+
+    def schema_ddl(self):
+        raise NotImplementedError
+
+    # -- reads
+    def _q(self, b):
+        return {"q": [float(x) for x in b["q"]]}
+
+    def cm01(self, b):
+        rows = self.read_session(f"{self.TOP} RETURN node.id, node.title, node.year, node.court, node.cites ORDER BY {self.RANK}, node.id ASC", **self._q(b))
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02(self, b):
+        rows = self.read_session(f"MATCH (p:Paper) WHERE p.year >= $y0 AND p.year <= $y1 RETURN p.id, p.title, p.year, p.court, p.cites "
+                                 f"ORDER BY {self.cosine()} DESC, p.id ASC LIMIT {K}", **self._q(b), y0=b["year"][0], y1=b["year"][1])
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm03(self, b):
+        res = self.read_session(f"{self.TOP} OPTIONAL MATCH (node)-[:CITES]->(r:Paper) RETURN node.id, r.id, r.title, r.year, r.court, r.cites ORDER BY node.id ASC, r.id ASC", **self._q(b))
+        return {"seeds": sorted({r[0] for r in res}), "rows": [r for r in res if r[1] is not None]}
+
+    def cm04(self, b):
+        res = self.read_session(
+            f"{self.TOP} WITH collect(node) AS seeds UNWIND seeds AS s OPTIONAL MATCH (s)-[:CITES*1..2]->(r:Paper) WHERE r.year >= $ym AND NOT r IN seeds "
+            "WITH seeds, collect(DISTINCT r) AS reach UNWIND (CASE WHEN size(reach) = 0 THEN [null] ELSE reach END) AS r "
+            f"WITH seeds, r ORDER BY r.cites DESC, r.id ASC LIMIT {K} "
+            "RETURN [x IN seeds | x.id] AS seeds, collect(CASE WHEN r IS NULL THEN null ELSE [r.id, r.title, r.year, r.court, r.cites] END) AS rows", **self._q(b), ym=b["year_min"])
+        return {"seeds": res[0][0], "rows": [list(x) for x in res[0][1]]}
+
+    # -- transactions (one explicit transaction over Bolt each)
+    def _txn(self, fn):
+        with self.driver.session() as s:
+            tx = s.begin_transaction()
+            try:
+                out = fn(tx)
+                tx.commit()
+                return out
+            except BaseException:
+                try:
+                    tx.rollback()
+                except Exception:      # noqa: BLE001
+                    pass
+                raise
+            finally:
+                tx.close()
+
+    def cm06(self, b):
+        def body(tx):
+            r = list(tx.run("MATCH (p:Paper {id: $id}) OPTIONAL MATCH (p)-[:CITES]->(c:Paper) "
+                            "WITH p, collect(c.id) AS refs, p.title AS t, p.year AS y, p.court AS co, p.cites AS k, p.views AS v, p.valid AS a "
+                            "SET p.views = p.views + 1, p.valid = 1 RETURN p.id, t, y, co, k, v, a, refs", id=b["id"]))[0]
+            return {"paper": list(r.values())[:7], "refs": sorted(r["refs"])}
+        return self._txn(body)
+
+    def cm07(self, b):
+        def body(tx):
+            seeds = [r[0] for r in tx.run(f"{self.TOP} RETURN node.id ORDER BY {self.RANK}, node.id ASC", **self._q(b))]
+            tx.run("MATCH (s:Paper) WHERE s.id IN $seeds OPTIONAL MATCH (s)-[:CITES]->(h:Paper) WITH collect(DISTINCT s) + collect(DISTINCT h) AS t "
+                   "UNWIND t AS n WITH DISTINCT n SET n.views = n.views + 1", seeds=seeds).consume()
+            return {"seeds": sorted(seeds)}
+        return self._txn(body)
+
+    def _insert(self, tx, i, rec, vec):
+        tx.run("CREATE (:Paper {id: $id, title: $t, year: $y, court: $c, cites: $k, views: $v, valid: $a, embedding: $e})",
+               id=i, t=rec[0], y=rec[1], c=rec[2], k=rec[3], v=rec[4], a=rec[5], e=[float(x) for x in vec]).consume()
+
+    def cm08(self, b):
+        def body(tx):
+            self._insert(tx, b["id"], b["record"], b["vector"])
+            if b["refs"]:
+                tx.run("MATCH (p:Paper {id: $id}) UNWIND $refs AS d MATCH (t:Paper {id: d}) CREATE (p)-[:CITES]->(t)", id=b["id"], refs=list(b["refs"])).consume()
+            return {}
+        return self._txn(body)
+
+    def cm09(self, b):
+        self._txn(lambda tx: tx.run("MATCH (p:Paper {id: $id}) DETACH DELETE p", id=b["id"]).consume())
+        return {}
+
+    # -- state
+    def state_of(self, ids):
+        out = {}
+        for i in ids:
+            r = self.read_session("MATCH (p:Paper {id: $i}) OPTIONAL MATCH (p)-[:CITES]->(o:Paper) WITH p, collect(o.id) AS outs OPTIONAL MATCH (n:Paper)-[:CITES]->(p) "
+                                  "RETURN p.title, p.year, p.court, p.cites, p.views, p.valid, outs, collect(n.id) AS ins, p.embedding IS NOT NULL", i=i)
+            r = r[0] if r else None
+            out[str(i)] = {"rec": r[:6] if r else None, "out": sorted(r[6]) if r else [], "in": sorted(r[7]) if r else [], "vec": bool(r and r[8])}
+        return out
+
+    def totals(self):
+        r = self.read_session("MATCH (p:Paper) RETURN count(p), coalesce(sum(p.views), 0), coalesce(sum(p.valid), 0), count(p.embedding)")[0]
+        e = self.read_session("MATCH (:Paper)-[r:CITES]->(:Paper) RETURN count(r)")[0][0]
+        return {"records": int(r[0]), "edges": int(e), "vectors": int(r[3]), "views_sum": int(r[1]), "valid_sum": int(r[2])}
+
+    def counts(self):
+        t = self.totals()
+        return {"records": t["records"], "edges": t["edges"], "vectors": t["vectors"]}
+
+    def state_digests(self):
+        out = {}
+        for m, q in (("records", "MATCH (p:Paper) RETURN p.id, p.title, p.year, p.court, p.cites, p.views, p.valid"), ("edges", "MATCH (a:Paper)-[:CITES]->(b:Paper) RETURN a.id, b.id"),
+                     ("vectors", "MATCH (p:Paper) WHERE p.embedding IS NOT NULL RETURN p.id")):
+            d = data.Digest()
+            for r in self.read_session(q):
+                d.add(r[0] if m == "vectors" else r)
+            out[m] = d.to_json()
+        return out
+
+    def trial_atomicity(self, n, id0, dim):
+        """CM10. Each trial is one transaction that writes the record (with its vector, one write) and then a second write the engine rejects (the same key again, the unique
+        constraint); the failure rolls the transaction back and the state is read after. A control commits one whole write, so that a zero is not an engine that wrote nothing."""
+        self.dim = dim
+        torn = 0
+        for t_ in range(n):
+            i = id0 + t_
+
+            def body(tx, i=i):
+                self._insert(tx, i, ["trial", 2000, "scotus", 0, 0, 1], [0.0] * dim)
+                self._insert(tx, i, ["trial", 2000, "scotus", 0, 0, 1], [0.0] * dim)
+            try:
+                self._txn(body)
+                raise RuntimeError("the second write of the trial was accepted: the engine does not reject a duplicate key")
+            except RuntimeError:
+                raise
+            except Exception:      # noqa: BLE001
+                pass
+            torn += 1 if self.state_of([i])[str(i)]["rec"] is not None else 0
+        c = id0 + n
+        self._txn(lambda tx: self._insert(tx, c, ["control", 2000, "scotus", 0, 0, 1], [0.0] * dim))
+        st = self.state_of([c])[str(c)]
+        if st["rec"] is None or not st["vec"]:
+            raise RuntimeError("the control write of the atomicity trial is not visible: the trial proves nothing")
+        return torn
+
+
+class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
+    """Neo4j 2026.10.2 community, served. Vector step: the documented procedure `db.index.vector.queryNodes(index, k, vector)` over a vector index `CREATE VECTOR INDEX ... OPTIONS
+    {indexConfig: {`vector.dimensions`, `vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}` (the quantization named, never the default of the release),
+    awaited and read back. CM02 sorts by `vector.similarity.cosine`. The class: no relaxed setting is documented, the commit syncs: `stricter than the class` on every row, the
+    one cell (design 6.6); `SHOW SETTINGS` is read back onto the row. Writes in an explicit transaction; the procedure runs inside it in CM07 (tested in the smoke job)."""
+    TOP = "CALL db.index.vector.queryNodes('paper_emb', 10, $q) YIELD node, score"
+    RANK = "score DESC"
+    BULK_PATH = ("`UNWIND $rows` batches of 1,000 over Bolt (the engine's client bulk path) after the unique constraint on `id` and the index on `year`; the vector index is created after "
+                 "the load and awaited (`db.awaitIndexes`)")
+    INDEXES = ["Paper: unique constraint on id (with its index), range index on year (the CM02 filter and the CM04 filter)", "CITES: the engine's own relationship chains (out and in)",
+               "Paper.embedding: vector index (HNSW), cosine, fp32 (`vector.quantization.type` NONE), the engine's defaults for the graph parameters, built after the load"]
+
+    def schema_ddl(self):
+        return ["CREATE CONSTRAINT paper_id IF NOT EXISTS FOR (p:Paper) REQUIRE p.id IS UNIQUE", "CREATE INDEX paper_year IF NOT EXISTS FOR (p:Paper) ON (p.year)"]
+
+    def make_vector_index(self, s, n):
+        s.run(f"CREATE VECTOR INDEX {self.VEC_INDEX} IF NOT EXISTS FOR (p:Paper) ON (p.embedding) OPTIONS {{indexConfig: {{`vector.dimensions`: {self.dim}, "
+              "`vector.similarity_function`: 'cosine', `vector.quantization.type`: 'NONE'}}").consume()
+        s.run("CALL db.awaitIndexes(36000)").consume()
+        cfg = s.run(f"SHOW VECTOR INDEXES YIELD name, options WHERE name = '{self.VEC_INDEX}' RETURN options.indexConfig AS c").single()["c"]
+        if cfg.get("vector.quantization.type") != "NONE" or str(cfg.get("vector.similarity_function")).lower() != "cosine":
+            raise RuntimeError(f"neo4j vector index read back {cfg}, not cosine with quantization NONE")
+        self.index_config = {k: v for k, v in cfg.items()}
+
+    def cosine(self):
+        return "vector.similarity.cosine(p.embedding, $q)"
+
+    def settings(self):
+        out = super().settings()
+        try:
+            with self.driver.session() as s:
+                out["sync_related"] = {r["name"]: r["value"] for r in s.run("SHOW SETTINGS YIELD name, value WHERE name CONTAINS 'tx_log' OR name CONTAINS 'checkpoint' OR name CONTAINS 'sync'")}
+        except Exception as e:      # noqa: BLE001
+            out["sync_related"] = f"not read: {type(e).__name__}: {e}"[:200]
+        return out
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -1239,8 +1476,7 @@ def _stub(name, klass, design_row):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "DESIGN_ROW": design_row})
 
 
-ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal, CmSurrealEmbedded, CmArcadeEmbedded, CmArcadeServer)}
+ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal, CmSurrealEmbedded, CmArcadeEmbedded, CmArcadeServer, CmNeo4j)}
 STUBS = {n: _stub(n, k, None) for n, k in (
-    ("mongodb", "served"), ("neo4j", "served"),
-    ("memgraph", "served"), ("ladybugdb", "in-process"),
+    ("mongodb", "served"), ("memgraph", "served"), ("ladybugdb", "in-process"),
     ("composed_qdrant_neo4j_sqlite", "composed"), ("composed_sqlite_lance_ladybug", "composed"))}

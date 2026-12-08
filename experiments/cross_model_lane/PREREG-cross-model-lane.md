@@ -28,7 +28,7 @@ The third step of the operation is a record update: a document, a table row, or 
 | ArangoDB | built in (the vector index is opt-in, `--vector-index true`) | built in (traversal) | document | `txn` for the records; the 26.12 arms wrapped the update (`glue`, V) |
 | SurrealDB (embedded and server) | built in | built in | document | `txn`; the 26.12 arms wrapped the update (`glue`, V) |
 | MongoDB with `mongot` | separate process (`mongot`) | none: the hop is a `$lookup` join (a `$graphLookup` is the alternative form, tried and printed) | document | `txn` for the records only: the vector search cannot run inside a multi-document transaction (error text measured in 26.12); form `glue` for CM07 |
-| Neo4j | built in (vector index) | built in | node properties | `txn` (D) |
+| Neo4j | built in (vector index: HNSW, cosine, fp32, built after the load, searched with `db.index.vector.queryNodes`) | built in (a pattern, and `*1..2` for the reach) | node properties | `txn` (an explicit transaction over Bolt, the vector search inside it for CM07); the seeds and the reach of CM04 are one statement; no relaxed durability setting, so the one cell is flagged `stricter than the class` |
 | Memgraph | built in (vector index) | built in | node properties | `txn` (V in 26.12) |
 | ArcadeDB (embedded and server) | built in (vector index: `LSM_VECTOR`, cosine, fp32, built after the load) | built in (`out('CITES')` and `TRAVERSE` in the engine's SQL; no ad hoc `JOIN`, design 6.2) | node properties | `txn` (one `sqlscript` with `BEGIN` and `COMMIT`, the vector search inside it for CM07); the seeds and the reach of CM04 are two statements, form `glue` |
 | LadybugDB | extension (vector) | built in | node properties | `txn` (V in 26.12) |

@@ -62,7 +62,7 @@ OPTIONS = {
         "creation": "none to create; the mode is switched by `STORAGE MODE IN_MEMORY_ANALYTICAL;` at run time or by the `--storage-mode` start flag; switching to or from the on-disk mode needs an empty database",
         "default": "`IN_MEMORY_TRANSACTIONAL`: \"By default, an empty instance will start using in-memory transactional storage mode\"; the kit runs the default, which keeps the class `bounded` and `strict` meaningful",
         "keep_current": "not applicable: the mode is not a structure that goes stale; the analytical mode drops the deltas, the WAL and the periodic snapshots, so it has no atomicity rollback, no consistency guarantee and weaker isolation, which is why it is not an arm of a lane that checks durability and answers",
-        "memory": "the transactional mode keeps a delta of 56 bytes per change until commit or garbage collection; the analytical mode creates none (the page: \"up to 6 times faster import and less memory consumption\")",
+        "memory": "the transactional mode keeps a delta object of 56 bytes (the page's figure per delta object; one write can create several, and a property delta also keeps the old value) until commit or garbage collection; the analytical mode creates none (the page: \"up to 6 times faster import and less memory consumption\")",
         "property_columns": "not applicable",
         "source": "read 2026-12-08: memgraph.com/docs/fundamentals/storage-memory-usage (storage modes, the switch statement, the default, the ACID differences); the page is the current documentation, the pinned server is 3.14.0 (COMPARATORS.md). Decided here: a mode that gives up ACID is not an analytics option in the sense of #272, so one arm"},
     "neo4j": {

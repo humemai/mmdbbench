@@ -38,6 +38,7 @@ import time_series_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_engine_cratedb as tc  # noqa: E402
 import table_engine_surrealdb as tse  # noqa: E402
+import table_engine_arangodb as tar  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -1203,6 +1204,228 @@ class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
         return {**TsBase.run_stats(self), **tse.SurrealEngine.run_stats(self)}
 
 
+# ---------------------------------------------------------------- ArangoDB (a served engine; plain collections, AQL)
+
+def _a(name):
+    """An attribute of a document `d` in AQL (backticked, after the name check of `_q`)."""
+    return "d.`" + _q(name) + "`"
+
+
+def aql_text(qid, b, fields):
+    """The AQL of one query type for one binding (the engine does not take the lane's SQL text). ArangoDB has no time-series type, so the lane runs on plain collections, as for the SQL
+    engines: `time` is the epoch second, a bucket is `d.time - (d.time % w)` (AQL's `%` operator), the aggregates are the `MAX` and `AVERAGE` of `COLLECT ... AGGREGATE`, and the newest row of
+    each host is a nested `FOR` with `SORT time DESC LIMIT 1` on the `(hostname, time)` index (AQL documentation, https://docs.arango.ai/arangodb/3.12/aql/). Returns (text, bind variables)."""
+    spec = data.QUERIES[qid]
+    kind = spec["kind"]
+    mets = [_q(m) for m in b.get("metrics", [])]
+    conds, bind = [], {}
+    if spec["hosts"] != "all":
+        conds.append("d.hostname IN @hosts")
+        bind["hosts"] = [_q(h) for h in b.get("hosts", [])]
+    if "start" in b:
+        conds += ["d.`time` >= @start", "d.`time` < @end"]
+        bind.update(start=int(b["start"]), end=int(b["end"]))
+    w = spec.get("bucket")
+    bucket = f"d.`time` - (d.`time` % {w})" if w else ""
+
+    def flt(extra=()):
+        c = list(conds) + list(extra)
+        return f" FILTER {' AND '.join(c)}" if c else ""
+    if kind == "groupby":
+        aggs = ", ".join(f"a{i} = MAX({_a(m)})" for i, m in enumerate(mets))
+        ret = ", ".join(["bucket"] + [f"a{i}" for i in range(len(mets))])
+        return f"FOR d IN cpu{flt()} COLLECT bucket = {bucket} AGGREGATE {aggs} SORT bucket RETURN [{ret}]", bind
+    if kind == "double":
+        aggs = ", ".join(f"a{i} = AVERAGE({_a(m)})" for i, m in enumerate(mets))
+        ret = ", ".join(["bucket", "host"] + [f"a{i}" for i in range(len(mets))])
+        return f"FOR d IN cpu{flt()} COLLECT bucket = {bucket}, host = d.hostname AGGREGATE {aggs} SORT bucket, host RETURN [{ret}]", bind
+    if kind == "high":
+        cols = ", ".join([_a(HOST_COL), _a("time")] + [_a(f) for f in fields])
+        return f"FOR d IN cpu{flt([_a('usage_user') + ' > ' + repr(float(spec['threshold']))])} SORT d.hostname, d.`time` RETURN [{cols}]", bind
+    if kind == "last":
+        cols = ", ".join(["x." + c for c in ["hostname", "`time`"] + ["`" + _q(f) + "`" for f in fields]])
+        return ("FOR h IN (FOR d IN cpu COLLECT host = d.hostname RETURN host) SORT h "
+                f"FOR x IN cpu FILTER x.hostname == h SORT x.`time` DESC LIMIT 1 RETURN [{cols}]"), {}
+    if kind == "toplimit":
+        return (f"FOR d IN cpu FILTER d.`time` < @end COLLECT bucket = {bucket} AGGREGATE a0 = MAX({_a(mets[0])}) SORT bucket DESC LIMIT {int(spec['limit'])} RETURN [bucket, a0]",
+                {"end": int(b["end"])})
+    raise ValueError(kind)
+
+
+class TsArangoDB(TsBase, tar.ArangoEngine):
+    """ArangoDB in a container (`tar.ARANGO_IMAGE`, pinned by digest), through the vendor's `python-arango` over HTTP, as in the table lanes. ArangoDB has no time-series type: one plain collection per
+    measurement in the database `timeseries` (a document per point: the tags, `time` as epoch seconds and the readings as attributes, the server's own `_key`). The two lane indexes are
+    persistent indexes on `(hostname, time)` and `(time)`, built after the load inside the clock. The queries are AQL (`aql_text`), one statement each, so no query type is `cannot express` and none
+    is a rewrite. Bulk path: `POST /_api/import` through `import_bulk` (the endpoint `arangoimport` uses), 5,000 documents per call, every call checked for its `created` count. The class is the
+    collection property `waitForSync` (`false` at `bounded`, the server's default, with `rocksdb.sync-interval` at its default of 100 ms; `true` at `strict`, design 6.6): set explicitly on
+    every collection when it is created and on a clone of a loaded store, passed to the import calls, and read back from `properties()` of every collection and from `/_admin/options`."""
+    name = "arangodb"
+    klass = "served"
+    DESIGN_ROW = "arangodb"
+    IMAGE = tar.ARANGO_IMAGE
+    DBNAME = "timeseries"
+    PROBE = "readback_probe"
+    BATCH = 5000
+    CLASS_SETTINGS = tar.ArangoEngine.CLASS_SETTINGS
+    BULK_PATH = ("`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, 5,000 documents per call, `waitForSync` as the class, every call's `created` count checked; "
+                 "the two persistent indexes built after the load, inside the clock")
+    SCAN_CELLS = {"cpu-max-all-1", "cpu-max-all-8", "double-groupby-1", "double-groupby-5", "double-groupby-all", "high-cpu-all", "groupby-orderby-limit", "lastpoint"}
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        super().__init__(cpus, mem_gb, durability, **kw)
+        self.cname = self.run_vol = self.schema = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        import subprocess
+        if importlib.util.find_spec("arango") is None:
+            return "the python-arango package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return ["every measurement: persistent indexes on (hostname, time) and on (time), created after the load, inside the clock of the load"]
+
+    def _connect(self):
+        self.db = self.client.db(self.DBNAME, username="root", password=tar.PASSWORD, verify=True)
+
+    def _sync(self):
+        return bool(self.CLASS_SETTINGS[self.durability]["waitForSync"])
+
+    # -- schema and load
+    def create_schema(self, schema, with_indexes):
+        self.schema = schema
+        for c in self.db.collections():
+            if not c["system"]:
+                self.db.delete_collection(c["name"])
+        for m in schema.m:
+            self.db.create_collection(_q(m), sync=self._sync())
+        if with_indexes:
+            self.create_indexes(schema)
+
+    def create_indexes(self, schema):
+        for m in schema.m:
+            col = self.db.collection(m)
+            col.add_persistent_index(fields=[HOST_COL, "time"], name=f"ix_{m}_host_time")
+            col.add_persistent_index(fields=["time"], name=f"ix_{m}_time")
+
+    def ingest_bulk(self, schema, batches, run_dir):
+        import arango_common as ac
+        for batch in batches:
+            for m, rows in batch.items():
+                cols = schema.columns(m)
+                col = self.db.collection(m)
+                for i in range(0, len(rows), self.BATCH):
+                    docs = [dict(zip(cols, r)) for r in rows[i:i + self.BATCH]]
+                    ac.imported(col.import_bulk(docs, halt_on_error=True, details=False, sync=self._sync()), len(docs))
+        t0 = time.perf_counter()
+        self.create_indexes(schema)
+        return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
+
+    def load(self, data_dir, store):
+        import json
+        import uuid
+        os.makedirs(store, exist_ok=True)
+        prep = data.prepare_batches(data.files_of(data_dir), 10_000)
+        vol = f"ts_arango_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0 = time.time()
+        ok = False
+        try:
+            self._start(vol)
+            self.sysdb.create_database(self.DBNAME)
+            self._connect()
+            version = self.db.version()
+            self.create_schema(prep[0], with_indexes=False)
+            info = self.ingest(prep)
+            counts = self.counts()
+            build = time.time() - t0
+            self.client.close()
+            self.client = self.db = None
+            self._stop()
+            self.cname = None
+            ok = True
+        finally:       # a failed load must not leave its container or its volume behind
+            if not ok:
+                self.client = self.db = None
+                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan(), "server_version": version,
+                "index_build_s": info["index_build_s"]}
+
+    def open(self, store, run_dir, writable):
+        import json
+        import subprocess
+        import uuid
+        self.run_vol = f"ts_arango_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        if self.fresh:
+            self._start(self.run_vol)
+            self.sysdb.create_database(self.DBNAME)
+            self._connect()
+            # the class lives in the collections, so an empty database has nothing to read back: a probe collection with the class stands in until `create_schema` drops it
+            self.db.create_collection(self.PROBE, sync=self._sync())
+            return
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        self._connect()
+        for c in self.db.collections():      # the class of the run, set explicitly on every collection and read back by `settings()`
+            if not c["system"]:
+                self.db.collection(c["name"]).configure(sync=self._sync())
+
+    # -- state
+    def aql(self, query, **bind):
+        return list(self.db.aql.execute(query, bind_vars=bind, batch_size=10000))
+
+    def counts(self):
+        return {m: int(self.aql(f"RETURN LENGTH({_q(m)})")[0]) for m in self.schema.m}
+
+    def state_digests(self):
+        out = {}
+        for m in self.schema.m:
+            d = data.TableDigest()
+            cols = ", ".join(_a(c) for c in self.schema.columns(m))
+            for r in self.db.aql.execute(f"FOR d IN {_q(m)} RETURN [{cols}]", batch_size=10000):
+                d.add(r)
+            out[m] = d.to_json()
+        return out
+
+    # -- queries
+    def sql(self, qid, binding):
+        text, bind = aql_text(qid, binding, self.cpu_fields())
+        spec = data.QUERIES[qid]
+        rows = self.aql(text, **bind)
+        if spec.get("bucket"):      # the bucket is the first column; a whole-valued double is the integer the other engines return
+            rows = [[_int_if_whole(r[0])] + list(r[1:]) for r in rows]
+        return [tuple(r) for r in rows]
+
+    def is_syntax_error(self, exc):
+        return isinstance(exc, NotImplementedError) or getattr(exc, "error_code", None) in (1501, 1540, 1582)      # query parse error, function name unknown, unknown function
+
+    # -- class
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability])
+
+    def settings(self):
+        names = [c["name"] for c in self.db.collections() if not c["system"]]
+        sync = {bool(self.db.collection(n).properties().get("sync")) for n in names}
+        return {"waitForSync": sync.pop() if len(sync) == 1 else ("mixed" if sync else "no collection"), "rocksdb.sync-interval": self._options().get("rocksdb.sync-interval")}
+
+    settings_ok = tl.Engine.settings_ok
+
+    def run_stats(self):
+        return {**TsBase.run_stats(self), **tl.PostgresEngine.run_stats(self)}
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -1233,9 +1456,9 @@ def _stub(name, klass, reason=None, cannot=None):
     return type("Stub_" + name, (StubEngine,), attrs)
 
 
-ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB, TsCrateDB, TsSurrealEmbedded, TsSurrealServer)}
+ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB, TsCrateDB, TsSurrealEmbedded, TsSurrealServer, TsArangoDB)}
 STUBS = {
     **{n: _stub(n, k) for n, k in (
-        ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("mongodb", "served"),
+        ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("mongodb", "served"),
         ("redis", "served"))},
 }

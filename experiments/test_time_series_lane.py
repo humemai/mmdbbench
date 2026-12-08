@@ -733,3 +733,91 @@ def test_surrealql_text_of_the_query_kinds_and_lastpoint_is_a_named_rewrite():
 def test_surrealdb_server_image_is_the_pin_of_comparators():
     comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
     assert te.TsSurrealServer.IMAGE.split("@")[-1][:19] in comp
+
+
+def test_arangodb_class_runs_aql_with_waitforsync_as_the_class():
+    b, s = te.TsArangoDB(durability="bounded"), te.TsArangoDB(durability="strict")
+    assert b.klass == "served" and b.DESIGN_ROW == "arangodb" and b.class_flag() is None and not getattr(b, "STUB", False)
+    assert "arangodb" not in te.STUBS and "arangodb" in te.ENGINES and b.IMAGE.startswith("arangodb@sha256:")
+    assert b.expected_settings() == {"waitForSync": False, "rocksdb.sync-interval": 100} and s.expected_settings() == {"waitForSync": True, "rocksdb.sync-interval": 100}
+    assert b._sync() is False and s._sync() is True and te.TsArangoDB.FORMS == {} and not te.TsArangoDB.CANNOT
+    with pytest.raises(ValueError):
+        te.TsArangoDB(durability="relaxed")
+
+
+def test_aql_text_of_the_query_kinds_is_one_statement_each():
+    b = {"hosts": ["host_1"], "metrics": ["usage_user"], "start": 0, "end": 3600}
+    text, bind = te.aql_text("single-groupby-1-1-1", b, ["usage_user"])
+    assert text == ("FOR d IN cpu FILTER d.hostname IN @hosts AND d.`time` >= @start AND d.`time` < @end COLLECT bucket = d.`time` - (d.`time` % 60) "
+                    "AGGREGATE a0 = MAX(d.`usage_user`) SORT bucket RETURN [bucket, a0]")
+    assert bind == {"hosts": ["host_1"], "start": 0, "end": 3600}
+    text, bind = te.aql_text("double-groupby-1", {"metrics": ["usage_user"], "start": 0, "end": 3600}, ["usage_user"])
+    assert "hosts" not in bind and "AVERAGE(d.`usage_user`)" in text and "COLLECT bucket = d.`time` - (d.`time` % 3600), host = d.hostname" in text
+    text, bind = te.aql_text("high-cpu-1", {"hosts": ["host_1"], "metrics": ["usage_user"], "start": 0, "end": 3600}, ["usage_user", "usage_idle"])
+    assert "d.`usage_user` > 90.0" in text and text.endswith("RETURN [d.`hostname`, d.`time`, d.`usage_user`, d.`usage_idle`]")
+    text, bind = te.aql_text("lastpoint", {}, ["usage_user"])
+    assert "RETURN FIRST(FOR x IN cpu FILTER x.hostname == h SORT x.`time` DESC LIMIT 1 RETURN [" in text and bind == {}
+    text, bind = te.aql_text("groupby-orderby-limit", {"metrics": ["usage_user"], "end": 3600}, ["usage_user"])
+    assert text.endswith("SORT bucket DESC LIMIT 5 RETURN [bucket, a0]") and bind == {"end": 3600}
+    with pytest.raises(ValueError):
+        te.aql_text("single-groupby-1-1-1", {"hosts": ["x'; DROP"], "metrics": ["usage_user"], "start": 0, "end": 1}, [])
+
+
+class _FakeCol:
+    def __init__(self, sync):
+        self.sync, self.docs, self.indexes = sync, [], []
+
+    def import_bulk(self, docs, halt_on_error, details, sync):
+        assert sync == self.sync
+        self.docs += docs
+        return {"created": len(docs), "errors": 0}
+
+    def add_persistent_index(self, fields, name):
+        self.indexes.append((tuple(fields), name))
+
+    def properties(self):
+        return {"sync": self.sync}
+
+
+class _FakeDb:
+    def __init__(self):
+        self.cols = {}
+
+    def collections(self):
+        return [{"name": n, "system": False} for n in self.cols]
+
+    def delete_collection(self, n):
+        del self.cols[n]
+
+    def create_collection(self, n, sync):
+        self.cols[n] = _FakeCol(sync)
+
+    def collection(self, n):
+        return self.cols[n]
+
+
+def test_arangodb_class_bulk_load_indexes_and_class_read_back_with_a_fake(monkeypatch):
+    e = te.TsArangoDB(durability="strict")
+    e.db = _FakeDb()
+    e.db.create_collection(e.PROBE, sync=True)
+    sch = types.SimpleNamespace(m={"cpu": (["hostname"], [("usage_user", "f")])}, columns=lambda m: ["hostname", "time", "usage_user"])
+    e.create_schema(sch, with_indexes=False)
+    assert list(e.db.cols) == ["cpu"] and e.db.cols["cpu"].sync is True
+    monkeypatch.setattr(e, "_options", lambda: {"rocksdb.sync-interval": 100})
+    assert e.settings() == {"waitForSync": True, "rocksdb.sync-interval": 100} and e.settings_ok() == (True, {})
+    info = e.ingest_bulk(sch, [{"cpu": [("host_0", 0, 1.5), ("host_0", 10, 2.5)]}], None)
+    assert e.db.cols["cpu"].docs[0] == {"hostname": "host_0", "time": 0, "usage_user": 1.5}
+    assert [i[0] for i in e.db.cols["cpu"].indexes] == [("hostname", "time"), ("time",)] and "persistent indexes" in info["path"]
+    e.db.cols["cpu"].sync = False
+    assert e.settings_ok()[0] is False
+
+
+def test_arangodb_class_refuses_a_partial_import():
+    import arango_common as ac
+    with pytest.raises(RuntimeError):
+        ac.imported({"created": 1, "errors": 1}, 2)
+
+
+def test_arangodb_image_is_the_pin_of_comparators():
+    comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
+    assert te.TsArangoDB.IMAGE.split("@")[-1][:19] in comp

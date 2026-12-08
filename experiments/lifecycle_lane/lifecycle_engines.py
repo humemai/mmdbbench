@@ -2554,8 +2554,11 @@ class ChromaLife(LifeEngine):
         top = 0
         if n:
             k = min(n, 100)
-            probe = self.cases.get(ids=ids[:1], include=["embeddings"])["embeddings"][0]
-            top = len(set(self.cases.query(query_embeddings=[probe], n_results=k, include=[])["ids"][0]) & set(ids))      # the answers are live ids
+            try:
+                probe = self.cases.get(ids=ids[:1], include=["embeddings"])["embeddings"][0]
+                top = len(set(self.cases.query(query_embeddings=[probe], n_results=k, include=[])["ids"][0]) & set(ids))      # the answers are live ids
+            except Exception as e:      # a failed index query is a failed integrity result with the engine's error, so the kill rows stay
+                return {"status": "fail", "form": self.FORMS["integrity"], "detail": {"rows": n, "index_error": f"{type(e).__name__}: {e}"}}
         want_top = min(n, 100)
         ok = len(set(ids)) == n and len(ids) == n and all(v == n for v in through.values()) and top == want_top
         return {"status": "ok" if ok else "fail", "form": self.FORMS["integrity"],

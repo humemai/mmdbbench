@@ -52,6 +52,7 @@ class Clock:
 
     def __init__(self):
         self.inside = self.total = 0.0
+        self.depth = 0      # inside an operation (the calls of the checks, the load and the state read are not part of an operation's time)
 
     def wrap(self, obj, names):
         for n in names:
@@ -62,7 +63,8 @@ class Clock:
                 try:
                     return _fn(*a, **kw)
                 finally:
-                    self.inside += time.perf_counter() - t0
+                    if self.depth:
+                        self.inside += time.perf_counter() - t0
             setattr(obj, n, timed)
 
 
@@ -363,10 +365,13 @@ class CmComposed(tl.Engine):
 
             def timed(b, _fn=fn):
                 t0 = time.perf_counter()
+                self.clock.depth += 1
                 try:
                     return _fn(b)
                 finally:
-                    self.clock.total += time.perf_counter() - t0
+                    self.clock.depth -= 1
+                    if not self.clock.depth:
+                        self.clock.total += time.perf_counter() - t0
             setattr(self, op, timed)
 
     def run_stats(self):

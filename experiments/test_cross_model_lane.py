@@ -387,9 +387,12 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
     e.clock.wrap(e.vec, Vec.PUBLIC)
     e.clock.wrap(e.rec, ("get",))
     t0 = time.perf_counter()
+    e.clock.depth = 1
     out = e.cm01({"q": [0.0]})
     time.sleep(0.04)
+    e.clock.depth = 0
     e.clock.total += time.perf_counter() - t0
+    e.vec.top([0.0], 1)      # a call outside an operation (a check, the state read) is not counted
     assert out["seeds"] == [2, 1] and [r[0] for r in out["rows"]] == [2, 1]
     st = e.run_stats()
     assert st["op_s"] >= 0.08 and 0.4 < st["glue_share"] < 0.6 and st["glue_s"] == pytest.approx(st["op_s"] - e.clock.inside)

@@ -2400,6 +2400,175 @@ class LanceLife(LifeEngine):
         self.tbl = self.led = None      # lancedb 0.39.0 has no close on the connection or the table: the handles are dropped
 
 
+CHROMA_DOCS = "https://docs.trychroma.com/"
+CHROMA_PIN = "1.5.9"      # the pin of COMPARATORS.md (`dbbench:dense`) and of the durability audit
+
+
+class ChromaLife(LifeEngine):
+    """Chroma (chromadb 1.5.9, a `PersistentClient` in the worker process): SQLite (`chroma.sqlite3`) for the records and the write-ahead queue, an HNSW index per collection on disk.
+    The class is the engine as it ships: Chroma has no setting that relaxes the sync at commit, so both classes are the same code and the engine is flagged `stricter than the class` (it runs the
+    bounded cells only, `classes_of`). What can be read back is the version and the journal mode of `chroma.sqlite3`, read through a second, read-only connection (design 6.6).
+    A Chroma record is an embedding: the class holds the lane's 16-dimensional (or profile) float32 vector in the `cases` collection with the attributes as metadata, so `has_vector` is True and the
+    top-10 search filters on `court_type`; the collection uses `l2`, the metric of the exact answer of INV6. The date also goes in as an integer (`date_num`), because a metadata comparison
+    (`$lt`) takes numbers only.
+    Chroma has no multi-statement transaction and none across collections, so one write operation is TWO calls, the record call on `cases` and then one `update` of the two ledger records in the
+    collection `ledger` (the rule of #336 option A, as CrateDB): a kill between them leaves a torn state, a measured count (`torn`, INV4 as a `result`, the row says `no multi-statement
+    transaction`); the harness restores the ledger after it has counted the tear (`set_ledger`)."""
+    name = "chroma"
+    key = "chroma"
+    NO_TXN = True
+    has_vector = True
+    OWN_JOB = True      # in-process, with its own adapter smoke job: it needs the `chromadb` wheel, which the other jobs do not install
+    EXTRA_DEPS = [f"chromadb=={CHROMA_PIN}"]
+    HNSW = {"space": "l2", "ef_construction": 100, "ef_search": 100, "max_neighbors": 16}
+    ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
+    PAGE = 1000
+    FORMS = {"update": "collection.update(ids, embeddings, metadatas): the record is replaced in place by id, then the ledger update",
+             "expire": "collection.delete(where={'date_num': {'$lt': cutoff}}), then the ledger update",
+             "insert": "collection.add(ids, embeddings, metadatas) in batches of at most the client's max batch size, then the ledger update",
+             "maintain": "cannot express: not probed yet", "checkpoint": "cannot express: not probed yet"}
+    cl = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("chromadb") else "the chromadb package is not installed in this environment"
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        require_class(durability)
+        return {"chromadb": CHROMA_PIN, "journal_mode": "delete"}
+
+    @staticmethod
+    def _meta(r):
+        return {"ver": r[1], "court_full_name": r[2], "court_jurisdiction": r[3], "court_type": r[4], "date_filed": r[5], "date_num": int(r[5].replace("-", ""))}
+
+    @staticmethod
+    def _vec(b):
+        import numpy as np
+        return np.frombuffer(b, dtype="<f4").copy()
+
+    def _probe(self, key, names, why):
+        """A form is expressible when the pinned client has a call of that purpose: the names are looked up on the client and on the collection."""
+        found = sorted({f"{o}.{n}" for o, obj in (("client", self.cl), ("collection", self.cases)) for n in names if hasattr(obj, n)})
+        self.formok[key] = False
+        self.FORMS[key] = (f"candidates found by name: {', '.join(found)}; not run" if found else
+                           f"cannot express: no call named {'/'.join(names)} on the client or the collection of chromadb {CHROMA_PIN}; {why} ({CHROMA_DOCS})")
+        print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
+
+    def open(self, create=False):
+        import chromadb
+        os.makedirs(self.path, exist_ok=True)
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        self.cl = chromadb.PersistentClient(path=self.path, settings=chromadb.Settings(anonymized_telemetry=False))
+        self.maxb = self.cl.get_max_batch_size()
+        if create:
+            self.cases = self.cl.get_or_create_collection("cases", configuration={"hnsw": dict(self.HNSW)})
+            self.led = self.cl.get_or_create_collection("ledger", configuration={"hnsw": {"space": "l2"}})
+            if not self.led.count():
+                self.led.add(ids=["a", "b"], embeddings=[[0.0], [0.0]], metadatas=[{"v": data.LEDGER_BASE}, {"v": data.LEDGER_TOTAL - data.LEDGER_BASE}])
+        else:
+            self.cases, self.led = self.cl.get_collection("cases"), self.cl.get_collection("ledger")
+            self.cases.count()      # the first answer needs the write-ahead queue replayed and the index loaded
+        self._probe("maintain", ("vacuum", "optimize", "compact", "defrag"), "the only vacuum is the offline command `chroma vacuum --path`, which needs the directory unlocked, not a call on an open client")
+        self._probe("checkpoint", ("checkpoint", "flush", "persist", "sync"), "the index is written by its own sync threshold and every write is already in SQLite at its commit")
+        self.FORMS["integrity"] = (f"scan: the row count against the distinct ids, the count through the filter of each secondary attribute, and one top-k query on the index; "
+                                   f"Chroma has no native check ({CHROMA_DOCS})")
+        self.formok["integrity"] = False
+        return {"version": "chromadb " + chromadb.__version__, "settings": self.settings(), "transaction": NO_TXN_NOTE}
+
+    def settings(self):
+        import sqlite3
+        import chromadb
+        cx = sqlite3.connect(f"file:{os.path.join(self.path, 'chroma.sqlite3')}?mode=ro", uri=True, timeout=30)
+        try:
+            jm = str(cx.execute("PRAGMA journal_mode").fetchone()[0]).lower()
+        finally:
+            cx.close()
+        return {"chromadb": chromadb.__version__, "journal_mode": jm}
+
+    def _move(self):
+        """The ledger call: one unit from `a` to `b`, as a read of the two records and one `update` of both."""
+        g = self.led.get(ids=["a", "b"], include=["metadatas"])
+        v = {i: m["v"] for i, m in zip(g["ids"], g["metadatas"])}
+        self.led.update(ids=["a", "b"], metadatas=[{"v": v["a"] + 1}, {"v": v["b"] - 1}])
+
+    def apply(self, op, payload):
+        k = op["k"]
+        if k in ("maintain", "checkpoint"):
+            return
+        # call 1: the record write
+        if k == "insert":
+            for lo in range(0, len(payload), self.maxb):
+                part = payload[lo:lo + self.maxb]
+                self.cases.add(ids=[str(r[0]) for r in part], embeddings=[self._vec(r[6]) for r in part], metadatas=[self._meta(r) for r in part])
+        elif k == "update":
+            r = payload
+            self.cases.update(ids=[str(r[0])], embeddings=[self._vec(r[6])], metadatas=[self._meta(r)])
+        elif k == "delete":
+            self.cases.delete(ids=[str(op["id"])])
+        else:
+            self.cases.delete(where={"date_num": {"$lt": int(op["cutoff"].replace("-", ""))}})
+        # call 2: the ledger move, no transaction around the two (the kill between them is the finding)
+        self._move()
+
+    def set_ledger(self, a, b):
+        """Restore the two ledger records to the model after a tear has been counted (the harness calls it; it is not an operation of the churn)."""
+        self.led.update(ids=["a", "b"], metadatas=[{"v": a}, {"v": b}])
+
+    def _row(self, i, m, e):
+        import numpy as np
+        return (int(i), m["ver"], m["court_full_name"], m["court_jurisdiction"], m["court_type"], m["date_filed"], np.asarray(e, dtype="<f4").tobytes())
+
+    def rows(self):
+        ids = sorted(int(i) for i in self.cases.get(include=[])["ids"])
+        for lo in range(0, len(ids), self.PAGE):
+            g = self.cases.get(ids=[str(i) for i in ids[lo:lo + self.PAGE]], include=["metadatas", "embeddings"])
+            yield from sorted(self._row(i, m, e) for i, m, e in zip(g["ids"], g["metadatas"], g["embeddings"]))
+
+    def count(self):
+        return self.cases.count()
+
+    def ledger(self):
+        g = self.led.get(ids=["a", "b"], include=["metadatas"])
+        d = {i: m["v"] for i, m in zip(g["ids"], g["metadatas"])}
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        g = self.cases.get(ids=[str(i)], include=["metadatas", "embeddings"])
+        return self._row(g["ids"][0], g["metadatas"][0], g["embeddings"][0]) if g["ids"] else None
+
+    def count_by_court(self, name):
+        return len(self.cases.get(where={"court_full_name": name}, include=[])["ids"])
+
+    def vector_search(self, q, k, court_type):
+        res = self.cases.query(query_embeddings=[list(q)], n_results=k, where={"court_type": court_type}, include=[])
+        return [int(i) for i in res["ids"][0]]
+
+    def integrity(self):
+        """The scan: the row count against the distinct ids, against the count through the filter of each secondary attribute, and the answer of one query on the HNSW index."""
+        n = self.cases.count()
+        ids = self.cases.get(include=[])["ids"]
+        types = sorted({m["court_type"] for m in self.cases.get(include=["metadatas"])["metadatas"]}) if n else []
+        through = {"court_type": len(self.cases.get(where={"court_type": {"$in": types}}, include=[])["ids"]) if types else 0,
+                   "date_num": len(self.cases.get(where={"date_num": {"$gte": 0}}, include=[])["ids"]) if n else 0}
+        top = 0
+        if n:
+            k = min(n, 100)
+            probe = self.cases.get(ids=ids[:1], include=["embeddings"])["embeddings"][0]
+            top = len(set(self.cases.query(query_embeddings=[probe], n_results=k, include=[])["ids"][0]) & set(ids))      # the answers are live ids
+        want_top = min(n, 100)
+        ok = len(set(ids)) == n and len(ids) == n and all(v == n for v in through.values()) and top == want_top
+        return {"status": "ok" if ok else "fail", "form": self.FORMS["integrity"],
+                "detail": None if ok else {"rows": n, "ids": len(set(ids)), "through": through, "index_top": [top, want_top]}}
+
+    def close(self):
+        if self.cl is not None:
+            try:
+                self.cl.close()
+            finally:
+                self.cl = self.cases = self.led = None
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -2418,10 +2587,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife, QdrantLife, LanceLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife, QdrantLife, LanceLife, ChromaLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("chroma", "ladybugdb")}
+STUBS = {k: STUB_REASON for k in ("ladybugdb",)}
 
 
 def engine_class(name):

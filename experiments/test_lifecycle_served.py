@@ -418,7 +418,7 @@ def test_cratedb_is_a_served_class_at_the_pin_of_the_table_lanes_and_is_no_stub(
     tbl = open(os.path.join(HERE, "table_lanes", "table_engine_cratedb.py"), encoding="utf-8").read()
     assert cls.served and cls.NO_TXN and "cratedb" not in le.STUBS and cls.IMAGE == le.CRATE_IMAGE and le.CRATE_IMAGE.split("@")[-1] in tbl and "latest" not in le.CRATE_IMAGE
     assert le.classes_of("cratedb") == ("bounded", "strict") and le.WINDOWS["cratedb"] == ("time", 1000)
-    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb"))
+    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb", "chroma"))
 
 
 @pytest.mark.parametrize("klass,want", [("bounded", {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}), ("strict", {"translog.durability": "REQUEST"})])
@@ -567,3 +567,52 @@ def test_qdrant_rows_carry_the_stored_vector_bytes_and_set_ledger_restores_the_m
     assert got == row and data.check_row(data.SEED, got, 16) == []
     eng.set_ledger(7, 9)
     assert (eng._a, eng._b) == (7, 9) and eng.cl.calls == [("upsert", "ledger", 2, True)]
+
+
+# ---------------------------------------------------------------- the Chroma class (embedded, no multi-statement transaction, vector part present)
+
+class _FakeCollection:
+    def __init__(self, calls, name):
+        self.calls, self.name = calls, name
+
+    def __getattr__(self, call):
+        if call in ("add", "update", "delete", "get", "count", "query"):
+            return lambda *a, **kw: (self.calls.append((self.name, call)), {"ids": [], "metadatas": [{"v": 5}, {"v": 7}][:0]})[1]
+        raise AttributeError(call)
+
+
+def test_chroma_is_an_embedded_class_with_a_vector_part_and_the_flags_of_6_6():
+    cls = le.ENGINES["chroma"]
+    assert not cls.served and cls.NO_TXN and cls.has_vector and cls.OWN_JOB and "chroma" not in le.STUBS
+    assert cls.EXTRA_DEPS == ["chromadb==1.5.9"] and le.CHROMA_PIN in cls.expected_settings("strict")["chromadb"]
+    assert le.classes_of("chroma") == ("bounded",) and le.class_flag("chroma", "bounded") == "stricter"
+    assert cls.expected_settings("bounded") == cls.expected_settings("strict") == {"chromadb": "1.5.9", "journal_mode": "delete"}
+
+
+def test_chroma_one_write_operation_is_a_record_call_and_a_ledger_call_in_two_collections():
+    cls = le.ENGINES["chroma"]
+    eng = cls.__new__(cls)
+    calls = []
+    eng.cases, eng.led, eng.maxb = _FakeCollection(calls, "cases"), None, 5461
+    moves = []
+    eng._move = lambda: moves.append(len(calls))
+    row = (1, 0, "a", "b", "c", "2020-01-02", __import__("struct").pack("<2f", 0.5, 1.5))
+    for op, payload, want in (({"k": "insert"}, [row], "add"), ({"k": "update"}, row, "update"), ({"k": "delete", "id": 3}, None, "delete"), ({"k": "expire", "cutoff": "2020-01-01"}, None, "delete")):
+        calls.clear()
+        moves.clear()
+        eng.apply(op, payload)
+        assert calls == [("cases", want)] and moves == [1]      # the record call first, the ledger call after it, nothing around the two
+    assert cls._meta(row)["date_num"] == 20200102 and list(cls._vec(row[6])) == [0.5, 1.5]
+
+
+def test_chroma_forms_that_the_pinned_client_has_no_call_for_are_cannot_express_with_the_reason():
+    cls = le.ENGINES["chroma"]
+    eng = cls.__new__(cls)
+    eng.FORMS, eng.formok = dict(cls.FORMS), {}
+    eng.cl, eng.cases = object(), _FakeCollection([], "cases")
+    eng._probe("maintain", ("vacuum", "optimize", "compact", "defrag"), "the only vacuum is the offline command")
+    assert eng.formok["maintain"] is False and eng.FORMS["maintain"].startswith("cannot express: no call named vacuum/optimize/compact/defrag") and "docs.trychroma.com" in eng.FORMS["maintain"]
+    assert "cannot express" in cls.FORMS["checkpoint"] and "update" in cls.FORMS and "expire" in cls.FORMS
+    eng.cl = type("C", (), {"vacuum": lambda s: None})()
+    eng._probe("maintain", ("vacuum",), "x")
+    assert eng.FORMS["maintain"].startswith("candidates found by name: client.vacuum")

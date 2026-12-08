@@ -182,11 +182,16 @@ def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java
 
 def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_reference_engines():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "lifecycle"]
-    assert {j["name"] for j in jobs} == {"postgresql", "redis", "mongodb", "surrealdb_served", "surrealdb_embedded", "neo4j", "memgraph", "arangodb", "cratedb", "arcadedb", "qdrant", "lancedb", "reference"}
+    assert {j["name"] for j in jobs} == {"postgresql", "redis", "mongodb", "surrealdb_served", "surrealdb_embedded", "neo4j", "memgraph", "arangodb", "cratedb", "arcadedb", "qdrant", "lancedb", "chroma", "reference"}
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
-    assert all("@sha256:" in j["pull_image"] for j in jobs if j["name"] not in ("reference", "surrealdb_embedded", "lancedb"))
+    assert all("@sha256:" in j["pull_image"] for j in jobs if j["name"] not in ("reference", "surrealdb_embedded", "lancedb", "chroma"))
     assert next(j for j in jobs if j["name"] == "redis")["pull_image"] == ci.REDIS_IMAGE
     assert "lifecycle" in {j["lane"] for j in ci.build_matrix(["experiments/lifecycle_lane/lifecycle_served.py"])[0]}
+
+
+def test_the_chroma_lifecycle_job_installs_its_wheel_and_no_other_lifecycle_job_does():
+    assert "chromadb==1.5.9" in ci.engine_deps("lifecycle", ["chroma"]) and "chromadb==1.5.9" not in ci.engine_deps("lifecycle", ["postgresql"])
+    assert "chromadb==1.5.9" not in ci.LANES["lifecycle"]["deps"]
 
 
 def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():

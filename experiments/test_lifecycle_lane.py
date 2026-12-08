@@ -560,7 +560,7 @@ def test_page_cache_helpers_run_on_a_real_file(tmp_path):
 
 def test_stub_and_class_unreachable_rows(study, lanes):
     assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
-    r = run_cell(study, "chroma", "growth", "strict")
+    r = run_cell(study, "ladybugdb", "growth", "strict")
     assert r["outcome"] == "not run" and r["class_flag"] == "stricter" and "stub" in r["error"]
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
 
@@ -859,3 +859,24 @@ def test_prereg_no_longer_says_the_kit_runs_strict():
     assert "until the kit follows" not in PREREG and "in the strict class, as the design says" not in PREREG
     for needle in ("`lifecycle_engines.BOUNDED`", "`synchronous=NORMAL`", "`window_fits`", "`kill` workload runs at both classes"):
         assert needle in PREREG, needle
+
+
+def test_inv6_after_a_kill_checks_the_search_against_the_state_the_engine_holds():
+    p = data.Params(**data.PROFILES["smoke"])
+    state = {i: 0 for i in range(40)}
+    qs, filters = data.query_vectors(p.seed, p.queries, p.dim)
+    exact = lc.exact_topk(p, state, qs, filters, p.k)
+
+    class W:
+        def __init__(self, results):
+            self.results = results
+
+        def call(self, msg, timeout):
+            assert msg["cmd"] == "probe" and msg["ids"] == [] and len(msg["queries"]) == p.queries
+            return {"ok": True, "vector": {"ms": [0.1] * p.queries, "results": self.results}}
+    good = lc.vector_check(W([list(e) for e in exact]), state, p)
+    assert good["ok"] and good["recall_at_10"] == 1.0 and good["not_live_returned"] == 0
+    dead = lc.vector_check(W([[*e[:-1], 999] for e in exact]), state, p)      # an id that the restarted engine does not hold
+    assert not dead["ok"] and dead["not_live_returned"] == p.queries
+    failed = lc.vector_check(type("F", (), {"call": lambda self, m, t: {"ok": False, "error": "boom"}})(), state, p)      # a failed search is an INV6 failure, not an exception that drops the kill rows
+    assert failed["ok"] is False and "boom" in failed["error"]

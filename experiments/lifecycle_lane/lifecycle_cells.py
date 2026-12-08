@@ -238,6 +238,17 @@ def run_probes(w, model, state, step, p, info, deleted_ids=()):
     return out, wrong + court_wrong
 
 
+def vector_check(w, state, p):
+    """INV6 after a kill (design 3.11): the filtered top-10 of the held-out queries against the exact answer over the state that the restarted engine holds (`state`: id -> version).
+    A returned id that is not in that state is `not_live_returned`; the recall must reach the floor."""
+    qs, filters = data.query_vectors(p.seed, p.queries, p.dim)
+    exact = exact_topk(p, state, qs, filters, p.k)
+    rep = w.call({"cmd": "probe", "ids": [], "courts": [], "k": p.k, "queries": [list(q) for q in qs], "filters": filters}, 3600)
+    if not rep.get("ok"):
+        return {"ok": False, "recall_at_10": None, "not_live_returned": None, "deleted_returned": None, "floor": oracle.INV6_RECALL_FLOOR, "error": f"the vector search failed after the kill: {rep.get('error')}"}      # INV6 fails and the kill history stays
+    return oracle.check_vector(lambda q, k, f, it=iter(rep["vector"]["results"]): next(it), set(state), qs, filters, lambda qi: exact[qi], p.k)
+
+
 # ---------------------------------------------------------------- restart
 
 def mem_of(w):
@@ -320,7 +331,7 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
             got = kill.state_of(st)
             bad_state = (0 if got == state else 1) + len(st["bad"]) + (0 if tuple(st["ledger"]) == (model.ledger_a(pos), data.LEDGER_TOTAL - model.ledger_a(pos)) else 1)
             row["state_check"] = {"equal": got == state, "bad_rows": len(st["bad"]), "ledger_ok": tuple(st["ledger"]) == (model.ledger_a(pos), data.LEDGER_TOTAL - model.ledger_a(pos))}
-        row["answer_ok"] = (bad + bad_state) == 0
+        row["answer_ok"] = (bad + bad_state) == 0 and probe.get("outcome") != "wrong"      # a deleted or not-live id that the vector search returns is `wrong` (PREREG 5)
         if s in p.restart_steps:
             row["restart"] = measure_restart(h, model.probe_ids(s, state)[:20], cfg, log)
         steps.append(row)
@@ -358,7 +369,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             shutil.rmtree(eng.store, ignore_errors=True)
             pts, short = kill.plan_kills(sched, cfg.kills, seed)
             life = kill.run_life(sched, key, klass, os.path.join(run_dir, "life"), pts, seed=seed, dim=sched.params.dim, log=log, model=model, expect=eng.expected_settings(),
-                                 cpus=eng.cpus, mem_gb=eng.mem_gb)
+                                 cpus=eng.cpus, mem_gb=eng.mem_gb, vector_check=lambda w, state: vector_check(w, state, sched.params))
             ks = life["kills"]
             row.update({"kills": [dict(k, **base) for k in ks], "kills_planned": cfg.kills, "kills_done": len(ks), "short_windows": short, "completed": life["completed"],
                         "final": life.get("final"), "summary": kill.summary(ks, klass, eng.cls.NO_TXN) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})

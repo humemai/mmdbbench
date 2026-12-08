@@ -166,7 +166,7 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
             build = next((VECTOR_ARMS[a]["build"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("build")), ("", "")) if lane == "vector" else ("", "")
             jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0), "pull_image": pull,
                          "build_image": build[0], "build_file": build[1],
-                         "java": next((VECTOR_ARMS[a]["java"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("java")), "") if lane == "vector" else "",
+                         "java": next((VECTOR_ARMS[a]["java"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("java")), "") if lane == "vector" else getattr(registry(lane).get(name), "JAVA", ""),
                          "expected_red": f"{lane}/{name}" in expected_red()})
     return jobs, skipped
 
@@ -468,6 +468,15 @@ def run_lifecycle_job(backends, work, expected, cpus, mem_gb):
     return finish("lifecycle", backends, summary, failures, expected)
 
 
+def engine_deps(lane, backends):
+    """The client packages of the lane plus the `EXTRA_DEPS` of the engine classes of the job (an in-process engine with its own wheel, such as `arcadedb-jvm`)."""
+    deps = list(LANES[lane]["deps"])
+    engines = registry(lane)
+    for b in backends:
+        deps += [d for d in getattr(engines.get(b), "EXTRA_DEPS", []) if d not in deps]
+    return deps
+
+
 def run_job(lane, backends, work, expected, cpus, mem_gb):
     if lane == "vector":
         return run_vector_job(backends, work, expected, cpus, mem_gb)
@@ -475,7 +484,7 @@ def run_job(lane, backends, work, expected, cpus, mem_gb):
         return run_lifecycle_job(backends, work, expected, cpus, mem_gb)
     cfg = LANES[lane]
     script = os.path.join(HERE, cfg["dir"], cfg["cli"])
-    deps = cfg["deps"]
+    deps = engine_deps(lane, backends)
     steps, common = lane_steps(lane, work, cpus, mem_gb)
     os.makedirs(work, exist_ok=True)
     study = os.path.join(work, "study")

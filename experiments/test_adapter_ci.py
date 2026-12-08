@@ -191,3 +191,23 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
     assert ci.judge_lifecycle([], ["postgresql"], both)[0][0] == "no cell was run (no rows)"
     only_bounded = lambda b: ("bounded",)
     assert ci.judge_lifecycle([row("duckdb", "growth", "bounded"), row("duckdb", "kill", "bounded")], ["duckdb"], only_bounded) == ([], [])
+
+
+def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
+    ci.registry("time_series")
+    class Fake:
+        EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]
+        JAVA = "21"
+    real = ci.registry
+    ci.registry = lambda lane: {"fake": Fake}
+    try:
+        assert ci.engine_deps("time_series", ["fake"])[-1] == "arcadedb-jvm==26.11.1"
+        assert ci.engine_deps("time_series", ["fake"]).count("duckdb==2.0.1") == 1
+    finally:
+        ci.registry = real
+
+
+def test_the_document_lane_arcadedb_embedded_has_a_job_with_its_wheel_and_java():
+    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "document" and j["name"] == "arcadedb_embedded")
+    assert job["java"] == "21" and job["backends"] == "arcadedb_embedded"
+    assert "arcadedb-jvm==26.11.1" in ci.engine_deps("document", ["arcadedb_embedded"])

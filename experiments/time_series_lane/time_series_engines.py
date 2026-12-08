@@ -1460,6 +1460,9 @@ def _stub(name, klass, reason=None, cannot=None):
 ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB, TsCrateDB, TsSurrealEmbedded, TsSurrealServer, TsArangoDB)}
 STUBS = {
     **{n: _stub(n, k) for n, k in (
-        ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("mongodb", "served"),
-        ("redis", "served"))},
+        ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"))},
 }
+
+# the engines whose classes are in their own files (they take `TsBase` from this module, so they are imported here, after it exists)
+import time_series_engine_mongodb  # noqa: E402,F401
+import time_series_engine_redis  # noqa: E402,F401

@@ -407,9 +407,9 @@ def test_duckdb_class_flag_without_the_package():
 # ---------------------------------------------------------------- stubs are rows, never gaps
 
 def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes):
-    a = type("measured", (), {"backends": "mongodb,sqlite", "only": "", "work": str(tmp_path), "profile": "small"})()
+    a = type("measured", (), {"backends": "arcadedb_server,sqlite", "only": "", "work": str(tmp_path), "profile": "small"})()
     cs = time_series_cli.study_cells(a)
-    mongo = [(c, f) for c, f in cs if c["backend"] == "mongodb"]
+    mongo = [(c, f) for c, f in cs if c["backend"] == "arcadedb_server"]
     assert len(mongo) == 17 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
     # CrateDB is a real class now: its three `cannot express` types are written by `qualify` as forms, and a cell with such a form is a static row
     forms = {q: time_series_cli.stub_form(te.TsCrateDB, q) for q in te.TsCrateDB.CANNOT}
@@ -821,3 +821,32 @@ def test_arangodb_class_refuses_a_partial_import():
 def test_arangodb_image_is_the_pin_of_comparators():
     comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
     assert te.TsArangoDB.IMAGE.split("@")[-1][:19] in comp
+# ---------------------------------------------------------------- MongoDB and Redis TimeSeries classes (the engines run in CI, `adapter_ci.py`; here the text they send)
+
+def test_mongodb_and_redis_are_real_classes_with_their_design_rows():
+    for name, klass in (("mongodb", "TsMongoDB"), ("redis", "TsRedis")):
+        assert name in te.ENGINES and name not in te.STUBS and te.ENGINES[name].__name__ == klass
+        assert te.ENGINES[name].klass == "served" and te.ENGINES[name].DESIGN_ROW == data.ENGINE_DESIGN_ROW[name]
+    assert te.ENGINES["redis"].FORMS["lastpoint"] == ["sql", "mget_pivot"] and te.ENGINES["redis"].FORMS["high-cpu-1"] == ["sql", "mrange_then_fetch"]
+    assert te.ENGINES["redis"].CLASS_SETTINGS["strict"]["appendfsync"] == "always" and te.ENGINES["mongodb"].CLASS_SETTINGS["strict"]["write_concern_j"] is True
+
+
+def test_mongodb_pipelines_use_the_bucket_arithmetic_and_the_window_of_the_binding():
+    import time_series_engine_mongodb as tm
+    b = {"hosts": ["host_1", "host_2"], "metrics": ["usage_user", "usage_system"], "start": 0, "end": 3600}
+    pipe = tm.pipeline("single-groupby-5-8-1", b, ["usage_user"])
+    assert pipe[0]["$match"]["tags.hostname"] == {"$in": ["host_1", "host_2"]} and set(pipe[0]["$match"]["ts"]) == {"$gte", "$lt"}
+    assert pipe[1]["$group"]["a1"] == {"$max": "$usage_system"} and pipe[2] == {"$sort": {"_id": 1}}
+    rows = tm.rows_of("single-groupby-5-8-1", b, [], [{"_id": 120000, "a0": 3, "a1": 4}])
+    assert rows == [(120, 3, 4)]
+    last = tm.pipeline("lastpoint", {}, ["usage_user", "usage_system"])
+    assert last[0]["$group"]["p"]["$top"]["output"] == ["$ts", "$usage_user", "$usage_system"]
+    top = tm.pipeline("groupby-orderby-limit", {"metrics": ["usage_user"], "end": 7200}, [])
+    assert top[2] == {"$sort": {"_id": -1}} and top[3] == {"$limit": 5}
+
+
+def test_redis_series_keys_round_trip_and_filters_name_every_value():
+    import time_series_engine_redis as tr
+    k = tr.key_of("diskio", ["host_3", "123456"], "reads")
+    assert k == "diskio:host_3|123456:reads" and tr.split_key(k.encode()) == ("diskio", ["host_3", "123456"], "reads")
+    assert tr._eq("field", ["a"]) == "field=a" and tr._eq("hostname", ["h1", "h2"]) == "hostname=(h1,h2)"

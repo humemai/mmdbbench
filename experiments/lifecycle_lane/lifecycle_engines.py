@@ -2572,6 +2572,181 @@ class ChromaLife(LifeEngine):
                 self.cl = self.cases = self.led = None
 
 
+LADYBUG_DOCS = "https://docs.ladybugdb.com/"
+
+
+class LadybugLife(_Probed, LifeEngine):
+    """LadybugDB 0.23.1 (`ladybug==0.23.1`, the pin of COMPARATORS.md), embedded in the worker process on one database file in the data directory, Cypher through `Connection.execute`.
+    A case is a node `CaseRec(id PRIMARY KEY, ver, court_full_name, court_jurisdiction, court_type, date_filed)`, the ledger is two nodes `Ledger(id PRIMARY KEY, v)`. The engine keeps a hash
+    index on the primary key only (`CREATE INDEX` on another property is refused by the binder), so the court and the date have no index and `count_by_court` and the expiry scan the table;
+    the row says so (`forms`). One write transaction is `BEGIN TRANSACTION`, the statement of the operation, the move of one unit between the two ledger nodes, `COMMIT`: it commits together
+    or not at all, so there is no `NO_TXN`. The engine has no relaxed durability setting (it syncs at every commit, design 6.6), so the class is flagged `stricter than the class`: the lane
+    runs the `bounded` cells only, with `CALL db_version()` and `CALL current_setting('checkpoint_threshold')` read back onto the row. The vector part is `does not apply`: the `vector`
+    extension is downloaded by `INSTALL` and COMPARATORS.md requires it to be baked and sha-checked, which this lane does not do."""
+    name = "ladybugdb"
+    key = "ladybugdb"
+    OWN_JOB = True      # in-process, with its own adapter smoke job (it needs the `ladybug` package)
+    FILE = "lc.lbdb"
+    vector_note = "the vector extension of LadybugDB is downloaded by INSTALL (COMPARATORS.md requires it baked and sha-checked); this lane has no baked extension"
+    FORMS = {"update": "MATCH (n:CaseRec {id}) SET the version and the attributes, in an explicit transaction",
+             "expire": "MATCH (n:CaseRec) WHERE n.date_filed < $cutoff DELETE n (a table scan: the engine has a hash index on the primary key only), in an explicit transaction"}
+    COLS = "n.id, n.ver, n.court_full_name, n.court_jurisdiction, n.court_type, n.date_filed"
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("ladybug") else "the ladybug package is not installed in this environment"
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        require_class(durability)
+        return {"settings_read": True}
+
+    def _rows(self, text, **p):
+        r = self.cx.execute(text, p) if p else self.cx.execute(text)
+        out = []
+        while r.has_next():
+            out.append(tuple(r.get_next()))
+        return out
+
+    def _probe_index(self):
+        try:
+            self._rows("CREATE INDEX probe_ix FOR (n:CaseRec) ON (n.court_full_name)")
+            self.FORMS["index"], self.formok["index"] = "a secondary index on court_full_name was created", True
+        except Exception as e:      # the binder's refusal is the finding
+            self.FORMS["index"], self.formok["index"] = f"cannot express: a secondary index on the court or the date: {type(e).__name__}: {' '.join(str(e).split())[:200]} ({LADYBUG_DOCS})", False
+        print(f"[probe] {self.key} index: {self.FORMS['index']}", file=sys.stderr, flush=True)
+
+    @staticmethod
+    def _pool_bytes():
+        """0.8 of the memory cap of the worker's own cgroup (the first numeric `memory.max` on the way up from it), the ratio of `l2_graph._ladybug_fit`; None with no cap."""
+        try:
+            rel = [ln.split(":", 2)[2].strip() for ln in open("/proc/self/cgroup") if ln.startswith("0::")][0]
+        except (OSError, IndexError):
+            rel = ""
+        parts = [p for p in rel.split("/") if p]
+        for n in range(len(parts), -1, -1):
+            try:
+                text = open(os.path.join("/sys/fs/cgroup", *parts[:n], "memory.max")).read().strip()
+            except OSError:
+                continue
+            if text.isdigit():
+                return int(int(text) * 0.8)
+        return None
+
+    def open(self, create=False):
+        import ladybug
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        os.makedirs(self.path, exist_ok=True)
+        pool = self._pool_bytes()
+        kw = {"max_num_threads": max(1, len(os.sched_getaffinity(0)))}
+        if pool:
+            kw["buffer_pool_size"] = pool      # 0.8 of the memory cap of the cell, the fit of the graph lane (COMPARATORS.md, FAIRNESS F6); with no cap the engine's own default
+        self.pool_bytes = pool
+        self.dbh = ladybug.Database(os.path.join(self.path, self.FILE), **kw)
+        self.cx = ladybug.Connection(self.dbh)
+        if create:
+            self._rows("CREATE NODE TABLE CaseRec(id INT64, ver INT64, court_full_name STRING, court_jurisdiction STRING, court_type STRING, date_filed STRING, PRIMARY KEY(id))")
+            self._rows("CREATE NODE TABLE Ledger(id STRING, v INT64, PRIMARY KEY(id))")
+            self._rows("CREATE (:Ledger {id: 'a', v: $va}), (:Ledger {id: 'b', v: $vb})", va=data.LEDGER_BASE, vb=data.LEDGER_TOTAL - data.LEDGER_BASE)
+            self._probe_index()
+        else:
+            self.count()      # the first answer needs the file opened and its log replayed
+            self.FORMS["index"] = "see the first open of the life"
+        forms_file = os.path.join(self.path, "lifelane_forms.json")
+        if create:
+            # the forms are asked of the pinned version once, at the setup of the life: a CHECKPOINT writes the database file, so it must not run inside a measured recovery
+            self._probe("checkpoint", lambda: self._rows("CHECKPOINT"), "CHECKPOINT (writes the log into the database file)", LADYBUG_DOCS)
+            self._no_such("maintain", lambda: self._rows("CALL show_functions() RETURN name"), ("compact", "defrag", "vacuum", "optimi"), LADYBUG_DOCS)
+            self._no_such("integrity", lambda: self._rows("CALL show_functions() RETURN name"), ("integrity", "verify", "fsck", "check"), LADYBUG_DOCS)
+            import json
+            with open(forms_file, "w") as fh:
+                json.dump({"forms": {k: self.FORMS[k] for k in ("checkpoint", "maintain", "integrity")}, "formok": {k: self.formok.get(k) for k in ("checkpoint", "maintain", "integrity")}}, fh)
+        else:
+            import json
+            with open(forms_file) as fh:
+                saved = json.load(fh)
+            self.FORMS.update(saved["forms"])
+            self.formok.update({k: v for k, v in saved["formok"].items() if v is not None})
+        return {"version": self.version(), "settings": self.settings()}
+
+    def version(self):
+        return "ladybug " + str(self._rows("CALL db_version() RETURN *")[0][0])
+
+    def settings(self):
+        return {"settings_read": True, "db_version": self._rows("CALL db_version() RETURN *")[0][0],
+                "checkpoint_threshold": self._rows("CALL current_setting('checkpoint_threshold') RETURN *")[0][0]}
+
+    def apply(self, op, payload):
+        k = op["k"]
+        if k == "checkpoint":
+            self._rows("CHECKPOINT")
+            return
+        if k == "maintain":
+            return      # `cannot express`: the engine has no compaction statement (the row says so), the operation is not run
+        cx = self.cx
+        cx.execute("BEGIN TRANSACTION")
+        try:
+            if k == "insert":
+                for r in payload:      # one CREATE per row: a list of mixed-type rows as one parameter is refused (it is read as one INT64 list)
+                    cx.execute("CREATE (n:CaseRec {id: $id, ver: $v, court_full_name: $a, court_jurisdiction: $b, court_type: $c, date_filed: $d})",
+                               {"id": r[0], "v": r[1], "a": r[2], "b": r[3], "c": r[4], "d": r[5]})
+            elif k == "update":
+                r = payload
+                cx.execute("MATCH (n:CaseRec {id: $id}) SET n.ver = $v, n.court_full_name = $a, n.court_jurisdiction = $b, n.court_type = $c, n.date_filed = $d",
+                           {"id": r[0], "v": r[1], "a": r[2], "b": r[3], "c": r[4], "d": r[5]})
+            elif k == "delete":
+                cx.execute("MATCH (n:CaseRec {id: $id}) DELETE n", {"id": op["id"]})
+            elif k == "expire":
+                cx.execute("MATCH (n:CaseRec) WHERE n.date_filed < $cutoff DELETE n", {"cutoff": op["cutoff"]})
+            cx.execute("MATCH (a:Ledger {id: 'a'}) SET a.v = a.v + 1")
+            cx.execute("MATCH (b:Ledger {id: 'b'}) SET b.v = b.v - 1")
+            cx.execute("COMMIT")
+        except BaseException:
+            try:
+                cx.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise
+
+    def rows(self):
+        for r in self._rows(f"MATCH (n:CaseRec) RETURN {self.COLS} ORDER BY n.id"):
+            yield (*r, None)
+
+    def count(self):
+        return int(self._rows("MATCH (n:CaseRec) RETURN count(n)")[0][0])
+
+    def ledger(self):
+        d = dict(self._rows("MATCH (l:Ledger) RETURN l.id, l.v"))
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self._rows(f"MATCH (n:CaseRec {{id: $id}}) RETURN {self.COLS}", id=i)
+        return (*r[0], None) if r else None
+
+    def count_by_court(self, name):
+        return int(self._rows("MATCH (n:CaseRec {court_full_name: $n}) RETURN count(n)", n=name)[0][0])
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the LadybugDB class of this lane has no vector part (does not apply)")
+
+    def integrity(self):
+        n = self.count()
+        ids = int(self._rows("MATCH (n:CaseRec) RETURN count(DISTINCT n.id)")[0][0])
+        through = {c: int(self._rows(f"MATCH (n:CaseRec) WHERE n.{c} IS NOT NULL RETURN count(n)")[0][0]) for c in ("court_full_name", "date_filed")}
+        ok = ids == n and all(v == n for v in through.values())
+        return {"status": "ok" if ok else "fail", "form": f"scan: the cases against the distinct ids (the primary-key hash index) and the cases with each property (no native check: {self.FORMS.get('integrity')})",
+                "detail": None if ok else {"rows": n, "ids": ids, "through": through}}
+
+    def close(self):
+        for a in ("cx", "dbh"):
+            h = getattr(self, a, None)
+            if h is not None:
+                try:
+                    h.close()
+                finally:
+                    setattr(self, a, None)
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -2590,10 +2765,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife, QdrantLife, LanceLife, ChromaLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife, QdrantLife, LanceLife, ChromaLife, LadybugLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("ladybugdb",)}
+STUBS = {}      # every engine of the roster has a class
 
 
 def engine_class(name):

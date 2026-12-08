@@ -18367,7 +18367,7 @@
   {
    "id": "cohere-wikipedia-text",
    "name": "Cohere Wikipedia text (text search lane, unscored)",
-   "state": "not downloadable: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings answers HTTP 401 anonymously and 404 when logged in (checked 2026-12-04), so the row alignment with the published vectors cannot be checked and the design drops that check; the only Cohere Wikipedia dataset left in the organisation is CohereLabs/wikipedia-2023-11-embed-multilingual-v3, a different release that has not been shown to align with the vectors"
+   "state": "the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings is not downloadable (HTTP 401 anonymously, 404 when logged in; checked 2026-12-04 and 2026-12-08), so the lane uses the first 1,000,000 passages of the en configuration of CohereLabs/wikipedia-2023-11-embed-multilingual-v3 (shards en/0000.parquet to en/0009.parquet, LFS sha256 checked against the Hub), written as corpus.jsonl by experiments/text_search_lane/cohere_corpus.py (sha256 8f5c4905139c599bdd3f60c491f9cede90aa5d852dc9902f6758f0bdae33bd38, 459,663,711 bytes, 1,000,000 distinct ids); it is not aligned with the vector lane rows"
   }
  ]
 }

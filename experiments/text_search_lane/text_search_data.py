@@ -43,8 +43,8 @@ DATASETS = {
            "licence": "CC BY-SA 3.0, as the BEIR paper reports it (to verify before the run)", "classes": ["T02", "T08"]},
     "hotpotqa": {"scale": "beir_hotpotqa_large", "name": "BEIR HotpotQA", "scored": True, "size": "large", "passages": 5_233_329, "test_queries": 7_405,
                  "md5": "f412724f78b0d91183a0e86805e16114", "licence": "CC BY-SA 4.0, as the BEIR paper reports it (to verify before the run)", "classes": ["T02"]},
-    "cohere": {"scale": "cohere_text", "name": "Cohere Wikipedia text", "scored": False, "size": "small (1,000,000 rows) and large (10,000,000)", "passages": 1_000_000,
-               "test_queries": 0, "md5": None, "licence": "Wikipedia text under CC BY-SA; the licence of the embeddings is unconfirmed",
+    "cohere": {"scale": "cohere_text", "name": "Cohere Wikipedia text", "scored": False, "size": "small (1,000,000 rows)", "passages": 1_000_000,
+               "test_queries": 0, "md5": None, "licence": "Wikipedia text under CC BY-SA; the dataset card names no licence of its own (text only, never the embeddings)",
                "classes": ["T01", "T03", "T04", "T05", "T06", "T07"]},
 }
 BY_SCALE = {d["scale"]: k for k, d in DATASETS.items()}

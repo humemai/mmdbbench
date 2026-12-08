@@ -1164,7 +1164,7 @@ class _Probed:
             fn()
             self.FORMS[key], self.formok[key] = ok_text, True
         except Exception as e:      # the engine's refusal is the finding
-            self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:160]} ({docs}); the operation is not run", False
+            self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:260]} ({docs}); the operation is not run", False
         print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
 
     def _no_such(self, key, rows_fn, words, docs):

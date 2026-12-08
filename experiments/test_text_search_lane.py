@@ -989,8 +989,8 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
 
 
 def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():
-    assert "arcadedb" in te.ENGINES and "arcadedb" not in te.STUBS
-    c = te.ENGINES["arcadedb"]
+    assert "arcadedb_embedded" in te.ENGINES and "arcadedb_embedded" not in te.STUBS and "arcadedb" not in te.ENGINES
+    c = te.ENGINES["arcadedb_embedded"]
     assert c.OWN_JOB and c.JAVA == "21" and c.EXTRA_DEPS == ["arcadedb-jvm==26.11.1"] and c.klass == "in-process"
 
 
@@ -1005,6 +1005,38 @@ def test_arcadedb_text_class_statements_and_phrase_form():
     with pytest.raises(NotImplementedError, match="26.12.1"):
         e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
     assert e._doc_row({"id": "1", "share": 3, "title": "Foo_bar", "text": "it's"}) == ("1", 3, "Foo_bar\nit's", "foo bar it s")
+
+
+def test_arcadedb_server_text_class_is_the_served_arm_of_the_same_statements():
+    c = te.ENGINES["arcadedb_server"]
+    assert c is sys.modules["text_search_engine_arcadedb_server"].TextArcadeServer and c.klass == "served" and c.DESIGN_ROW == "arcadedb" == te.data.ENGINE_DESIGN_ROW["arcadedb_server"] == te.data.ENGINE_DESIGN_ROW["arcadedb_embedded"]
+    assert c.IMAGE.startswith("arcadedata/arcadedb@sha256:22a049898f34") and not getattr(c, "OWN_JOB", False)
+    assert issubclass(c, te.ArcadeTextSql) and issubclass(te.TextArcadeDB, te.ArcadeTextSql)
+    b, s = c(durability="bounded"), c(durability="strict")
+    assert b.expected_settings() == {"txWalFlush": 0} and s.expected_settings() == {"txWalFlush": 1} and b.class_flag() is None
+    v = c(config="vendor")
+    assert b._lucene({"op": "phrase", "terms": ["a", "b"]}) == '"a b"' and b._lucene({"op": "and", "terms": ["a", "b"]}) == "+a +b"
+    assert v._where({"op": "or", "terms": ["a"]})[0].startswith("SEARCH_FIELDS(['title', 'text']")
+    script, params = b._script([b._doc({"id": "1", "share": 3, "title": "T", "text": "it's; x"}), b._doc({"id": "2", "share": 4, "title": "", "text": "y"})])
+    assert script.splitlines()[0] == "BEGIN;" and script.splitlines()[-1] == "COMMIT;" and len(script.splitlines()) == 4
+    assert "INSERT INTO docs SET id = :id_0, share = :share_0, contents = :contents_0, tokens = :tokens_0;" in script
+    assert params["contents_0"] == "T\nit's; x" and params["tokens_0"] == "t it s x" and params["id_1"] == "2"
+
+
+def test_arcadedb_server_phrase_is_decided_by_the_probe_on_the_pinned_image():
+    e = te.ENGINES["arcadedb_server"](config="aligned")
+    e._phrase = {"form": "F", "returned": ["ab", "ba"], "in_order_only": False}
+    with pytest.raises(NotImplementedError, match=r"tried on the pinned image.*\['ab', 'ba'\]"):
+        e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
+    with pytest.raises(NotImplementedError):
+        e.count_hits({"op": "phrase", "terms": ["a", "b"]})
+    e._phrase = {"form": "F", "returned": ["ab"], "in_order_only": True}
+    seen = []
+    e._rows = lambda sql, *p: seen.append((sql, p)) or [{"id": "7"}]
+    assert e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10}) == {"ids": ["7"], "total": None} and seen[0][1] == ('"a b"',)
+    # the embedded class keeps its own verdict, the documented one before v26.12.1
+    with pytest.raises(NotImplementedError, match="26.12.1"):
+        te.TextArcadeDB(cpus="0", mem_gb=1).q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
 
 
 def test_neo4j_is_a_served_class_flagged_stricter_and_builds_lucene_queries():

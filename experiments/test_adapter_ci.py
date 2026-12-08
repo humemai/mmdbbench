@@ -223,8 +223,10 @@ def test_the_document_lane_arcadedb_embedded_has_a_job_with_its_wheel_and_java()
 
 
 def test_the_text_search_lane_arcadedb_has_a_job_with_its_wheel_and_java():
-    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "text_search" and j["name"] == "arcadedb")
-    assert job["java"] == "21" and "arcadedb-jvm==26.11.1" in ci.engine_deps("text_search", ["arcadedb"])
+    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "text_search" and j["name"] == "arcadedb_embedded")
+    assert job["java"] == "21" and "arcadedb-jvm==26.11.1" in ci.engine_deps("text_search", ["arcadedb_embedded"])
+    srv = next(j for j in ci.build_matrix()[0] if j["lane"] == "text_search" and j["name"] == "arcadedb_server")
+    assert srv["java"] == "" and "@sha256:" in srv["pull_image"]
 
 
 def test_the_text_search_lane_neo4j_has_a_job_with_its_driver():

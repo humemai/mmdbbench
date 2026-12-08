@@ -218,6 +218,8 @@ def cmd_qualify(a):
         forms[op] = cc.qualify_op(eng, op, params, grader, classify(eng), open_writable)
         json.dump(forms, open(fpath, "w"), indent=1)
         print(a.backend, op, forms[op]["outcome"], forms[op].get("form", ""))
+        for t_ in forms[op].get("tried", [])[:-1] if forms[op]["outcome"] == "rewrite" else []:      # the forms that were tried first and not accepted, with what the engine answered
+            print("   tried", t_.get("form"), t_.get("status"), (t_.get("error") or t_.get("note") or "")[:300])
     state = eng.state_digests()
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)

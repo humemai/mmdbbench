@@ -143,7 +143,7 @@ jobs:
           IMAGE: ${{ matrix.pull_image }}
         run: docker pull "$IMAGE"
 
-      # An image of this repository (the vector lane's MongoDB with mongot): both images it starts from are pinned by digest in the Dockerfile.
+      # An image of this repository (MongoDB with mongot, used by the vector, text search and cross-model jobs; `BUILD` of the engine class in adapter_ci.py): both images it starts from are pinned by digest in the Dockerfile. The build takes 15 to 25 s, less than a shared artifact would cost to move, so each job builds its own.
       - name: Build the image
         if: ${{ matrix.build_image != '' }}
         env:

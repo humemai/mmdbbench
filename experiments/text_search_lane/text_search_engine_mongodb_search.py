@@ -11,7 +11,7 @@ Configurations (design 3.7)
   aligned  the index `ft` on `contents` (the published text) with a custom analyzer: the tokenizer `regexCaptureGroup` with the pattern `[\\p{L}\\p{N}]+` (letters and digits of any script, the lane's token) and
            the token filter `lowercase`; no stop words, no stemming. The analyzer is the documented one of the pinned version, so the configuration needs no client-side rewrite. `share` is a number field.
   vendor   the documented default analyzer `lucene.standard` on `title` and `text` (the guide's own default; the index definition names no analyzer).
-  Scores are Lucene BM25 as `mongot` computes them. The capability probe `bm25_params` tries the documented index option for the similarity and records what the pinned version does with k1 and b.
+  Scores are Lucene BM25 as `mongot` computes them. k1 and b are fixed: the capability probe `bm25_params` sets the field option `similarity` with k1 and b on the pinned version and the server refuses them (`unrecognized fields ["b", "k1"]`, the option takes only `type`).
 
 Queries (operators of https://www.mongodb.com/docs/atlas/atlas-search/operators-and-collectors/): `or` is the `text` operator with the terms as an array, `and` is `compound.must` of one `text` per term, `phrase` is the
   `phrase` operator (slop 0), `filtered` adds `compound.filter` with a `range` on `share`, `count` is `$searchMeta` with `count: {type: "total"}` (an exact total, not the default lower bound).
@@ -55,7 +55,7 @@ class TextMongoSearch(mt.TextMongoText):
     ANALYZER = {
         "aligned": {"analyzer": "custom analyzer: tokenizer `regexCaptureGroup` with the pattern `[\\p{L}\\p{N}]+` (letters and digits), token filter `lowercase`; no stop words, no stemming "
                                 "(documented, no client-side rewrite)",
-                    "bm25": "Lucene BM25 as `mongot` computes it; whether k1 and b can be set is the capability `bm25_params` (probed on the pinned version)",
+                    "bm25": "Lucene BM25 as `mongot` computes it; k1 and b cannot be set (the field option `similarity` takes only `type`; the pinned server answers `unrecognized fields [\"b\", \"k1\"]`, capability `bm25_params`)",
                     "fields": "one indexed field `contents` (string) and `share` (number)",
                     "index": "createSearchIndex ft: analyzers [aligned = regexCaptureGroup [\\p{L}\\p{N}]+ + lowercase], mappings {dynamic: false, contents: string, share: number}"},
         "vendor": {"analyzer": "the documented default analyzer `lucene.standard` (no stop words, no stemming) on `title` and `text`", "bm25": "Lucene BM25, the engine's default",

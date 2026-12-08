@@ -418,7 +418,7 @@ def test_cratedb_is_a_served_class_at_the_pin_of_the_table_lanes_and_is_no_stub(
     tbl = open(os.path.join(HERE, "table_lanes", "table_engine_cratedb.py"), encoding="utf-8").read()
     assert cls.served and cls.NO_TXN and "cratedb" not in le.STUBS and cls.IMAGE == le.CRATE_IMAGE and le.CRATE_IMAGE.split("@")[-1] in tbl and "latest" not in le.CRATE_IMAGE
     assert le.classes_of("cratedb") == ("bounded", "strict") and le.WINDOWS["cratedb"] == ("time", 1000)
-    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k != "cratedb")
+    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant"))
 
 
 @pytest.mark.parametrize("klass,want", [("bounded", {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}), ("strict", {"translog.durability": "REQUEST"})])
@@ -499,3 +499,71 @@ def test_arcadedb_the_checkpoint_the_server_refuses_is_cannot_express_with_the_e
         raise RuntimeError("HTTP 400: CommandSQLParsingException: no viable alternative at input 'CHECKPOINT'")
     eng._probe("checkpoint", refuse, "CHECKPOINT")
     assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith("cannot express: RuntimeError: HTTP 400: CommandSQLParsingException: no viable alternative at input 'CHECKPOINT' (https://docs.arcadedb.com/)")
+
+
+# ---------------------------------------------------------------- the Qdrant class (a vector engine, no multi-statement transaction, flagged `stricter than the class`)
+
+def test_qdrant_is_a_served_class_at_the_pin_of_the_vector_lane_and_is_no_stub():
+    cls = le.ENGINES["qdrant"]
+    assert cls.served and cls.NO_TXN and cls.has_vector and "qdrant" not in le.STUBS and cls.IMAGE == le.QDRANT_IMAGE and "latest" not in le.QDRANT_IMAGE
+    assert le.QDRANT_IMAGE.split("@")[-1] == ci.VECTOR_ARMS["qdrant"]["image"].split("@")[-1] and "qdrant-client==1.20.0" in ci.LANES["lifecycle"]["deps"]
+    assert le.classes_of("qdrant") == ("bounded",) and le.class_flag("qdrant", "strict") == "stricter"      # one cell: no relaxed setting, about one sync per upsert
+
+
+@pytest.mark.parametrize("klass", ["bounded", "strict"])
+def test_qdrant_settings_are_set_explicitly_read_back_and_the_same_in_both_classes(klass):
+    cls = le.ENGINES["qdrant"]
+    spec = cls.container(klass, 4)
+    assert cls.expected_settings(klass) == {"wal_capacity_mb": 32, "wal_segments_ahead": 0, "flush_interval_sec": 5}
+    assert spec["mount"] == "/qdrant/storage" and spec["port"] == 6333 and spec["host_user"] and spec["env"]["QDRANT__STORAGE__SNAPSHOTS_PATH"].startswith("/qdrant/storage/")
+    assert "wal_config" in le.BY_KEY["qdrant"]["note"] and "flush_interval_sec" in le.BY_KEY["qdrant"]["note"] and le.BY_KEY["qdrant"]["flags"] == {"by_construction": True}
+
+
+class _FakeQdrant:
+    def __init__(self):
+        self.calls = []
+
+    def upsert(self, coll, points, wait=False):
+        self.calls.append(("upsert", coll, len(points), wait))
+
+    def delete(self, coll, points_selector=None, wait=False):
+        self.calls.append(("delete", coll, type(points_selector).__name__, wait))
+
+
+@pytest.fixture
+def fake_qdrant_client(monkeypatch):
+    """The `qdrant_client` module is not installed in the unit-test job: a stand-in whose `models` keep their arguments is enough to see the calls the class makes."""
+    import types
+    models = types.ModuleType("qdrant_client.models")
+    for n in ("PointStruct", "PointIdsList", "FilterSelector", "Filter", "FieldCondition", "DatetimeRange", "MatchValue"):
+        setattr(models, n, type(n, (), {"__init__": lambda self, **kw: self.__dict__.update(kw)}))
+    mod = types.ModuleType("qdrant_client")
+    mod.models = models
+    monkeypatch.setitem(sys.modules, "qdrant_client", mod)
+    monkeypatch.setitem(sys.modules, "qdrant_client.models", models)
+
+
+def _qdrant_engine():
+    eng = le.ENGINES["qdrant"].__new__(le.ENGINES["qdrant"])
+    eng.cl, eng.formok, eng.vdim, eng._a, eng._b = _FakeQdrant(), {}, 16, 10, 20
+    return eng
+
+
+def test_qdrant_one_write_operation_is_two_calls_that_wait_and_the_ledger_moves_one_unit(fake_qdrant_client):
+    row = data.derive(data.SEED, 1, 0, 16)
+    for op, payload, first in (({"k": "insert"}, [row, data.derive(data.SEED, 2, 0, 16)], ("upsert", "cases", 2, True)), ({"k": "update"}, row, ("upsert", "cases", 1, True)),
+                               ({"k": "delete", "id": 3}, None, ("delete", "cases", "PointIdsList", True)), ({"k": "expire", "cutoff": "1900-01-01"}, None, ("delete", "cases", "FilterSelector", True))):
+        eng = _qdrant_engine()
+        eng.apply(op, payload)
+        assert eng.cl.calls == [first, ("upsert", "ledger", 2, True)] and (eng._a, eng._b) == (11, 19)
+
+
+def test_qdrant_rows_carry_the_stored_vector_bytes_and_set_ledger_restores_the_model(fake_qdrant_client):
+    from types import SimpleNamespace as NS
+    eng = _qdrant_engine()
+    row = data.derive(data.SEED, 5, 2, 16)
+    vec = list(__import__("struct").unpack("<16f", row[6]))
+    got = eng._row(NS(id=5, vector=vec, payload={"ver": 2, "court_full_name": row[2], "court_jurisdiction": row[3], "court_type": row[4], "date_filed": row[5]}))
+    assert got == row and data.check_row(data.SEED, got, 16) == []
+    eng.set_ledger(7, 9)
+    assert (eng._a, eng._b) == (7, 9) and eng.cl.calls == [("upsert", "ledger", 2, True)]

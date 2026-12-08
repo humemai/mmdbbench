@@ -562,7 +562,6 @@ def test_stub_and_class_unreachable_rows(study, lanes):
     assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
     r = run_cell(study, "chroma", "growth", "strict")
     assert r["outcome"] == "not run" and r["class_flag"] == "stricter" and "stub" in r["error"]
-    assert run_cell(study, "qdrant", "kill", "strict")["class_flag"] == "settings not read"
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
 
 
@@ -595,8 +594,8 @@ def test_durability_settings_equal_the_table_of_design_66():
     assert [(r[0], r[1]) for r, k in zip(rows, le.DURABILITY) if k[3] != "the same"] == [(e, strict) for e, _, _, strict, _, _ in le.DURABILITY if strict != "the same"]
     assert "| Engine | Strict (check cell, timed) | Note |" in sec
     flags = {k: le.class_flag(k, "strict") for k in le.BY_KEY}
-    assert flags["duckdb"] == "stricter" and flags["sqlite"] is None and flags["lancedb"] == "class unreachable" and flags["qdrant"] == "settings not read"
-    assert all(flags[k] == "stricter" for k in ("ladybugdb", "neo4j", "chroma"))
+    assert flags["duckdb"] == "stricter" and flags["sqlite"] is None and flags["lancedb"] == "class unreachable"
+    assert all(flags[k] == "stricter" for k in ("ladybugdb", "neo4j", "chroma", "qdrant")) and "settings not read" not in flags.values()
 
 
 # ---------------------------------------------------------------- series and tables

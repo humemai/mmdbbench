@@ -1,4 +1,4 @@
-# Rehearsal of the vector crash kit (humemai/mmdbbench#107, experiments/vector_crash/README.md), weekly and on dispatch.
+# Rehearsal of the vector crash kit (humemai/mmdbbench#107, experiments/vector_crash/README.md), daily, on a push to main that changes the kit, and on dispatch.
 #
 # THIS IS A REHEARSAL, NEVER A REGISTERED RESULT. The registered study runs on the benchmark host after the 26.12.1 engine pin is declared in the README. What this
 # job does is prove that the kit still compiles and runs on a clean machine with both JDKs (Temurin 21 and 25), against the engine jars of the pin in `env.sh`:
@@ -19,7 +19,13 @@ name: Vector Crash Rehearsal
 
 on:
   schedule:
-    - cron: '41 5 * * 3'
+    - cron: '41 5 * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - 'experiments/vector_crash/**'
+      - '.github/workflows/vector-crash-rehearsal.yml'
   pull_request:
     paths:
       - 'experiments/vector_crash/**'

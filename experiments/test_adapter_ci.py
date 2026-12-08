@@ -64,7 +64,7 @@ def test_the_expected_red_list_marks_jobs_and_a_typo_fails(monkeypatch, capsys):
 
 def test_workflow_lists_nothing_that_does_not_exist_and_pins_actions_by_sha():
     text = open(os.path.join(HERE, "..", ".github", "workflows", "adapter-smoke.yml")).read()
-    assert "max-parallel: 6" in text
+    assert "max-parallel: 20" in text
     assert ":latest" not in text
     for line in text.splitlines():
         if "uses:" in line and not line.lstrip().startswith("#"):

@@ -2304,7 +2304,7 @@ class LanceLife(LifeEngine):
             self.count()      # the first answer needs the dataset's manifest read
         # the form is asked of the pinned version, not read from a page: checkpoint_lsm is the closest operation the client has
         self._probe_form("checkpoint", self.tbl.checkpoint_lsm)
-        self.FORMS["integrity"] = f"scan: the row count against the distinct ids and the count through the BTree index of each secondary column; LanceDB has no native check ({LANCE_DOCS})"
+        self.FORMS["integrity"] = f"scan: the row count against the distinct ids and a filtered row count on each secondary column (a row-count scan, not a test of index use); LanceDB has no native check ({LANCE_DOCS})"
         self.formok["integrity"] = False
         return {"version": "lancedb " + lancedb.__version__, "settings": self.settings(), "transaction": NO_TXN_NOTE}
 
@@ -2387,7 +2387,7 @@ class LanceLife(LifeEngine):
         return qq.limit(k).select(["id"]).to_arrow()["id"].to_pylist()
 
     def integrity(self):
-        """The scan: the row count against the distinct ids and against the count through the BTree index of each secondary column."""
+        """The scan: the row count against the distinct ids and against a filtered row count on each secondary column (a row-count scan, not a test of index use)."""
         import pyarrow.compute as pc
         n = self.count()
         ids = pc.count_distinct(self._read()["id"]).as_py()

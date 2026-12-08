@@ -137,7 +137,7 @@ BOUNDED = [
     ("SQLite (also under sqlite-vec)", ("sqlite", "bounded"), "WAL, `synchronous=NORMAL`", "`PRAGMA journal_mode; PRAGMA synchronous`",
      "until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate", "no",
      _kill("sqlite", "survives (documented: durable across application crashes)"), "", "[SQLite WAL](https://www.sqlite.org/wal.html), [pragmas](https://www.sqlite.org/pragma.html)"),
-    ("HumemDB", NOT_COUNTED, "`humemdb.connect(path, durability=\"relaxed\")`: WAL with `synchronous=NORMAL`", "`PRAGMA journal_mode; PRAGMA synchronous`",
+    ("HumemDB", NOT_COUNTED, "`humemdb.connect(path, durability=\"relaxed\")`: WAL with `synchronous=NORMAL`; stated in `report.py`, not read from an audit result, until the HumemDB audit runs", "`PRAGMA journal_mode; PRAGMA synchronous`",
      "not verified (the page says the commits since the last sync of the log may be lost at a power cut or an operating system crash; no interval is stated and none was counted)", "not verified",
      "survives a crash of the process (documented); not tested", "", "[HumemDB transactions, Durability](https://github.com/humemai/humemdb/blob/main/docs/transactions.md#durability)"),
     ("DuckDB", None, "none: no relaxed setting", "`SELECT name, value FROM duckdb_settings()`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),

@@ -823,7 +823,7 @@ The `bounded` setting of each engine, as the repository's harness sets it explic
 |---|---|---|---|
 | ArcadeDB (embedded and served) | `arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set | 0.000 (`txWalFlush_0`) | `SELECT settings FROM schema:database` (key `arcadedb.txWalFlush`), read after a reopen, plus the `fdatasync` count against commits: in the embedded engine `ALTER DATABASE arcadedb.txWalFlush N` reads back at once but takes effect only after the database is closed and reopened (ArcadeData/arcadedb#15265), so a read-back alone is not proof |
 | SQLite (also under sqlite-vec) | WAL, `synchronous=NORMAL` | 0.003 (`bounded`) | `PRAGMA journal_mode; PRAGMA synchronous` |
-| HumemDB | `humemdb.connect(path, durability="relaxed")`: WAL with `synchronous=NORMAL` | not counted yet | `PRAGMA journal_mode; PRAGMA synchronous` |
+| HumemDB | `humemdb.connect(path, durability="relaxed")`: WAL with `synchronous=NORMAL`; stated in `report.py`, not read from an audit result, until the HumemDB audit runs | not counted yet | `PRAGMA journal_mode; PRAGMA synchronous` |
 | DuckDB | none: no relaxed setting | not applicable | `SELECT name, value FROM duckdb_settings()` |
 | LadybugDB | none: no relaxed setting found | not applicable | `CALL current_setting(...)` |
 | Neo4j | none: no relaxed setting found | not applicable | `SHOW SETTINGS` |

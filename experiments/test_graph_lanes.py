@@ -264,8 +264,7 @@ def test_neo4j_memory_follows_the_vendor_table_and_the_smoke_falls_back():
     assert bolt.GraphMemgraph(mem_gb=10).server_flags()[0] == "--memory-limit=9216"
 
 
-def test_the_arcadedb_classes_state_every_cell_in_opencypher_and_ask_for_their_own_wheel_and_java(lanes):
-    ge = lanes["graph_engines"]
+def test_the_arcadedb_classes_state_every_cell_in_opencypher_and_ask_for_their_own_wheel_and_java():
     import graph_engine_arcadedb as ga
     assert set(ga.CYPHER) == set(gc_ids()) and all(ga.CYPHER[q].count("AS c0") >= 1 for q in ga.CYPHER)
     emb, srv = ge.ENGINES["arcadedb_embedded"], ge.ENGINES["arcadedb_server"]

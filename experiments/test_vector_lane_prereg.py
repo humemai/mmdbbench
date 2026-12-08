@@ -16,7 +16,7 @@ def test_the_ladder_is_the_listed_one():
 
 def test_target_k_seed_and_bound_constants():
     assert "recall@10 is at least 0.95" in TEXT and (scoring.K, scoring.TARGET) == (10, 0.95)
-    assert f"seed ({schedule.SEED})" in TEXT and schedule.NEEDED == 5 and schedule.SOLO_REPS == 3
+    assert f"seed ({schedule.SEED})" in TEXT and schedule.NEEDED == 5
     assert f"constant {verdict.K_BOUND}" in TEXT and f"{int(verdict.FLOOR * 100)} percent floor" in TEXT
     assert f"above {int(verdict.UNDECIDABLE * 100)} percent" in TEXT
 
@@ -52,3 +52,12 @@ def test_the_durability_table_matches_the_engines_of_the_first_cut():
     assert {engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} <= set(bc.ROWS)
     assert engines.ArcadeNative.TX_WAL_FLUSH == {"bounded": 0, "strict": 1} and engines.SqliteVec.SYNCHRONOUS == {"bounded": "NORMAL", "strict": "FULL"}
     assert engines.PgVector.SYNC_COMMIT == {"bounded": "off", "strict": "on"}
+
+
+def test_section_12_registers_the_whole_host_parallel_study_and_the_code_agrees():
+    assert "## 12. One whole-host parallel study replaces the solo and anchor passes" in TEXT
+    for needle in ("2026-12-08", "7,200 s", "duckdb_vss/sift1m@aa", "fails on its own 3 times", "`MemoryMax`", "declared cap, 24 GiB", "cpus 18 and 19", "`host_co_runners`", "`throttle_ms`",
+                   "`memory_peak_mib`", "`did not finish`", "seed 20261203", "300 seeded shuffles"):
+        assert needle in TEXT, needle
+    assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (7200, 5, "duckdb_vss/sift1m")
+    assert 'with no default in the code' in TEXT

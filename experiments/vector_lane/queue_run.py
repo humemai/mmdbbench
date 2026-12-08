@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 from . import containers, covariates, verdict
 
@@ -41,14 +42,52 @@ def stop_group(proc, wait_s=STOP_WAIT_S):
 
 
 class _Child:
-    def __init__(self, p, stat0, stop_wait_s):
+    def __init__(self, p, stat0, stop_wait_s, temp0=None, throttle0=None, peak_of=covariates.cgroup_peak_mib, temp_of=covariates.package_temp_c, cap_s=None):
         self.p, self.stat0, self.stop_wait_s = p, stat0, stop_wait_s
+        self.cap_s, self.t_start, self.timed_out = cap_s, time.time(), False
+        self.temp0, self.throttle0, self.peak_of, self.temp_of = temp0, throttle0, peak_of, temp_of
+        self.peak_mib, self.temp_max = None, temp0
 
     def poll(self):
-        return self.p.poll()
+        rc = self.p.poll()
+        if rc is None and self.cap_s is not None and time.time() - self.t_start > self.cap_s:
+            self.timed_out = True           # the run cap (PREREG section 12): stop the run's group; the outcome is "did not finish" and it is never data
+            self.kill()
+            return self.p.poll()
+        if rc is None:                      # memory.peak only grows, so the last reading before the end is the peak (a lower bound by the last poll)
+            m = self.peak_of(self.p.pid)
+            if m is not None:
+                self.peak_mib = m if self.peak_mib is None else max(self.peak_mib, m)
+            t = self.temp_of()
+            if t is not None:
+                self.temp_max = t if self.temp_max is None else max(self.temp_max, t)
+        return rc
 
     def kill(self):
         stop_group(self.p, self.stop_wait_s)
+
+
+def split_by_need(cells, declared_mb, measured_mb, cfg):
+    """(need, too_big): the memory need in MiB of every queue cell before the margin: its figure in `measured_mb` when there is one, else the declared cap
+    `declared_mb`; `too_big` lists a cell whose need plus margin is above the whole budget (the driver refuses to start with one)."""
+    need, too_big = {}, {}
+    for c in cells:
+        need[c] = measured_mb.get(c, declared_mb)
+        if sq.need_mb(cfg, need[c]) > cfg.budget_mb:
+            too_big[c] = f"need {sq.need_mb(cfg, need[c])} MiB is above the budget {cfg.budget_mb} MiB"
+    return need, too_big
+
+
+def check_fill(cfg, need):
+    """Problems that would leave a worker idle for memory (empty list = fine). A run counts only when all workers are busy for 90 percent of it, so the
+    budget must hold one run of the largest cell on every worker: `n * (largest need + margin) <= budget`. Otherwise the driver refuses to start."""
+    top = max(need.values())
+    if cfg.n * sq.need_mb(cfg, top) > cfg.budget_mb:
+        worst = max(need, key=need.get)
+        return [f"{cfg.n} workers need {cfg.n * sq.need_mb(cfg, top)} MiB at once for {worst} (need {top} MiB plus the margin {cfg.margin_mb} MiB each), above the budget "
+                f"{cfg.budget_mb} MiB: workers would stand idle and no run would be data; declare a smaller need per cell (--peaks), use fewer workers "
+                f"(at most {cfg.budget_mb // sq.need_mb(cfg, top)} for this need) or a larger budget"]
+    return []
 
 
 def read_log(path):
@@ -58,7 +97,8 @@ def read_log(path):
         return [json.loads(x) for x in f if x.strip()]
 
 
-def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covariates.temperature_gate, taskset=True, cgroup=False, poll_s=0.5,
+def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covariates.temperature_gate, taskset=True, cgroup=False, poll_s=0.5, cap_s=None,
+                    throttle_ms=covariates.throttle_ms, temp_now=covariates.package_temp_c,
                     read_stat=lambda: covariates._read("/proc/stat"), stop_wait_s=STOP_WAIT_S, have=None, log=print, clock=None, sleep=None):
     """Run the queue. `argv_for(job)` is the command of a run; `rows()` returns the rows written so far (each has the `job` the child got in
     VECLANE_JOB). Returns what `shared_queue.run_queue` returns."""
@@ -76,7 +116,7 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
         if cgroup:
             argv = sq.cgroup_prefix(need, "vl-" + job["job"]) + argv
         stat0 = covariates.parse_cpu_busy(read_stat() or "")
-        return _Child(subprocess.Popen(argv, env=env, start_new_session=True), stat0, stop_wait_s)
+        return _Child(subprocess.Popen(argv, env=env, start_new_session=True), stat0, stop_wait_s, temp0=temp_now(), throttle0=throttle_ms(), temp_of=temp_now, cap_s=cap_s)
 
     def finish(job, child, rec):
         stat1 = covariates.parse_cpu_busy(read_stat() or "")
@@ -84,10 +124,15 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
         record = {"job": job["job"], "cell": job["cell"], "rep": job["rep"], "block": job["block"], "worker": rec["worker"], "cpus": rec["cpus"],
                   "need_mb": rec["need_mb"], "extra": rec["extra"], "start": rec["t0"], "end": rec["t1"], "rc": child.p.returncode,
                   "overlaps": rec["overlaps"], "busy_fraction": round(rec["busy_fraction"], 4), "n_workers": cfg.n, "foreign_busy_cores": foreign,
-                  "gate_passed": passed, "gate_temp_c": temp}
+                  "gate_passed": passed, "gate_temp_c": temp, "host_co_runners": sorted({o["cell"] for o in rec["overlaps"]}), "cores_used": rec["cpus"],
+                  "memory_peak_mib": None if child.peak_mib is None else round(child.peak_mib, 1), "pkg_temp_start_c": child.temp0,
+                  "pkg_temp_max_c": child.temp_max, "pkg_temp_end_c": temp_now(), "throttle_ms": None if child.throttle0 is None or throttle_ms() is None else throttle_ms() - child.throttle0,
+                  "timeout": child.timed_out, "outcome": "did not finish" if child.timed_out else None}
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
         containers.sweep_dead_owners()          # a container of a cell that ended without closing it goes here; one whose owner lives is never touched
+        if child.timed_out:
+            return f"did not finish: stopped after the cap of {cap_s} s"
         mine = [r for r in rows() if r.get("job") == job["job"]]
         if not mine:
             return "no row"

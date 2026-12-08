@@ -56,24 +56,25 @@ uv run --no-project --with numpy --with arcadedb-jvm \
   python -m vector_lane smoke --data-root "$MMDB_DATA" --workdir "${BENCH_WORKDIR:-/tmp}/vector_lane" --out-dir /tmp/vector_lane-smoke --arms arcadedb_jvm --heap 4g
 ```
 
-## The passes
+## The study
 
-`plan` writes the schedule from a fixed seed: 3 solo repetitions per cell, and one anchor run per cell. The parallel pass is one shared queue (`experiments/shared_queue.py`): every cell is queued 6 times, 5 valid runs are needed, N equal pinned workers share one memory budget, and the order is a seeded shuffle chosen by a neighbour-balance score. Each phase of `run-plan` is one command. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
+There is one study: the whole-host parallel pass (section 12 of `experiments/vector_lane/PREREG-vector-lane.md`, decided 2026-12-08). There are no solo or anchor runs. `plan` writes the schedule from a fixed seed (the 28 cells and the A/A control). The study is one shared queue (`experiments/shared_queue.py`): every cell runs until it has 5 valid runs (a cell that fails on its own 3 times is reported broken), N equal pinned workers share one memory budget, and the order is a seeded shuffle chosen by a neighbour-balance score. The cells are started through `uv run` with the dependencies of their arm. Pass the version of the ArcadeDB wheels with `--arcadedb`.
 
 ```bash
 cd experiments
 export PYTHONPATH=$PWD
-uv run --no-project python -m vector_lane plan --out /data/vector_lane/schedule.json
-uv run --no-project python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase solo --arcadedb 26.12.1
-uv run --no-project python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase anchors --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 512 --arcadedb 26.12.1
+uv run --no-project --with numpy python -m vector_lane plan --out /data/vector_lane/schedule.json
 # the workers (number and cpus), the budget and the margin have no default; the values below only show the form
-uv run --no-project python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase queue --workers 0-3/4-7/8-11 --budget-gb 56 --margin-mb 512 --peaks /data/vector_lane/peaks.json --arcadedb 26.12.1
-uv run --no-project python -m vector_lane verdict --out-dir /data/vector_lane/run
+uv run --no-project --with numpy python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase queue --dry-run --workers 0,1/2,3/4,5/6,7/8,9/10,11 --budget-gb 56 --margin-mb 512 --peaks /data/vector_lane/peaks.json
+uv run --no-project --with numpy python -m vector_lane run-plan --schedule /data/vector_lane/schedule.json --out-dir /data/vector_lane/run --data-root "$MMDB_DATA" --phase queue --workers 0,1/2,3/4,5/6,7/8,9/10,11 --budget-gb 56 --margin-mb 512 --peaks /data/vector_lane/peaks.json --arcadedb 26.12.1
+uv run --no-project --with numpy python -m vector_lane verdict --out-dir /data/vector_lane/run
 ```
 
-The first solo repetition of a cell finds its operating point (the smallest breadth on the ladder that reaches 0.95) and stores it in `oppoints.json`; every other repetition of that cell, solo and parallel, runs at that breadth, so a verdict compares the same work. Parallel runs use N equal pinned workers and one memory budget (a run starts when its measured solo peak plus the margin fits the free part; the cell keeps its solo settings); the solo runs use all twelve. `peaks.json` is `{cell: measured solo peak in MiB}`; a cell without a figure stays solo. `rows.jsonl` holds one row per repetition and `queue.jsonl` holds, for every run, its worker, its start and end, the runs that overlapped it and for how long, and the share of the run in which all workers were busy (a run below 90 percent is not data). The columns follow [Result rows](results-schema.md), with the dataset, metric, breadth, recall, latency percentiles, throughput, ingest and index seconds, and the covariates of the run added.
+`--dry-run` builds the queue, writes `queue.json` and prints the first 10 starts with their cores and memory, then stops: no engine runs.
 
-The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `smoke`, `solo`, `topup1`, `topup2`, `anchors`, `queue`, `verdict`; the top-ups repeat the solo runs that have no valid row, at most twice, PREREG section 7) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
+The first run of a cell in the queue finds its operating point (the smallest breadth on the ladder that reaches 0.95) and stores it in `oppoints.json` (`--calibrate-if-missing`); every other run of that cell, and of the A/A copy, runs at that breadth, so the runs do the same work. Memory: the need of a cell is its declared cap (`--mem-gib`, 24 GiB) unless `--peaks` gives `{cell: MiB}`; a run starts when its need plus the margin fits the free part of the budget, each run has a cgroup limit of its need, and the driver refuses to start when the budget cannot hold one run of the largest need on every worker (a worker idle for memory makes every run invalid). A run still going after 7,200 s is stopped (`did not finish`). `rows.jsonl` holds one row per run and `queue.jsonl` one line per run: its worker and cpus, the cells that ran beside it and for how long, the share of the run in which all workers were busy (below 90 percent it is not data), the package temperature at the start, the highest and the end, the throttle time in ms, and the memory peak. The columns of the rows follow [Result rows](results-schema.md).
+
+The folder `experiments/vector_lane/study/` holds `run_ab.sh`, which runs one phase per `OUT` (`plan`, `build`, `smoke`, `queue`, `dryrun`, `verdict`) with the same commands, for a host whose job runner starts a study as `bash ./run_ab.sh` with `OUT` set.
 
 Build once, measure on a copy ([#326](https://github.com/humemai/mmdbbench/issues/326)): load and index build need no quiet host, so they can run as their own claim and the timed claims only measure. Set `VECLANE_STORES` (a folder of built stores) in the study's environment, run `OUT=build` as a `bulk` claim, and queue the timed claims with `after` set to that build claim (the Tower queue's `after` is how a claim declares the store it needs; a `bulk` claim does not hold the solo lane). The build writes `<VECLANE_STORES>/<arm>/<dataset>/{db,store.json}`; each timed claim copies it to a fresh path, checks the copy against the SHA-256 in `store.json`, and its row records the build time apart from the timed figures. The same by hand for one cell:
 
@@ -84,6 +85,6 @@ uv run --no-project --with numpy --with sqlite-vec --with h5py python -m vector_
 
 An engine with no copy (pgvector, until a volume snapshot is built) keeps building inside its own claim, and the build phase says so. Rules: section 10 of `PREREG-vector-lane.md`. The other lane kits (key-value, document, time series, text search) already load once into a store and copy it per run; what this pattern adds, and they take over, is the two SHA-256 of the store, the build time on the row and the `after` ordering.
 
-## Reading the verdicts
+## Reading the result
 
-A cell is PASS when the 90 percent interval of the parallel-over-solo ratio lies inside its bound, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the solo runs are too noisy for a bound under 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95, cannot express the metric or fails has no speed to compare (NOT-TIMED). The rules and the constants are in the pre-registration, and the tests in `experiments/test_vector_lane_*.py` hold the code to them.
+A cell has its mixed-load figure: the geometric mean of the median latency, the throughput and the load time over its first 5 valid runs, with the spread of the run index. There is no solo figure and no PASS or FAIL per cell. The A/A control (`duckdb_vss/sift1m` against its copy in the same queue) is PASS when the 90 percent interval of the ratio lies inside its bound `max(3 percent, exp(3.2 s) - 1)`, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is above 10 percent, and UNDECIDED otherwise. A cell that does not reach recall 0.95 or fails has no speed to show. The rules and the constants are in the pre-registration, and the tests in `experiments/test_vector_lane_*.py` hold the code to them.

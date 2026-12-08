@@ -48,7 +48,7 @@ def cmd_plan(a):
     schedule.check_schedule(s)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(s, f, indent=1)
-    print(f"{len(s['cells'])} cells, {len(s['solo'])} solo runs, {len(s['anchors'])} anchors, {s['needed']} valid queue runs per cell; seed {s['seed']}")
+    print(f"{len(s['cells'])} cells and the A/A copy {s['control']['copy']}, {s['needed']} valid runs per cell, run cap {s['run_cap_s']} s; seed {s['seed']}")
 
 
 def cmd_check_data(a):
@@ -73,7 +73,7 @@ def cmd_cell(a):
     containers.install_term_handlers()      # the driver ends a `repeat` run with SIGTERM: the engine must still be closed (containers.py)
     cpus = cellmod.parse_cpus(a.cpus or os.environ.get("VECLANE_CPUS", "")) or None
     row = cellmod.run_cell(a.arm, a.dataset, a.rep, a.mode, a.data_root, a.workdir, cpus, mem_gib=a.mem_gib, heap=a.heap,
-                           calibrate=a.calibrate, oppoints_path=a.oppoints, smoke_base=a.smoke_base, n_base=a.n_base,
+                           calibrate=a.calibrate, oppoints_path=a.oppoints, calibrate_if_missing=a.calibrate_if_missing, smoke_base=a.smoke_base, n_base=a.n_base,
                            n_queries=a.n_queries, verify_sha=a.verify_sha, store_root=a.store_root)
     if a.out and os.environ.get("VECLANE_ROLE", "data") == "data":
         cellmod.append_row(a.out, row)
@@ -136,31 +136,11 @@ def cmd_run_plan(a):
 
 
 def run_plan(a):
-    import subprocess
     s = json.load(open(a.schedule, encoding="utf-8"))
     os.makedirs(a.out_dir, exist_ok=True)
     base = common_cell_args(a, a.out_dir)
     spec = f"=={a.arcadedb}" if a.arcadedb else ""
-    if a.phase in ("solo", "topup"):
-        todo = s["solo"]
-        if a.phase == "topup":
-            todo = schedule.solo_topups(todo, read_rows(os.path.join(a.out_dir, "rows.jsonl")), lambda x: verdict.run_valid(x, None)[0])
-            print(f"topup: {len(todo)} solo runs: " + ", ".join(f"{r['cell']} rep {r['rep']}" for r in todo), flush=True)
-        for r in todo:
-            arm, ds = schedule.split_cell(r["cell"])
-            extra = ["--rep", str(r["rep"]), "--mode", "solo", "--cpus", "0-11"] + (["--calibrate"] if r["rep"] == 1 else []) + store_args(a, arm)
-            env = dict(os.environ, VECLANE_CPUS="0-11")
-            subprocess.run(["taskset", "-c", "0-11"] + cell_argv(arm, ds, base + extra, spec), env=env, check=False)
-    elif a.phase == "anchors":
-        cfg = queue_config(a)
-        cpus = cfg.workers[0]                      # an anchor is the cell alone on the cpus of one worker
-        for r in s["anchors"]:
-            arm, ds = schedule.split_cell(r["cell"])
-            env = dict(os.environ, VECLANE_CPUS=cpus, VECLANE_WORKER="0", VECLANE_ROLE="data")
-            subprocess.run(["taskset", "-c", cpus] + cell_argv(arm, ds, base + ["--rep", "1", "--mode", "anchor", "--cpus", cpus] + store_args(a, arm), spec),
-                           env=env, check=False)
-    else:
-        run_queue(a, s, base, spec)
+    run_queue(a, s, base, spec)
     return 0
 
 
@@ -172,67 +152,119 @@ def queue_config(a):
         sys.exit(f"QUEUE_CONFIG: {e}")
 
 
+def queue_needs(a, s, cfg):
+    """The memory need of every queue cell in MiB, before the margin: the declared cap of the cell (`--mem-gib`, 24 GiB in the registration) unless
+    `--peaks` gives a smaller measured figure for it. Every cell is queued; a cell whose need is above the budget stops the start."""
+    measured = json.load(open(a.peaks, encoding="utf-8")) if a.peaks else {}
+    need, too_big = queue_run.split_by_need(schedule.queue_cells(s), a.mem_gib * 1024, measured, cfg)
+    if too_big:
+        sys.exit("QUEUE_CONFIG: " + "; ".join(f"{c}: {why}" for c, why in sorted(too_big.items())))
+    problems = queue_run.check_fill(cfg, need)
+    if problems:
+        sys.exit("QUEUE_CONFIG: " + "; ".join(problems))
+    return need
+
+
 def run_queue(a, s, base, spec):
     cfg = queue_config(a)
-    peaks = json.load(open(a.peaks, encoding="utf-8")) if a.peaks else {}
-    queued, solo_only = sq.split_by_peak(s["cells"], peaks, cfg)
-    q = sq.build_queue(queued, cfg.n, needed=s["needed"], seed=s["seed"])
+    peaks = queue_needs(a, s, cfg)
+    cells = schedule.queue_cells(s)
+    q = sq.build_queue(cells, cfg.n, needed=s["needed"], seed=s["seed"])
     probs = sq.check_queue(q)
     qpath = os.path.join(a.out_dir, "queue.json")
     with open(qpath, "w", encoding="utf-8") as f:
-        json.dump(dict(q, config=cfg.as_dict(), solo_only=solo_only, problems=probs), f, indent=1)
-    print(f"queue: {len(q['jobs'])} runs of {len(queued)} cells on {cfg.n} workers {cfg.workers}, score {q['score']}, {len(solo_only)} cells stay solo", flush=True)
+        json.dump(dict(q, config=cfg.as_dict(), needs_mb=peaks, control=s["control"], run_cap_s=s["run_cap_s"], problems=probs), f, indent=1)
+    print(f"queue: {len(q['jobs'])} runs of {len(cells)} cells on {cfg.n} workers {cfg.workers}, memory budget {cfg.budget_mb} MiB, score {q['score']}", flush=True)
     if probs:
         sys.exit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
+    if a.dry_run:
+        return dry_run(a, cfg, q, peaks, s)
     rows_path = os.path.join(a.out_dir, "rows.jsonl")
     jobs = {j["job"]: j for j in q["jobs"]}
 
     def argv_for(job):
         arm, ds = schedule.split_cell(job["cell"])
-        return cell_argv(arm, ds, base + ["--rep", str(job["rep"]), "--mode", "parallel"] + store_args(a, arm), spec)
+        return cell_argv(arm, ds, base + ["--rep", str(job["rep"]), "--mode", "parallel", "--calibrate-if-missing"] + store_args(a, arm), spec)
 
     have = {}
+    qlog = queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl"))
     for r in read_rows(rows_path):
         if r.get("mode") == "parallel" and r.get("job") in jobs:
-            ok, _ = verdict.run_valid(r, next((x for x in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl")) if x["job"] == r["job"]), None))
+            ok, _ = verdict.run_valid(r, next((x for x in qlog if x["job"] == r["job"]), None))
             if ok:
                 have[jobs[r["job"]]["cell"]] = have.get(jobs[r["job"]]["cell"], 0) + 1
     res = queue_run.run_queue_phase(cfg, q, peaks, argv_for, lambda: read_rows(rows_path), os.path.join(a.out_dir, "queue.jsonl"),
-                                    cgroup=not a.no_cgroup, have=have)
+                                    cgroup=not a.no_cgroup, have=have, cap_s=s["run_cap_s"])
     print(f"queue done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, never started {len(res['dropped'])}")
 
 
+def dry_run(a, cfg, q, peaks, s, show=10):
+    """Print the first `show` starts the queue would make, with their cores and memory, without starting any engine: the real admission code runs
+    over fake runs that last a made-up time (60 to 600 s from the cell name), so the first starts are the real ones and later ones are only an example."""
+    import hashlib
+
+    class Fake:
+        def __init__(self, end, clock):
+            self.end, self.clock = end, clock
+
+        def poll(self):
+            return 0 if self.clock() >= self.end else None
+
+        def kill(self):
+            self.end = 0
+
+    now = [0.0]
+    starts, active = [], []
+
+    def start(job, cpus, need):
+        d = 60 + int(hashlib.sha256(job["cell"].encode()).hexdigest()[:4], 16) % 541
+        active[:] = [(e, n) for e, n in active if e > now[0]]
+        active.append((now[0] + d, need))
+        starts.append((job, cpus, need, now[0], sum(n for _, n in active)))
+        return Fake(now[0] + d, lambda: now[0])
+
+    def sleep(dt):
+        now[0] += dt
+
+    sq.run_queue(cfg, q, peaks, start, lambda job, proc, rec: None, clock=lambda: now[0], sleep=sleep, poll_s=5.0, log=lambda *_: None)
+    print(f"dry run: first {show} of {len(starts)} starts with made-up run times of 60 to 600 s; nothing was started")
+    for job, cpus, need, t, used in starts[:show]:
+        print(f"  t={t:5.0f} s  {job['job']}  {job['cell']:<28} rep {job['rep']}  cpus {cpus:<6} need {need:>6} MiB  declared in use {used:>6} of {cfg.budget_mb} MiB")
+    return 0
+
+
 def cmd_verdict(a):
+    """The mixed-load figure of every cell and the A/A control, from rows.jsonl and queue.jsonl (PREREG section 12). A cell with more valid runs than
+    needed is read by its first 5 in queue order; a copy of the control cell is read by the job's queue cell, not by its arm and dataset."""
     rows = read_rows(os.path.join(a.out_dir, "rows.jsonl"))
+    qjson = json.load(open(os.path.join(a.out_dir, "queue.json"), encoding="utf-8"))
+    cell_of = {j["job"]: j["cell"] for j in qjson["jobs"]}
     by_job = {r["job"]: r for r in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl"))}
-    by = {}
+    valid, attempts, dnf = {}, {}, {}
     for r in sorted(rows, key=lambda r: (r.get("job") or "")):
-        cid = f"{r['backend']}/{r['dataset']}"
-        by.setdefault(cid, {"solo": [], "parallel": [], "anchor": []})
-        if r["mode"] == "solo":
-            ok, _ = verdict.run_valid(r, None)
-            if ok:
-                by[cid]["solo"].append(r)
-        elif r["mode"] == "parallel" and r.get("role", "data") == "data":
-            rec = by_job.get(r.get("job"))
-            ok, _ = verdict.run_valid(r, rec, rec["foreign_busy_cores"] if rec else 0.0) if rec else (False, "no queue record")
-            if ok:
-                by[cid]["parallel"].append(r)
-    for d in by.values():
-        d["parallel"] = d["parallel"][:schedule.NEEDED]      # a cell with more valid runs than needed is read by its first ones in queue order
-    fam = {}
-    for cid, d in by.items():
-        sdv = verdict.sd([x for x in (verdict.run_index(r) for r in d["solo"]) if x is not None])
-        fam.setdefault(cid.split("/")[0], []).append(sdv)
-    out = {}
-    for cid, d in sorted(by.items()):
-        arm = cid.split("/")[0]
-        med = sorted(fam[arm])[len(fam[arm]) // 2]
-        out[cid] = verdict.cell_verdict(d["solo"], d["parallel"], family_median_sd=med)
-    arms = {}
-    for cid, v in out.items():
-        arms.setdefault(cid.split("/")[0], []).append(v["verdict"])
-    result = {"cells": out, "arms": {k: verdict.arm_class(v) for k, v in arms.items()}}
+        if r.get("mode") != "parallel" or r.get("role", "data") != "data" or r.get("job") not in cell_of:
+            continue
+        rec = by_job.get(r["job"])
+        if rec is None:
+            continue
+        cid = cell_of[r["job"]]
+        ok, _ = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
+        attempts[cid] = attempts.get(cid, 0) + 1
+        if ok:
+            valid.setdefault(cid, []).append(r)
+    for rec in by_job.values():
+        if rec.get("timeout"):
+            dnf[cell_of[rec["job"]]] = dnf.get(cell_of[rec["job"]], 0) + 1
+    cells = {}
+    for cid in sorted(set(cell_of.values())):
+        runs = valid.get(cid, [])[:schedule.NEEDED]
+        fig = verdict.cell_figure(runs)
+        fig["attempts"] = attempts.get(cid, 0) + dnf.get(cid, 0)
+        fig["did_not_finish"] = dnf.get(cid, 0)
+        fig["outcomes"] = sorted({r.get("outcome") for r in runs})
+        cells[cid] = fig
+    ctl = qjson["control"]
+    result = {"cells": cells, "aa_control": dict(verdict.aa_control(valid.get(ctl["cell"], [])[:schedule.NEEDED], valid.get(ctl["copy"], [])[:schedule.NEEDED]), cell=ctl["cell"], copy=ctl["copy"])}
     print(json.dumps(result, indent=1))
     return 0
 
@@ -299,8 +331,8 @@ def main(argv=None):
         s.add_argument("--mem-gib", type=int, default=24); s.add_argument("--heap", default="16g")
     s = sub.add_parser("cell"); cellopts(s)
     s.add_argument("--arm", required=True, choices=sorted(engines.ENGINES)); s.add_argument("--dataset", required=True, choices=sorted(datasets.SPECS))
-    s.add_argument("--rep", type=int, default=1); s.add_argument("--mode", default="solo"); s.add_argument("--cpus")
-    s.add_argument("--calibrate", action="store_true"); s.add_argument("--oppoints"); s.add_argument("--out")
+    s.add_argument("--rep", type=int, default=1); s.add_argument("--mode", default="parallel"); s.add_argument("--cpus")
+    s.add_argument("--calibrate", action="store_true"); s.add_argument("--calibrate-if-missing", action="store_true", help="calibrate only when no operating point is stored for the cell (the first run of a cell in the queue)"); s.add_argument("--oppoints"); s.add_argument("--out")
     s.add_argument("--smoke-base"); s.add_argument("--n-base", type=int); s.add_argument("--n-queries", type=int)
     s.add_argument("--verify-sha", action="store_true")
     s.add_argument("--store-root", help="measure on a copy of the store built there (`build`), never load or build in this run"); s.set_defaults(f=cmd_cell)
@@ -313,11 +345,12 @@ def main(argv=None):
     s.set_defaults(f=cmd_build)
     s = sub.add_parser("run-plan"); cellopts(s)
     s.add_argument("--schedule", required=True); s.add_argument("--out-dir", required=True)
-    s.add_argument("--phase", choices=("solo", "topup", "anchors", "queue"), required=True)
-    s.add_argument("--workers", default=None, help="anchors, queue: the equal pinned cpusets of the shared queue, separated by '/', for example 0-3/4-7 (no default: humem-ops#771)")
+    s.add_argument("--phase", choices=("queue",), required=True)
+    s.add_argument("--dry-run", action="store_true", help="queue: print the first 10 starts with their cores and memory and stop; no engine runs")
+    s.add_argument("--workers", default=None, help="queue: the equal pinned cpusets of the shared queue, separated by '/', for example 0-5/6-11 (no default)")
     s.add_argument("--budget-gb", type=float, default=None, help="queue: the memory budget of the host in GiB, no default")
-    s.add_argument("--margin-mb", type=int, default=None, help="queue: MiB added to the solo peak of a cell for its memory need, no default")
-    s.add_argument("--peaks", default=None, help="queue: JSON {cell: measured solo peak in MiB}; a cell without a figure stays solo")
+    s.add_argument("--margin-mb", type=int, default=None, help="queue: MiB added to the memory need of a cell (its declared cap or its figure of --peaks), no default")
+    s.add_argument("--peaks", default=None, help="queue: JSON {cell: peak in MiB} that replaces the declared cap (--mem-gib) as the memory need of a cell; a cell without a figure needs its declared cap")
     s.add_argument("--no-cgroup", action="store_true", help="queue: no cgroup memory limit per run (smoke only)")
     s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels, for example 26.12.1")
     s.add_argument("--store-root", help="measure every cell that has a store copy on a copy of its built store (`build`); a cell with no copy runs as one claim")

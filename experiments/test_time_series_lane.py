@@ -703,3 +703,33 @@ def test_cratedb_class_runs_the_common_sql_with_the_translog_as_the_class():
 def test_cratedb_image_is_the_pin_of_comparators():
     comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
     assert te.TsCrateDB.IMAGE.split("@")[-1][:19] in comp
+
+
+def test_surrealdb_classes_run_surrealql_with_their_own_class_settings():
+    e, sv = te.TsSurrealEmbedded(durability="bounded"), te.TsSurrealServer(durability="strict")
+    assert e.klass == "in-process" and e.OWN_JOB and sv.klass == "served" and e.DESIGN_ROW == "surrealdb_embedded" and sv.DESIGN_ROW == "surrealdb_served"
+    assert not {"surrealdb_embedded", "surrealdb_server"} & set(te.STUBS) and {"surrealdb_embedded", "surrealdb_server"} <= set(te.ENGINES)
+    assert e.expected_settings() == {"SURREAL_SYNC_DATA": "unset"} and te.TsSurrealEmbedded(durability="strict").expected_settings() == {"SURREAL_SYNC_DATA": "true"}
+    assert te.TsSurrealServer(durability="bounded").SYNC_OPTION["bounded"] == "1s" and sv.SYNC_OPTION["strict"] == "every" and sv.IMAGE.startswith("surrealdb/surrealdb@sha256:")
+    sch = types.SimpleNamespace(m={"cpu": (["hostname"], [("usage_user", "f")])})
+    assert e.ddl(sch) == ["DEFINE TABLE cpu SCHEMALESS"] and "ON cpu FIELDS hostname, time" in e.index_ddl(sch)[0]
+    assert e.INDEX_BEFORE_LOAD and not sv.INDEX_BEFORE_LOAD
+    with pytest.raises(ValueError):
+        te.TsSurrealServer(durability="relaxed")
+
+
+def test_surrealql_text_of_the_query_kinds_and_lastpoint_is_a_named_rewrite():
+    b = {"hosts": ["host_1"], "metrics": ["usage_user"], "start": 0, "end": 3600}
+    text, cols = te.surql_text("single-groupby-1-1-1", b, ["usage_user"])
+    assert text == "SELECT math::floor(time / 60) * 60 AS bucket, math::max(usage_user) AS a0 FROM cpu WHERE hostname IN ['host_1'] AND time >= 0 AND time < 3600 GROUP BY bucket ORDER BY bucket"
+    assert cols == ["bucket", "a0"]
+    text, _ = te.surql_text("groupby-orderby-limit", {"metrics": ["usage_user"], "end": 3600}, ["usage_user"])
+    assert text.startswith("SELECT * FROM (SELECT ") and text.endswith("ORDER BY bucket DESC LIMIT 5")
+    with pytest.raises(NotImplementedError):
+        te.surql_text("lastpoint", {}, ["usage_user"])
+    assert te.TsSurrealEmbedded.FORMS["lastpoint"] == ["sql", "lastpoint_per_host"] and te.TsSurrealServer.FORMS == te.TsSurrealEmbedded.FORMS
+
+
+def test_surrealdb_server_image_is_the_pin_of_comparators():
+    comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
+    assert te.TsSurrealServer.IMAGE.split("@")[-1][:19] in comp

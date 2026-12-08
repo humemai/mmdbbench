@@ -10,7 +10,7 @@ Bulk load: `INSERT INTO <table> $rows RETURN NONE` for the vertices and `INSERT 
 per statement, then the indexes. The served arm defines them `CONCURRENTLY` and polls `INFO FOR INDEX` until `ready` (the document lanes' documented way), the embedded arm defines
 them plainly. A statement that the server rejects as a transient transaction conflict is sent again (document lanes' rule, counted).
 
-Forms of the cells. Every cell is one SurrealQL text. Two cells need a multi-statement script (G02 and G04 name the levels of the traversal with `LET`). The core sorts after `GROUP BY` by the group key, so G08 groups in a subquery and orders outside it; the arrow on an array answers one array per element, so each level is flattened; the SDK's `query` returns the
+Forms of the cells. Every cell is one SurrealQL text. Two cells need a multi-statement script (G02 and G04 name the levels of the traversal with `LET`). The core sorts after `GROUP BY` by the group key, so G08 groups in a subquery and orders outside it, and G06 and G08 have later forms (`sql_field`, `sql_closure`, `sql_split`) for servers that read the first one differently; the arrow on an array answers one array per element, so each level is flattened; the SDK's `query` returns the
 first statement's result, so the class reads the last statement from `query_raw`. G03 (shortest path, at most 8 hops, -1 when there is none): the served arm first tries the engine's
 own recursive path syntax, `$a.{..8+shortest=$b}->knows->person` (SurrealDB 3.x, https://surrealdb.com/docs/surrealql/datamodel/idioms); embedded core 2.3.10 has no such syntax (a
 parse error), so the embedded arm and a failed first form use `bfs`: a breadth-first search that sends one traversal per level (`array::distinct(array::flatten($frontier->knows->person))`) and stops at the
@@ -70,10 +70,19 @@ SQL = {
     "G06": ("RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM array::intersect(out->knows->person, in->knows->person) WHERE pid > $parent.dst)) "
             "FROM knows WHERE src < dst)"),
     "G07": ("RETURN math::sum(SELECT VALUE array::len(<-knows) * array::len(->knows) - array::len(array::intersect(->knows->person, <-knows<-person)) FROM person)"),
-    "G08": ("SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM (SELECT t1, t2 FROM (SELECT tag AS t1, (SELECT VALUE tag FROM has_tag WHERE message = $parent.message AND tag > $parent.tag) AS t2 "
-            "FROM has_tag) SPLIT t2) GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10"),
+    "G08": ("LET $pairs = array::flatten(SELECT VALUE (SELECT $parent.tag AS t1, tag AS t2 FROM has_tag WHERE message = $parent.message AND tag > $parent.tag) FROM has_tag); "
+            "RETURN (SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM $pairs GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10)"),
     "G09": ("SELECT city, count() AS persons, math::sum(mc) AS msgs FROM (SELECT city, array::len((SELECT VALUE id FROM message WHERE creator = $parent.pid)) AS mc FROM person) "
             "GROUP BY city ORDER BY city"),
+}
+# Other texts of a cell, tried in order after SQL[q] when it errors or answers wrong (a later one that answers right is a `rewrite`, named in the row).
+SQL_ALT = {
+    "sql_field": {"G06": ("RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM $parent.common WHERE pid > $parent.dst)) "
+                          "FROM (SELECT dst, array::intersect(out->knows->person, in->knows->person) AS common FROM knows WHERE src < dst))")},
+    "sql_closure": {"G06": ("RETURN math::sum(SELECT VALUE array::len(array::filter(array::intersect(out->knows->person.pid, in->knows->person.pid), |$v| $v > $parent.dst)) "
+                            "FROM knows WHERE src < dst)")},
+    "sql_split": {"G08": ("SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM (SELECT t1, t2 FROM (SELECT tag AS t1, (SELECT VALUE tag FROM has_tag WHERE message = $parent.message "
+                          "AND tag > $parent.tag) AS t2 FROM has_tag) SPLIT t2) GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10")},
 }
 NATIVE_SHORTEST = "RETURN $a.{..%d+shortest=$b}->knows->person" % DEPTH
 LEVEL_STEP = "RETURN " + _step("$f")
@@ -90,7 +99,7 @@ def _key(rid):
 
 class SurrealGraphMixin:
     """The queries and the load of both arms. `self.cx` is the SDK connection; the arm supplies `_connect`, `_finish_index` and the durability."""
-    FORMS = {**{q: ["sql"] for q in SQL}, "G03": ["native", "bfs"]}
+    FORMS = {**{q: ["sql"] for q in SQL}, "G03": ["native", "bfs"], "G06": ["sql", "sql_field", "sql_closure"], "G08": ["sql", "sql_split"]}
     SCAN_CELLS = set()
     DESIGN_ROW = None
     ANALYTICS_KEY = "surrealdb"
@@ -163,16 +172,25 @@ class SurrealGraphMixin:
         return out
 
     # -- forms
-    def sql(self, qid, binding):
+    def sql(self, qid, binding, text=None):
         v = {}
-        if qid != "G06" and qid in ("G01", "G02", "G04", "G05"):
+        if qid in ("G01", "G02", "G04", "G05"):
             v["p"] = _rid("person", binding[0])
         if qid == "G02":
             v["name"] = binding[1]
-        rows = self._last(SQL[qid], v)
+        rows = self._last(text or SQL[qid], v)
         if qid in ("G04", "G06", "G07"):
             return [(int(rows or 0),)]
         return [tuple(int(r[k]) for k in self.COLS[qid]) for r in rows]
+
+    def sql_field(self, qid, binding):
+        return self.sql(qid, binding, SQL_ALT["sql_field"][qid])
+
+    def sql_closure(self, qid, binding):
+        return self.sql(qid, binding, SQL_ALT["sql_closure"][qid])
+
+    def sql_split(self, qid, binding):
+        return self.sql(qid, binding, SQL_ALT["sql_split"][qid])
 
     COLS = {"G01": ("f", "since"), "G02": ("pid", "d"), "G05": ("f", "c"), "G08": ("t1", "t2", "c"), "G09": ("city", "persons", "msgs")}
 

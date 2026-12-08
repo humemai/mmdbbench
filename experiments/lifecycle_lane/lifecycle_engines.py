@@ -937,6 +937,218 @@ class MongoLife(ServedLife):
                 self.cl = None
 
 
+# ---------------------------------------------------------------- SurrealDB (embedded and served)
+
+SURREAL_IMAGE = os.environ.get("LIFELANE_SURREAL_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")     # v3.2.6, the pin of COMPARATORS.md
+SURREAL_NS = SURREAL_DB = "lifelane"
+SURREAL_DOCS = "https://surrealdb.com/docs/surrealql/statements"
+
+
+class _SurrealOps:
+    """The SurrealQL of the lane, the same text for the embedded and the served class. One write transaction is one `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;` of one
+    request: the record statement (the engine keeps the index entries in the same transaction) and the two ledger records `ledger:a` and `ledger:b`. A record is `cases:<id>`
+    with the integer id as its key; the two indexes are `DEFINE INDEX` on the court and the date. SurrealQL has no compaction and no checkpoint statement (see FORMS), so the
+    two maintenance operations are not run: the row says `cannot express` with the page of the statements."""
+    FORMS = {"update": "UPDATE $rid CONTENT {...} (the whole record replaced, in a transaction)", "expire": "DELETE cases WHERE date_filed < $cutoff (uses ix_date), in a transaction",
+             "maintain": f"cannot express: SurrealQL has no compaction statement ({SURREAL_DOCS}); the operation is not run and the size is unchanged",
+             "checkpoint": f"cannot express: SurrealQL has no checkpoint statement ({SURREAL_DOCS}); the operation is not run"}
+    ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
+    COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
+    PAGE = 5000
+    db = None
+
+    def _rid(self, table, key):
+        from surrealdb import RecordID
+        return RecordID(table, key)
+
+    def _content(self, r):
+        return {"ver": r[1], **dict(zip(self.ATTRS, r[2:6]))}
+
+    def _schema(self):
+        self.db.query("DEFINE TABLE IF NOT EXISTS cases SCHEMALESS")
+        self.db.query("DEFINE INDEX IF NOT EXISTS ix_court ON cases FIELDS court_full_name")
+        self.db.query("DEFINE INDEX IF NOT EXISTS ix_date ON cases FIELDS date_filed")
+        self.db.query("DEFINE TABLE IF NOT EXISTS ledger SCHEMALESS")
+        if not self.db.query("SELECT id FROM ledger"):
+            self.db.query("CREATE $a CONTENT {v: $va}; CREATE $b CONTENT {v: $vb};", {"a": self._rid("ledger", "a"), "b": self._rid("ledger", "b"),
+                                                                                       "va": data.LEDGER_BASE, "vb": data.LEDGER_TOTAL - data.LEDGER_BASE})
+
+    def apply(self, op, payload):
+        k = op["k"]
+        if k in ("maintain", "checkpoint"):
+            return          # cannot express (FORMS)
+        v = {"a": self._rid("ledger", "a"), "b": self._rid("ledger", "b")}
+        if k == "insert":
+            v["rows"] = [{"id": self._rid("cases", r[0]), **self._content(r)} for r in payload]
+            body = "INSERT INTO cases $rows;"
+        elif k == "update":
+            v["rid"], v["c"] = self._rid("cases", payload[0]), self._content(payload)
+            body = "UPDATE $rid CONTENT $c;"
+        elif k == "delete":
+            v["rid"] = self._rid("cases", op["id"])
+            body = "DELETE $rid;"
+        else:
+            v["cutoff"] = op["cutoff"]
+            body = "DELETE cases WHERE date_filed < $cutoff;"
+        res = self.db.query(f"BEGIN TRANSACTION; {body} UPDATE $a SET v += 1; UPDATE $b SET v -= 1; COMMIT TRANSACTION;", v)
+        if isinstance(res, str):
+            raise RuntimeError(f"the transaction was not committed: {res[:300]}")
+
+    def _row(self, d):
+        return (d["id"].id, d["ver"], *(d[a] for a in self.ATTRS), None)
+
+    def rows(self):
+        start = 0
+        while True:
+            page = self.db.query(f"SELECT {self.COLS} FROM cases ORDER BY id LIMIT {self.PAGE} START {start}")
+            for d in page:
+                yield self._row(d)
+            if len(page) < self.PAGE:
+                return
+            start += self.PAGE
+
+    def count(self):
+        r = self.db.query("SELECT count() AS n FROM cases GROUP ALL")
+        return int(r[0]["n"]) if r else 0
+
+    def ledger(self):
+        d = {x["id"].id: x["v"] for x in self.db.query("SELECT id, v FROM ledger")}
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self.db.query(f"SELECT {self.COLS} FROM $rid", {"rid": self._rid("cases", i)})
+        return self._row(r[0]) if r else None
+
+    def count_by_court(self, name):
+        r = self.db.query("SELECT count() AS n FROM cases WHERE court_full_name = $n GROUP ALL", {"n": name})
+        return int(r[0]["n"]) if r else 0
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the SurrealDB class of this lane has no vector part yet")
+
+    def integrity(self):
+        """SurrealDB has no integrity check (cannot express: no statement on the page of the statements), so the check is a scan: the row count of the table against the count read
+        through each index (`WITH INDEX`; the attributes are never null)."""
+        n = self.count()
+        counts = {}
+        for ix, col in (("ix_court", "court_full_name"), ("ix_date", "date_filed")):
+            r = self.db.query(f"SELECT count() AS n FROM cases WITH INDEX {ix} WHERE {col} != NONE GROUP ALL")
+            counts[ix] = int(r[0]["n"]) if r else 0
+        ok = all(c == n for c in counts.values())
+        return {"status": "ok" if ok else "fail", "form": f"scan: the row count of the table against the count through each index (no native check: {SURREAL_DOCS})",
+                "detail": None if ok else {"rows": n, "index_entries": counts}}
+
+    def close(self):
+        if self.db is not None:
+            try:
+                self.db.close()
+            finally:
+                self.db = None
+
+
+class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
+    """SurrealDB embedded: the Python SDK's own core (the version read from the wheel by `surreal_common.engine_stamp`) on SurrealKV in the data directory, in the worker process. The
+    class is the environment variable `SURREAL_SYNC_DATA`, which the core reads when the store opens: unset at `bounded` (the engine's setting; no interval is documented for this
+    core, so the window is `not verified`), `true` at `strict`. It is set (or removed) here before the store opens and read back from the environment of the process; SurrealQL has no
+    read-back for it (design 3.0 and 6.6)."""
+    name = "surrealdb_embedded"
+    key = "surrealdb_embedded"
+    vector_note = "the SurrealDB class of this lane has no vector part yet"
+    SYNC_ENV = "SURREAL_SYNC_DATA"
+    OWN_JOB = True      # in-process, but with its own adapter smoke job (it needs the `surrealdb` package, which the reference job does not install)
+    SETUP_WAIT_S = 1.5
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("surrealdb") else "the surrealdb package is not installed in this environment"
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return {cls.SYNC_ENV: "true" if require_class(durability) == "strict" else None}
+
+    def open(self, create=False):
+        from surrealdb import Surreal
+        sys.path.insert(0, os.path.dirname(HERE))      # `surreal_common` of the experiments folder
+        import surreal_common
+        os.makedirs(self.path, exist_ok=True)
+        if self.durability == "strict":
+            os.environ[self.SYNC_ENV] = "true"
+        else:
+            os.environ.pop(self.SYNC_ENV, None)
+        self.db = Surreal("surrealkv://" + os.path.join(self.path, "db"))
+        self.db.use(SURREAL_NS, SURREAL_DB)
+        if create:
+            self._schema()
+            time.sleep(self.SETUP_WAIT_S)      # the schema is the setup of the life, not an operation of it: at `bounded` a kill must not lose the indexes or the ledger
+        else:
+            self.count()                       # the first answer needs the store opened and its log replayed
+        return {"version": surreal_common.engine_stamp(self.db), "settings": self.settings()}
+
+    def settings(self):
+        return {self.SYNC_ENV: os.environ.get(self.SYNC_ENV)}
+
+
+class SurrealServedLife(_SurrealOps, ServedLife):
+    """SurrealDB served: `surreal start` in a container (v3.2.6 by digest) on RocksDB in the bind-mounted data directory, with the path option `sync` set explicitly: `1s` at `bounded`
+    (a background flush of the write-ahead log every second, the window of 6.6), `every` at `strict`. Both are read back from the server's startup log (`Sync mode: ...` and
+    `Background write-ahead-log flushing: enabled (interval=...)`), the last one of the container (a restart after a kill logs them again). The client is the SDK over WebSocket."""
+    name = "surrealdb_served"
+    key = "surrealdb_served"
+    IMAGE = SURREAL_IMAGE
+    vector_note = "the SurrealDB class of this lane has no vector part yet"
+    SYNC_OPTION = {"bounded": "1s", "strict": "every"}
+    CLASS_SETTINGS = {"bounded": {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}, "strict": {"sync_mode": "every transaction commit", "wal_flush_interval_ms": None}}
+    SETUP_WAIT_S = 1.5
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        sync = cls.SYNC_OPTION[require_class(durability)]
+        return {"image": cls.IMAGE, "port": 8000, "mount": "/store", "env": {}, "host_user": True,
+                "args": ["start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", f"rocksdb:/store/db?sync={sync}"]}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return dict(cls.CLASS_SETTINGS[require_class(durability)])
+
+    def _connect(self):
+        from surrealdb import Surreal
+        host, port = self.endpoint()
+        c = Surreal(f"ws://{host}:{port}/rpc")
+        try:
+            c.signin({"username": "root", "password": "root"})
+            c.use(SURREAL_NS, SURREAL_DB)
+        except BaseException:
+            c.close()
+            raise
+        return c
+
+    def open(self, create=False):
+        self.db = self.wait_connect(self._connect)
+        if create:
+            self._schema()
+            time.sleep(self.SETUP_WAIT_S)      # as for the embedded class: the schema is setup, and `sync=1s` flushes it within a second
+        else:
+            self.count()
+        return {"version": "surrealdb " + str(self.db.version()).replace("surrealdb-", "") + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+
+    def _log(self):
+        import re
+        import subprocess
+        port = self.endpoint()[1]
+        ids = subprocess.run(["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True).stdout.split()
+        if len(ids) != 1:
+            raise RuntimeError(f"expected one running container on port {port}, found {len(ids)}")
+        r = subprocess.run(["docker", "logs", ids[0]], capture_output=True, text=True)
+        return re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+
+    def settings(self):
+        import re
+        log = self._log()
+        modes = re.findall(r"Sync mode: ([^\r\n]+)", log)
+        ints = re.findall(r"Background write-ahead-log flushing: enabled \(interval=(\d+)ms\)", log)
+        return {"sync_mode": modes[-1].strip() if modes else None, "wal_flush_interval_ms": int(ints[-1]) if ints and self.durability == "bounded" else None}
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -955,11 +1167,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "neo4j", "surrealdb_embedded",
-                                  "surrealdb_served", "qdrant")}
+STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "neo4j", "qdrant")}
 
 
 def engine_class(name):

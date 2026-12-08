@@ -565,7 +565,7 @@ def test_every_engine_of_the_lifecycle_roster_has_a_class_or_a_stub_and_a_settin
     for k in roster:
         assert k in le.ENGINES or k in le.STUBS, k
         assert k in le.BY_KEY, k
-    assert "surrealdb_embedded" in le.STUBS and "surrealdb_served" in le.STUBS
+    assert "surrealdb_embedded" in le.ENGINES and "surrealdb_served" in le.ENGINES and "surrealdb_embedded" in le.BY_KEY
     assert not set(le.ENGINES) & set(le.STUBS) and not any(k in le.BY_KEY for k in le.DOUBLES)
 
 

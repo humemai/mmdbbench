@@ -69,7 +69,8 @@ def base_row(engine_key, klass):
     cls = engines.engine_class(engine_key)
     return {"kind": data.KIND, "dataset": data.SOURCE, "harness": HARNESS, "lane": LANE, "backend": engine_key, "durability_class": klass,
             "engine_kind": "test double" if cls.double else "engine", "class_flag": engines.class_flag(engine_key, klass),
-            "vector": "present" if cls.has_vector else f"does not apply ({cls.vector_note})", **durability_fields(engine_key, klass)}
+            "vector": "present" if cls.has_vector else f"does not apply ({cls.vector_note})", **durability_fields(engine_key, klass),
+            **({"transaction": "no multi-statement transaction"} if getattr(cls, "NO_TXN", False) else {})}
 
 
 # ---------------------------------------------------------------- page cache and memory
@@ -362,7 +363,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             row.update({"kills": [dict(k, **base) for k in ks], "kills_planned": cfg.kills, "kills_done": len(ks), "short_windows": short, "completed": life["completed"],
                         "final": life.get("final"), "summary": kill.summary(ks, klass, eng.cls.NO_TXN) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})
             if eng.cls.NO_TXN:      # a tear is a finding about the engine: the count goes on the row with the words that explain it (design 3.11, #336)
-                row.update({"transaction": "no multi-statement transaction", "torn_kills": sum(1 for k in ks if k.get("torn")), "torn_parts": sum(k.get("torn") or 0 for k in ks)})
+                row.update({"torn_kills": sum(1 for k in ks if k.get("torn")), "torn_parts": sum(k.get("torn") or 0 for k in ks)})
             fails = sorted({f for k in ks for f in k.get("failures", [])})
             row["failures"] = fails
             rec = [k["recovery_s"] * 1000 for k in ks if k.get("recovery_s")]

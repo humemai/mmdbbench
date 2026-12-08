@@ -86,7 +86,7 @@ def main():
         _, e_begin = q(cur, "BEGIN")
         _, e_ins = q(cur, "INSERT INTO t1 VALUES (1, 1)")
         _, e_roll = q(cur, "ROLLBACK")
-        res.append(("1 BEGIN ... ROLLBACK", f"BEGIN: {e_begin or 'accepted'}; INSERT: {e_ins or 'ok'}; ROLLBACK: {e_roll or 'accepted'}; rows after: {count('t1')}", count("t1") == 1))
+        res.append(("1 BEGIN ... ROLLBACK", f"BEGIN: {e_begin or 'accepted'}; INSERT: {e_ins or 'ok'}; ROLLBACK: {e_roll or 'accepted'}; rows after: {count('t1')}", e_begin is None and e_ins is None and count("t1") == 1))
         # probe 2: `1` is stored, so the third row of each statement fails on a duplicate key at run time
         q(cur, "INSERT INTO t2 VALUES (1, 0)")
         _, e_multi = q(cur, "INSERT INTO t2 VALUES (10, 1), (11, 2), (1, 3), (13, 4)")
@@ -102,6 +102,8 @@ def main():
                     e_multi is None and rc_multi == 3 and n_multi - 1 == 3 and bulk == "rowcount 3"))      # the failing row is dropped, the three others stored, the rowcount says 3: what CrateLife counts on
         # probe 3
         _, e1 = q(cur, "INSERT INTO t3 VALUES (100, 1)")           # statement 1: the record write, acknowledged
+        if e1 is not None:
+            raise RuntimeError(f"the record statement of probe 3 was not acknowledged: {e1}")
         cx.close()
         sh("docker", "kill", "--signal", "KILL", name)             # the ledger statement never runs
         sh("docker", "start", name)

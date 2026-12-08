@@ -46,8 +46,9 @@ def test_a_cool_package_passes_at_once_and_the_sensor_is_found_by_name_not_numbe
     _hwmon(tmp_path / "hw", "hwmon0", 99000)   # acpitz: hot, but not the package
     _hwmon(tmp_path / "hw", "hwmon3", 70000)   # coretemp at the limit: <= passes
     out, status = _gate(tmp_path, tmp_path / "hw")
-    assert out == "70.0|0|true|70"
-    assert "TEMP GATE: start 70.0 C, waited 0 s, gate_ok=true" in status and "waiting" not in status
+    temp, wait, ok, limit = out.split("|")     # the wait is whole seconds of wall time: a loaded runner can tick over to 1 s, so "at once" is "no waiting line", not "0" (#499)
+    assert (temp, ok, limit) == ("70.0", "true", "70") and int(wait) <= 1
+    assert f"TEMP GATE: start 70.0 C, waited {wait} s, gate_ok=true" in status and "waiting" not in status
 
 
 def test_a_hot_package_waits_until_it_is_at_or_below_the_limit(tmp_path):

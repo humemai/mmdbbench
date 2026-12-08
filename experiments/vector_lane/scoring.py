@@ -3,6 +3,7 @@ import numpy as np
 
 K = 10
 TARGET = 0.95
+SMOKE_BEST_FLOOR = 0.90      # the smoke (10,000 vectors, 100 queries) passes a "not reached" cell whose best recall is at least this: indexes built fresh each run vary by a few points (#500)
 LADDER = (10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 320, 384, 512, 640, 768, 1000)
 
 

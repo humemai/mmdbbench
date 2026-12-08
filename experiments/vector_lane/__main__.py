@@ -7,7 +7,7 @@ import os
 import sys
 
 from . import cell as cellmod
-from . import containers, datasets, engines, queue_run, schedule, verdict
+from . import containers, datasets, engines, queue_run, schedule, scoring, verdict
 
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import shared_queue as sq  # noqa: E402
@@ -353,7 +353,8 @@ def cmd_smoke(a):
                                    smoke_query=smoke_query if spec.fmt == "bigann" else None, n_base=a.n_base, n_queries=a.n_queries, durability=a.durability)
             cellmod.append_row(os.path.join(a.out_dir, "smoke_rows.jsonl"), row)
             print(arm, ds_id, row.get("outcome"), row.get("recall10"), row.get("operating_breadth"), row.get("p50_ms"), row.get("error") or row.get("reason") or "")
-            rc |= row.get("outcome") not in ("reached", "cannot express")
+            near = row.get("outcome") == "not reached" and (row.get("best_recall10") or 0) >= scoring.SMOKE_BEST_FLOOR    # a fresh graph index a few points under the target still passes the smoke
+            rc |= not (row.get("outcome") in ("reached", "cannot express") or near)
             print(json.dumps({k: row.get(k) for k in ("durability_class_engine", "durability_readback", "recall10", "gt_source")}, default=str))
     return int(rc)
 

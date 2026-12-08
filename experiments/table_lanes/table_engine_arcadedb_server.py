@@ -12,7 +12,10 @@ the statement fails to parse, and the lane records the engine's own error text. 
   durability   `arcadedb.txWalFlush` goes into `JAVA_OPTS` at the start of the container (0 at `bounded`, 1 at `strict`); the database keeps the value it was loaded under, so when the
                read-back (`SELECT FROM schema:database`) differs after the start, the class is asked with `ALTER DATABASE`, the database is closed and opened, and the value is
                read back again (ArcadeData/arcadedb#15265: the read-back right after an `ALTER` is not proof).
-  transactions each HTTP command is one transaction; the statements of a multi-statement cell run one by one (`has_txn` is False), as in the CrateDB and MongoDB classes.
+  transactions the statements of a transactional cell (`read_modify_write`, `tpch_rf1`, `tpch_rf2`) run in one transaction (`has_txn` is True, humemai/mmdbbench#547): `begin` is
+               `POST /api/v1/begin/<db>`, which answers a session id in the header `arcadedb-session-id`; every command until `commit` (`POST /api/v1/commit/<db>`) or `rollback`
+               (`POST /api/v1/rollback/<db>`) carries that header (the vendor's documentation, "HTTP API", transactions). A statement outside `begin` and `commit` is its own transaction,
+               as an HTTP command is. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second write fails and check that the first one is gone.
 """
 import base64
 import json
@@ -61,7 +64,8 @@ class ArcadeServerEngine(tl.Engine):
     name = "arcadedb_server"
     klass = "served"
     ph = "?"
-    has_txn = False
+    has_txn = True
+    TXN_CHECK = True
     IMAGE = IMAGE
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
     DESIGN_ROW = "arcadedb"
@@ -72,23 +76,27 @@ class ArcadeServerEngine(tl.Engine):
         super().__init__(*a, **kw)
         self.cname = self.run_vol = self.url_ = None
         self.applied_by = ""
+        self.sid = None         # the session id of the open transaction, between `begin` and `commit` or `rollback`
 
     def index_plan(self):
         return [f"{t}({', '.join(c)}) {'UNIQUE' if u else 'NOTUNIQUE'}" for t, c, u in tpch.INDEXES]
 
     # ------------------------------------------------------------ HTTP
-    def _http(self, path, body, method="POST"):
-        req = urllib.request.Request(self.url_ + path, data=json.dumps(body).encode() if body is not None else None, method=method,
-                                     headers={"Content-Type": "application/json", "Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()})
+    def _http(self, path, body, method="POST", session=False, want_headers=False):
+        headers = {"Content-Type": "application/json", "Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()}
+        if session and self.sid:
+            headers["arcadedb-session-id"] = self.sid
+        req = urllib.request.Request(self.url_ + path, data=json.dumps(body).encode() if body is not None else None, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=3600) as r:
-                raw = r.read()
+                raw, got = r.read(), r.headers
         except urllib.error.HTTPError as e:
             raise HttpError(f"HTTP {e.code}: {e.read().decode(errors='replace')[:400]}") from None
-        return json.loads(raw) if raw.strip() else {}
+        out = json.loads(raw) if raw.strip() else {}
+        return (out, got) if want_headers else out
 
     def run(self, sql, params=None, language="sql"):
-        return self._http(f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}).get("result", [])
+        return self._http(f"/api/v1/command/{ARCADE_DB}", {"language": language, "command": sql, "params": params or {}}, session=True).get("result", [])
 
     def server_command(self, command):
         self._http("/api/v1/server", {"command": command})
@@ -236,10 +244,26 @@ class ArcadeServerEngine(tl.Engine):
         return f"INSERT INTO {table} SET " + ", ".join(f"{c} = ?" for c, _ in tpch.TABLES[table])
 
     def begin(self):
-        pass
+        _, got = self._http(f"/api/v1/begin/{ARCADE_DB}", None, want_headers=True)
+        self.sid = got.get("arcadedb-session-id")
+        if not self.sid:
+            raise HttpError("the server answered no session id to begin")
+
+    def _end(self, verb):
+        self._http(f"/api/v1/{verb}/{ARCADE_DB}", None, session=True)
 
     def commit(self):
-        pass
+        try:
+            self._end("commit")
+        finally:
+            self.sid = None
+
+    def rollback(self):
+        try:
+            if self.sid:
+                self._end("rollback")
+        finally:
+            self.sid = None
 
     def is_syntax_error(self, exc):
         m = str(exc).lower()

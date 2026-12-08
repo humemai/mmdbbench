@@ -1188,7 +1188,7 @@ def test_arcadedb_classes_have_their_own_jobs_and_the_server_class_runs_plain_sq
     import table_engine_arcadedb_server as ta
     emb, srv = engines.ENGINES["arcadedb_embedded"], engines.ENGINES["arcadedb_server"]
     assert emb.OWN_JOB and emb.JAVA == "21" and emb.EXTRA_DEPS == ["arcadedb-jvm==26.11.1"]
-    assert srv.klass == "served" and not srv.has_txn and srv.has_check_cell() and srv.IMAGE == ta.IMAGE and "@sha256:" in ta.IMAGE
+    assert srv.klass == "served" and srv.has_txn and srv.TXN_CHECK and srv.has_check_cell() and srv.IMAGE == ta.IMAGE and "@sha256:" in ta.IMAGE
     assert srv.CLASS_SETTINGS == {engines.CLASS_BOUNDED: {"txWalFlush": 0}, engines.CLASS_STRICT: {"txWalFlush": 1}}
     assert srv(cpus="0-3", mem_gb=3).forms() == emb(cpus="0-3", mem_gb=3).forms()
     sql, params = ta.positional_to_named("UPDATE t SET a = ? WHERE b = ?", (1, 2))

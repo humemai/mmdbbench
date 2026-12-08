@@ -1,4 +1,4 @@
-"""Parallel against solo, per cell, with the pre-registered bound (PREREG-vector-lane.md section 6)."""
+"""The mixed-load figure per cell and the A/A control of the parallel whole-host study (PREREG-vector-lane.md sections 6 and 12). There is no solo reference."""
 import math
 import statistics
 
@@ -114,67 +114,52 @@ def _outside(lo, hi, b):
     return lo > math.log(1.0 + b) or hi < math.log(1.0 / (1.0 + b))
 
 
-def cell_verdict(solo_rows, par_rows, family_median_sd=0.0, family_median_metric_sd=None):
-    """Verdict of one cell. Rows are valid runs only. Returns a dict with the verdict, the ratio, its intervals and the bound."""
-    family_median_metric_sd = family_median_metric_sd or {}
-    if not any(r.get("outcome") == "reached" for r in solo_rows):
-        return {"verdict": "NOT-TIMED", "reason": "no solo run reached the target"}
-    si = [run_index(r) for r in solo_rows]
-    pi = [run_index(r) for r in par_rows]
-    si, pi = [x for x in si if x is not None], [x for x in pi if x is not None]
-    own = sd(si)
-    b = bound(own, family_median_sd)
-    out = {"bound": b, "n_solo": len(si), "n_parallel": len(pi), "solo_sd": own}
-    if b > UNDECIDABLE:
-        out["verdict"] = "NOT-DECIDABLE"
-        return out
-    if len(pi) < 4 or len(si) < 3:
-        out["verdict"] = "UNDECIDED"
-        out["reason"] = "fewer than 4 valid data runs or fewer than 3 valid solo runs"
-        return out
-    d95 = welch_ci(pi, si, 0.95)
-    d90 = welch_ci(pi, si, 0.90)
-    out.update({"ratio": math.exp(d95[0]), "ci95": [math.exp(d95[1]), math.exp(d95[2])],
-                "ci90": [math.exp(d90[1]), math.exp(d90[2])]})
-    per = {}
-    metric_fail = False
+def cell_figure(rows):
+    """The mixed-load figure of one cell from its valid runs (the first `needed` in queue order): for each decision metric the geometric mean, and
+    for the run index the mean and the standard deviation (a spread of the log, about the relative spread). There is no solo reference: the figure is
+    what the cell did beside its neighbours, and the neighbours are in `queue.jsonl`."""
+    idx = [x for x in (run_index(r) for r in rows) if x is not None]
+    out = {"n": len(idx), "index_mean": statistics.fmean(idx) if idx else None, "index_sd": sd(idx) if idx else None}
     for m in METRICS:
-        s_m = [log_value(r, m) for r in solo_rows]
-        p_m = [log_value(r, m) for r in par_rows]
-        s_m, p_m = [x for x in s_m if x is not None], [x for x in p_m if x is not None]
-        if len(s_m) < 2 or len(p_m) < 2:
-            continue
-        bm = bound(sd(s_m), family_median_metric_sd.get(m, 0.0))
-        dm = welch_ci(p_m, s_m, 0.95)
-        per[m] = {"ratio": math.exp(dm[0]), "ci95": [math.exp(dm[1]), math.exp(dm[2])], "bound": bm}
-        if _outside(dm[1], dm[2], bm):
-            metric_fail = True
-    out["metrics"] = per
-    if _outside(d95[1], d95[2], b) or metric_fail:
+        v = [x for x in (log_value(r, m) for r in rows) if x is not None]
+        if v:
+            g = math.exp(statistics.fmean(v))
+            out[m] = {"geomean": 1.0 / g if m == "qps" else g, "sd_log": sd(v)}
+    return out
+
+
+def aa_control(rows_a, rows_b, min_runs=4):
+    """The A/A control of PREREG section 12: two copies of one cell run in the same permutation. The figure is the ratio of the mean run index of copy A to
+    copy B (1 means no difference) with Welch intervals; the bound is that of section 6 with the pooled standard deviation of the two copies, and the verdict
+    is PASS when the 90 percent interval lies inside the bound, FAIL when the 95 percent interval lies wholly outside it, NOT-DECIDABLE when the bound is
+    above 10 percent, UNDECIDED otherwise (also with fewer than `min_runs` valid runs in a copy)."""
+    a = [x for x in (run_index(r) for r in rows_a) if x is not None]
+    b = [x for x in (run_index(r) for r in rows_b) if x is not None]
+    out = {"n_a": len(a), "n_b": len(b)}
+    if len(a) < min_runs or len(b) < min_runs:
+        out["verdict"] = "UNDECIDED"
+        out["reason"] = f"fewer than {min_runs} valid runs in a copy"
+        return out
+    pooled = math.sqrt((sd(a) ** 2 + sd(b) ** 2) / 2.0)
+    bd = bound(pooled, 0.0)
+    d95, d90 = welch_ci(a, b, 0.95), welch_ci(a, b, 0.90)
+    out.update({"ratio": math.exp(d95[0]), "ci95": [math.exp(d95[1]), math.exp(d95[2])], "ci90": [math.exp(d90[1]), math.exp(d90[2])], "bound": bd, "pooled_sd": pooled})
+    if bd > UNDECIDABLE:
+        out["verdict"] = "NOT-DECIDABLE"
+    elif _outside(d95[1], d95[2], bd):
         out["verdict"] = "FAIL"
-    elif _inside(d90[1], d90[2], b):
+    elif _inside(d90[1], d90[2], bd):
         out["verdict"] = "PASS"
     else:
         out["verdict"] = "UNDECIDED"
     return out
 
 
-def arm_class(cell_verdicts):
-    """FAIL at 20 percent FAIL of the PASS, FAIL and UNDECIDED cells; PASS when none FAIL and at least 80 percent PASS; else UNDECIDED."""
-    vs = [v for v in cell_verdicts if v in ("PASS", "FAIL", "UNDECIDED")]
-    if not vs:
-        return "UNDECIDED"
-    f, p = vs.count("FAIL"), vs.count("PASS")
-    if f / len(vs) >= 0.20:
-        return "FAIL"
-    if f == 0 and p / len(vs) >= 0.80:
-        return "PASS"
-    return "UNDECIDED"
-
-
 def run_valid(row, rec, foreign_busy_cores=0.0):
-    """PREREG section 7, with the shared queue (#378). `rec` is the driver's record of this run (None for a solo or anchor run); returns (valid, reason).
+    """PREREG section 12, with the shared queue (#378). `rec` is the driver's record of this run; returns (valid, reason).
     A queued run is invalid unless all workers were busy for at least 90 percent of it (`rec["busy_fraction"]`)."""
+    if rec is not None and rec.get("timeout"):
+        return False, "did not finish (run cap)"
     if row.get("error") or row.get("outcome") in ("error", None):
         return False, "error"
     if row.get("cpus_ok") is False:

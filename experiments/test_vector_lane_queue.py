@@ -63,26 +63,44 @@ def test_each_cell_gets_its_worker_environment_and_cpus(tmp_path):
     assert lines == ["q0 0 0-1 data", "q1 1 2-3 data"]
 
 
-def test_verdict_command_reads_rows_and_queue_log_and_skips_stand_in_rows_and_runs_with_idle_workers(tmp_path, capsys):
+def test_verdict_command_reads_rows_by_queue_cell_and_skips_stand_in_rows_and_runs_with_idle_workers(tmp_path, capsys):
     from vector_lane import __main__ as cli
 
-    def row(mode, rep, role="data", pair=None, f=1.0, cell="pgvector/wiki768", start=100.0):
+    def row(rep, job, role="data", f=1.0, cell="pgvector/wiki768"):
         arm, ds = cell.split("/")
-        return {"backend": arm, "dataset": ds, "mode": mode, "rep": rep, "role": role, "pair": pair, "outcome": "reached",
-                "p50_ms": 2.0 * f, "qps": 500.0 / f, "ingest_s": 10.0 * f, "index_s": 20.0 * f, "started_at": start,
-                "ended_at": start + 10, "cpus_ok": True, "error": None}
-    rows = [row("solo", i, f=1.0 + 0.001 * i) for i in (1, 2, 3)]
-    rows += [dict(row("parallel", i, f=1.0 + 0.001 * i), job=f"q{i}") for i in range(1, 6)]
-    rows += [dict(row("parallel", 1, role="standin", f=9.0), job="q90"), dict(row("parallel", 7, f=9.0), job="q91"), dict(row("parallel", 8, f=9.0), job="q92")]
-    plog = [{"job": f"q{i}", "cell": "pgvector/wiki768", "busy_fraction": 1.0, "foreign_busy_cores": 0.0} for i in range(1, 6)]
+        return {"backend": arm, "dataset": ds, "mode": "parallel", "rep": rep, "role": role, "job": job, "outcome": "reached",
+                "p50_ms": 2.0 * f, "qps": 500.0 / f, "ingest_s": 10.0 * f, "index_s": 20.0 * f, "cpus_ok": True, "error": None}
+    ctl, copy = "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa"
+    jobs = [{"job": f"q{i}", "cell": "pgvector/wiki768", "rep": i, "block": 1} for i in range(1, 6)]
+    jobs += [{"job": f"a{i}", "cell": ctl, "rep": i, "block": 1} for i in range(1, 6)] + [{"job": f"b{i}", "cell": copy, "rep": i, "block": 1} for i in range(1, 6)]
+    jobs += [{"job": "q91", "cell": "pgvector/wiki768", "rep": 6, "block": 2}]
+    rows = [row(i, f"q{i}", f=1.0 + 0.001 * i) for i in range(1, 6)]
+    rows += [row(i, f"a{i}", f=1.0 + 0.001 * i, cell=ctl) for i in range(1, 6)] + [row(i, f"b{i}", f=1.0 + 0.001 * i, cell=ctl) for i in range(1, 6)]
+    rows += [row(1, "q90", role="standin", f=9.0), row(6, "q91", f=9.0)]
+    plog = [{"job": j["job"], "cell": j["cell"], "busy_fraction": 1.0, "foreign_busy_cores": 0.0} for j in jobs if j["job"] != "q91"]
     plog += [{"job": "q91", "cell": "pgvector/wiki768", "busy_fraction": 0.5, "foreign_busy_cores": 0.0}]    # not all workers busy: not data
     (tmp_path / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (tmp_path / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in plog))
+    (tmp_path / "queue.json").write_text(json.dumps({"jobs": jobs, "control": {"cell": ctl, "copy": copy}}))
     assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0
     out = json.loads(capsys.readouterr().out)
     cell = out["cells"]["pgvector/wiki768"]
-    assert cell["n_solo"] == 3 and cell["n_parallel"] == 5 and cell["verdict"] == "PASS"
-    assert out["arms"]["pgvector"] == "PASS"
+    assert cell["n"] == 5 and cell["attempts"] == 6 and out["cells"][copy]["n"] == 5 and out["aa_control"]["verdict"] == "PASS"
+
+
+def test_the_record_of_a_run_has_the_covariates_of_the_study(tmp_path):
+    q = jobs_of(["x/d1", "y/d2"])
+    out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "import time; time.sleep(0.2)"])
+    r = recs[0]
+    assert {"host_co_runners", "cores_used", "memory_peak_mib", "pkg_temp_start_c", "pkg_temp_max_c", "pkg_temp_end_c", "throttle_ms", "timeout", "outcome"} <= set(r)
+    assert r["cores_used"] == r["cpus"] and r["timeout"] is False and r["outcome"] is None
+
+
+def test_a_run_over_the_cap_is_stopped_and_logged_as_did_not_finish(tmp_path):
+    q = jobs_of(["x/d1", "y/d2"])
+    out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "import time; time.sleep(30)"], cap_s=0.3)
+    assert len(recs) == 2 and all(r["timeout"] and r["outcome"] == "did not finish" for r in recs)
+    assert all(not r["valid"] and r["invalid_reason"].startswith("did not finish") for r in out["records"])
 
 
 def test_study_script_parses_and_names_every_phase():
@@ -91,7 +109,7 @@ def test_study_script_parses_and_names_every_phase():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vector_lane", "study", "run_ab.sh")
     assert subprocess.run(["bash", "-n", path]).returncode == 0
     text = open(path, encoding="utf-8").read()
-    for phase in ("plan)", "smoke)", "solo)", "anchors|queue)", "verdict)"):
+    for phase in ("plan)", "smoke)", "queue|dryrun)", "verdict)"):
         assert phase in text
     import shutil
     import tempfile

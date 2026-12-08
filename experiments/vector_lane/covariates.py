@@ -64,6 +64,30 @@ def package_temp_c():
     return best
 
 
+def throttle_ms():
+    """Total time the package has been throttled, in ms (a counter: take the difference over a run), or None."""
+    v = _read("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms")
+    try:
+        return int(v) if v else None
+    except ValueError:
+        return None
+
+
+def cgroup_peak_mib(pid):
+    """Peak memory in MiB of the cgroup (scope) that process `pid` is in, from `memory.peak`; None when it cannot be read (no cgroup v2, no scope)."""
+    line = _read(f"/proc/{pid}/cgroup")
+    if not line:
+        return None
+    for ln in line.splitlines():
+        if ln.startswith("0::"):
+            v = _read("/sys/fs/cgroup" + ln[3:] + "/memory.peak")
+            try:
+                return int(v) / 1048576.0 if v else None
+            except ValueError:
+                return None
+    return None
+
+
 def throttle_counts():
     total = 0
     seen = False

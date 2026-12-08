@@ -1,4 +1,4 @@
-"""vector_lane: the verdict of PREREG section 6 (humemai/mmdbbench#265, #195)."""
+"""vector_lane: the figure and the A/A control of PREREG sections 6 and 12 (humemai/mmdbbench#265, #195, #331)."""
 import math
 import random
 
@@ -45,40 +45,30 @@ def test_bound_is_three_percent_floor_or_the_step_from_the_deviation():
     assert verdict.bound(0.01, 0.03) == pytest.approx(math.exp(3.2 * 0.03) - 1)
 
 
-def test_no_shift_with_a_quiet_solo_passes():
-    solo, par = noisy(3, 1.0, 0.003, 1), noisy(5, 1.0, 0.003, 2)
-    v = verdict.cell_verdict(solo, par)
-    assert v["verdict"] == "PASS" and v["ratio"] == pytest.approx(1.0, abs=0.02)
+def test_aa_of_two_identical_copies_passes():
+    v = verdict.aa_control(noisy(5, 1.0, 0.003, 1), noisy(5, 1.0, 0.003, 2))
+    assert v["verdict"] == "PASS" and v["ratio"] == pytest.approx(1.0, abs=0.02) and v["n_a"] == v["n_b"] == 5
 
 
-def test_a_twenty_percent_slowdown_fails():
-    v = verdict.cell_verdict(noisy(3, 1.0, 0.005, 1), noisy(5, 1.2, 0.005, 2))
+def test_aa_with_a_twenty_percent_gap_fails():
+    v = verdict.aa_control(noisy(5, 1.2, 0.005, 1), noisy(5, 1.0, 0.005, 2))
     assert v["verdict"] == "FAIL" and v["ratio"] == pytest.approx(1.2, abs=0.03)
 
 
-def test_a_cell_with_a_noisy_solo_is_not_decidable():
-    v = verdict.cell_verdict(noisy(3, 1.0, 0.1, 5), noisy(5, 1.0, 0.1, 6))
-    assert v["verdict"] == "NOT-DECIDABLE" and v["bound"] > 0.10
+def test_aa_with_noisy_copies_is_not_decidable_and_with_few_runs_undecided():
+    assert verdict.aa_control(noisy(5, 1.0, 0.1, 5), noisy(5, 1.0, 0.1, 6))["verdict"] == "NOT-DECIDABLE"
+    assert verdict.aa_control(noisy(3, 1.0, 0.003, 1), noisy(5, 1.0, 0.003, 2))["verdict"] == "UNDECIDED"
 
 
-def test_too_few_runs_is_undecided_and_a_missed_target_is_not_timed():
-    assert verdict.cell_verdict(noisy(3, 1.0, 0.003, 1), noisy(3, 1.0, 0.003, 2))["verdict"] == "UNDECIDED"
-    assert verdict.cell_verdict(noisy(2, 1.0, 0.003, 1), noisy(5, 1.0, 0.003, 2))["verdict"] == "UNDECIDED"
-    nr = [row(outcome="not reached") for _ in range(3)]
-    assert verdict.cell_verdict(nr, nr)["verdict"] == "NOT-TIMED"
+def test_cell_figure_is_the_mixed_load_figure_without_a_reference():
+    f = verdict.cell_figure([row(p50=2.0), row(p50=2.0), row(p50=8.0)])
+    assert f["n"] == 3 and f["p50_ms"]["geomean"] == pytest.approx(32 ** (1 / 3)) and f["qps"]["geomean"] == pytest.approx(500.0)
+    assert verdict.cell_figure([]) == {"n": 0, "index_mean": None, "index_sd": None}
 
 
-def test_one_metric_wholly_outside_its_bound_fails_the_cell():
-    solo = [row(p50=2.0 * f, qps=500.0 / f, ingest=10.0 * f, index=20.0 * f) for f in (0.999, 1.0, 1.001)]
-    par = [row(p50=2.0 * 1.3 * f, qps=500.0 / f, ingest=10.0 * f, index=20.0 * f) for f in (0.999, 1.0, 1.001, 1.0005, 0.9995)]
-    assert verdict.cell_verdict(solo, par)["verdict"] == "FAIL"
-
-
-def test_arm_class_rules():
-    assert verdict.arm_class(["PASS"] * 4 + ["UNDECIDED"]) == "PASS"
-    assert verdict.arm_class(["PASS"] * 3 + ["UNDECIDED"] * 2) == "UNDECIDED"
-    assert verdict.arm_class(["PASS"] * 4 + ["FAIL"]) == "FAIL"
-    assert verdict.arm_class(["NOT-TIMED", "NOT-DECIDABLE"]) == "UNDECIDED"
+def test_a_run_that_did_not_finish_is_not_valid():
+    ok = dict(row(), cpus_ok=True)
+    assert not verdict.run_valid(ok, {"busy_fraction": 1.0, "timeout": True})[0]
 
 
 def test_busy_share_and_validity():

@@ -120,7 +120,7 @@ def build_cell(arm, ds_id, store_root, data_root, workdir, cpus, mem_gib=24, hea
 
 
 def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="16g", calibrate=False,
-             oppoints_path=None, smoke_base=None, smoke_query=None, n_base=None, n_queries=None, verify_sha=False, extra=None, durability=bc.DEFAULT_CLASS,
+             oppoints_path=None, calibrate_if_missing=False, smoke_base=None, smoke_query=None, n_base=None, n_queries=None, verify_sha=False, extra=None, durability=bc.DEFAULT_CLASS,
              store_root=None):
     extra = dict(extra or {})
     if smoke_base or n_base:
@@ -177,7 +177,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
         row.update({"breadth_kind": engine.breadth_kind, "breadth_note": engine.breadth_note or None})
         if engine.breadth_kind is None:
             point = {"outcome": "reached", "breadth": None, "recall": None, "tried": []}
-        elif calibrate:
+        elif calibrate or (calibrate_if_missing and not load_oppoints(oppoints_path).get(cell)):
             def measure(b):
                 engine.set_breadth(b)
                 ids, _ = run_search_pass(engine, ds.queries)
@@ -189,7 +189,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
         else:
             known = load_oppoints(oppoints_path).get(cell)
             if not known:
-                raise RuntimeError(f"no operating point stored for {cell}; run its first solo repetition with --calibrate")
+                raise RuntimeError(f"no operating point stored for {cell}; run the first run of the cell with --calibrate or --calibrate-if-missing")
             point = known
         row["operating_breadth"] = point["breadth"]
         row["calibration_tried"] = point["tried"] or None

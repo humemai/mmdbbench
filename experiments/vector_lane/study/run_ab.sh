@@ -5,12 +5,11 @@
 #   build       (a `bulk` claim, untimed, needs VECLANE_STORES) load and index every cell whose engine has a store copy, once, into $VECLANE_STORES; `store.json` of each
 #               carries the SHA-256 of the logical state and of the stored bytes (humemai/mmdbbench#326, vector_lane/store.py). The timed claims below then measure on a copy.
 #   smoke       every arm on a 10,000-vector prefix with brute-force answers (minutes, no result)
-#   solo        3 solo repetitions of every cell on cpus 0-11; repetition 1 finds the operating point
-#   topup1, topup2   the solo runs with no valid row yet, repeated (PREREG section 7: an invalid run is repeated at most twice), in schedule order
-#   anchors     one run of every cell alone on the cpus of the first worker
-#   queue       the parallel pass: one shared queue on N equal pinned workers (humemai/mmdbbench#378); needs QUEUE_WORKERS, QUEUE_BUDGET_GB,
-#               QUEUE_MARGIN_MB (no defaults, set after humem-ops#771) and QUEUE_PEAKS (JSON of measured solo peaks in MiB per cell)
-#   verdict     the verdict per cell and per arm, from ./run/rows.jsonl and ./run/queue.jsonl (seconds)
+#   queue       the whole-host parallel study (PREREG section 12): one shared queue on N equal pinned workers, every cell 5 valid runs in at most 6 attempts, one A/A control
+#               in the same permutation (humemai/mmdbbench#378, #331). Needs QUEUE_WORKERS, QUEUE_BUDGET_GB and QUEUE_MARGIN_MB (no defaults); QUEUE_PEAKS (JSON of peaks in MiB
+#               per cell) is optional, without it every cell needs its declared 24 GiB
+#   dryrun      the same command with --dry-run: prints the first 10 scheduled starts with their cores and memory, starts no engine (seconds)
+#   verdict     the mixed-load figure per cell and the A/A verdict, from ./run/rows.jsonl and ./run/queue.jsonl (seconds)
 # Needed in the environment: MMDB_DATA (the directory of the data files; see docs/reproduce-vector.md). Optional: ARCADEDB_VERSION (default 26.12.1),
 # VECLANE_WORKDIR (engine files, default ./work), VECLANE_STORES (the folder of built stores: set, every timed claim below measures on a copy of the store of its cell and
 # only a cell whose engine has no copy loads and builds in its own claim; unset, every claim loads and builds, as before). Everything else is written below ./run and ./$OUT.
@@ -19,6 +18,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE"
 export PATH="$HOME/.local/bin:$PATH"
 OUT="${OUT:?OUT names the phase}"
+DRY=""
+if [ "$OUT" = dryrun ]; then DRY=1; fi
 DATA="${MMDB_DATA:?MMDB_DATA is the directory of the data files}"
 AVER="${ARCADEDB_VERSION:-26.12.1}"
 WORK="${VECLANE_WORKDIR:-$HERE/work}"
@@ -28,7 +29,7 @@ SA=()
 if [ -n "${VECLANE_STORES:-}" ]; then mkdir -p "$VECLANE_STORES"; SA=(--store-root "$VECLANE_STORES"); fi
 
 # The MongoDB arm runs in an image built from pinned digests (Dockerfile.mongosearch); build it once when the host has not got it (any phase that runs a cell).
-case "$OUT" in build|smoke|solo|topup[12]|anchors|queue)
+case "$OUT" in build|smoke|queue)
   if ! docker image inspect dbbench:mongo-search >/dev/null 2>&1; then
     docker build -t dbbench:mongo-search -f "$HERE/../../Dockerfile.mongosearch" "$HERE/../.."
   fi ;;
@@ -62,16 +63,10 @@ case "$OUT" in
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \
         --out-dir "$HERE/$OUT" --arms "$arm" --heap 4g --mem-gib 6
     done ;;
-  solo)
+  queue|dryrun)
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
-      --phase "$OUT" --arcadedb "$AVER" "${SA[@]}" ;;
-  anchors|queue)
-    vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
-      --phase "$OUT" --arcadedb "$AVER" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} \
-      ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} ${QUEUE_PEAKS:+--peaks "$QUEUE_PEAKS"} "${SA[@]}" ;;
-  topup[12])
-    vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
-      --phase topup --arcadedb "$AVER" "${SA[@]}" ;;
+      --phase queue --arcadedb "$AVER" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} \
+      ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} ${QUEUE_PEAKS:+--peaks "$QUEUE_PEAKS"} ${DRY:+--dry-run} "${SA[@]}" ;;
   verdict)
     vl verdict --out-dir "$HERE/run" | tee "$HERE/$OUT/verdict.json" ;;
   *)

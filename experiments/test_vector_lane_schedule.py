@@ -1,48 +1,35 @@
-"""vector_lane: the solo and anchor schedule of PREREG section 5; the parallel pass is the shared queue (humemai/mmdbbench#265, #195, #378)."""
+"""vector_lane: the schedule of the parallel whole-host study (PREREG section 12; humemai/mmdbbench#265, #195, #378, #331)."""
 import pytest
 
 from vector_lane import engines, schedule
 
 
 def cells(n):
-    return [f"a{i // 4}/d{i % 4}" for i in range(n)]
+    return [f"a{i // 4}/d{i % 4}" for i in range(n)] + [schedule.CONTROL_CELL]
 
 
-@pytest.mark.parametrize("n", [6, 7, 18, 19, 20])
-def test_schedule_properties_hold(n):
+@pytest.mark.parametrize("n", [6, 18, 27])
+def test_schedule_has_the_control_and_the_registered_counts(n):
     s = schedule.build_schedule(cells(n))
     assert schedule.check_schedule(s)
-    assert len(s["solo"]) == 3 * n and len(s["anchors"]) == n and s["needed"] == 5 and "pairs" not in s
+    assert s["needed"] == 5 and s["run_cap_s"] == 7200 and "solo" not in s and "anchors" not in s and "pairs" not in s
+    assert schedule.queue_cells(s) == sorted(s["cells"] + [schedule.CONTROL_CELL + "@aa"])
 
 
 def test_schedule_is_deterministic_and_seeded():
     a = schedule.build_schedule(cells(19))
     assert a == schedule.build_schedule(cells(19))
-    assert a != schedule.build_schedule(cells(19), seed=1)
-    assert a["seed"] == 20261203
+    assert schedule.build_schedule(cells(19), seed=1)["seed"] == 1 and a["seed"] == 20261203
 
 
-def _row(cell, rep, ok):
-    arm, ds = schedule.split_cell(cell)
-    return {"backend": arm, "dataset": ds, "rep": rep, "mode": "solo", "outcome": "reached" if ok else "error"}
+def test_the_control_copy_runs_the_same_arm_and_dataset():
+    assert schedule.split_cell("duckdb_vss/sift1m@aa") == ("duckdb_vss", "sift1m") == schedule.split_cell("duckdb_vss/sift1m")
+    assert schedule.real_cell("pgvector/wiki768") == "pgvector/wiki768"
 
 
-def test_solo_topups_repeat_an_invalid_run_at_most_twice_in_schedule_order():
-    solo = [{"cell": c, "rep": r} for r in (1, 2, 3) for c in ("a/x", "b/x")]
-    valid = lambda r: r["outcome"] == "reached"
-    assert schedule.solo_topups(solo, [], valid) == solo
-    rows = [_row("a/x", 1, True), _row("b/x", 1, False), _row("a/x", 2, True), _row("b/x", 2, False), _row("a/x", 3, True)]
-    assert schedule.solo_topups(solo, rows, valid) == [{"cell": "b/x", "rep": 1}, {"cell": "b/x", "rep": 2}, {"cell": "b/x", "rep": 3}]
-    rows += [_row("b/x", 1, False), _row("b/x", 1, False)]          # three invalid rows of b/x rep 1: no third repeat
-    assert {"cell": "b/x", "rep": 1} not in schedule.solo_topups(solo, rows, valid)
-    rows += [_row("b/x", 2, True)]                                   # a valid row ends the repeats
-    assert {"cell": "b/x", "rep": 2} not in schedule.solo_topups(solo, rows, valid)
-    assert schedule.solo_topups(solo, [dict(r, mode="parallel") for r in rows], valid) == solo   # only solo rows count
-
-
-def test_first_calibration_rep_is_rep_one_and_solo_runs_three_reps():
-    s = schedule.build_schedule(cells(8))
-    assert sorted({r["rep"] for r in s["solo"]}) == [1, 2, 3]
+def test_a_schedule_without_the_control_cell_is_refused():
+    with pytest.raises(AssertionError):
+        schedule.build_schedule(["a/x", "b/y"])
 
 
 def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_large_comparison():
@@ -51,4 +38,5 @@ def test_the_small_size_cells_leave_out_what_the_engine_cannot_express_and_the_l
     assert not any(x.endswith("/deep96") for x in c) and not any(x.startswith("tiervec") for x in c)
     assert "pgvector/sift1m" in c and "arcadedb_native/wiki768" in c and "arcadedb_jvm/wiki768" in c
     assert len(c) == 10 * 3 - 2 and "ladybugdb/wiki768" not in c and "ladybugdb/caselaw1536" in c
-    schedule.check_schedule(schedule.build_schedule(c))
+    s = schedule.build_schedule(c)
+    assert schedule.check_schedule(s) and len(schedule.queue_cells(s)) == 29

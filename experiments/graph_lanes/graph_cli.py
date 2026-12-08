@@ -185,6 +185,9 @@ def cmd_qualify(a):
         forms[q] = gc.qualify_query(eng, q, params, golden, classify(eng))
         json.dump(forms, open(fpath, "w"), indent=1)
         print(a.backend, q, forms[q]["outcome"], forms[q].get("form", ""))
+        for t in forms[q].get("tried", []):
+            if t["status"] != "ok":
+                print("   tried", t["form"], t["status"], t.get("error", ""))      # a form that failed stays in the log: it is the evidence of `rewrite` and `cannot express`
     eng.close()
     shutil.rmtree(p(a.work, "run"), ignore_errors=True)
     load = read_json(p(a.work, "store", a.backend, "load.json"))

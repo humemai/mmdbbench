@@ -1612,7 +1612,7 @@ class ArangoLife(ServedLife):
         """The scan: the number of documents against the distinct ids and against the documents found through each persistent index (an index hint that the server must honour)."""
         n = self.count()
         ids = int(self._aql(self.db, "RETURN COUNT_DISTINCT((FOR d IN cases RETURN d.id))")[0])
-        through = {ix: int(self._aql(self.db, f"FOR d IN cases OPTIONS {{indexHint: '{ix}', forceIndexHint: true}} FILTER d.{col} >= "" COLLECT WITH COUNT INTO c RETURN c")[0])
+        through = {ix: int(self._aql(self.db, f"FOR d IN cases OPTIONS {{indexHint: '{ix}', forceIndexHint: true}} FILTER d.{col} >= '' COLLECT WITH COUNT INTO c RETURN c")[0])
                    for ix, col in (("ix_court", "court_full_name"), ("ix_date", "date_filed"))}
         ok = ids == n and all(v == n for v in through.values())
         return {"status": "ok" if ok else "fail", "form": f"scan: the document count against the distinct ids and the count through each index ({self.FORMS.get('integrity')})",

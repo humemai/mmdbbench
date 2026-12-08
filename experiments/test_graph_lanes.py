@@ -310,10 +310,10 @@ def test_the_postgresql_age_levels_form_answers_from_one_call_per_level():
 
 
 def test_neo4j_initial_load_is_the_admin_import_from_csv_files_and_names_its_path(tmp_path):
-    tables = {"person": [(1, "Ann", "Oslo"), (2, "Bo, Jr", "Rome")], "knows": [(1, 2, 2020)], "message": [(10, 1)], "tag": [(5,)], "has_tag": [(10, 5)]}
+    tables = {"person": [(1, "Ann", 7), (2, "Bo, Jr", 8)], "knows": [(1, 2, 2020)], "message": [(10, 1)], "tag": [(5,)], "has_tag": [(10, 5)]}
     files = bolt.write_neo4j_import_files(tables, str(tmp_path / "in"))
     assert files == sorted(bolt.NEO4J_IMPORT_FILES) and len(files) == 6
-    assert (tmp_path / "in" / "person.csv").read_text() == 'id:ID(Person),first_name,city\n1,Ann,Oslo\n2,"Bo, Jr",Rome\n'
+    assert (tmp_path / "in" / "person.csv").read_text() == 'id:ID(Person),first_name,city:long\n1,Ann,7\n2,"Bo, Jr",8\n'
     assert (tmp_path / "in" / "tag.csv").read_text() == "id:ID(Tag)\n5\n" and (tmp_path / "in" / "knows.csv").read_text().splitlines()[1] == "1,2,2020"
     args = bolt.NEO4J_IMPORT_ARGS
     assert args[:4] == ["database", "import", "full", "neo4j"] and "--id-type=integer" in args and "--bad-tolerance=0" in args      # the name before the options that take any number of files

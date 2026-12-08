@@ -165,7 +165,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
     """The engine in the process (`arcadedb-jvm`, the Java engine through JPype). One database directory per process: every run opens its own copy of the loaded store."""
     name = "arcadedb_embedded"
     klass = "in-process"
-    EXTRA_DEPS = [f"arcadedb-jvm{JAR_PIN}"]
+    EXTRA_DEPS = [f"arcadedb-jvm{JAR_PIN}", "numpy"]          # numpy: the client turns a vector answer of the engine into arrays
     JAVA = "21"
     BULK_PATH = "`GraphBatch` (`db.graph_batch`, the engine's bulk graph loader) with the write-ahead log on and the edge count given, the UNIQUE indexes created first"
 

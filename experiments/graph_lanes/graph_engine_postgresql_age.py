@@ -10,7 +10,7 @@ Cypher `CREATE` writes (the same path as the older lane, `l2_graph.PgAgeGraph`).
 indexes on every edge label's `start_id` and `end_id`; the kit adds one btree on the `id` property of `Person`, `Message` and `Tag`, then `ANALYZE`.
 
 Forms. Every cell is one openCypher text wrapped as `SELECT * FROM cypher('glgraph', $$ ... $$, <agtype map>) AS (<one agtype column per RETURN item>)`; the values go through the third
-argument, as AGE documents. G03 (shortest path, at most 8 hops): AGE 1.8 has no `shortestPath`, so the engine's own form is the bounded variable-length pattern, which enumerates every
+argument, as AGE documents. G03 (shortest path, at most 8 hops): AGE 1.8 has no `shortestPath` (the MATCH page of the manual, https://age.apache.org/age-manual/master/clauses/match.html, lists variable length edges only), and the CI job on the pinned image cut the variable-length text at the statement timeout, so the engine's own form is the bounded variable-length pattern, which enumerates every
 path and runs under the server's `statement_timeout` of `PATH_ENUMERATION_TIMEOUT_S` (PostgreSQL's documented per-statement limit; a cut is an error and the next form runs); the later form
 `bfs` is a rewrite: a client-driven breadth-first search of one `cypher()` call per level. G02 and G04 have the same later form (`bfs`) in case the variable-length text does not run, and G06
 a later form with two `MATCH` clauses. A text that AGE rejects as a syntax error and has no later form for is `cannot express`; the job log shows each attempt.

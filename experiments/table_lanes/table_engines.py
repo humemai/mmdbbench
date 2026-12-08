@@ -1,4 +1,4 @@
-"""The four engines of the first cut, behind one small interface.
+"""The engines of the table lanes (SQLite, DuckDB, PostgreSQL, ArcadeDB embedded and server, and the classes in their own files), behind one small interface.
 
 An engine is loaded once into a store directory (`load`), then every run calls `open(store, run_dir, writable)` and works on that store: a
 read-only open of the file (SQLite, DuckDB), or a copy of it in the run's own directory or volume (writes, and every run of a database that

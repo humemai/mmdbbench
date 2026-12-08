@@ -889,8 +889,10 @@ def main():
     # compaction, writeback and WAL truncation happen: measured on 26.8.1 it
     # settles a roughly fixed 30-87 MB, against nothing at all for an
     # already-settled comparator. After all measurement, so nothing above moves.
+    _t = time.perf_counter()
     with _beat.phase("close"):
-        _t = time.perf_counter()      # inside the mark: under 2026-12 the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
+        if bench_common.instrument_at_least("2026-12"):
+            _t = time.perf_counter()      # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104); 2026-11 rows kept the wait inside close_s and keep it
         b.close()
         out["close_s"] = round(time.perf_counter() - _t, 3)
 

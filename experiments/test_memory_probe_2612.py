@@ -481,13 +481,12 @@ def test_2612_an_embedded_engine_keeps_the_headline_read_before_the_lane_collect
     assert row["jvm_load_used_after_gc_mib"] == 3.0 and row["jvm_load_gc_ms"] == 4.0 and row["jvm_forced_gc_phases"] == "load"
 
 
-def test_no_lane_starts_its_close_timer_before_the_close_mark():
-    """Under 2026-12 the probe sleeps and forces a GC on `close-start`; a timer taken before the `with` would price that into `close_s` (#104)."""
+def test_the_close_timer_moves_inside_the_close_mark_only_under_2026_12():
+    """Under 2026-12 the probe sleeps and forces a GC on `close-start`; a timer taken before the `with` would price that into `close_s` (#104). Under 2026-11 the
+    probe already waits there and the old rows include it, so the timer stays before the `with` and is restarted inside it only for 2026-12."""
     import pathlib
-    import re
     here = pathlib.Path(__file__).resolve().parent
-    lanes = ("l1_tpc", "l2_graph", "l3_sparse", "l3d_dense", "l4_tsbs", "e2_hybrid")
-    for lane in lanes:
+    for lane in ("l1_tpc", "l2_graph", "l3_sparse", "l4_tsbs", "e2_hybrid"):
         src = (here / f"{lane}.py").read_text(encoding="utf-8")
-        assert 'with _beat.phase("close"):' in src, lane
-        assert not re.search(r'time\.perf_counter\(\)\n\s*with _beat\.phase\("close"\):', src), lane
+        assert 'with _beat.phase("close"):\n        if bench_common.instrument_at_least("2026-12"):\n            _t = time.perf_counter()' in src, lane
+    assert 'with _beat.phase("close"):' in (here / "l3d_dense.py").read_text(encoding="utf-8")

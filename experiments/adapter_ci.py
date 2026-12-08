@@ -244,7 +244,10 @@ def engine_steps(lane, backend):
     if lane == "table":
         if getattr(registry(lane).get(backend), "JAVA", ""):       # the class is a JVM argument of the process: one process per class
             return [("load", []), ("qualify", []), ("readback", ["--only-class", "bounded"]), ("readback", ["--only-class", "strict"])]
-        return [(st, []) for st in ("load", "qualify", "readback")]
+        steps = [(st, []) for st in ("load", "qualify", "readback")]
+        if getattr(registry(lane).get(backend), "TXN_CHECK", False):       # a class with a transaction: a failure inside read_modify_write leaves no partial write (#547)
+            steps.append(("txncheck", []))
+        return steps
     if lane in ("time_series", "graph", "cross_model"):
         return [(st, []) for st in ("load", "qualify")]
     if lane == "text_search":

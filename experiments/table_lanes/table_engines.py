@@ -100,6 +100,7 @@ class Engine:
     klass = "in-process"
     ph = "?"
     has_txn = True
+    TXN_CHECK = False       # True: the adapter job also runs `table_cli.py txncheck` (a failure inside a read_modify_write leaves no partial write, #547)
 
     # Durability (design 3.0 and 6.6). DESIGN_ROW is the key of the engine's row in `bounded_class.ROWS`, which holds the words of 6.6 (the setting, the loss window,
     # the flag) and the rules of the class; None for an engine class that declares nothing (a stub, or the engine of a lane whose kit declares its own), which
@@ -197,6 +198,10 @@ class Engine:
 
     def commit(self):
         self.exec("COMMIT")
+
+    def rollback(self):
+        """Undo the open transaction. Called only on an engine with `has_txn` (a failure inside `begin` .. `commit` of a cell, `table_cells.transaction`)."""
+        self.exec("ROLLBACK")
 
     def insert_sql(self, table):
         cols = [c for c, _ in tpch.TABLES[table]]
@@ -645,6 +650,10 @@ class ArcadeEngine(Engine):
         shutil.rmtree(path, ignore_errors=True)
         self.db = self.cx = arcadedb.create_database(path, **self._kw())
         self.db.command("sql", "CREATE DOCUMENT TYPE Probe")
+
+    def rollback(self):
+        self._tx = False
+        return self.db.rollback()
 
     def probe_commit(self, i):
         self.db.begin()

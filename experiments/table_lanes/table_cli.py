@@ -10,6 +10,7 @@
   parallel     the shared-queue parallel pass (--workers, --budget-gb, --margin-mb: no default)
   analyze      verdict per cell, class verdicts, the A/A control, a markdown table
   run-one      (internal) one run in this process, prints one ROW line
+  txncheck     untimed: on a class with a transaction, a read_modify_write whose second write fails leaves no partial write (#547)
   readback     untimed: open the loaded engine at each class it has (bounded, and strict where it has a check cell), apply and READ BACK the class settings, fail on a difference
   durability   untimed: the setting read back at each class and the durability calls per commit under a tracer (design 3.0), in-process engines
   smoke-data   tiny-scale data from the official dbgen, for smoke.sh (never a study input)
@@ -292,6 +293,28 @@ def cmd_readback(a):
     return 1 if bad_any else 0
 
 
+def cmd_txncheck(a):
+    """Untimed, for the classes that have a transaction and say `TXN_CHECK` (#547): a read_modify_write whose second write fails must leave no partial write. Opens a copy of the loaded
+    engine (as `readback` does), runs `cells.rollback_check` on the first key of the workset, and writes `capabilities_<backend>.txn.json` (status ok or error)."""
+    os.makedirs(a.work, exist_ok=True)
+    cls = engines.ENGINES[a.backend]
+    out = {}
+    eng = make_engine(a.backend, a, engines.CLASS_BOUNDED)
+    try:
+        if not cls.has_txn:
+            out["transaction_rollback"] = {"status": "error", "error": "the class says it has no transaction"}
+        else:
+            eng.open(p(a.work, "store", a.backend), p(a.work, "run", f"txncheck-{a.backend}"), True)
+            out["transaction_rollback"] = cells.rollback_check(eng, _load_ctx(a))
+    except Exception as e:
+        out["transaction_rollback"] = {"status": "error", "error": f"{type(e).__name__}: {e}"[:400]}
+    finally:
+        eng.close()
+    print(a.backend, "transaction_rollback", out["transaction_rollback"]["status"], out["transaction_rollback"].get("error", ""))
+    json.dump(out, open(p(a.work, f"capabilities_{a.backend}.txn.json"), "w"), indent=1, default=str)
+    return 1 if out["transaction_rollback"]["status"] == "error" else 0
+
+
 def cmd_durability(a):
     """Untimed: per class, the setting read back from the opened engine and the durability calls per commit under a tracer (design 3.0). In-process engines."""
     os.makedirs(a.work, exist_ok=True)
@@ -366,6 +389,7 @@ def parser():
     s = sub.add_parser("durability"); s.add_argument("--work", required=True); s.add_argument("--backend", required=True, choices=BACKENDS)
     s.add_argument("--cpus", default="14,15"); s.add_argument("--commits", type=int, default=300); s.set_defaults(f=cmd_durability)
     s = sub.add_parser("readback"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.add_argument("--only-class", default="", choices=["", "bounded", "strict"]); s.set_defaults(f=cmd_readback)
+    s = sub.add_parser("txncheck"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.set_defaults(f=cmd_txncheck)
     s = sub.add_parser("smoke-data"); common(s, True)
     s.add_argument("--dbgen-dir", required=True, help="the built dbgen folder of the TPC-H kit (smoke data only)")
     s.add_argument("--sf", default="0.01"); s.set_defaults(f=cmd_smoke_data)

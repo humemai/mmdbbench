@@ -2203,8 +2203,8 @@ class TextArango(TextMixin, tar.ArangoEngine):
             self.aql("FOR r IN @rows FOR d IN docs FILTER d.docid == r.id UPDATE d WITH {vec: r.v} IN docs", rows=rows)
         self.nlists = max(1, min(len(ids), max(4, int(round(4 * math.sqrt(len(ids)))))))
         self.db.collection("docs").add_index({"type": "vector", "fields": ["vec"], "sparse": True, "params": {"metric": "cosine", "dimension": dim, "nLists": self.nlists}})
-        idx = [i for i in self.db.collection("docs").indexes() if i.get("type") == "vector"]
-        if not idx or idx[0].get("trainingState", "ready") != "ready":
+        idx = [i for i in self.db.collection("docs").indexes(with_hidden=True) if i.get("type") == "vector"]      # the hidden fields carry the training state
+        if not idx or idx[0].get("training_state") != "ready":
             raise RuntimeError(f"the vector index is not ready: {idx}")
         self._vec_dim = dim
         self.calibrate_nprobe()

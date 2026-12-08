@@ -41,6 +41,7 @@ SERVER_IMAGE = os.environ.get("KV_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:2
 USER, PASSWORD, DB = "root", "graphlane-local-only", "graphlanes"
 TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}
 BATCH = 5000
+PROCESS_FLUSH = {}
 
 SCHEMA = ["CREATE VERTEX TYPE Person", "CREATE PROPERTY Person.id LONG", "CREATE PROPERTY Person.first_name STRING", "CREATE PROPERTY Person.city LONG",
           "CREATE VERTEX TYPE Message", "CREATE PROPERTY Message.id LONG", "CREATE VERTEX TYPE Tag", "CREATE PROPERTY Tag.id LONG",
@@ -174,13 +175,41 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         return _arcadedb_import.load()
 
     def _kw(self):
-        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]}"}}
+        # the JVM starts once per process: its argument is the class of the first database of the process; a later database at the other class is moved by `ALTER DATABASE` and a reopen
+        flush = PROCESS_FLUSH.setdefault("txWalFlush", TX_WAL_FLUSH[self.durability])
+        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"}}
+
+    def _to_class(self, path):
+        """Reopen the database at `path` in the class of this engine when it was loaded or started under the other one (design 6.6, ArcadeData/arcadedb#15265)."""
+        want = TX_WAL_FLUSH[self.durability]
+        if self.read_wal_flush() != want:
+            self.db.command("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
+            self.db.close()
+            self.db = self.cx = self._lib().open_database(path, **self._kw())
 
     def run(self, language, text, params=None):
         rs = self.db.query(language, text, params) if params else self.db.query(language, text)
         return [r.to_dict() for r in rs]
 
-    def script(self, text, params=None):
+    def command(self, language, text):
+        self.db.command(language, text)
+
+    def probe_open(self, run_dir):
+        """A scratch database for the count of sync calls per commit (design 3.0), in the class of the cell."""
+        arcadedb = self._lib()
+        os.makedirs(run_dir, exist_ok=True)
+        path = os.path.join(run_dir, "probe-db")
+        shutil.rmtree(path, ignore_errors=True)
+        self.db = self.cx = arcadedb.create_database(path, **self._kw())
+        self.db.command("sql", "CREATE DOCUMENT TYPE Probe")
+        self._to_class(path)
+
+    def probe_commit(self, i):
+        self.db.begin()
+        self.db.command("sql", "INSERT INTO Probe SET id = ?, v = 'x'", i)
+        self.db.commit()
+
+    def sqlscript(self, text, params=None):
         """One `sqlscript` (statements with `BEGIN` and `COMMIT`) as one request. A script that fails leaves the embedded transaction open, so it is rolled back here (the documented
         `Database.rollback`); the served engine ends the transaction itself when the request fails."""
         try:
@@ -228,12 +257,7 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         shutil.rmtree(dst, ignore_errors=True)
         shutil.copytree(os.path.join(store, "db"), dst)
         self.db = self.cx = arcadedb.open_database(dst, **self._kw())
-        want = TX_WAL_FLUSH[self.durability]
-        if self.read_wal_flush() != want:
-            # a database keeps the value it was loaded under; `ALTER DATABASE` reads back at once but takes effect after a close and reopen (design 6.6, ArcadeData/arcadedb#15265)
-            self.db.command("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
-            self.db.close()
-            self.db = self.cx = arcadedb.open_database(dst, **self._kw())
+        self._to_class(dst)       # a database keeps the value it was loaded under; `ALTER DATABASE` reads back at once but takes effect after a close and reopen
 
     def close(self):
         if getattr(self, "db", None) is not None:
@@ -305,7 +329,10 @@ class GraphArcadeServer(ArcadeGraphBase):
             body["limit"] = 100_000_000          # the query endpoint caps the rows of an answer by default
         return self._post(f"/api/v1/{'query' if language != 'sqlscript' else 'command'}/{DB}", body)["result"]
 
-    def script(self, text, params=None):
+    def command(self, language, text):
+        self._post(f"/api/v1/command/{DB}", {"language": language, "command": text})
+
+    def sqlscript(self, text, params=None):
         return self.run("sqlscript", text, params)
 
     def load(self, data_dir, store):

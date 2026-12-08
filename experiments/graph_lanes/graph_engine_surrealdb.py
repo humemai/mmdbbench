@@ -1,0 +1,366 @@
+"""SurrealDB in the graph lanes: embedded (the Python SDK's SurrealKV store, in process) and served (the pinned container, RocksDB, over the WebSocket RPC). One text of SurrealQL per
+cell, shared by both arms; the arms differ in the load path's host and in the durability setting only (humemai/mmdbbench#330).
+
+Graph model (the engine's own): `person`, `message` and `tag` are SCHEMALESS tables whose record id is the lane's id (`person:7`) and whose `pid`/`mid`/`tid` holds it as an integer;
+`knows` (once per DIRECTION, as the file holds it) and `has_tag` are RELATION tables (`DEFINE TABLE ... TYPE RELATION IN ... OUT ...`), so a hop is the engine's graph arrow
+(`$p->knows->person`). The integer `src`/`dst` (`message`/`tag`) are kept on the edge for the whole-graph cells and the indexes. A message holds its `creator` as an attribute
+(there is no HAS_CREATOR edge, as in the ArangoDB class). Indexes after the load: `knows(src, dst)`, `message(creator)`, `has_tag(message)`.
+
+Bulk load: `INSERT INTO <table> $rows RETURN NONE` for the vertices and `INSERT RELATION INTO <table> $rows RETURN NONE` for the edges (the vendor's bulk forms of INSERT), 5,000 rows
+per statement, then the indexes. The served arm defines them `CONCURRENTLY` and polls `INFO FOR INDEX` until `ready` (the document lanes' documented way), the embedded arm defines
+them plainly. A statement that the server rejects as a transient transaction conflict is sent again (document lanes' rule, counted).
+
+Forms of the cells. Every cell is one SurrealQL text. Two cells need a multi-statement script (G02 and G04 name the levels of the traversal with `LET`). The core sorts after `GROUP BY` by the group key, so G08 groups in a subquery and orders outside it, and G06 and G08 have later forms (`sql_field`, `sql_closure`, `sql_split`) for servers that read the first one differently; the arrow on an array answers one array per element, so each level is flattened; the SDK's `query` returns the
+first statement's result, so the class reads the last statement from `query_raw`. G03 (shortest path, at most 8 hops, -1 when there is none): the served arm first tries the engine's
+own recursive path syntax, `$a.{..8+shortest=$b}->knows->person` (SurrealDB 3.x, https://surrealdb.com/docs/surrealql/datamodel/idioms); embedded core 2.3.10 has no such syntax (a
+parse error), so the embedded arm and a failed first form use `bfs`: a breadth-first search that sends one traversal per level (`array::distinct(array::flatten($frontier->knows->person))`) and stops at the
+target or at 8 levels. That is a `rewrite` and the row says so.
+
+Durability (design 3.0 and 6.6): the cells of this first cut read, so the class is `-`; the load and the settings follow the engine's `bounded` row all the same, set explicitly.
+Embedded: `SURREAL_SYNC_DATA` unset (`bounded`) or `true` (`strict`) in the environment before the store opens, read back from the environment of the process (the core reads it
+when the store opens; there is no SurrealQL read-back). Served: the RocksDB path option `sync=1s` (`bounded`) or `sync=every` (`strict`), read back from the startup log
+(`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=1000ms)`).
+
+Memory and threads. Neither arm has a documented setting for them in the pinned version: the served container is capped at the cell's memory and cpuset, the embedded process runs
+inside the cell's cpuset and cgroup. Nothing is set and nothing is tuned.
+
+Analytics option (#272): `graph_options.py` (`surrealdb` row, both arms; vendor page cited).
+"""
+import json
+import os
+import sys
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DOC = os.path.join(os.path.dirname(HERE), "document_lanes")
+TL = os.path.join(os.path.dirname(HERE), "table_lanes")
+for p_ in (HERE, DOC, TL, os.path.dirname(HERE)):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import bounded_class as bc  # noqa: E402
+
+import graph_base  # noqa: E402
+import graph_data as data  # noqa: E402
+import document_engine_surrealdb as _doc_surreal  # noqa: E402
+import table_engines as tl  # noqa: E402
+
+NS, DBNAME = "bench", "graph"      # the embedded arm; the served arm uses the namespace and database of the document lanes' container helper
+BATCH = 5000
+DEPTH = data.MAX_DEPTH
+DOCS = "https://surrealdb.com/docs/surrealql"
+def _step(x):
+    """One hop from a record or an array of records, each person once. The arrow on an array answers one array per element, so the result is flattened."""
+    return f"array::distinct(array::flatten({x}->knows->person))"
+
+
+LEVELS = ("LET $l1 = " + _step("$p") + "; LET $l2 = " + _step("$l1") + "; LET $l3 = " + _step("$l2") + "; LET $l4 = " + _step("$l3") + "; ")
+
+SQL = {
+    "G01": "SELECT dst AS f, since FROM $p->knows ORDER BY since DESC, f",
+    # distance d is the first level a person is in: level k minus the persons of the levels before it (and the start)
+    "G02": (LEVELS.replace("LET $l4 = array::distinct($l3->knows->person); ", "") +
+            "LET $d1 = array::complement($l1, [$p]); LET $d2 = array::complement($l2, array::union($l1, [$p])); "
+            "LET $d3 = array::complement($l3, array::union(array::union($l1, $l2), [$p])); "
+            "RETURN (SELECT pid, d FROM array::concat((SELECT pid, 1 AS d FROM $d1 WHERE first_name = $name), (SELECT pid, 2 AS d FROM $d2 WHERE first_name = $name), "
+            "(SELECT pid, 3 AS d FROM $d3 WHERE first_name = $name)) ORDER BY d, pid LIMIT 20)"),
+    "G04": LEVELS + "RETURN array::len(array::complement(array::union(array::union($l1, $l2), array::union($l3, $l4)), [$p]))",
+    "G05": ("SELECT dst AS f, array::len((SELECT VALUE id FROM message WHERE creator = $parent.dst)) AS c FROM $p->knows ORDER BY c DESC, f LIMIT 10"),
+    "G06": ("RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM array::intersect(out->knows->person, in->knows->person) WHERE pid > $parent.dst)) "
+            "FROM knows WHERE src < dst)"),
+    "G07": ("RETURN math::sum(SELECT VALUE array::len(<-knows) * array::len(->knows) - array::len(array::intersect(->knows->person, <-knows<-person)) FROM person)"),
+    "G08": ("LET $pairs = array::flatten(SELECT VALUE (SELECT $parent.tag AS t1, tag AS t2 FROM has_tag WHERE message = $parent.message AND tag > $parent.tag) FROM has_tag); "
+            "RETURN (SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM $pairs GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10)"),
+    "G09": ("SELECT city, count() AS persons, math::sum(mc) AS msgs FROM (SELECT city, array::len((SELECT VALUE id FROM message WHERE creator = $parent.pid)) AS mc FROM person) "
+            "GROUP BY city ORDER BY city"),
+}
+# Other texts of a cell, tried in order after SQL[q] when it errors or answers wrong (a later one that answers right is a `rewrite`, named in the row).
+SQL_ALT = {
+    "sql_field": {"G06": ("RETURN math::sum(SELECT VALUE array::len((SELECT VALUE pid FROM $parent.common WHERE pid > $parent.dst)) "
+                          "FROM (SELECT dst, array::intersect(out->knows->person, in->knows->person) AS common FROM knows WHERE src < dst))")},
+    "sql_closure": {"G06": ("RETURN math::sum(SELECT VALUE array::len(array::filter(array::intersect(out->knows->person.pid, in->knows->person.pid), |$v| $v > $parent.dst)) "
+                            "FROM knows WHERE src < dst)")},
+    "sql_split": {"G08": ("SELECT t1, t2, c FROM (SELECT t1, t2, count() AS c FROM (SELECT t1, t2 FROM (SELECT tag AS t1, (SELECT VALUE tag FROM has_tag WHERE message = $parent.message "
+                          "AND tag > $parent.tag) AS t2 FROM has_tag) SPLIT t2) GROUP BY t1, t2) ORDER BY c DESC, t1, t2 LIMIT 10")},
+}
+NATIVE_SHORTEST = "RETURN $a.{..%d+shortest=$b}->knows->person" % DEPTH
+LEVEL_STEP = "RETURN " + _step("$f")
+
+
+def _rid(table, key):
+    from surrealdb import RecordID
+    return RecordID(table, key)
+
+
+def _key(rid):
+    return int(rid.id if hasattr(rid, "id") else rid.record_id)
+
+
+class SurrealGraphMixin:
+    """The queries and the load of both arms. `self.cx` is the SDK connection; the arm supplies `_connect`, `_finish_index` and the durability."""
+    FORMS = {**{q: ["sql"] for q in SQL}, "G03": ["native", "bfs"], "G06": ["sql", "sql_field", "sql_closure"], "G08": ["sql", "sql_split"]}
+    SCAN_CELLS = set()
+    DESIGN_ROW = None
+    ANALYTICS_KEY = "surrealdb"
+    INDEXES = [("ix_knows", "knows", "src, dst"), ("ix_creator", "message", "creator"), ("ix_hastag", "has_tag", "message")]
+    DDL = ["DEFINE TABLE person SCHEMALESS", "DEFINE TABLE message SCHEMALESS", "DEFINE TABLE tag SCHEMALESS",
+           "DEFINE TABLE knows TYPE RELATION IN person OUT person SCHEMALESS", "DEFINE TABLE has_tag TYPE RELATION IN message OUT tag SCHEMALESS"]
+    load_conflict_retries = 0
+
+    # -- statements
+    def _raw(self, text, vars=None):
+        """All statements' results of one query; any statement that is not OK raises with the server's message."""
+        res = self.cx.query_raw(text, vars or {})
+        items = res["result"] if isinstance(res, dict) else res
+        for it in items:
+            if it.get("status") != "OK":
+                raise RuntimeError(str(it.get("result"))[:400])
+        return [it["result"] for it in items]
+
+    def _last(self, text, vars=None):
+        return self._raw(text, vars)[-1]
+
+    def is_syntax_error(self, exc):
+        t = f"{type(exc).__name__}: {exc}"
+        return "Parse error" in t or "Invalid function/constant path" in t or "parse error" in t
+
+    def _retry(self, text, vars=None):
+        for attempt in range(1, 9):
+            try:
+                return self._raw(text, vars)
+            except Exception as e:      # noqa: BLE001
+                t = str(e).lower()
+                if not ("transaction conflict" in t and "try again" in t) or attempt == 8:
+                    raise
+                self.load_conflict_retries += 1
+                time.sleep(0.5 * attempt)
+
+    # -- load
+    def index_plan(self):
+        return ["person, message and tag: the record id is the key", "knows(src, dst)", "message(creator)", "has_tag(message)",
+                "the graph pointers of the RELATION tables (automatic)", "created after the load, inside the clock of the load"]
+
+    def _define_index(self, name, table, fields):
+        self._retry(f"DEFINE INDEX {name} ON {table} FIELDS {fields}")
+
+    def _load_data(self, data_dir):
+        tables = data.read_tables(data_dir)
+        for s in self.DDL:
+            self._retry(s)
+        rid = _rid
+        docs = {"person": [{"id": rid("person", i), "pid": i, "first_name": f, "city": c} for i, f, c in tables["person"]],
+                "message": [{"id": rid("message", i), "mid": i, "creator": c} for i, c in tables["message"]],
+                "tag": [{"id": rid("tag", i), "tid": i} for (i,) in tables["tag"]]}
+        rels = {"knows": [{"in": rid("person", a), "out": rid("person", b), "src": a, "dst": b, "since": s} for a, b, s in tables["knows"]],
+                "has_tag": [{"in": rid("message", m), "out": rid("tag", t), "message": m, "tag": t} for m, t in tables["has_tag"]]}
+        for t, rows in docs.items():
+            for i in range(0, len(rows), BATCH):
+                self._retry(f"INSERT INTO {t} $rows RETURN NONE", {"rows": rows[i:i + BATCH]})
+        for t, rows in rels.items():
+            for i in range(0, len(rows), BATCH):
+                self._retry(f"INSERT RELATION INTO {t} $rows RETURN NONE", {"rows": rows[i:i + BATCH]})
+        for n, t, f in self.INDEXES:
+            self._define_index(n, t, f)
+        return self.counts()
+
+    def counts(self):
+        out = {}
+        for t in data.TABLES:
+            r = self._last(f"SELECT count() AS n FROM {t} GROUP ALL")
+            out[t] = int(r[0]["n"]) if r else 0
+        return out
+
+    # -- forms
+    def sql(self, qid, binding, text=None):
+        v = {}
+        if qid in ("G01", "G02", "G04", "G05"):
+            v["p"] = _rid("person", binding[0])
+        if qid == "G02":
+            v["name"] = binding[1]
+        rows = self._last(text or SQL[qid], v)
+        if qid in ("G04", "G06", "G07"):
+            return [(int(rows or 0),)]
+        return [tuple(int(r[k]) for k in self.COLS[qid]) for r in rows]
+
+    def sql_field(self, qid, binding):
+        return self.sql(qid, binding, SQL_ALT["sql_field"][qid])
+
+    def sql_closure(self, qid, binding):
+        return self.sql(qid, binding, SQL_ALT["sql_closure"][qid])
+
+    def sql_split(self, qid, binding):
+        return self.sql(qid, binding, SQL_ALT["sql_split"][qid])
+
+    COLS = {"G01": ("f", "since"), "G02": ("pid", "d"), "G05": ("f", "c"), "G08": ("t1", "t2", "c"), "G09": ("city", "persons", "msgs")}
+
+    def native(self, qid, binding):
+        a, b = binding
+        if a == b:
+            return [(0,)]
+        path = self._last(NATIVE_SHORTEST, {"a": _rid("person", a), "b": _rid("person", b)})
+        n = len(path) if path else -1          # the documented path excludes the start record (`+inclusive` would add it)
+        return [(n if 0 <= n <= DEPTH else -1,)]
+
+    def bfs(self, qid, binding):
+        a, b = binding
+        if a == b:
+            return [(0,)]
+        seen, front = {a}, [_rid("person", a)]
+        for d in range(1, DEPTH + 1):
+            nxt = [_key(r) for r in self._last(LEVEL_STEP, {"f": front})]
+            new = [k for k in dict.fromkeys(nxt) if k not in seen]
+            if b in new:
+                return [(d,)]
+            if not new:
+                break
+            seen.update(new)
+            front = [_rid("person", k) for k in new]
+        return [(-1,)]
+
+
+class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
+    name = "surrealdb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    DESIGN_ROW = "surrealdb_embedded"
+    BULK_PATH = ("`INSERT INTO <table> $rows RETURN NONE` and `INSERT RELATION INTO <table> $rows RETURN NONE`, 5,000 rows per statement, through the SDK's SurrealKV store; "
+                 "indexes defined after the load")
+    CLASS_SETTINGS = {bc.BOUNDED: {"SURREAL_SYNC_DATA": None}, bc.STRICT: {"SURREAL_SYNC_DATA": "true"}}
+    DIR = "graph_surrealkv"
+
+    def _native_unsupported(self):
+        raise NotImplementedError(f"the recursive path syntax is SurrealDB 3.x; the embedded core 2.3.10 does not parse it ({DOCS}/datamodel/idioms)")
+
+    def native(self, qid, binding):
+        self._native_unsupported()
+
+    def _url(self, store):
+        return "surrealkv://" + os.path.join(store, self.DIR)
+
+    def _connect(self, store):
+        import surreal_common
+        from surrealdb import Surreal
+        surreal_common.apply_durability(self.durability)        # SURREAL_SYNC_DATA must be in the environment before the store opens (DECISIONS #90)
+        self.cx = Surreal(self._url(store))
+        self.cx.use(NS, DBNAME)
+
+    def load(self, data_dir, store):
+        import shutil
+        os.makedirs(store, exist_ok=True)
+        shutil.rmtree(os.path.join(store, self.DIR), ignore_errors=True)
+        t0 = time.time()
+        self._connect(store)
+        counts = self._load_data(data_dir)
+        self.close()
+        size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(store, self.DIR)) for f in fs)
+        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": size, "bulk_path": self.BULK_PATH, "indexes": self.index_plan(),
+                "load_conflict_retries": self.load_conflict_retries}
+
+    def open(self, store, run_dir, writable):
+        self._connect(store)
+
+    def close(self):
+        try:
+            if self.cx:
+                self.cx.close()
+        except Exception:       # noqa: BLE001
+            pass
+        self.cx = None
+
+    def version(self):
+        import surreal_common
+        return surreal_common.engine_stamp(self.cx)
+
+    def settings(self):
+        import surreal_common
+        return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA"), "core": surreal_common.core_version(),
+                "read_back_from": "environment of the process (the core reads SURREAL_SYNC_DATA when the store opens; no SurrealQL read-back)"}
+
+
+class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
+    name = "surrealdb_server"
+    klass = "served"
+    DESIGN_ROW = "surrealdb_served"
+    BULK_PATH = ("`INSERT INTO <table> $rows RETURN NONE` and `INSERT RELATION INTO <table> $rows RETURN NONE`, 5,000 rows per statement over the WebSocket RPC; "
+                 "indexes defined after the load (`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`)")
+    CLASS_SETTINGS = {bc.BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}, bc.STRICT: {"sync_mode": "every transaction commit"}}
+    SYNC_OPTION = {bc.BOUNDED: "1s", bc.STRICT: "every"}
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        super().__init__(cpus, mem_gb, durability=durability, **kw)
+        self.cname = self.run_vol = None
+
+    IMAGE = _doc_surreal.IMAGE      # the pinned v3.2.6 digest of every served SurrealDB arm; the smoke job pulls it first
+
+    def _ds(self):
+        return _doc_surreal
+
+    def _start(self, volume):
+        ds = self._ds()
+        ds.DocSurreal._start(self, volume)
+
+    def _log(self):
+        return self._ds().DocSurreal._log(self)
+
+    def _define_index(self, name, table, fields):
+        ds = self._ds()
+        self._retry(f"DEFINE INDEX {name} ON {table} FIELDS {fields} CONCURRENTLY")
+        deadline = time.time() + ds.INDEX_BUILD_WAIT_S
+        while True:
+            info = self._retry(f"INFO FOR INDEX {name} ON {table}")[-1]
+            last = info["building"] if isinstance(info, dict) else info
+            st = last["status"] if isinstance(last, dict) else last
+            if st == "ready":
+                return
+            if st == "error" or time.time() > deadline:
+                raise RuntimeError(f"index {name} is {st} ({last})")
+            time.sleep(ds.INDEX_POLL_S)
+
+    def load(self, data_dir, store):
+        ds = self._ds()
+        os.makedirs(store, exist_ok=True)
+        vol = f"gl_sdb_golden_{uuid.uuid4().hex[:8]}"
+        ds.DocSurreal._prepare_volume(self, vol)
+        t0 = time.time()
+        try:
+            self._start(vol)
+            counts = self._load_data(data_dir)
+            tl._sh("docker", "stop", "-t", "120", self.cname)
+            tl._sh("docker", "rm", "-f", self.cname)
+            self.cname = None
+        except BaseException:
+            if self.cname:
+                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                self.cname = None
+            tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+            raise
+        du = tl._sh("docker", "run", "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": ds.IMAGE}, fh)
+        return {"build_s": time.time() - t0, "rows": counts, "volume": vol, "store_bytes": int(du[0]) if du else None, "bulk_path": self.BULK_PATH, "indexes": self.index_plan(),
+                "load_conflict_retries": self.load_conflict_retries}
+
+    def open(self, store, run_dir, writable):
+        self._ds().DocSurreal.open(self, store, run_dir, writable)
+
+    def close(self):
+        self._ds().DocSurreal.close(self)
+
+    run_stats_cgroup = tl.PostgresEngine.run_stats
+
+    def run_stats(self):
+        out = self.run_stats_cgroup()
+        import surreal_common
+        surreal_common.stamp_reconnects(out, self)
+        out.update(self.durability_fields())
+        return out
+
+    def version(self):
+        return self._ds().DocSurreal.version(self)
+
+    def settings(self):
+        return self._ds().DocSurreal.settings(self)
+
+
+CLASSES = (GraphSurrealEmbedded, GraphSurrealServer)

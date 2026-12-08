@@ -69,7 +69,7 @@ LANES = {
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
     "graph": {
         "dir": "graph_lanes", "cli": "graph_cli.py", "registry": "graph_engines",
-        "deps": ["duckdb==2.0.1", "neo4j==6.4.1", "python-arango==8.3.8", "ladybug==0.23.1"],
+        "deps": ["duckdb==2.0.1", "neo4j==6.4.1", "python-arango==8.3.8", "ladybug==0.23.1", "surrealdb==2.0.0"],
     },
     # the lifecycle lane runs its own `smoke` command (every cell once per engine and class on the tiny `smoke` stand-in schedules, no timing is judged); a served engine is killed by
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle

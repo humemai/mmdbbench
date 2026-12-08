@@ -1220,6 +1220,15 @@ def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transac
     e.rollback()
     e.commit()
     assert len(sent) == 2 and e._buf is None
+    # the read of a cell is part of the block: a LET, and the next write uses its variable
+    e.begin()
+    r = e.fetch("SELECT o_custkey FROM orders WHERE o_orderkey = ?", (7,))
+    e.exec("UPDATE customer SET c_acctbal = c_acctbal - 1 WHERE c_custkey = ?", (e.key_value(r[0][0]),))
+    assert len(sent) == 2
+    e.commit()
+    sql, vars = sent[2]
+    assert "LET $r0 = (SELECT VALUE o_custkey FROM orders WHERE o_orderkey = $k0)[0];" in sql and "c_custkey = $r0" in sql and "$k1" not in sql
+    assert vars == {"k0": 7, "d1": -1}
 
 
 def test_a_calibration_peak_is_the_cgroup_peak_plus_the_server_peak_not_maxrss():

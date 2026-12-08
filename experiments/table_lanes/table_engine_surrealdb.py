@@ -16,8 +16,9 @@ on an indexed column, or by `IN` over a `LET` set. A query that has no such form
   transactions the writes of a transactional cell (`read_modify_write`, `tpch_rf1`, `tpch_rf2`) run in one transaction (`has_txn` is True, humemai/mmdbbench#547). The engine's transaction is a
               block of one query text, `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;`, so between `begin` and `commit` the class collects the write statements and `commit` sends them as that one
               query (the parameters renamed per statement, `$d` becomes `$d0`, `$d1`); a failing statement makes the server cancel the whole block (the vendor's documentation, "BEGIN, CANCEL,
-              COMMIT"). `rollback` drops what was collected. A read of the cell (the `o_custkey` of `read_modify_write`) runs at once, before the block, because its result is needed to write
-              the block. Outside `begin` and `commit` (the single-statement cells) a statement is atomic on its own. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second
+              COMMIT"). `rollback` drops what was collected. A read of the cell (the `o_custkey` of `read_modify_write`) is part of the block too: inside `begin` and `commit` `op_get` collects
+              `LET $rN = (SELECT VALUE col FROM t WHERE key = $kN)[0];` and returns a reference to `$rN`, which the following write statements use in place of the parameter, so the read and
+              the writes are one transaction, as in the other classes. Outside `begin` and `commit` (the single-statement cells) a statement is atomic on its own. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second
               write fails on the client, and then a block whose second statement fails on the server (`THROW`), and check that the first write is gone each time.
 """
 import json
@@ -49,6 +50,12 @@ def record_key(table, doc):
     """The record id of a row: its primary key (one column: the value; two: the array of both)."""
     k = [doc[c] for c in PK[table]]
     return k[0] if len(k) == 1 else k
+
+
+class Ref:
+    """The server-side variable (`$r0`) that holds a value read inside the open transaction block; a write statement of the block takes it in place of a parameter."""
+    def __init__(self, name):
+        self.name = name
 
 
 def is_transient_conflict(exc):
@@ -251,6 +258,10 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         self._write(f"INSERT INTO {table} $docs RETURN NONE", {"docs": batch})
 
     def op_get(self, table, keycol, key, col):
+        if self._buf is not None and col:
+            n = len(self._buf)
+            self._buf.append((f"LET $r{n} = (SELECT VALUE {col} FROM {table} WHERE {keycol} = $k{n})[0]", {f"k{n}": key}))
+            return [(Ref(f"$r{n}"),)]
         names = [c for c, _ in tpch.TABLES[table]]
         rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k", {"k": key})
         return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
@@ -277,8 +288,13 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         if self._buf is None:
             return self.cx.query(sql, vars)
         n = len(self._buf)
-        names = set(vars)
-        self._buf.append((re.sub(r"\$(\w+)", lambda m: f"${m.group(1)}{n}" if m.group(1) in names else m.group(0), sql), {f"{k}{n}": v for k, v in vars.items()}))
+        refs = {k: v.name for k, v in vars.items() if isinstance(v, Ref)}      # a value read inside this block: the variable itself
+        names = set(vars) - set(refs)
+        self._buf.append((re.sub(r"\$(\w+)", lambda m: refs[m.group(1)] if m.group(1) in refs else f"${m.group(1)}{n}" if m.group(1) in names else m.group(0), sql),
+                          {f"{k}{n}": v for k, v in vars.items() if k in names}))
+
+    def key_value(self, v):
+        return v if isinstance(v, Ref) else int(v)
 
     def begin(self):
         self._buf = []

@@ -2238,6 +2238,8 @@ class TextArango(TextMixin, tar.ArangoEngine):
         pt = vs.select_operating_point(measure, self.ladder(self.nlists), self.VECTOR_TARGET)
         self.nprobe, self.vector_recall, self.vector_tried = pt["breadth"], pt["recall"], pt["tried"]
         self.vector_outcome = pt["outcome"]
+        if self.vector_outcome == "not reached":
+            raise RuntimeError(f"no nProbe of the ladder reached recall {self.VECTOR_TARGET}: best {self.vector_recall} at {self.nprobe}; no timed query runs on this index")
 
     def vector_top(self, qvec, k):
         """The k nearest documents by `APPROX_NEAR_COSINE` on the vector index at the calibrated `nProbe` (AQL documentation, vector functions)."""

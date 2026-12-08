@@ -761,7 +761,7 @@ class MongoTPC:
 
 
 class SurrealTPC:
-    """SurrealDB embedded through its Python SDK on SurrealKV (SDK 2.0.0, which carries core 2.3.10):
+    """SurrealDB embedded through its Python SDK on SurrealKV (SDK 3.0.0, which carries core 4.0.0):
     lineitem and part as tables, part keyed by record id, dates as ISO text,
     Q1/Q6 in SurrealQL, new-order as one BEGIN/COMMIT transaction
     (2026-09-11). The served twin runs the 3.2.4 server on RocksDB."""
@@ -773,14 +773,12 @@ class SurrealTPC:
     durability = bench_common.DURABILITY_SURREAL_EMBEDDED
 
     def _open(self):
-        # SURREAL_SYNC_DATA must be in the environment before the datastore is
-        # opened, not passed to it (DECISIONS #90).
+        # the class is the `sync` option of the store path (surreal_common.with_sync)
         self.durability = bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED)
-        surreal_common.apply_durability()
         import shutil
         from surrealdb import Surreal
         shutil.rmtree(bench_common.workdir_path("tpc_surrealkv"), ignore_errors=True)
-        self.db = Surreal(self.URL)
+        self.db = Surreal(surreal_common.with_sync(self.URL))
         self.db.use("bench", "bench")
         self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
 
@@ -788,7 +786,7 @@ class SurrealTPC:
         self._open()
         self.db.query("REMOVE TABLE IF EXISTS lineitem; REMOVE TABLE IF EXISTS part; "
                       "REMOVE TABLE IF EXISTS orders_new; REMOVE TABLE IF EXISTS payments; "
-                      "REMOVE TABLE IF EXISTS crud")
+                      "REMOVE TABLE IF EXISTS crud").execute()[-1]
 
     def build(self, li, part):
         # Index BEFORE the load (2026-09-13): on the SDK's SurrealKV store a
@@ -797,7 +795,7 @@ class SurrealTPC:
         # defined first, each 5,000-row batch maintains it in its own record.
         self.index_before_load = True
         with index_timer(self):
-            self.db.query("DEFINE INDEX li_shipdate ON lineitem FIELDS l_shipdate")
+            self.db.query("DEFINE INDEX li_shipdate ON lineitem FIELDS l_shipdate").execute()
         buf = []
         for t in li.rows():
             buf.append(dict(zip(LI_COLS, t)))
@@ -839,12 +837,12 @@ class SurrealTPC:
 
     def olap(self, which):
         q = {"q1": self.Q1, "q6": self.Q6}.get(which) or self.OLAP[which]
-        return self._rows(self.db.query(q))
+        return self._rows(self.db.query(q).execute()[-1])
 
     # BOUND VALUES, SurrealDB's own way (DECISIONS #116 item 2: every engine,
     # not ArcadeDB alone): `$vars` passed to query(), record ids as RecordID
     # objects, so nothing is written into the SurrealQL text. Verified on the
-    # pinned SDK (surrealdb==2.0.0, core 2.3.10, embedded surrealkv): the same
+    # pinned SDK (surrealdb[embedded]==3.0.0, core 4.0.0, embedded surrealkv): the same
     # orders, stock, and reads as the pasted form. Timing is a wash on the
     # laptop: three interleaved rounds of new-order put pasted ids, RecordID
     # vars, and type::thing all within 0.72 to 0.94 ms p50, below the laptop's
@@ -855,44 +853,44 @@ class SurrealTPC:
                       "CREATE $order SET okey = $o, pkey = $pk, qty = 1, paid = 0; "
                       "UPDATE $part SET stock -= 1; COMMIT;",
                       {"part": RecordID("part", int(pkey)), "order": RecordID("orders_new", int(i)),
-                       "o": int(i), "pk": int(pkey)})
+                       "o": int(i), "pk": int(pkey)}).execute()[-1]
 
     def payment(self, okey):
         from surrealdb import RecordID
         self.db.query("BEGIN; SELECT pkey, qty FROM ONLY $order; "
                       "UPDATE $order SET paid = 1; "
                       "CREATE payments SET okey = $o, amount = 1.0; COMMIT;",
-                      {"order": RecordID("orders_new", int(okey)), "o": int(okey)})
+                      {"order": RecordID("orders_new", int(okey)), "o": int(okey)}).execute()[-1]
 
     # The four single-record operations (#82a), by record id.
     def crud_insert(self, i, pkey):
         from surrealdb import RecordID
         self.db.query("CREATE $r SET ckey = $c, pkey = $pk, qty = 1, price = 9.99",
-                      {"r": RecordID("crud", int(i)), "c": int(i), "pk": int(pkey)})
+                      {"r": RecordID("crud", int(i)), "c": int(i), "pk": int(pkey)}).execute()[-1]
 
     def crud_read(self, i):
         from surrealdb import RecordID
-        return self._rows(self.db.query("SELECT ckey, pkey, qty FROM $r", {"r": RecordID("crud", int(i))}))
+        return self._rows(self.db.query("SELECT ckey, pkey, qty FROM $r", {"r": RecordID("crud", int(i))}).execute()[-1])
 
     def crud_update(self, i):
         from surrealdb import RecordID
-        self.db.query("UPDATE $r SET qty = 2", {"r": RecordID("crud", int(i))})
+        self.db.query("UPDATE $r SET qty = 2", {"r": RecordID("crud", int(i))}).execute()
 
     def crud_delete(self, i):
         from surrealdb import RecordID
-        self.db.query("DELETE $r", {"r": RecordID("crud", int(i))})
+        self.db.query("DELETE $r", {"r": RecordID("crud", int(i))}).execute()
 
     def crud_scan(self):
-        return self._rows(self.db.query("SELECT ckey, pkey, qty FROM crud"))
+        return self._rows(self.db.query("SELECT ckey, pkey, qty FROM crud").execute()[-1])
 
     def oltp_scan(self):
-        return self._rows(self.db.query("SELECT okey, pkey, qty, paid FROM orders_new"))
+        return self._rows(self.db.query("SELECT okey, pkey, qty, paid FROM orders_new").execute()[-1])
 
     def stock_scan(self):
-        return self._rows(self.db.query("SELECT p_partkey, stock FROM part WHERE stock != 100"))
+        return self._rows(self.db.query("SELECT p_partkey, stock FROM part WHERE stock != 100").execute()[-1])
 
     def payments_n(self):
-        r = self._rows(self.db.query("SELECT count() AS n FROM payments GROUP ALL"))
+        r = self._rows(self.db.query("SELECT count() AS n FROM payments GROUP ALL").execute()[-1])
         return (r[0].get("n") if r and isinstance(r[0], dict) else 0) or 0
 
     def close(self):

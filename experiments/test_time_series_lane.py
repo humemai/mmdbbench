@@ -711,7 +711,7 @@ def test_surrealdb_classes_run_surrealql_with_their_own_class_settings():
     e, sv = te.TsSurrealEmbedded(durability="bounded"), te.TsSurrealServer(durability="strict")
     assert e.klass == "in-process" and e.OWN_JOB and sv.klass == "served" and e.DESIGN_ROW == "surrealdb_embedded" and sv.DESIGN_ROW == "surrealdb_served"
     assert not {"surrealdb_embedded", "surrealdb_server"} & set(te.STUBS) and {"surrealdb_embedded", "surrealdb_server"} <= set(te.ENGINES)
-    assert e.expected_settings() == {"SURREAL_SYNC_DATA": "unset"} and te.TsSurrealEmbedded(durability="strict").expected_settings() == {"SURREAL_SYNC_DATA": "true"}
+    assert e.expected_settings() == {"sync": "1s"} and te.TsSurrealEmbedded(durability="strict").expected_settings() == {"sync": "every"}
     assert te.TsSurrealServer(durability="bounded").SYNC_OPTION["bounded"] == "1s" and sv.SYNC_OPTION["strict"] == "every" and sv.IMAGE.startswith("surrealdb/surrealdb@sha256:")
     sch = types.SimpleNamespace(m={"cpu": (["hostname"], [("usage_user", "f")])})
     assert e.ddl(sch) == ["DEFINE TABLE cpu SCHEMALESS"] and "ON cpu FIELDS hostname, time" in e.index_ddl(sch)[0]

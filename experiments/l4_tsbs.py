@@ -1550,7 +1550,7 @@ def _surreal_dt(epoch_s):
 class SurrealTS:
     """SurrealDB with no time-series type, on SQLite's footing (2026-09-15).
 
-    Embedded through the Python SDK (surrealdb==2.0.0, which carries core
+    Embedded through the Python SDK (surrealdb[embedded]==3.0.0, which carries core
     2.3.10) on its SurrealKV disk store: one SCHEMALESS table `p` whose `ts`
     field is a SurrealDB datetime (the SDK encodes a tz-aware Python datetime
     as one over CBOR; read back, `SELECT ts` returns datetime objects), plus
@@ -1590,17 +1590,16 @@ class SurrealTS:
 
     def _open(self):
         self.durability = bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED)
-        surreal_common.apply_durability()
         import shutil
         from surrealdb import Surreal
         shutil.rmtree(bench_common.workdir_path("l4_surrealkv"), ignore_errors=True)
-        self.db = Surreal(self.URL)
+        self.db = Surreal(surreal_common.with_sync(self.URL))
         self.db.use("bench", "bench")
         self._ver = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
 
     def connect(self):
         self._open()
-        self.db.query("REMOVE TABLE IF EXISTS p")
+        self.db.query("REMOVE TABLE IF EXISTS p").execute()
 
     def version(self):
         return self._ver
@@ -1611,7 +1610,7 @@ class SurrealTS:
         # times as nearly nothing. Flagged so the table says so.
         self.index_before_load = True
         with bench_common.index_timer(self):
-            self.db.query("DEFINE TABLE p SCHEMALESS; DEFINE INDEX p_host_ts ON p FIELDS host, ts")
+            self.db.query("DEFINE TABLE p SCHEMALESS; DEFINE INDEX p_host_ts ON p FIELDS host, ts").execute()
         buf = []
         for h, ts, uu, us, ui in pts:
             buf.append({"host": h, "ts": _dt.datetime.fromtimestamp(ts, _dt.timezone.utc),
@@ -1642,22 +1641,22 @@ class SurrealTS:
         return res if isinstance(res, list) else ([res] if res is not None else [])
 
     def q_last(self):
-        return self._rows(self.db.query(self.Q["q_last"]))
+        return self._rows(self.db.query(self.Q["q_last"]).execute()[-1])
 
     def q_range(self):
-        return self._rows(self.db.query(self.Q["q_range"]))
+        return self._rows(self.db.query(self.Q["q_range"]).execute()[-1])
 
     def q_global(self):
-        return self._rows(self.db.query(self.Q["q_global"]))
+        return self._rows(self.db.query(self.Q["q_global"]).execute()[-1])
 
     def q_groupby(self):
-        return self._rows(self.db.query(self.Q["q_groupby"]))
+        return self._rows(self.db.query(self.Q["q_groupby"]).execute()[-1])
 
     def q_high(self):
-        return self._rows(self.db.query(self.Q["q_high"]))
+        return self._rows(self.db.query(self.Q["q_high"]).execute()[-1])
 
     def q_orderlimit(self):
-        return self._rows(self.db.query(self.Q["q_orderlimit"]))
+        return self._rows(self.db.query(self.Q["q_orderlimit"]).execute()[-1])
 
     def close(self):
         try:

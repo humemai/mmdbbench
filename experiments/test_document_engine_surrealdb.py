@@ -1,7 +1,7 @@
 """The SurrealDB class of the document lanes (experiments/document_lanes/document_engine_surrealdb.py), without a container and without the client package.
 
 A fake client records the SurrealQL of every form and answers in the shapes the pinned server gave in the smoke; the container steps run against a fake `docker`. The class runs
-for real in `document_cli.py smoke --backends surrealdb` (a container and `surrealdb==2.0.0`), which CI does not do.
+for real in `document_cli.py smoke --backends surrealdb` (a container and `surrealdb[embedded]==3.0.0`), which CI does not do.
 """
 import os
 import re
@@ -46,6 +46,16 @@ class RecordID:
         self.table_name, self.id = table, id_
 
 
+class Builder:
+    """The 3.x client's builder: `.execute()` returns one result per statement (a one-statement list here)."""
+
+    def __init__(self, answer, raw=False):
+        self.answer, self.raw = answer, raw
+
+    def execute(self):
+        return self.answer if self.raw else [self.answer]       # a record select answers the record, a query one result per statement
+
+
 class Fake:
     """A client that records (sql, vars) and answers from a queue or a function."""
 
@@ -54,11 +64,11 @@ class Fake:
 
     def query(self, sql, vars=None):
         self.calls.append((sql, vars))
-        return self.answer(sql, vars) if callable(self.answer) else self.answer
+        return Builder(self.answer(sql, vars) if callable(self.answer) else self.answer)
 
     def select(self, rid):
         self.calls.append(("select", rid))
-        return self.answer
+        return Builder(self.answer, raw=True)
 
 
 @pytest.fixture

@@ -849,17 +849,17 @@ class CmSurreal(DocSurreal):
         return f"SELECT {self.FIELDS}, vector::distance::knn() AS d FROM records WHERE embedding <|10,{self.EF}|> $q ORDER BY d"
 
     def cm01(self, b):
-        rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]})]
+        rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]}).execute()[-1]]
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
         res = self.cx.query(f"SELECT {self.FIELDS}, vector::similarity::cosine(embedding, $q) AS s FROM records WHERE year >= $y0 AND year <= $y1 ORDER BY s DESC, cid ASC LIMIT 10",
-                            {"q": [float(x) for x in b["q"]], "y0": b["year"][0], "y1": b["year"][1]})
+                            {"q": [float(x) for x in b["q"]], "y0": b["year"][0], "y1": b["year"][1]}).execute()[-1]
         rows = [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res]
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm03(self, b):
-        res = self.cx.query("SELECT cid, ->cites->records.{cid, title, year, court, cites} AS hop FROM records WHERE embedding <|10," + str(self.EF) + "|> $q", {"q": [float(x) for x in b["q"]]})
+        res = self.cx.query("SELECT cid, ->cites->records.{cid, title, year, court, cites} AS hop FROM records WHERE embedding <|10," + str(self.EF) + "|> $q", {"q": [float(x) for x in b["q"]]}).execute()[-1]
         return {"seeds": sorted(r["cid"] for r in res), "rows": sorted([r["cid"], h["cid"], h["title"], h["year"], h["court"], h["cites"]] for r in res for h in r["hop"])}
 
     def cm04(self, b):
@@ -867,7 +867,7 @@ class CmSurreal(DocSurreal):
 LET $top = (SELECT VALUE id FROM records WHERE embedding <|10,{self.EF}|> $q);
 LET $reach = array::distinct(array::flatten((SELECT VALUE array::concat(->cites->records, ->cites->records->cites->records) FROM $top)));
 RETURN {{ seeds: (SELECT VALUE cid FROM $top), rows: (SELECT cid, title, year, court, cites FROM $reach WHERE year >= $ym AND id NOT IN $top ORDER BY cites DESC, cid ASC LIMIT 10) }};
-}};""", {"q": [float(x) for x in b["q"]], "ym": b["year_min"]})
+}};""", {"q": [float(x) for x in b["q"]], "ym": b["year_min"]}).execute()[-1]
         return {"seeds": res["seeds"], "rows": [[r["cid"], r["title"], r["year"], r["court"], r["cites"]] for r in res["rows"]]}
 
     # -- transactions (one BEGIN ... COMMIT per query)
@@ -887,9 +887,9 @@ COMMIT;""", {"q": [float(x) for x in b["q"]]})
         return {"seeds": r[4]}
 
     def cm07_update_only(self, b):
-        seeds = [r["cid"] for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]})]
+        seeds = [r["cid"] for r in self.cx.query(self._top(), {"q": [float(x) for x in b["q"]]}).execute()[-1]]
         ids = [self._rid(i) for i in seeds]
-        hop = self.cx.query("SELECT VALUE out.cid FROM cites WHERE in IN $ids", {"ids": ids})
+        hop = self.cx.query("SELECT VALUE out.cid FROM cites WHERE in IN $ids", {"ids": ids}).execute()[-1]
         touched = [self._rid(i) for i in sorted(set(seeds) | set(hop))]
         self.raw("BEGIN; UPDATE $touched SET views += 1 RETURN NONE; COMMIT;", {"touched": touched})
         return {"seeds": seeds}
@@ -910,19 +910,19 @@ COMMIT;""", {"q": [float(x) for x in b["q"]]})
         out = {}
         for i in ids:
             rid = self._rid(i)
-            d = self.cx.query("SELECT title, year, court, cites, views, valid, embedding != NONE AS vec FROM $rid", {"rid": rid})
+            d = self.cx.query("SELECT title, year, court, cites, views, valid, embedding != NONE AS vec FROM $rid", {"rid": rid}).execute()[-1]
             d = d[0] if d else None
             out[str(i)] = {"rec": [d["title"], d["year"], d["court"], d["cites"], d["views"], d["valid"]] if d else None,
-                           "out": sorted(self.cx.query("SELECT VALUE out.cid FROM cites WHERE in = $rid", {"rid": rid})),
-                           "in": sorted(self.cx.query("SELECT VALUE in.cid FROM cites WHERE out = $rid", {"rid": rid})),
+                           "out": sorted(self.cx.query("SELECT VALUE out.cid FROM cites WHERE in = $rid", {"rid": rid}).execute()[-1]),
+                           "in": sorted(self.cx.query("SELECT VALUE in.cid FROM cites WHERE out = $rid", {"rid": rid}).execute()[-1]),
                            "vec": bool(d and d["vec"])}
         return out
 
     def totals(self):
-        r = self.cx.query("SELECT count() AS n, math::sum(views) AS v, math::sum(valid) AS a FROM records GROUP ALL")
+        r = self.cx.query("SELECT count() AS n, math::sum(views) AS v, math::sum(valid) AS a FROM records GROUP ALL").execute()[-1]
         r = r[0] if r else {"n": 0, "v": 0, "a": 0}
-        e = self.cx.query("SELECT count() AS n FROM cites GROUP ALL")
-        m = self.cx.query("SELECT count() AS n FROM records WHERE embedding != NONE GROUP ALL")
+        e = self.cx.query("SELECT count() AS n FROM cites GROUP ALL").execute()[-1]
+        m = self.cx.query("SELECT count() AS n FROM records WHERE embedding != NONE GROUP ALL").execute()[-1]
         return {"records": int(r["n"]), "edges": int(e[0]["n"]) if e else 0, "vectors": int(m[0]["n"]) if m else 0, "views_sum": int(r["v"] or 0), "valid_sum": int(r["a"] or 0)}
 
     def state_digests(self):
@@ -930,7 +930,7 @@ COMMIT;""", {"q": [float(x) for x in b["q"]]})
         for m, q in (("records", "SELECT VALUE [cid, title, year, court, cites, views, valid] FROM records"), ("edges", "SELECT VALUE [in.cid, out.cid] FROM cites"),
                      ("vectors", "SELECT VALUE cid FROM records WHERE embedding != NONE")):
             d = data.Digest()
-            for r in self.cx.query(q):
+            for r in self.cx.query(q).execute()[-1]:
                 d.add(r)
             out[m] = d.to_json()
         return out
@@ -1119,17 +1119,17 @@ class CmArcadeServer(CmArcadeMixin, ga.GraphArcadeServer):
     FORMS = {}
 
 class CmSurrealEmbedded(CmSurreal):
-    """SurrealDB embedded: the vendor's Python SDK `surrealdb` 2.0.0 opens the SurrealKV disk store in the process (`surrealkv://<dir>`), the SDK carries core 2.3.10 (the pin of design 6.6).
+    """SurrealDB embedded: the vendor's Python SDK `surrealdb` 2.0.0 opens the SurrealKV disk store in the process (`surrealkv://<dir>?sync=...`), the SDK 3.0.0 carries core 4.0.0 (the pin of design 6.6).
     The same model, statements and cells as the served class `CmSurreal` (a `records` table with the vector as a field, a `cites` relation, the HNSW index awaited, the hop as a graph path,
-    writes in `BEGIN ... COMMIT`, CM10 by `THROW`); the statements are the ones the 2.x pages document (https://surrealdb.com/docs/surrealdb/surrealql/statements/define/indexes#hnsw,
+    writes in `BEGIN ... COMMIT`, CM10 by `THROW`); the statements are the ones the 3.x and 4.x pages document (https://surrealdb.com/docs/surrealdb/surrealql/statements/define/indexes#hnsw,
     https://surrealdb.com/docs/surrealdb/surrealql/statements/begin), and where the pinned core refuses one the cell says so (`glue`, as CM07 does on the served class).
-    Class `bounded`: `SURREAL_SYNC_DATA` unset; the check cell at `strict`: `SURREAL_SYNC_DATA=true`, set before the store opens (the core reads it then) and read back from the environment
-    of the process, the one place the engine has it (design 6.6). A run works on a copy of the loaded store."""
+    Class `bounded`: the store path option `sync=1s`; the check cell at `strict`: `sync=every`, part of the path the store opens with (the core reads it then) and read back from that path,
+    the one place the engine has it (design 6.6). A run works on a copy of the loaded store."""
     name = "surrealdb_embedded"
     klass = "in-process"
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"SURREAL_SYNC_DATA": "unset"}, tl.CLASS_STRICT: {"SURREAL_SYNC_DATA": "true"}}
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync": "1s"}, tl.CLASS_STRICT: {"sync": "every"}}
     DIRNAME = "surrealkv"
     BULK_PATH = ("`INSERT INTO records $docs RETURN NONE` and `INSERT RELATION INTO cites $edges` through the in-process SDK on the SurrealKV store, batches of 1,000; the HNSW index is defined "
                  "before the load (the engine's own order) and awaited")
@@ -1144,9 +1144,9 @@ class CmSurrealEmbedded(CmSurreal):
 
     def _open_store(self, path):
         import surreal_common
-        surreal_common.apply_durability(self.durability)
         from surrealdb import Surreal
-        self.cx = self.db = Surreal("surrealkv://" + path)
+        self._opened_url = surreal_common.with_sync("surrealkv://" + path, self.durability)
+        self.cx = self.db = Surreal(self._opened_url)
         self.cx.use("bench", "bench")
 
     def load(self, data_dir, store):
@@ -1186,12 +1186,6 @@ class CmSurrealEmbedded(CmSurreal):
         shutil.copytree(os.path.join(store, self.DIRNAME), dst)
         self._open_store(dst)
 
-    def raw(self, sql, vars=None):
-        """The results of the statements, indexed as the served class does. Core 2.3.10 returns no entry for `BEGIN` (the 3.x server returns one), so an empty entry stands in for it and
-        the statement numbers of the cells stay the same."""
-        rows = super().raw(sql, vars)
-        return [None] + rows if sql.lstrip().upper().startswith("BEGIN") else rows
-
     def probe_open(self, run_dir):
         os.makedirs(run_dir, exist_ok=True)
         path = os.path.join(run_dir, "probe_" + self.DIRNAME)
@@ -1199,7 +1193,7 @@ class CmSurrealEmbedded(CmSurreal):
         self._open_store(path)
 
     def probe_commit(self, i):
-        self.cx.query("CREATE probe SET v = 'x'")
+        self.cx.query("CREATE probe SET v = 'x'").execute()
 
     def close(self):
         if self.cx:
@@ -1217,7 +1211,8 @@ class CmSurrealEmbedded(CmSurreal):
         return surreal_common.engine_stamp(self.cx)
 
     def settings(self):
-        return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA", "unset")}
+        import surreal_common
+        return {"sync": surreal_common.sync_of(self._opened_url)}
 
 
 class CmBoltMixin:

@@ -612,13 +612,12 @@ class SurrealE2:
     SETTLE_HNSW = False
 
     def __init__(self):
-        # SURREAL_SYNC_DATA before the datastore opens (DECISIONS #90).
+        # the class is the `sync` option of the store path (surreal_common.with_sync)
         self.durability = bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED)
-        surreal_common.apply_durability()
         import shutil
         from surrealdb import Surreal
         shutil.rmtree(bench_common.workdir_path("e2_surrealkv"), ignore_errors=True)
-        self.db = Surreal(self.URL)
+        self.db = Surreal(surreal_common.with_sync(self.URL))
         self.db.use("bench", "bench")
         try:
             self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
@@ -651,9 +650,9 @@ class SurrealE2:
         # sat in this loop past its 15-minute laptop smoke budget (2026-09-12).
         from surrealdb import RecordID
         for s in range(0, len(edges), BATCH):
-            self.db.insert_relation("related", [
+            self.db.insert("related", [
                 {"in": RecordID("product", a), "out": RecordID("product", b)}
-                for a, b in edges[s:s + BATCH]])
+                for a, b in edges[s:s + BATCH]], relation=True)
         if self.SETTLE_HNSW:
             with bench_common.index_timer(self):
                 self.settle = surreal_common.await_hnsw_settled(
@@ -692,7 +691,7 @@ class SurrealE2:
     def _vec_topk(self, qvec, k, ef=None):
         ef = search_ef() if ef is None else ef
         rows = _srows(self.db.query(f"SELECT pid FROM product WHERE embedding <|{int(k)},{int(max(ef, k))}|> $q",
-                                    {"q": [float(x) for x in qvec]}))
+                                    {"q": [float(x) for x in qvec]}).execute()[-1])
         return [int(r["pid"]) for r in rows]
 
     @staticmethod
@@ -704,14 +703,14 @@ class SurrealE2:
         if not pids:
             return []
         out = []
-        for r in _srows(self.db.query("SELECT VALUE ->related->product.pid FROM $ids", {"ids": self._rids(pids)})):
+        for r in _srows(self.db.query("SELECT VALUE ->related->product.pid FROM $ids", {"ids": self._rids(pids)}).execute()[-1]):
             out.extend(r if isinstance(r, list) else [r])
         return [int(x) for x in out if x is not None]
 
     def _docs(self, pids):
         if not pids:
             return []
-        return _srows(self.db.query("SELECT pid, views FROM $ids", {"ids": self._rids(pids)}))
+        return _srows(self.db.query("SELECT pid, views FROM $ids", {"ids": self._rids(pids)}).execute()[-1])
 
     def _rank_candidates(self, qvec, cands, k):
         # OVER THE CANDIDATES' RECORD IDS, as _docs and _hop address them
@@ -729,11 +728,11 @@ class SurrealE2:
         rows = _srows(self.db.query(
             f"SELECT pid, vector::distance::euclidean(embedding, $q) AS d FROM $ids "
             f"ORDER BY d ASC LIMIT {int(k)}",
-            {"q": [float(x) for x in qvec], "ids": self._rids(cands)}))
+            {"q": [float(x) for x in qvec], "ids": self._rids(cands)}).execute()[-1])
         return [int(r["pid"]) for r in rows]
 
     def total_views(self):
-        r = self.db.query("SELECT math::sum(views) AS s FROM product GROUP ALL")
+        r = self.db.query("SELECT math::sum(views) AS s FROM product GROUP ALL").execute()[-1]
         rows = _srows(r)
         # NO `else 0`. A read that returns nothing is a broken read, and it must
         # not be indistinguishable from a database that is genuinely empty --

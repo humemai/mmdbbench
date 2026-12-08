@@ -14,7 +14,7 @@
   smoke        every step on a tiny data root: every cell once per engine, then the cells and outcomes table
 
 Run with the engines' packages in one environment, for example
-  uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' --with python-arango==8.3.8 --with surrealdb==2.0.0 --with elasticsearch==9.5.1 --with crate==2.4.0 python -I document_lanes/document_cli.py ...
+  uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with elasticsearch==9.5.1 --with crate==2.4.0 python -I document_lanes/document_cli.py ...
 """
 import argparse
 import gzip

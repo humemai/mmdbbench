@@ -1463,7 +1463,7 @@ class SurrealSession:
     def _q(self, sql, vars=None):
         for attempt in range(100):
             try:
-                return self.cx.query(sql, vars)
+                return self.cx.query(sql, vars).execute()[-1]
             except Exception as e:  # noqa: BLE001
                 t = f"{type(e).__name__}: {e}".lower()
                 if not all(m in t for m in SURREAL_CONFLICT_MARKS) or attempt == 99:

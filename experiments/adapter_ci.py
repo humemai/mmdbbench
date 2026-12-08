@@ -42,41 +42,41 @@ TABLE_ENV = {"TABLELANES_SMOKE_CAP_S": "20", "TABLELANES_RUN_ID": f"adapter-ci-{
 LANES = {
     "document": {
         "dir": "document_lanes", "cli": "document_cli.py", "registry": "document_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "python-arango==8.3.8", "surrealdb==2.0.0", "pymongo==4.20.2", "elasticsearch==9.5.1", "crate==2.4.0"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "python-arango==8.3.8", "surrealdb[embedded]==3.0.0", "pymongo==4.20.2", "elasticsearch==9.5.1", "crate==2.4.0"],
     },
     "key_value": {
         "dir": "key_value_lane", "cli": "key_value_cli.py", "registry": "key_value_engines",
-        "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests", "psycopg[binary]==3.3.9", "pymongo==4.20.2", "surrealdb==2.0.0", "python-arango==8.3.8", "crate==2.4.0"],
+        "deps": ["duckdb==2.0.1", "redis==8.2.0", "requests", "psycopg[binary]==3.3.9", "pymongo==4.20.2", "surrealdb[embedded]==3.0.0", "python-arango==8.3.8", "crate==2.4.0"],
     },
     # the data is the stand-in of table_standin.py (DuckDB's own dbgen, answers checked against DuckDB's expected ones): the official dbgen and qgen cannot be fetched
     "table": {
         "dir": "table_lanes", "cli": "table_cli.py", "registry": "table_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0", "pymongo==4.20.2", "python-arango==8.3.8", "surrealdb==2.0.0"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0", "pymongo==4.20.2", "python-arango==8.3.8", "surrealdb[embedded]==3.0.0"],
     },
     "text_search": {
         "dir": "text_search_lane", "cli": "text_search_cli.py", "registry": "text_search_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "elasticsearch==9.5.1", "crate==2.4.0", "surrealdb==2.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "pymongo==4.20.2", "numpy"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "elasticsearch==9.5.1", "crate==2.4.0", "surrealdb[embedded]==3.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "pymongo==4.20.2", "numpy"],
     },
     # the data is the stand-in of time_series_data.py (the pinned TSBS generator is not run here; the data root says `standin` and no row of a figure comes from it)
     "time_series": {
         "dir": "time_series_lane", "cli": "time_series_cli.py", "registry": "time_series_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0", "surrealdb==2.0.0", "python-arango==8.3.8", "pymongo==4.20.2", "redis==8.2.0"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "crate==2.4.0", "surrealdb[embedded]==3.0.0", "python-arango==8.3.8", "pymongo==4.20.2", "redis==8.2.0"],
     },
     # the data is the stand-in of cross_model_data.py (the Caselaw and CourtListener join is not built; the data root says `standin` and no row of a figure comes from it)
     "cross_model": {
         "dir": "cross_model_lane", "cli": "cross_model_cli.py", "registry": "cross_model_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "python-arango==8.3.8", "surrealdb==2.0.0", "qdrant-client==1.20.0", "neo4j==6.4.1", "pymongo==4.20.2", "lancedb==0.39.0", "ladybug==0.23.1", "pyarrow"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "python-arango==8.3.8", "surrealdb[embedded]==3.0.0", "qdrant-client==1.20.0", "neo4j==6.4.1", "pymongo==4.20.2", "lancedb==0.39.0", "ladybug==0.23.1", "pyarrow"],
     },
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
     "graph": {
         "dir": "graph_lanes", "cli": "graph_cli.py", "registry": "graph_engines",
-        "deps": ["duckdb==2.0.1", "neo4j==6.4.1", "python-arango==8.3.8", "ladybug==0.23.1", "surrealdb==2.0.0", "pymongo==4.20.2", "psycopg[binary]==3.3.9"],
+        "deps": ["duckdb==2.0.1", "neo4j==6.4.1", "python-arango==8.3.8", "ladybug==0.23.1", "surrealdb[embedded]==3.0.0", "pymongo==4.20.2", "psycopg[binary]==3.3.9"],
     },
     # the lifecycle lane runs its own `smoke` command (every cell once per engine and class on the tiny `smoke` stand-in schedules, no timing is judged); a served engine is killed by
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
     "lifecycle": {
         "dir": "lifecycle_lane", "cli": "lifecycle_cli.py", "registry": "lifecycle_engines",
-        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "crate==2.4.0", "qdrant-client==1.20.0", "lancedb==0.39.0", "pyarrow", "ladybug==0.23.1"],
+        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb[embedded]==3.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "crate==2.4.0", "qdrant-client==1.20.0", "lancedb==0.39.0", "pyarrow", "ladybug==0.23.1"],
     },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms

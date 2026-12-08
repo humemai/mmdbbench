@@ -61,7 +61,7 @@ BOUNDED = [
     ('postgresql', ('PostgreSQL (all variants)', 'synchronous_commit=off, fsync=on', '600 ms (3 x wal_writer_delay of 200 ms, read back)', 'yes', 'none')),
     ('timescaledb', ('TimescaleDB', 'synchronous_commit=off, as PostgreSQL', '600 ms (3 x wal_writer_delay of 200 ms, read back)', 'yes', 'none')),
     ('mongodb', ('MongoDB', 'write concern {w: 1, j: false}, storage.journal.commitIntervalMs 100', '100 ms (journal synced every commitIntervalMs, also at 128 kB of buffered records and at a new journal file)', 'yes', 'none')),
-    ('surrealdb_embedded', ('SurrealDB embedded', 'SURREAL_SYNC_DATA unset (SurrealKV, SDK 2.0.0, core 2.3.10)', 'not verified (no interval is documented for this version)', 'not verified', 'none')),
+    ('surrealdb_embedded', ('SurrealDB embedded', 'sync=1s on the store path (SurrealKV, SDK 3.0.0, core 4.0.0)', 'not verified (the sync=<duration> option of the 3.x and 4.x pages is a background flush at that interval; it was not counted for the embedded core)', 'not verified', 'none')),
     ('surrealdb_served', ('SurrealDB served', 'RocksDB path option sync=1s (a duration; never is the counted variant)', '1 s (documented: periodic background flush at the given interval); the duration form is not counted in the audit', 'yes', 'none')),
     ('arangodb', ('ArangoDB', 'waitForSync=false (collection), rocksdb.sync-interval at its default', '100 ms (rocksdb.sync-interval, read back)', 'yes', 'none')),
     ('memgraph', ('Memgraph', 'WAL on, --storage-wal-file-flush-every-n-tx=100000 set explicitly', '100,000 transactions (--storage-wal-file-flush-every-n-tx, read back), no time bound', 'no', 'none')),
@@ -104,7 +104,7 @@ DURABILITY = [
     ("PostgreSQL (all variants)", "postgresql", "`synchronous_commit=on`", "`synchronous_commit=on`", "fsync stays on; `synchronous_commit=off` gives 0.001 per commit. Read-back: `SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_sync_method')`. Audit: 1.000 per commit (the vendor default is the same).", {}),
     ("TimescaleDB", "timescaledb", "`synchronous_commit=on`", "`synchronous_commit=on`", "as PostgreSQL: a hypertable adds no setting of its own; fsync stays on. Read-back: `SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_sync_method')`. Audit: 1.000 per commit (the vendor default is the same).", {}),
     ("MongoDB", "mongodb", "no write concern given: a single-node replica set uses `w: majority` with `writeConcernMajorityJournalDefault: true`, already journaled", "`w=1, j=true`", "only a relaxed run needs `j=false` (0.001 per commit); a standalone `mongod` was not run. Read-back: `db.adminCommand({getDefaultRWConcern:1}); rs.conf().writeConcernMajorityJournalDefault; the write concern of the collection handle; serverStatus().wiredTiger.log`. Audit: 1.000 per commit (vendor default 1.000).", {}),
-    ("SurrealDB embedded", "surrealdb_embedded", "SurrealKV, `SURREAL_SYNC_DATA` unset", "`SURREAL_SYNC_DATA=true`", "environment variable only. Read-back: `environment of the process (the core reads SURREAL_SYNC_DATA when the datastore opens); no SurrealQL read-back`. Audit: 1.000 per commit (vendor default 0.000).", {}),
+    ("SurrealDB embedded", "surrealdb_embedded", "SurrealKV, `sync=1s` on the store path", "`sync=every` on the store path", "the store path option, read back from the path the store was opened with; no SurrealQL read-back. Audit: not counted yet on core 4.0.0 (the audit counted 1.000 at strict and 0.000 at the default on core 2.3.10).", {}),
     ("SurrealDB served", "surrealdb_served", "RocksDB, `sync=every` (3.2.6; 1.023 per commit)", "`sync=every`", "a relaxed run needs `sync=never` explicitly (0.000 per commit). Read-back: `the server's startup log line Sync mode: ...; GET /version`. Audit: 1.018 per commit (the vendor default is the same).", {}),
     ("ArangoDB", "arangodb", "`waitForSync=false` (WAL synced every 100 ms)", "`waitForSync=true`", "Read-back: `GET /_api/collection/c/properties (waitForSync); GET /_admin/options`. Audit: 1.005 per commit (vendor default 0.020).", {}),
     ("Memgraph", "memgraph", "WAL on, flush every 100,000 transactions", "flush every transaction", "Read-back: `SHOW CONFIG (keys with wal, snapshot, flush, sync)`. Audit: 1.000 per commit (vendor default 0.000).", {}),
@@ -989,13 +989,13 @@ class _SurrealOps:
         return {"ver": r[1], **dict(zip(self.ATTRS, r[2:6]))}
 
     def _schema(self):
-        self.db.query("DEFINE TABLE IF NOT EXISTS cases SCHEMALESS")
-        self.db.query("DEFINE INDEX IF NOT EXISTS ix_court ON cases FIELDS court_full_name")
-        self.db.query("DEFINE INDEX IF NOT EXISTS ix_date ON cases FIELDS date_filed")
-        self.db.query("DEFINE TABLE IF NOT EXISTS ledger SCHEMALESS")
-        if not self.db.query("SELECT id FROM ledger"):
+        self.db.query("DEFINE TABLE IF NOT EXISTS cases SCHEMALESS").execute()
+        self.db.query("DEFINE INDEX IF NOT EXISTS ix_court ON cases FIELDS court_full_name").execute()
+        self.db.query("DEFINE INDEX IF NOT EXISTS ix_date ON cases FIELDS date_filed").execute()
+        self.db.query("DEFINE TABLE IF NOT EXISTS ledger SCHEMALESS").execute()
+        if not self.db.query("SELECT id FROM ledger").execute()[-1]:
             self.db.query("CREATE $a CONTENT {v: $va}; CREATE $b CONTENT {v: $vb};", {"a": self._rid("ledger", "a"), "b": self._rid("ledger", "b"),
-                                                                                       "va": data.LEDGER_BASE, "vb": data.LEDGER_TOTAL - data.LEDGER_BASE})
+                                                                                       "va": data.LEDGER_BASE, "vb": data.LEDGER_TOTAL - data.LEDGER_BASE}).execute()[-1]
 
     def apply(self, op, payload):
         k = op["k"]
@@ -1014,7 +1014,7 @@ class _SurrealOps:
         else:
             v["cutoff"] = op["cutoff"]
             body = "DELETE cases WHERE date_filed < $cutoff;"
-        res = self.db.query(f"BEGIN TRANSACTION; {body} UPDATE $a SET v += 1; UPDATE $b SET v -= 1; COMMIT TRANSACTION;", v)
+        res = self.db.query(f"BEGIN TRANSACTION; {body} UPDATE $a SET v += 1; UPDATE $b SET v -= 1; COMMIT TRANSACTION;", v).execute()[-1]
         if isinstance(res, str):
             raise RuntimeError(f"the transaction was not committed: {res[:300]}")
 
@@ -1024,7 +1024,7 @@ class _SurrealOps:
     def rows(self):
         start = 0
         while True:
-            page = self.db.query(f"SELECT {self.COLS} FROM cases ORDER BY id LIMIT {self.PAGE} START {start}")
+            page = self.db.query(f"SELECT {self.COLS} FROM cases ORDER BY id LIMIT {self.PAGE} START {start}").execute()[-1]
             for d in page:
                 yield self._row(d)
             if len(page) < self.PAGE:
@@ -1032,19 +1032,19 @@ class _SurrealOps:
             start += self.PAGE
 
     def count(self):
-        r = self.db.query("SELECT count() AS n FROM cases GROUP ALL")
+        r = self.db.query("SELECT count() AS n FROM cases GROUP ALL").execute()[-1]
         return int(r[0]["n"]) if r else 0
 
     def ledger(self):
-        d = {x["id"].id: x["v"] for x in self.db.query("SELECT id, v FROM ledger")}
+        d = {x["id"].id: x["v"] for x in self.db.query("SELECT id, v FROM ledger").execute()[-1]}
         return d["a"], d["b"]
 
     def point_get(self, i):
-        r = self.db.query(f"SELECT {self.COLS} FROM $rid", {"rid": self._rid("cases", i)})
+        r = self.db.query(f"SELECT {self.COLS} FROM $rid", {"rid": self._rid("cases", i)}).execute()[-1]
         return self._row(r[0]) if r else None
 
     def count_by_court(self, name):
-        r = self.db.query("SELECT count() AS n FROM cases WHERE court_full_name = $n GROUP ALL", {"n": name})
+        r = self.db.query("SELECT count() AS n FROM cases WHERE court_full_name = $n GROUP ALL", {"n": name}).execute()[-1]
         return int(r[0]["n"]) if r else 0
 
     def vector_search(self, q, k, court_type):
@@ -1056,7 +1056,7 @@ class _SurrealOps:
         n = self.count()
         counts = {}
         for ix, col in (("ix_court", "court_full_name"), ("ix_date", "date_filed")):
-            r = self.db.query(f"SELECT count() AS n FROM cases WITH INDEX {ix} WHERE {col} != NONE GROUP ALL")
+            r = self.db.query(f"SELECT count() AS n FROM cases WITH INDEX {ix} WHERE {col} != NONE GROUP ALL").execute()[-1]
             counts[ix] = int(r[0]["n"]) if r else 0
         ok = all(c == n for c in counts.values())
         return {"status": "ok" if ok else "fail", "form": f"scan: the row count of the table against the count through each index (no native check: {SURREAL_DOCS})",
@@ -1072,13 +1072,11 @@ class _SurrealOps:
 
 class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
     """SurrealDB embedded: the Python SDK's own core (the version read from the wheel by `surreal_common.engine_stamp`) on SurrealKV in the data directory, in the worker process. The
-    class is the environment variable `SURREAL_SYNC_DATA`, which the core reads when the store opens: unset at `bounded` (the engine's setting; no interval is documented for this
-    core, so the window is `not verified`), `true` at `strict`. It is set (or removed) here before the store opens and read back from the environment of the process; SurrealQL has no
-    read-back for it (design 3.0 and 6.6)."""
+    class is the `sync` option of the store path, which the core reads when the store opens: `sync=1s` at `bounded` (a background flush; no interval is verified for this core, so the window is
+    `not verified`), `sync=every` at `strict`. It is part of the path this class opens (`surreal_common.with_sync`) and read back from it; SurrealQL has no read-back for it (design 3.0 and 6.6)."""
     name = "surrealdb_embedded"
     key = "surrealdb_embedded"
     vector_note = "the SurrealDB class of this lane has no vector part yet"
-    SYNC_ENV = "SURREAL_SYNC_DATA"
     OWN_JOB = True      # in-process, but with its own adapter smoke job (it needs the `surrealdb` package, which the reference job does not install)
     SETUP_WAIT_S = 1.5
 
@@ -1088,18 +1086,15 @@ class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):
-        return {cls.SYNC_ENV: "true" if require_class(durability) == "strict" else None}
+        return {"sync": "every" if require_class(durability) == "strict" else "1s"}
 
     def open(self, create=False):
         from surrealdb import Surreal
         sys.path.insert(0, os.path.dirname(HERE))      # `surreal_common` of the experiments folder
         import surreal_common
         os.makedirs(self.path, exist_ok=True)
-        if self.durability == "strict":
-            os.environ[self.SYNC_ENV] = "true"
-        else:
-            os.environ.pop(self.SYNC_ENV, None)
-        self.db = Surreal("surrealkv://" + os.path.join(self.path, "db"))
+        self._opened_url = surreal_common.with_sync("surrealkv://" + os.path.join(self.path, "db"), self.durability)
+        self.db = Surreal(self._opened_url)
         self.db.use(SURREAL_NS, SURREAL_DB)
         if create:
             self._schema()
@@ -1109,7 +1104,8 @@ class SurrealEmbeddedLife(_SurrealOps, LifeEngine):
         return {"version": surreal_common.engine_stamp(self.db), "settings": self.settings()}
 
     def settings(self):
-        return {self.SYNC_ENV: os.environ.get(self.SYNC_ENV)}
+        import surreal_common
+        return {"sync": surreal_common.sync_of(self._opened_url)}
 
 
 class SurrealServedLife(_SurrealOps, ServedLife):

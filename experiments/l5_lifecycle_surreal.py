@@ -107,7 +107,7 @@ def _rm(p):
 
 def _open():
     from surrealdb import Surreal
-    db = Surreal(URL)
+    db = Surreal(surreal_common.with_sync(URL))
     db.use(NS, DBNAME)
     return db
 
@@ -185,7 +185,7 @@ def build(situation, n):
         edges = ({"in": _rid("P", i), "out": _rid("P", (i + f * 7919) % n)}
                  for i in range(n) for f in range(1, FANOUT + 1))
         for batch in _batched(edges):
-            db.insert_relation("E", batch)
+            db.insert("E", batch, relation=True)
     elif situation == "vector":
         # Index BEFORE the load, as the dense arm does; the matched HNSW
         # operating point, COSINE like the ArcadeDB situation's LSM_VECTOR.
@@ -255,18 +255,18 @@ def _read(db, situation):
         return
     if situation == "vector":
         v = ", ".join("0.5" for _ in range(DIM))
-        _rows(db.query(f"SELECT vid FROM V WHERE emb <|10,{EF_SEARCH}|> [{v}]"))
+        _rows(db.query(f"SELECT vid FROM V WHERE emb <|10,{EF_SEARCH}|> [{v}]").execute()[-1])
         return
     text = READS.get(situation)
     if text:
-        _LAST_READ["rows"] = _rows(db.query(text))   # plain dicts already
+        _LAST_READ["rows"] = _rows(db.query(text).execute()[-1])   # plain dicts already
         _LAST_READ["situation"] = situation
 
 
 def _write(db, situation):
     """One record into scratch, in every situation (L._write)."""
     _WRITE_SEQ[0] += 1
-    db.query(f"CREATE scratch SET n = {_WRITE_SEQ[0]}")
+    db.query(f"CREATE scratch SET n = {_WRITE_SEQ[0]}").execute()
 
 
 def _write_own(db, situation):
@@ -275,23 +275,23 @@ def _write_own(db, situation):
     i = 10_000_000 + _WRITE_SEQ[0]
     if situation == "vector":
         v = ", ".join("0.25" for _ in range(DIM))
-        db.query(f"CREATE V:{i} SET vid = {i}, emb = [{v}]")
+        db.query(f"CREATE V:{i} SET vid = {i}, emb = [{v}]").execute()
     elif situation == "graph":
-        db.query(f"CREATE P:{i} SET pid = {i}")
+        db.query(f"CREATE P:{i} SET pid = {i}").execute()
     elif situation == "doc":
-        db.query(f"CREATE D:{i} SET did = {i}")
+        db.query(f"CREATE D:{i} SET did = {i}").execute()
     elif situation == "doc_idx10":
         cols = ", ".join(f"p{k} = {i + k}" for k in range(10))
-        db.query(f"CREATE D:{i} SET {cols}")
+        db.query(f"CREATE D:{i} SET {cols}").execute()
     elif situation == "ts":
-        db.query(f"CREATE T SET ts = {1_800_000_000_000 + i}, sensor = 's0', value = 1.0")
+        db.query(f"CREATE T SET ts = {1_800_000_000_000 + i}, sensor = 's0', value = 1.0").execute()
     else:
-        db.query(f"CREATE scratch SET n = {i}")
+        db.query(f"CREATE scratch SET n = {i}").execute()
 
 
 def _drop(db, situation):
     if situation == "vector":
-        db.query("REMOVE INDEX v_emb ON TABLE V")
+        db.query("REMOVE INDEX v_emb ON TABLE V").execute()
 
 
 def cycle(situation, mode, cold=False):
@@ -358,7 +358,7 @@ def _cold_process():
          "_to = time.perf_counter()\n"
          "db.close()\n"
          "print('%%.3f %%.3f %%.3f' %% ((_ti-_t0)*1000, (_to-_ti)*1000, "
-         "(time.perf_counter()-_t0)*1000))" % (URL, NS, DBNAME)],
+         "(time.perf_counter()-_t0)*1000))" % (surreal_common.with_sync(URL), NS, DBNAME)],
         capture_output=True, text=True, timeout=900)
     if _boot.returncode == 0 and _boot.stdout.strip():
         return tuple(float(x) for x in _boot.stdout.strip().split()[-3:])
@@ -378,8 +378,8 @@ def _base_row(args, n, fs, build_s, stamp):
     out["deployment"] = "embedded"
     out["store"] = "surrealkv"
     # DECISIONS #81/#90: the string the other SurrealDB embedded arms record,
-    # at the class this cell asked for; SURREAL_SYNC_DATA was set before the
-    # store opened (apply_durability in main).
+    # at the class this cell asked for; the class is the `sync` option of the
+    # store path (surreal_common.with_sync).
     bench_common.stamp_durability(
         out, bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED))
     out["instrument"] = bench_common.INSTRUMENT

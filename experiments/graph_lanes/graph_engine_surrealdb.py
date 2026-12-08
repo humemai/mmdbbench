@@ -17,8 +17,8 @@ parse error), so the embedded arm and a failed first form use `bfs`: a breadth-f
 target or at 8 levels. That is a `rewrite` and the row says so.
 
 Durability (design 3.0 and 6.6): the cells of this first cut read, so the class is `-`; the load and the settings follow the engine's `bounded` row all the same, set explicitly.
-Embedded: `SURREAL_SYNC_DATA` unset (`bounded`) or `true` (`strict`) in the environment before the store opens, read back from the environment of the process (the core reads it
-when the store opens; there is no SurrealQL read-back). Served: the RocksDB path option `sync=1s` (`bounded`) or `sync=every` (`strict`), read back from the startup log
+Embedded: the `sync` option of the store path, `sync=1s` (`bounded`) or `sync=every` (`strict`), the same words as the served arm, read back from the path the store was opened with (the core
+4.0.0 reads it when the store opens; there is no SurrealQL read-back). Served: the RocksDB path option `sync=1s` (`bounded`) or `sync=every` (`strict`), read back from the startup log
 (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=1000ms)`).
 
 Memory and threads. Neither arm has a documented setting for them in the pinned version: the served container is capped at the cell's memory and cpuset, the embedded process runs
@@ -226,7 +226,7 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
     DESIGN_ROW = "surrealdb_embedded"
     BULK_PATH = ("`INSERT INTO <table> $rows RETURN NONE` and `INSERT RELATION INTO <table> $rows RETURN NONE`, 5,000 rows per statement, through the SDK's SurrealKV store; "
                  "indexes defined after the load")
-    CLASS_SETTINGS = {bc.BOUNDED: {"SURREAL_SYNC_DATA": None}, bc.STRICT: {"SURREAL_SYNC_DATA": "true"}}
+    CLASS_SETTINGS = {bc.BOUNDED: {"sync": "1s"}, bc.STRICT: {"sync": "every"}}
     DIR = "graph_surrealkv"
 
     def _native_unsupported(self):
@@ -236,13 +236,14 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         self._native_unsupported()
 
     def _url(self, store):
-        return "surrealkv://" + os.path.join(store, self.DIR)
+        import surreal_common
+        return surreal_common.with_sync("surrealkv://" + os.path.join(store, self.DIR), self.durability)
 
     def _connect(self, store):
         import surreal_common
         from surrealdb import Surreal
-        surreal_common.apply_durability(self.durability)        # SURREAL_SYNC_DATA must be in the environment before the store opens (DECISIONS #90)
-        self.cx = Surreal(self._url(store))
+        self._opened_url = self._url(store)          # the class is the `sync` option of the path, fixed when the store opens
+        self.cx = Surreal(self._opened_url)
         self.cx.use(NS, DBNAME)
 
     def load(self, data_dir, store):
@@ -274,8 +275,8 @@ class GraphSurrealEmbedded(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
 
     def settings(self):
         import surreal_common
-        return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA"), "core": surreal_common.core_version(),
-                "read_back_from": "environment of the process (the core reads SURREAL_SYNC_DATA when the store opens; no SurrealQL read-back)"}
+        return {"sync": surreal_common.sync_of(self._opened_url), "core": surreal_common.core_version(),
+                "read_back_from": "the `sync` option of the store path the store was opened with (the core reads it when the store opens; no SurrealQL read-back)"}
 
 
 class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):

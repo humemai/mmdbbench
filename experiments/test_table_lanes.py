@@ -1199,7 +1199,7 @@ def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transac
     class Cx:
         def query(self, sql, vars=None):
             sent.append((sql, vars))
-            return []
+            return type("B", (), {"execute": staticmethod(lambda: [[]])})()
         def query_raw(self, sql, vars=None):
             sent.append((sql, vars))
             return {"id": "x", "result": [{"result": None, "status": "OK"}]}
@@ -1235,7 +1235,7 @@ def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transac
 
 
 def test_surrealdb_class_checks_every_statement_result_of_a_block():
-    """#547 review: SDK 2.0.0 `query()` looks at the first statement only; a block the server cancelled must raise, and only the injected THROW counts as proof of a rollback."""
+    """#547 review: `query()` looks at the first statement only; a block the server cancelled must raise, and only the injected THROW counts as proof of a rollback."""
     import table_engine_surrealdb as ts
     ok = {"id": "x", "result": [{"result": None, "status": "OK"}, {"result": [], "status": "OK"}]}
     thrown = {"id": "x", "result": [{"result": None, "status": "OK"},
@@ -1247,7 +1247,7 @@ def test_surrealdb_class_checks_every_statement_result_of_a_block():
         def query_raw(self, sql, vars=None):
             if isinstance(self.resp, Exception): raise self.resp
             return self.resp
-        def query(self, sql, vars=None): return [{"o_totalprice": 1}]
+        def query(self, sql, vars=None): return type("B", (), {"execute": staticmethod(lambda: [[{"o_totalprice": 1}]])})()
     assert ts._block_errors(ok) == [] and ts._block_errors(thrown) == [("Thrown", "An error occurred: injected failure")]
     assert ts._block_errors({"error": {"message": "boom"}}) == [("Error", "boom")] and ts._block_errors({"id": "x", "result": []})
     e = ts.SurrealEngine(cpus="0-3", mem_gb=3)
@@ -1286,16 +1286,40 @@ def test_arcadedb_classes_have_their_own_jobs_and_the_server_class_runs_plain_sq
     assert srv._row({"@rid": "#1:0", "a": 1, "b": 2}) == (1, 2)
 
 
-def test_surrealdb_embedded_class_reads_the_environment_back_and_writes_the_core_2_queries():
+def test_surrealdb_embedded_class_reads_the_environment_back_and_runs_the_served_queries_unchanged():
     import table_engine_surrealdb as ts
     c = engines.ENGINES["surrealdb_embedded"]
     assert c.klass == "in-process" and c.OWN_JOB and c.has_check_cell() and c.DESIGN_ROW == "surrealdb_embedded"
-    assert c.CLASS_SETTINGS == {engines.CLASS_BOUNDED: {"SURREAL_SYNC_DATA": "unset"}, engines.CLASS_STRICT: {"SURREAL_SYNC_DATA": "true"}}
-    assert sorted(ts.CORE2_QUERIES) == list(range(1, 23))
-    assert not any("type::record(" in q for q in ts.CORE2_QUERIES.values()) and all("type::thing(" in ts.CORE2_QUERIES[n] for n in (3, 5, 10))
-    assert "ORDER BY revenue DESC, o_orderdate LIMIT 10" in ts.CORE2_QUERIES[3] and "ps_suppkey >= 0" in ts.CORE2_QUERIES[20]
-    e = c(durability=engines.CLASS_STRICT)
-    assert e._lead("lineitem", "l_orderkey") == " AND l_linenumber >= 0" and e._lead("orders", "o_orderkey") == ""
+    assert c.CLASS_SETTINGS == {engines.CLASS_BOUNDED: {"sync": "1s"}, engines.CLASS_STRICT: {"sync": "every"}}
+    # core 4.0.0 needs none of the three rewrites the 2.3.10 core did (humemai/mmdbbench#501): the statements are the served ones
+    assert not hasattr(ts, "CORE2_QUERIES") and not hasattr(c, "LEAD")
+    assert c.run_query is ts.SurrealEngine.run_query and c.op_get is ts.SurrealEngine.op_get
+    # the transaction block of the served class (#547): same flags, same methods, no statement-by-statement override
+    assert c.has_txn and c.TXN_CHECK and c.begin is ts.SurrealEngine.begin and c.commit is ts.SurrealEngine.commit and c.rollback is ts.SurrealEngine.rollback
+
+
+def test_surrealdb_embedded_runs_a_transactional_cell_in_one_transaction_on_the_in_process_core():
+    """#547 on the embedded class: a block commits as a unit, a block with a failing statement leaves nothing, and the adapter job's server-side check (THROW inside a block) passes."""
+    pytest.importorskip("surrealdb")
+    import table_engine_surrealdb as ts
+    from surrealdb import Surreal
+    e = ts.SurrealEmbeddedEngine(cpus="0-3", mem_gb=3)
+    e.cx = e.db = Surreal("mem://")
+    e.cx.use("t", "t")
+    e.cx.query("CREATE orders:1 SET o_orderkey = 1, o_totalprice = 10").execute()
+    e.begin()
+    e.op_inc("orders", "o_totalprice", 5, "o_orderkey", 1)
+    e.op_inc("orders", "o_totalprice", 5, "o_orderkey", 1)
+    assert e.cx.query("SELECT o_totalprice FROM orders").execute()[-1][0]["o_totalprice"] == 10      # nothing is sent before commit
+    e.commit()
+    assert e.cx.query("SELECT o_totalprice FROM orders").execute()[-1][0]["o_totalprice"] == 20
+    e.begin()
+    e.op_inc("orders", "o_totalprice", 1, "o_orderkey", 1)
+    e.rollback()
+    e.commit()
+    assert e.cx.query("SELECT o_totalprice FROM orders").execute()[-1][0]["o_totalprice"] == 20
+    assert e.server_failure_check(1)["status"] == "ok"
+    assert e.cx.query("SELECT o_totalprice FROM orders").execute()[-1][0]["o_totalprice"] == 20
 
 
 def test_humemdb_transactions_are_real(tmp_path):

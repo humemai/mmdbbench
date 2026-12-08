@@ -2048,7 +2048,7 @@ class PgAgeGraph(Base):
 
 class SurrealGraph(Base):
     """SurrealDB through its Python SDK on the SDK's SurrealKV disk store
-    (SDK 2.0.0, which carries core 2.3.10), the same LDBC questions in SurrealQL: person records with
+    (SDK 3.0.0, which carries core 4.0.0), the same LDBC questions in SurrealQL: person records with
     record ids, KNOWS as a RELATE edge table (2026-09-11). The served twin
     below runs the 3.2.4 server on RocksDB."""
     QUERY_LANGUAGE = "SurrealQL, embedded"
@@ -2056,20 +2056,19 @@ class SurrealGraph(Base):
     URL = "surrealkv://" + bench_common.workdir_path("l2_surrealkv")
 
     def _open(self):
-        # SURREAL_SYNC_DATA must be set before the datastore opens (#90).
+        # the class is the `sync` option of the store path (surreal_common.with_sync)
         self.durability = bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED)
-        surreal_common.apply_durability()
         import shutil
         from surrealdb import Surreal
         shutil.rmtree(bench_common.workdir_path("l2_surrealkv"), ignore_errors=True)
-        self.db = Surreal(self.URL)
+        self.db = Surreal(surreal_common.with_sync(self.URL))
         self.db.use("bench", "bench")
         self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
 
     def connect(self):
         self._open()
-        self.db.query("REMOVE TABLE IF EXISTS knows; REMOVE TABLE IF EXISTS person")
-        self.db.query("DEFINE TABLE person SCHEMALESS; DEFINE TABLE knows TYPE RELATION IN person OUT person SCHEMALESS")
+        self.db.query("REMOVE TABLE IF EXISTS knows; REMOVE TABLE IF EXISTS person").execute()
+        self.db.query("DEFINE TABLE person SCHEMALESS; DEFINE TABLE knows TYPE RELATION IN person OUT person SCHEMALESS").execute()
 
     def build(self, n_persons):
         # RecordID, not "person:7": the SDK stores a string id as a string
@@ -2089,9 +2088,9 @@ class SurrealGraph(Base):
         for src, dst, since in gen_edges(n_persons):
             buf.append({"in": RecordID("person", src), "out": RecordID("person", dst), "since": since})
             if len(buf) >= INGEST_BATCH:
-                self.db.insert_relation("knows", buf); buf = []
+                self.db.insert("knows", buf, relation=True); buf = []
         if buf:
-            self.db.insert_relation("knows", buf)
+            self.db.insert("knows", buf, relation=True)
 
     # MESSAGE-HALF loader (DECISIONS #103b), shared with the served twin. Posts
     # and Comments share a `message` table (an `mtype` field marks which); each
@@ -2118,11 +2117,11 @@ class SurrealGraph(Base):
         from surrealdb import RecordID
         mc = _ldbc.MessageCorpus(self._scale)
         for t in ("message", "country", "city", "forum", "tag", "tagclass"):
-            self.db.query(f"DEFINE TABLE {t} SCHEMALESS")
+            self.db.query(f"DEFINE TABLE {t} SCHEMALESS").execute()
         rel_tables = {}
         for (_k, (rt, itbl, otbl)) in self._MSG_REL.items():
             if rt not in rel_tables:
-                self.db.query(f"DEFINE TABLE {rt} TYPE RELATION IN {itbl} OUT {otbl} SCHEMALESS")
+                self.db.query(f"DEFINE TABLE {rt} TYPE RELATION IN {itbl} OUT {otbl} SCHEMALESS").execute()
                 rel_tables[rt] = (itbl, otbl)
         vcount = ecount = 0
         by_label = {label: g for label, g in mc.vertex_spec()}
@@ -2147,9 +2146,9 @@ class SurrealGraph(Base):
             for s, d in gen():
                 buf.append({"in": RecordID(itbl, s), "out": RecordID(otbl, d)}); ecount += 1
                 if len(buf) >= INGEST_BATCH:
-                    self.db.insert_relation(rt, buf); buf = []
+                    self.db.insert(rt, buf, relation=True); buf = []
             if buf:
-                self.db.insert_relation(rt, buf)
+                self.db.insert(rt, buf, relation=True)
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     @staticmethod
@@ -2205,21 +2204,21 @@ class SurrealGraph(Base):
         return RecordID("person", int(i))
 
     def run_read(self, op, pid):
-        return self._rows(self.db.query(self.READS[op], {"p": self._rid(pid)}))
+        return self._rows(self.db.query(self.READS[op], {"p": self._rid(pid)}).execute()[-1])
 
     def run_visited(self, pid):
-        return self._rows(self.db.query(self.VISITED, {"p": self._rid(pid)}))
+        return self._rows(self.db.query(self.VISITED, {"p": self._rid(pid)}).execute()[-1])
 
     def run_update(self, new_id):
-        self.db.query("UPDATE $p SET age = $a", {"p": self._rid(new_id), "a": UPDATE_AGE})
+        self.db.query("UPDATE $p SET age = $a", {"p": self._rid(new_id), "a": UPDATE_AGE}).execute()
 
     def person_scan(self, id_from):
         return self._rows(self.db.query(
-            "SELECT pid, name, age, city FROM person WHERE pid >= $f", {"f": int(id_from)}))
+            "SELECT pid, name, age, city FROM person WHERE pid >= $f", {"f": int(id_from)}).execute()[-1])
 
     def edge_scan(self, id_from):
         return self._rows(self.db.query(
-            "SELECT in.pid AS src, out.pid AS dst FROM knows WHERE out.pid >= $f", {"f": int(id_from)}))
+            "SELECT in.pid AS src, out.pid AS dst FROM knows WHERE out.pid >= $f", {"f": int(id_from)}).execute()[-1])
 
     def run_write(self, pid, new_id):
         # ONE TRANSACTION, as on every other engine. Until the re-pin the two
@@ -2229,14 +2228,14 @@ class SurrealGraph(Base):
         self.db.query("BEGIN; CREATE $n SET pid = $nid, name = $name, age = 33, city = 'city_0'; "
                       "RELATE $p->knows->$n SET since = 2026; COMMIT;",
                       {"n": self._rid(new_id), "nid": int(new_id), "name": f"w{int(new_id)}",
-                       "p": self._rid(pid)})
+                       "p": self._rid(pid)}).execute()[-1]
 
     def run_delete(self, new_id):
         # One transaction: the edges into the record, then the record.
         # $n<->knows deletes the edges touching the record through
         # the graph (laptop, 2026-09-14: the WHERE form scanned the edge table,
         # 777 ms at micro); then the record, one transaction.
-        self.db.query("BEGIN; DELETE $n<->knows; DELETE $n; COMMIT;", {"n": self._rid(new_id)})
+        self.db.query("BEGIN; DELETE $n<->knows; DELETE $n; COMMIT;", {"n": self._rid(new_id)}).execute()
 
     OLAP = {
         # UNDIRECTED (row 56): a friendship counts for both of its people.
@@ -2363,11 +2362,11 @@ class SurrealGraph(Base):
         import ldbc_snb as _ldbc
         mc = _ldbc.MessageCorpus(self._scale)
         for t in ("message", "country", "city", "forum", "tag", "tagclass"):
-            self.db.query(f"DEFINE TABLE {t} SCHEMALESS")
+            self.db.query(f"DEFINE TABLE {t} SCHEMALESS").execute()
         rel_tables = {}
         for (_k, (rt, itbl, otbl)) in self._MSG_REL.items():
             if rt not in rel_tables:
-                self.db.query(f"DEFINE TABLE {rt} TYPE RELATION IN {itbl} OUT {otbl} SCHEMALESS")
+                self.db.query(f"DEFINE TABLE {rt} TYPE RELATION IN {itbl} OUT {otbl} SCHEMALESS").execute()
                 rel_tables[rt] = (itbl, otbl)
         vcount = ecount = 0
         by_label = {label: g for label, g in mc.vertex_spec()}
@@ -2392,9 +2391,9 @@ class SurrealGraph(Base):
             for s, d in gen():
                 buf.append({"in": RecordID(itbl, s), "out": RecordID(otbl, d)}); ecount += 1
                 if len(buf) >= INGEST_BATCH:
-                    self.db.insert_relation(rt, buf); buf = []
+                    self.db.insert(rt, buf, relation=True); buf = []
             if buf:
-                self.db.insert_relation(rt, buf)
+                self.db.insert(rt, buf, relation=True)
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     # Good-faith SurrealQL, one count per query (see the note above). Each sums,
@@ -2471,7 +2470,7 @@ class SurrealGraph(Base):
     }
 
     def run_olap(self, qname):
-        return self._rows(self.db.query(self.LSQB.get(qname) or self.OLAP[qname]))
+        return self._rows(self.db.query(self.LSQB.get(qname) or self.OLAP[qname]).execute()[-1])
 
     def run_cypher(self, text, params=None):
         raise NotImplementedError("SurrealDB runs SurrealQL through the name-based hooks")

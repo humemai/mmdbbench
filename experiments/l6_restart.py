@@ -261,7 +261,7 @@ class Docs(Engine):
             try:
                 c.signin({"username": "root", "password": "root"})
                 c.use("bench", "bench")
-                res = c.query(f"SELECT p_retailprice FROM ONLY part:{int(k)}")
+                res = c.query(f"SELECT p_retailprice FROM ONLY part:{int(k)}").execute()[-1]
             finally:
                 c.close()
             if isinstance(res, list) and res and isinstance(res[0], dict) and "result" in res[0]:

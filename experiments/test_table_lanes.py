@@ -747,7 +747,7 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
 # ---------------------------------------------------------------- durability: the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
-DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB", "arangodb": "ArangoDB", "surrealdb": "SurrealDB served", "surrealdb_embedded": "SurrealDB embedded"}
+DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB", "arangodb": "ArangoDB", "surrealdb": "SurrealDB served", "surrealdb_embedded": "SurrealDB embedded", "arcadedb_server": "ArcadeDB (embedded and served)"}
 
 
 def _design_rows(header_word):
@@ -797,7 +797,7 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         assert cls.has_check_cell() == (bc.flag_of(cls.DESIGN_ROW) is None), name
     for token in ("synchronous=NORMAL", "synchronous_commit=off", "txWalFlush=0"):
         assert any(token in row[1] for row in settings.values()), token
-    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True, "arangodb": True, "surrealdb": True, "surrealdb_embedded": True}
+    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True, "arangodb": True, "surrealdb": True, "surrealdb_embedded": True, "arcadedb_server": True}
 
 
 def test_a_write_row_says_the_class_the_setting_as_read_back_the_window_and_the_flag(sqlite_engine):
@@ -1148,6 +1148,21 @@ def test_a_calibration_peak_is_the_cgroup_peak_plus_the_server_peak_not_maxrss()
     assert driver.run_peak_mib({"cgroup_peak_mib": 900.0, "server_mem_peak_mib": 300.0, "maxrss_mib": 50.0}) == 1200.0
     assert driver.run_peak_mib({"cgroup_peak_mib": 900.0, "maxrss_mib": 50.0}) == 900.0
     assert driver.run_peak_mib({"maxrss_mib": 50.0}) is None        # no scope of its own: no figure, the cell keeps the cap
+
+
+def test_arcadedb_classes_have_their_own_jobs_and_the_server_class_runs_plain_sql_over_http():
+    import table_engine_arcadedb_server as ta
+    emb, srv = engines.ENGINES["arcadedb_embedded"], engines.ENGINES["arcadedb_server"]
+    assert emb.OWN_JOB and emb.JAVA == "21" and emb.EXTRA_DEPS == ["arcadedb-jvm==26.11.1"]
+    assert srv.klass == "served" and not srv.has_txn and srv.has_check_cell() and srv.IMAGE == ta.IMAGE and "@sha256:" in ta.IMAGE
+    assert srv.CLASS_SETTINGS == {engines.CLASS_BOUNDED: {"txWalFlush": 0}, engines.CLASS_STRICT: {"txWalFlush": 1}}
+    assert srv(cpus="0-3", mem_gb=3).forms() == emb(cpus="0-3", mem_gb=3).forms()
+    sql, params = ta.positional_to_named("UPDATE t SET a = ? WHERE b = ?", (1, 2))
+    assert sql == "UPDATE t SET a = :p0 WHERE b = :p1" and params == {"p0": 1, "p1": 2}
+    assert ta.flush_value([{"key": "x", "value": "1"}, {"key": "arcadedb.txWalFlush", "value": "0"}]) == 0
+    e = srv(cpus="0-3", mem_gb=3)
+    assert e.is_syntax_error(RuntimeError("HTTP 500: Syntax error: encountered JOIN")) and not e.is_syntax_error(RuntimeError("HTTP 401: unauthorized"))
+    assert srv._row({"@rid": "#1:0", "a": 1, "b": 2}) == (1, 2)
 
 
 def test_surrealdb_embedded_class_reads_the_environment_back_and_writes_the_core_2_queries():

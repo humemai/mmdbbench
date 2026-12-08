@@ -4204,10 +4204,10 @@ def main():
     if getattr(ad, "gav_types", None):
         out["gav_types"] = ad.gav_types
 
-    _t = time.perf_counter()
     with _beat.phase("close"):
+        _t = time.perf_counter()      # inside the mark: under 2026-12 the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         ad.close()
-    out["close_s"] = round(time.perf_counter() - _t, 3)
+        out["close_s"] = round(time.perf_counter() - _t, 3)
     # `reconnects` on every SurrealDB row, zero when nothing happened
     # (DECISIONS #91): a dropped connection has to be visible as a number on
     # the row, not as a traceback in a log nobody reads until a cell dies.

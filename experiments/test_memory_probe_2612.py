@@ -479,3 +479,15 @@ def test_2612_an_embedded_engine_keeps_the_headline_read_before_the_lane_collect
     assert row["mem_load_owned_mib"] == 6.0 and row["mem_load_anon_mib"] == 5.0
     assert row["mem_load_owned_after_gc_mib"] == 1.5 and row["mem_load_anon_after_gc_mib"] == 1.0
     assert row["jvm_load_used_after_gc_mib"] == 3.0 and row["jvm_load_gc_ms"] == 4.0 and row["jvm_forced_gc_phases"] == "load"
+
+
+def test_no_lane_starts_its_close_timer_before_the_close_mark():
+    """Under 2026-12 the probe sleeps and forces a GC on `close-start`; a timer taken before the `with` would price that into `close_s` (#104)."""
+    import pathlib
+    import re
+    here = pathlib.Path(__file__).resolve().parent
+    lanes = ("l1_tpc", "l2_graph", "l3_sparse", "l3d_dense", "l4_tsbs", "e2_hybrid")
+    for lane in lanes:
+        src = (here / f"{lane}.py").read_text(encoding="utf-8")
+        assert 'with _beat.phase("close"):' in src, lane
+        assert not re.search(r'time\.perf_counter\(\)\n\s*with _beat\.phase\("close"\):', src), lane

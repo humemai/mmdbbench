@@ -69,8 +69,8 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
     wanted = [re.sub(r" \(embedded and server\)", "", x) for x in named]
     assert set(wanted) == set(ROSTER_NAMES), wanted
     keys = {k for ks in ROSTER_NAMES.values() for k in ks}
-    assert keys == set(ge.STUBS) | {"neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq"}       # every engine of the roster has a class, real or a stub
-    assert set(ge.ENGINES) == {"sqlite", "duckdb", "neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq"} and not (set(ge.ENGINES) & set(ge.STUBS))
+    assert keys == set(ge.STUBS) | {"neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server"}       # every engine of the roster has a class, real or a stub
+    assert set(ge.ENGINES) == {"sqlite", "duckdb", "neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server"} and not (set(ge.ENGINES) & set(ge.STUBS))
 
 
 def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
@@ -221,7 +221,7 @@ def test_the_five_things_an_option_needs_are_the_issues_two():
 
 def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
     jobs, skipped = adapter_ci.build_matrix(only_lanes={"graph"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("arangodb", "arangodb"), ("ladybugdb", "ladybugdb"), ("duckdb_duckpgq", "duckdb_duckpgq"), ("reference", "sqlite,duckdb")] and not skipped
+    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("arangodb", "arangodb"), ("ladybugdb", "ladybugdb"), ("duckdb_duckpgq", "duckdb_duckpgq"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("reference", "sqlite,duckdb")] and not skipped
     assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE and "sha256:" in bolt.MEMGRAPH_IMAGE
     changed, _ = adapter_ci.build_matrix(["experiments/graph_lanes/graph_cells.py"])
     assert {j["lane"] for j in changed} == {"graph"}
@@ -262,3 +262,19 @@ def test_neo4j_memory_follows_the_vendor_table_and_the_smoke_falls_back():
     heap, cache, source = bolt.GraphNeo4j(mem_gb=2).memory()
     assert (heap, cache) == ("921m", "512m") and "fallback" in source
     assert bolt.GraphMemgraph(mem_gb=10).server_flags()[0] == "--memory-limit=9216"
+
+
+def test_the_arcadedb_classes_state_every_cell_in_opencypher_and_ask_for_their_own_wheel_and_java(lanes):
+    ge = lanes["graph_engines"]
+    import graph_engine_arcadedb as ga
+    assert set(ga.CYPHER) == set(gc_ids()) and all(ga.CYPHER[q].count("AS c0") >= 1 for q in ga.CYPHER)
+    emb, srv = ge.ENGINES["arcadedb_embedded"], ge.ENGINES["arcadedb_server"]
+    assert emb.EXTRA_DEPS and emb.EXTRA_DEPS[0].startswith("arcadedb-jvm==") and emb.JAVA == "21"
+    assert "@sha256:" in srv.IMAGE and srv.klass == "served" and emb.DESIGN_ROW == srv.DESIGN_ROW == "arcadedb"
+    assert ga.wal_flush([{"key": "arcadedb.txWalFlush", "value": "1"}]) == 1 and ga.wal_flush([]) is None
+    assert [ln["@class"] for ln in ga.edge_lines({"knows": [(1, 2, 5)], "message": [(7, 1)], "has_tag": [(7, 3)]})] == ["KNOWS", "HAS_CREATOR", "HAS_TAG"]
+
+
+def gc_ids():
+    import graph_cells
+    return graph_cells.QUERIES

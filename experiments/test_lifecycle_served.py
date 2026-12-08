@@ -262,3 +262,63 @@ def test_mongodb_class_is_a_write_concern_and_a_journal_interval_that_are_read_b
     assert cls.expected_settings(klass) == {"write_concern_w": 1, "write_concern_j": j, "journalCommitInterval": 100}
     assert spec["mount"] == "/data/db" and spec["extra"] == ["--tmpfs", "/data/configdb"]
     assert le.BOUNDED_BY_KEY["mongodb"]["setting"].startswith("write concern {w: 1, j: false}")
+
+
+# ---------------------------------------------------------------- the Neo4j class
+
+def test_neo4j_is_a_served_class_at_the_pin_of_the_graph_lanes_and_is_flagged_stricter():
+    cls = le.ENGINES["neo4j"]
+    gl = open(os.path.join(HERE, "graph_lanes", "graph_engine_bolt.py"), encoding="utf-8").read()
+    assert cls.served and "neo4j" not in le.STUBS and cls.IMAGE == le.NEO4J_IMAGE and le.NEO4J_IMAGE.split("@")[-1] in gl and "latest" not in le.NEO4J_IMAGE
+    assert le.BOUNDED_BY_KEY["neo4j"]["flag"] == "stricter than the class" and le.classes_of("neo4j") == ("bounded",) and le.window_spec("neo4j") == ("none", None)
+
+
+@pytest.mark.parametrize("klass", ["bounded"])
+def test_neo4j_container_sets_no_durability_option_and_reads_the_settings_back(klass):
+    cls = le.ENGINES["neo4j"]
+    spec = cls.container(klass, 4)
+    assert spec["mount"] == "/data" and spec["port"] == 7687 and spec["args"] == [] and not any("sync" in k.lower() or "tx_log" in k.lower() for k in spec["env"])
+    assert cls.expected_settings(klass) == {"settings_read": True} and "tx_log" in cls.SHOW
+
+
+def test_neo4j_a_form_that_the_server_refuses_is_cannot_express_with_the_engine_text():
+    eng = le.ENGINES["neo4j"].__new__(le.ENGINES["neo4j"])
+    eng.FORMS, eng.formok = dict(le.ENGINES["neo4j"].FORMS), {}
+
+    def refuse():
+        raise RuntimeError("Procedure not found:\n  db.checkpoint")
+    eng._probe("checkpoint", refuse, "ok", le.NEO4J_DOCS)
+    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith("cannot express: RuntimeError: Procedure not found: db.checkpoint (https://neo4j.com/docs/operations-manual/2026.10/)")
+    eng._no_such("maintain", lambda: [("db.labels",), ("dbms.components",)], ("compact", "defrag"), le.NEO4J_DOCS)
+    assert eng.FORMS["maintain"].startswith("cannot express: no procedure name on the pinned server contains compact/defrag")
+    eng._no_such("maintain", lambda: [("db.compactStore",)], ("compact",), le.NEO4J_DOCS)
+    assert eng.FORMS["maintain"].startswith("candidates found by name")
+
+
+class _FakeTx:
+    def __init__(self, log):
+        self.log = log
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.log.append("close")
+
+    def run(self, text, **p):
+        self.log.append(text.split()[0] + " " + str(sorted(p)))
+        return type("R", (), {"consume": lambda s: None})()
+
+    def commit(self):
+        self.log.append("commit")
+
+
+def test_neo4j_one_write_transaction_is_the_record_statement_and_the_two_ledger_moves():
+    log = []
+    sess = type("S", (), {"__enter__": lambda s: s, "__exit__": lambda s, *a: None, "begin_transaction": lambda s: _FakeTx(log)})()
+    eng = le.ENGINES["neo4j"].__new__(le.ENGINES["neo4j"])
+    eng.drv = type("D", (), {"session": lambda s: sess})()
+    eng.apply({"k": "delete", "id": 7}, None)
+    assert log == ["MATCH ['id']", "MATCH []", "commit", "close"]
+    text, p = eng._write("insert", {}, [(1, 0, "c", "j", "t", "2001-01-01", None)])
+    assert text.startswith("UNWIND $rows") and p == {"rows": [[1, 0, "c", "j", "t", "2001-01-01"]]}

@@ -1149,6 +1149,225 @@ class SurrealServedLife(_SurrealOps, ServedLife):
         return {"sync_mode": modes[-1].strip() if modes else None, "wal_flush_interval_ms": int(ints[-1]) if ints and self.durability == "bounded" else None}
 
 
+# ---------------------------------------------------------------- Neo4j and Memgraph (Bolt, openCypher)
+
+NEO4J_IMAGE = os.environ.get("LIFELANE_NEO4J_IMAGE", "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854")     # 2026.10.2 community, the pin of COMPARATORS.md
+NEO4J_DOCS = "https://neo4j.com/docs/operations-manual/2026.10/"
+
+
+class _Probed:
+    """The forms of the maintenance operations are asked of the engine, not read from a page: `_probe` runs the form once when the class opens (the CI log and the row's `forms` show the
+    attempt and the engine's answer), and an operation whose form the pinned version refuses is `cannot express` with the engine's own error text and the page of the pinned version."""
+
+    def _probe(self, key, fn, ok_text, docs):
+        try:
+            fn()
+            self.FORMS[key], self.formok[key] = ok_text, True
+        except Exception as e:      # the engine's refusal is the finding
+            self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:260]} ({docs}); the operation is not run", False
+        print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
+
+    def _no_such(self, key, rows_fn, words, docs):
+        """The form would be a statement or procedure that has to exist: ask the pinned server for the names that contain one of `words`. None is `cannot express`, with the question named."""
+        names = [r[0] for r in rows_fn() if any(w in str(r[0]).lower() for w in words)]
+        if names:
+            self.FORMS[key], self.formok[key] = f"candidates found by name, not used by this class yet: {', '.join(names[:5])}", False
+        else:
+            self.FORMS[key], self.formok[key] = f"cannot express: no procedure name on the pinned server contains {'/'.join(words)} ({docs}); the operation is not run", False
+        print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
+
+
+class _BoltOps(_Probed):
+    """The openCypher of the lane over Bolt (the `neo4j` driver, the engines' documented client), the same text for Neo4j and Memgraph. A case is a node `(:Case {id, ver, court_full_name,
+    court_jurisdiction, court_type, date_filed})`, the ledger is two nodes `(:Ledger {id: 'a' | 'b', v})`, and there are indexes on `Case.id`, the court and the date. One write transaction is
+    one explicit Bolt transaction (`begin_transaction`, `commit`) with the statement of the operation and the move of one unit between the two ledger nodes: it commits together or not at all."""
+    ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
+    COLS = "n.id, n.ver, n.court_full_name, n.court_jurisdiction, n.court_type, n.date_filed"
+    SET = "n.ver = r[1], n.court_full_name = r[2], n.court_jurisdiction = r[3], n.court_type = r[4], n.date_filed = r[5]"
+    AUTH = None
+    drv = None
+    FORMS = {"update": "MATCH (n:Case {id}) SET the version and the attributes, in an explicit transaction", "expire": "MATCH (n:Case) WHERE n.date_filed < $cutoff DELETE n (uses the date index), in an explicit transaction"}
+
+    def index_ddl(self):
+        raise NotImplementedError
+
+    def _connect(self):
+        import neo4j
+        host, port = self.endpoint()
+        d = neo4j.GraphDatabase.driver(f"bolt://{host}:{port}", auth=self.AUTH)
+        try:
+            d.verify_connectivity()
+            with d.session() as s:
+                s.run("MATCH (n) RETURN count(n) LIMIT 1").consume()      # the database itself answers (a server that replays its log refuses until it has)
+        except BaseException:
+            d.close()
+            raise
+        return d
+
+    def _q(self, text, **p):
+        with self.drv.session() as s:
+            return [tuple(r.values()) for r in s.run(text, **p)]
+
+    def _setup(self):
+        for ddl in self.index_ddl():
+            self._q(ddl)
+        self._q("CREATE (:Ledger {id: 'a', v: $va}), (:Ledger {id: 'b', v: $vb})", va=data.LEDGER_BASE, vb=data.LEDGER_TOTAL - data.LEDGER_BASE)
+
+    def open(self, create=False):
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        self.drv = self.wait_connect(self._connect)
+        if create:
+            self._setup()
+        self._settle(create)
+        self._probes(create)
+        return {"version": self.version(), "settings": self.settings()}
+
+    def _settle(self, create):
+        pass
+
+    def _probes(self, create):
+        raise NotImplementedError
+
+    def _write(self, k, op, payload):
+        if k == "insert":
+            return "UNWIND $rows AS r CREATE (n:Case {id: r[0], ver: r[1], court_full_name: r[2], court_jurisdiction: r[3], court_type: r[4], date_filed: r[5]})", {"rows": [list(r[:6]) for r in payload]}
+        if k == "update":
+            return f"WITH $r AS r MATCH (n:Case {{id: r[0]}}) SET {self.SET}", {"r": list(payload[:6])}
+        if k == "delete":
+            return "MATCH (n:Case {id: $id}) DELETE n", {"id": op["id"]}
+        return "MATCH (n:Case) WHERE n.date_filed < $cutoff DELETE n", {"cutoff": op["cutoff"]}
+
+    def apply(self, op, payload):
+        k = op["k"]
+        if k in ("maintain", "checkpoint"):
+            return self._maintenance(k)
+        text, p = self._write(k, op, payload)
+        with self.drv.session() as s:
+            with s.begin_transaction() as tx:
+                tx.run(text, **p).consume()
+                tx.run("MATCH (a:Ledger {id: 'a'}), (b:Ledger {id: 'b'}) SET a.v = a.v + 1, b.v = b.v - 1").consume()
+                tx.commit()
+
+    def _maintenance(self, k):
+        raise NotImplementedError
+
+    def rows(self):
+        with self.drv.session() as s:
+            for r in s.run(f"MATCH (n:Case) RETURN {self.COLS} ORDER BY n.id"):
+                yield (*r.values(), None)
+
+    def count(self):
+        return int(self._q("MATCH (n:Case) RETURN count(n)")[0][0])
+
+    def ledger(self):
+        d = dict(self._q("MATCH (l:Ledger) RETURN l.id, l.v"))
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self._q(f"MATCH (n:Case {{id: $id}}) RETURN {self.COLS}", id=i)
+        return (*r[0], None) if r else None
+
+    def count_by_court(self, name):
+        return int(self._q("MATCH (n:Case {court_full_name: $n}) RETURN count(n)", n=name)[0][0])
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError(f"the {self.name} class of this lane has no vector part yet")
+
+    def scan_integrity(self, why):
+        """The scan: the number of cases, the number of distinct ids, and the number of cases found through the court and the date properties (none is null)."""
+        n = self.count()
+        ids = int(self._q("MATCH (n:Case) RETURN count(DISTINCT n.id)")[0][0])
+        through = {c: int(self._q(f"MATCH (n:Case) WHERE n.{c} IS NOT NULL RETURN count(n)")[0][0]) for c in ("court_full_name", "date_filed")}
+        ok = ids == n and all(v == n for v in through.values())
+        return {"status": "ok" if ok else "fail", "form": f"scan: the number of cases against the distinct ids and the cases with each indexed property ({why})",
+                "detail": None if ok else {"rows": n, "ids": ids, "through": through}}
+
+    def close(self):
+        if self.drv is not None:
+            try:
+                self.drv.close()
+            finally:
+                self.drv = None
+
+
+class Neo4jLife(_BoltOps, ServedLife):
+    """Neo4j 2026.10.2 community in a container (the digest of COMPARATORS.md), the data directory bind-mounted at `/data`, the client the `neo4j` driver over Bolt. No relaxed setting exists
+    (design 6.6: it commits with a forced write of the transaction log), so the class is flagged `stricter than the class`: the lane runs the one `bounded` cell and no `strict` twin. What the
+    class reads back is the durability settings that `SHOW SETTINGS` lists (names with tx_log, checkpoint, sync or flush), so that the row shows what the server ran with. The forms of
+    maintenance and of the native check are probed on the pinned version when the class opens."""
+    name = "neo4j"
+    key = "neo4j"
+    IMAGE = NEO4J_IMAGE
+    AUTH = None
+    SHOW = "SHOW SETTINGS YIELD name, value WHERE name CONTAINS 'tx_log' OR name CONTAINS 'checkpoint' OR name CONTAINS 'sync' OR name CONTAINS 'flush' RETURN name, value ORDER BY name"
+    NATIVE = ["neo4j-admin", "database", "check", "neo4j"]
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        require_class(durability)
+        g = mem_gb or 2
+        return {"image": cls.IMAGE, "port": 7687, "mount": "/data", "host_user": True,
+                "env": {"NEO4J_AUTH": "none", "NEO4J_server_memory_heap_initial__size": f"{int(g * 1024 * 0.45)}m", "NEO4J_server_memory_heap_max__size": f"{int(g * 1024 * 0.45)}m",
+                        "NEO4J_server_memory_pagecache_size": f"{int(g * 1024 * 0.25)}m"}, "args": []}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        require_class(durability)
+        return {"settings_read": True}
+
+    def index_ddl(self):
+        return ["CREATE INDEX ix_case_id IF NOT EXISTS FOR (n:Case) ON (n.id)", "CREATE INDEX ix_case_court IF NOT EXISTS FOR (n:Case) ON (n.court_full_name)",
+                "CREATE INDEX ix_case_date IF NOT EXISTS FOR (n:Case) ON (n.date_filed)", "CREATE INDEX ix_ledger_id IF NOT EXISTS FOR (n:Ledger) ON (n.id)"]
+
+    def _settle(self, create):
+        if create:
+            self._q("CALL db.awaitIndexes(300)")      # an index is built in the background: the setup waits for it
+
+    def version(self):
+        return "neo4j " + self._q("CALL dbms.components() YIELD versions RETURN versions[0]")[0][0] + " image " + self.IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        got = {r[0]: r[1] for r in self._q(self.SHOW)}
+        return {"settings_read": bool(got), "durability_settings": got}
+
+    def _container(self):
+        import subprocess
+        port = self.endpoint()[1]
+        ids = subprocess.run(["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True).stdout.split()
+        if len(ids) != 1:
+            raise RuntimeError(f"expected one running container on port {port}, found {len(ids)}")
+        return ids[0]
+
+    def _native(self):
+        import subprocess
+        r = subprocess.run(["docker", "exec", self._container(), *self.NATIVE], capture_output=True, text=True, timeout=300)
+        if r.returncode:
+            raise RuntimeError(f"exit {r.returncode}: {(r.stderr or r.stdout).strip()[-200:]}")
+
+    def _probes(self, create):
+        """Each form of maintenance is asked of the pinned server: a checkpoint procedure, a compaction statement or procedure (listed by name), and the native check (`neo4j-admin database
+        check`, which the manual says is an offline tool, run with `docker exec` against the running server)."""
+        self._probe("checkpoint", lambda: self._q("CALL db.checkpoint()"), "CALL db.checkpoint() (a checkpoint of the store files)", NEO4J_DOCS)
+        self._no_such("maintain", lambda: self._q("SHOW PROCEDURES YIELD name RETURN name"), ("compact", "defrag", "vacuum", "optimi"), NEO4J_DOCS)
+        if create:
+            self._probe("integrity", self._native, "neo4j-admin database check, run in the container", NEO4J_DOCS)
+        else:
+            self.FORMS["integrity"], self.formok["integrity"] = "see the first open of the life", None
+
+    def _maintenance(self, k):
+        if self.formok.get(k):
+            self._q("CALL db.checkpoint()")
+
+    def integrity(self):
+        if self.formok.get("integrity"):
+            try:
+                self._native()
+                return {"status": "ok", "form": "neo4j-admin database check, run in the container", "detail": None}
+            except Exception as e:
+                return {"status": "fail", "form": "neo4j-admin database check, run in the container", "detail": str(e)[:300]}
+        return self.scan_integrity(f"no native check ran on the running server: {self.FORMS.get('integrity')}")
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -1167,10 +1386,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "neo4j", "qdrant")}
+STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "qdrant")}
 
 
 def engine_class(name):

@@ -75,7 +75,7 @@ LANES = {
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
     "lifecycle": {
         "dir": "lifecycle_lane", "cli": "lifecycle_cli.py", "registry": "lifecycle_engines",
-        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0"],
+        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0", "neo4j==6.4.1"],
     },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
@@ -465,6 +465,8 @@ def run_lifecycle_job(backends, work, expected, cpus, mem_gb):
     lines = [f"| {b} | {w} | {k} | {r.get('outcome')} | {(r.get('summary') or '')[:120]} |" for (b, w, k), r in sorted(first.items())]
     text = [f"### lifecycle / {','.join(backends)}: {'red' if problems else 'green'} ({time.time() - t0:.0f} s)", "", "| engine | cell | class | outcome | what the kills showed |", "|---|---|---|---|---|", *lines, ""]
     text += [f"- `{c}` cannot express: {why}" for c, why in declared] + [f"- PROBLEM {x}" for x in problems]
+    text += ["", "Forms of each engine (probed on the pinned version when its class opens):"] + [f"- `{b}` `{f}`: {' '.join(str(w).split())[:300]}" for b in backends
+                                                                                              for f, w in sorted(((first.get((b, "growth", "bounded")) or {}).get("forms") or {}).items())]
     summary.append("\n".join(text) + "\n")
     failures += problems
     return finish("lifecycle", backends, summary, failures, expected)

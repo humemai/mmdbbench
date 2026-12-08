@@ -15,8 +15,11 @@ of the container followed by `docker start` of the same container on the same bi
 operation and a return of a deleted id. A double is never a roster engine and its rows say `engine_kind: test double`.
 Engines of the roster that have no class here are stubs: their cells are rows with outcome `not run` and the reason, never a missing row.
 """
+import importlib
 import importlib.util
+import json
 import os
+import struct
 import sys
 import time
 
@@ -111,7 +114,7 @@ DURABILITY = [
     ("Redis", "redis", "no AOF, RDB snapshots", "AOF `appendfsync always`", "RDB loses everything since the last snapshot at a kill. Read-back: `CONFIG GET appendonly appendfsync save; INFO persistence`. Audit: 1.000 per commit (vendor default 0.000).", {}),
     ("Chroma", "chroma", "fsync at commit, not configurable", "the same", "strict by construction (8 syncs per commit); no setting exposed, so this rests on the count. Read-back: `chromadb.__version__; PRAGMA journal_mode on chroma.sqlite3 (a second connection)`. Audit: 8.008 per commit (the vendor default is the same).", {"by_construction": True}),
     ("LanceDB", "lancedb", "no sync at commit, not configurable", "cannot reach strict", "`class unreachable`, unconfirmed: one count (no sync in 1,000 appends) and no documented setting; to be confirmed with its maintainers before a page states it. Read-back: `lancedb.__version__ (no durability setting is readable)`. Audit: 0.000 per commit (the vendor default is the same).", {"unreachable": True}),
-    ("Qdrant", "qdrant", "its WAL settings are not read yet", "", "strict by count only (`wait=true` on the upsert, no durability setting found, the page read does not cover `fsync`); the lifecycle harness still reads no setting. Read-back: `GET /collections/c (config.wal_config, config.optimizer_config.flush_interval_sec)`. Audit: 1.081 per commit (the vendor default is the same).", {"unread": True}),
+    ("Qdrant", "qdrant", "WAL appended at every acknowledged upsert (`wait=true`)", "the same", "strict by construction; no relaxed setting found: `wal_config` holds a capacity and a number of segments, `flush_interval_sec` is the interval at which the segments are flushed to disk (the log is what a restart replays), and neither changes the sync at the acknowledgement, so this rests on the count; the lifecycle harness sets `wal_capacity_mb=32`, `wal_segments_ahead=0` and `flush_interval_sec=5` explicitly and reads them back. Read-back: `GET /collections/c (config.wal_config, config.optimizer_config.flush_interval_sec)`. Audit: 1.081 per commit (the vendor default is the same).", {"by_construction": True}),
 ]
 BY_KEY = {r[1]: dict(zip(("engine", "key", "default", "strict", "note", "flags"), r)) for r in DURABILITY}
 
@@ -2001,6 +2004,230 @@ class ArcadeLife(ServedLife):
         pass
 
 
+QDRANT_IMAGE = os.environ.get("LIFELANE_QDRANT_IMAGE", "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386")      # v1.20.2, the pin of COMPARATORS.md
+QDRANT_DOCS = "https://qdrant.tech/documentation/"
+
+
+class QdrantLife(ServedLife):
+    """Qdrant v1.20.2 in a container (the digest of COMPARATORS.md) on the bind-mounted `/qdrant/storage`, `qdrant-client` 1.20.0 over REST on 6333. A record is one point of the collection `cases`
+    (the vector of the lane, the four attributes and the version as payload, the id as the point id) with a payload index on each secondary attribute (`court_type`, `court_full_name`, `date_filed`).
+    Every write is `wait=true`: the call returns when the operation is in the write-ahead log and applied. There is no relaxed setting (6.6: about one sync per upsert, flagged `stricter than the class`),
+    so the class has the one setting of `bounded` and `strict` alike, set when the collections are created and read back from `GET /collections/c`: `wal_config.wal_capacity_mb`,
+    `wal_config.wal_segments_ahead` and `optimizer_config.flush_interval_sec` (the interval of the flush of the segments to disk; the log is what a restart replays).
+    Qdrant has no transaction over more than one call (and none over two collections), so one write operation is TWO calls with nothing around them (option A of #336): the record call, then one
+    upsert of the two points of the collection `ledger` that moves one unit between the ledger rows `a` and `b` (the worker holds the two values and reads them from the collection when it opens, and
+    after `set_ledger`). A kill between the two calls leaves a torn state: a measured count (`torn`, INV4 as a `result`, reported with the words `no multi-statement transaction`); the harness restores
+    the ledger to the model after it has counted the tear (`set_ledger`). One call that carries a batch is one operation of the log, so a batch insert is never partly present."""
+    name = "qdrant"
+    key = "qdrant"
+    IMAGE = QDRANT_IMAGE
+    NO_TXN = True
+    has_vector = True
+    vector_note = ""
+    CONNECT_WAIT_S = 240
+    CLASS_SETTINGS = {"wal_capacity_mb": 32, "wal_segments_ahead": 0, "flush_interval_sec": 5}      # the vendor defaults, set explicitly: there is no relaxed value to choose, so both classes read the same
+    FORMS = {"update": "upsert of the point under its id (the vector and the payload replaced in one call, `wait=true`), then the ledger call", "expire": "delete of the points by the filter `date_filed < cutoff` (one call, `wait=true`), then the ledger call",
+             "maintain": "PATCH /collections/cases with the optimizers at their current values, which makes the optimizers (vacuum, merge, indexing) run their own thresholds at once; no command forces a merge or a vacuum, then a wait for green",
+             "checkpoint": "POST /collections/cases/snapshots?wait=true (the segments are flushed into the snapshot), then DELETE of the snapshot",
+             "insert": "one upsert of the batch of points (`wait=true`), then the ledger call"}
+    cl = None
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        require_class(durability)
+        return {"image": cls.IMAGE, "port": 6333, "mount": "/qdrant/storage", "host_user": True,
+                "env": {"QDRANT__STORAGE__SNAPSHOTS_PATH": "/qdrant/storage/snapshots", "QDRANT__STORAGE__TEMP_PATH": "/qdrant/storage/tmp", "QDRANT__TELEMETRY_DISABLED": "true"}, "args": []}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        require_class(durability)
+        return dict(cls.CLASS_SETTINGS)
+
+    def _connect(self):
+        from qdrant_client import QdrantClient
+        host, port = self.endpoint()
+        cl = QdrantClient(host=host, port=port, prefer_grpc=False, timeout=600, check_compatibility=False)
+        if self._exists:
+            cl.get_collection("cases")      # a restart: the collections are loaded before the first answer
+            cl.get_collection("ledger")
+        else:
+            cl.get_collections()
+        return cl
+
+    def _probe(self, key, fn):
+        try:
+            fn()
+            self.formok[key] = True
+        except Exception as e:      # the engine's refusal is the finding
+            self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:160]} ({QDRANT_DOCS}); the operation is not run", False
+        print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
+
+    def _wait_green(self, wait_s=180):
+        end = time.monotonic() + wait_s
+        while time.monotonic() < end:
+            if all(str(self.cl.get_collection(c).status).lower().endswith("green") for c in ("cases", "ledger")):
+                return
+            time.sleep(0.2)
+        raise RuntimeError(f"qdrant collections did not become green in {wait_s} s")
+
+    def _maintain(self):
+        from qdrant_client import models
+        o = self.cl.get_collection("cases").config.optimizer_config
+        self.cl.update_collection("cases", optimizers_config=models.OptimizersConfigDiff(deleted_threshold=o.deleted_threshold, vacuum_min_vector_number=o.vacuum_min_vector_number))
+        self._wait_green()
+
+    def _checkpoint(self):
+        s = self.cl.create_snapshot("cases", wait=True)
+        self.cl.delete_snapshot("cases", s.name, wait=True)
+
+    def _forms_probed(self):
+        """The probes of the checkpoint and maintain forms run once, when the life is created: a snapshot and an optimizer patch at every reopen would sit inside the measured recovery. The answers
+        are kept in the data directory for the workers that replace this one after a kill or a restart (the file is a few hundred bytes)."""
+        keep = os.path.join(self.path, "lifelane_forms.json")
+        if not self._creating and os.path.exists(keep):
+            with open(keep, encoding="utf-8") as fh:
+                saved = json.load(fh)
+            self.FORMS.update(saved["forms"])
+            self.formok.update(saved["formok"])
+            return
+        self._probe("checkpoint", self._checkpoint)
+        self._probe("maintain", self._maintain)
+        with open(keep + ".new", "w", encoding="utf-8") as fh:
+            json.dump({"forms": {k: self.FORMS[k] for k in ("checkpoint", "maintain")}, "formok": {k: self.formok[k] for k in ("checkpoint", "maintain")}}, fh)
+        os.replace(keep + ".new", keep)
+
+    def open(self, create=False):
+        from qdrant_client import models
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        self._creating = create
+        importlib.import_module("qdrant_client")      # a missing client fails at once, not after the wait for the server
+        self._exists = not create
+        self.cl = self.wait_connect(self._connect)
+        s = self.CLASS_SETTINGS
+        if create:
+            wal = models.WalConfigDiff(wal_capacity_mb=s["wal_capacity_mb"], wal_segments_ahead=s["wal_segments_ahead"])
+            opt = models.OptimizersConfigDiff(flush_interval_sec=s["flush_interval_sec"])
+            self.cl.create_collection("cases", vectors_config=models.VectorParams(size=self.vdim, distance=models.Distance.EUCLID), wal_config=wal, optimizers_config=opt)
+            self.cl.create_payload_index("cases", "court_type", models.PayloadSchemaType.KEYWORD)
+            self.cl.create_payload_index("cases", "court_full_name", models.PayloadSchemaType.KEYWORD)
+            self.cl.create_payload_index("cases", "date_filed", models.PayloadSchemaType.DATETIME)
+            self.cl.create_collection("ledger", vectors_config={}, wal_config=wal, optimizers_config=opt)      # no vector: the ledger rows are payload points
+            self._a, self._b = data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE
+            self._put_ledger()
+        self._wait_green()
+        self._a, self._b = self.ledger()
+        self._forms_probed()
+        self.FORMS["integrity"] = f"scan: the point count against the distinct ids and against the sum of the counts through the payload index of each secondary attribute; Qdrant has no native check ({QDRANT_DOCS})"
+        self.formok["integrity"] = False
+        import urllib.request
+        host, port = self.endpoint()
+        ver = json.loads(urllib.request.urlopen(f"http://{host}:{port}/", timeout=30).read())["version"]
+        return {"version": "qdrant " + ver + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings(), "transaction": NO_TXN_NOTE}
+
+    def settings(self):
+        got = {}
+        for c in ("cases", "ledger"):
+            cfg = self.cl.get_collection(c).config
+            got[c] = {"wal_capacity_mb": cfg.wal_config.wal_capacity_mb, "wal_segments_ahead": cfg.wal_config.wal_segments_ahead, "flush_interval_sec": cfg.optimizer_config.flush_interval_sec}
+        return {k: got["cases"][k] if got["cases"][k] == got["ledger"][k] else "mixed" for k in self.CLASS_SETTINGS}
+
+    def _put_ledger(self):
+        from qdrant_client import models
+        self.cl.upsert("ledger", [models.PointStruct(id=1, vector={}, payload={"k": "a", "v": self._a}), models.PointStruct(id=2, vector={}, payload={"k": "b", "v": self._b})], wait=True)
+
+    def _point(self, r):
+        from qdrant_client import models
+        return models.PointStruct(id=r[0], vector=list(struct.unpack(f"<{self.vdim}f", r[6])),
+                                  payload={"ver": r[1], "court_full_name": r[2], "court_jurisdiction": r[3], "court_type": r[4], "date_filed": r[5]})
+
+    def apply(self, op, payload):
+        from qdrant_client import models
+        k = op["k"]
+        if k == "maintain":
+            if self.formok.get("maintain"):
+                self._maintain()
+            return
+        if k == "checkpoint":
+            if self.formok.get("checkpoint"):
+                self._checkpoint()
+            return
+        # call 1: the record write
+        if k == "insert":
+            self.cl.upsert("cases", [self._point(r) for r in payload], wait=True)
+        elif k == "update":
+            self.cl.upsert("cases", [self._point(payload)], wait=True)
+        elif k == "delete":
+            self.cl.delete("cases", points_selector=models.PointIdsList(points=[op["id"]]), wait=True)
+        else:
+            self.cl.delete("cases", points_selector=models.FilterSelector(filter=models.Filter(must=[models.FieldCondition(key="date_filed", range=models.DatetimeRange(lt=op["cutoff"]))])), wait=True)
+        # call 2: the ledger move, no transaction around the two (the kill between them is the finding)
+        self._a, self._b = self._a + 1, self._b - 1
+        self._put_ledger()
+
+    def set_ledger(self, a, b):
+        """Restore the two ledger rows to the model after a tear has been counted (the harness calls it; it is not an operation of the churn)."""
+        self._a, self._b = a, b
+        self._put_ledger()
+
+    def _row(self, p):
+        pl = p.payload
+        return (p.id, pl["ver"], pl["court_full_name"], pl["court_jurisdiction"], pl["court_type"], pl["date_filed"], struct.pack(f"<{self.vdim}f", *p.vector))
+
+    def rows(self):
+        off = None
+        while True:
+            pts, off = self.cl.scroll("cases", limit=500, offset=off, with_payload=True, with_vectors=True)
+            for p in sorted(pts, key=lambda p: p.id):
+                yield self._row(p)
+            if off is None:
+                return
+
+    def count(self):
+        return int(self.cl.count("cases", exact=True).count)
+
+    def ledger(self):
+        d = {p.payload["k"]: p.payload["v"] for p in self.cl.retrieve("ledger", [1, 2], with_payload=True)}
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self.cl.retrieve("cases", [i], with_payload=True, with_vectors=True)
+        return self._row(r[0]) if r else None
+
+    def _count_where(self, key, **cond):
+        from qdrant_client import models
+        cnd = models.FieldCondition(key=key, **cond)
+        return int(self.cl.count("cases", count_filter=models.Filter(must=[cnd]), exact=True).count)
+
+    def count_by_court(self, name):
+        from qdrant_client import models
+        return self._count_where("court_full_name", match=models.MatchValue(value=name))
+
+    def vector_search(self, q, k, court_type):
+        """The filtered top-k by squared L2 (the collection is Euclid): the ids, nearest first."""
+        from qdrant_client import models
+        flt = models.Filter(must=[models.FieldCondition(key="court_type", match=models.MatchValue(value=court_type))])
+        return [p.id for p in self.cl.query_points("cases", query=list(q), query_filter=flt, limit=k, with_payload=False).points]
+
+    def integrity(self):
+        """The scan: the point count against the distinct ids and against the counts through the payload index of each secondary attribute."""
+        from qdrant_client import models
+        n = self.count()
+        ids = {r[0] for r in self.rows()}
+        through = {"court_type": sum(self._count_where("court_type", match=models.MatchValue(value=t)) for t in data.COURT_TYPES),
+                   "court_full_name": sum(self._count_where("court_full_name", match=models.MatchValue(value=c[0])) for c in data.COURTS),
+                   "date_filed": self._count_where("date_filed", range=models.DatetimeRange(gte="1000-01-01"))}
+        ok = len(ids) == n and all(v == n for v in through.values())
+        return {"status": "ok" if ok else "fail", "form": f"scan: the point count against the distinct ids and the counts through each payload index ({self.FORMS.get('integrity')})",
+                "detail": None if ok else {"points": n, "ids": len(ids), "through": through}}
+
+    def close(self):
+        if self.cl is not None:
+            try:
+                self.cl.close()
+            finally:
+                self.cl = None
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -2019,10 +2246,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife, QdrantLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("chroma", "ladybugdb", "lancedb", "qdrant")}
+STUBS = {k: STUB_REASON for k in ("chroma", "ladybugdb", "lancedb")}
 
 
 def engine_class(name):

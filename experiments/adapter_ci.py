@@ -76,7 +76,7 @@ LANES = {
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
     "lifecycle": {
         "dir": "lifecycle_lane", "cli": "lifecycle_cli.py", "registry": "lifecycle_engines",
-        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "crate==2.4.0"],
+        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "crate==2.4.0", "qdrant-client==1.20.0"],
     },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
@@ -446,7 +446,8 @@ def judge_lifecycle(rows, backends, classes_of):
                 declared.append((cell, "finding: " + (r.get("summary") or "")[:150]))
                 continue
             if r.get("outcome") != "answered":
-                problems.append(f"{cell}: {r.get('outcome')}: {(r.get('error') or r.get('summary') or '')[:3000]}")
+                notes = [f"kill {k.get('kill')}: {str(v.get('note'))[:600]}" for k in r.get("kills") or [] for v in (k.get("invariants", {}).get("INV1", {}),) if v.get("status") == "fail"]
+                problems.append(f"{cell}: {r.get('outcome')}: {(r.get('error') or r.get('summary') or '')[:3000]}" + (f" ({'; '.join(notes)})" if notes else ""))
                 continue
             if r.get("settings_ok") is not True:
                 problems.append(f"{cell}: the settings read back differ from the class: {r.get('settings')}")

@@ -183,7 +183,7 @@ ROWS = {
         'window': 'none: about one sync per upsert',
         'fits_1s': 'not applicable',
         'flag': 'stricter than the class',
-        'strict': '',
+        'strict': 'WAL appended at every acknowledged upsert (`wait=true`)',
     },
 }
 

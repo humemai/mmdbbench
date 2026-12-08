@@ -180,6 +180,17 @@ class GraphArcadeEmbedded(ArcadeGraphBase):
         rs = self.db.query(language, text, params) if params else self.db.query(language, text)
         return [r.to_dict() for r in rs]
 
+    def script(self, text, params=None):
+        """One `sqlscript` (statements with `BEGIN` and `COMMIT`) as one request. A script that fails leaves the embedded transaction open, so it is rolled back here (the documented
+        `Database.rollback`); the served engine ends the transaction itself when the request fails."""
+        try:
+            rs = self.db.command("sqlscript", text, params) if params else self.db.command("sqlscript", text)
+            return [r.to_dict() for r in rs] if rs is not None else []
+        except Exception:
+            if self.db.is_transaction_active():
+                self.db.rollback()
+            raise
+
     def load(self, data_dir, store):
         arcadedb = self._lib()
         os.makedirs(store, exist_ok=True)
@@ -290,7 +301,12 @@ class GraphArcadeServer(ArcadeGraphBase):
         body = {"language": language, "command": text}
         if params:
             body["params"] = params
+        if language != "sqlscript":
+            body["limit"] = 100_000_000          # the query endpoint caps the rows of an answer by default
         return self._post(f"/api/v1/{'query' if language != 'sqlscript' else 'command'}/{DB}", body)["result"]
+
+    def script(self, text, params=None):
+        return self.run("sqlscript", text, params)
 
     def load(self, data_dir, store):
         import requests

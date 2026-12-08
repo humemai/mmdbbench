@@ -15,7 +15,8 @@ This directory was filled in steps, so that each step was one pull request that 
 | [PROTOCOL.md](PROTOCOL.md) | how the harness must be operated; every rule names what enforces it |
 | [FAIRNESS.md](FAIRNESS.md) | what "the same thing" means for a comparison, what may differ, and what is checked mechanically |
 | [COMPARATORS.md](COMPARATORS.md) | the engines compared against ArcadeDB, their pinned images and versions |
-| [PAGE-SPEC.md](PAGE-SPEC.md) | what the project page contains and what each cell must satisfy |
+| [PAGE-SPEC-v2.md](PAGE-SPEC-v2.md) | what the results page shows and how it is built from a run |
+| [PAGE-SPEC.md](PAGE-SPEC.md) | the rules of the cells of run 26.12 (the older page spec) |
 | [PUBLISHING.md](PUBLISHING.md) | how the frozen rows get onto the project page |
 | [READING-RESULTS.md](READING-RESULTS.md) | how to read the results without misreading them |
 | [QUANTIZATION.md](QUANTIZATION.md) | what each vector engine ships and which quantization arms the page runs |

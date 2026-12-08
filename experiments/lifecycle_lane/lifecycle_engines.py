@@ -1153,6 +1153,8 @@ class SurrealServedLife(_SurrealOps, ServedLife):
 
 NEO4J_IMAGE = os.environ.get("LIFELANE_NEO4J_IMAGE", "neo4j@sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854")     # 2026.10.2 community, the pin of COMPARATORS.md
 NEO4J_DOCS = "https://neo4j.com/docs/operations-manual/2026.10/"
+MEMGRAPH_IMAGE = os.environ.get("LIFELANE_MEMGRAPH_IMAGE", "memgraph/memgraph@sha256:c7478d1737edb77fa2b1fcd4e37e34a68f10272d0ec7d7f9aa92d0afc8e0be9f")     # 3.14.0
+MEMGRAPH_DOCS = "https://memgraph.com/docs"        # the documentation of the current release; the pin is 3.14.0
 
 
 class _Probed:
@@ -1368,6 +1370,56 @@ class Neo4jLife(_BoltOps, ServedLife):
         return self.scan_integrity(f"no native check ran on the running server: {self.FORMS.get('integrity')}")
 
 
+class MemgraphLife(_BoltOps, ServedLife):
+    """Memgraph 3.14.0 in a container (the digest of COMPARATORS.md), in-memory transactional storage with its write-ahead log on in the bind-mounted `/var/lib/memgraph`, recovered at start
+    (`--data-recovery-on-startup`), the client the `neo4j` driver over Bolt. The class is `--storage-wal-file-flush-every-n-tx`: 100,000 at `bounded` (the window of 6.6, a count of
+    transactions with no time bound) and 1 at `strict`, both set explicitly and read back with `SHOW CONFIG`. The setup (indexes and the ledger) is made durable with `CREATE SNAPSHOT`, as
+    the setup is the life's, not an operation of it."""
+    name = "memgraph"
+    key = "memgraph"
+    IMAGE = MEMGRAPH_IMAGE
+    FLUSH = {"bounded": 100000, "strict": 1}
+    KEYS = ("storage_wal_enabled", "storage_wal_file_flush_every_n_tx", "data_recovery_on_startup")
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        flags = ["--storage-wal-enabled=true", f"--storage-wal-file-flush-every-n-tx={cls.FLUSH[require_class(durability)]}", "--data-recovery-on-startup=true", "--telemetry-enabled=false",
+                 "--log-file="]
+        if mem_gb:
+            flags.append(f"--memory-limit={int(mem_gb * 1024 * 0.9)}")
+        return {"image": cls.IMAGE, "port": 7687, "mount": "/var/lib/memgraph", "env": {}, "args": flags, "host_user": True}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return {"storage_wal_enabled": "true", "storage_wal_file_flush_every_n_tx": str(cls.FLUSH[require_class(durability)]), "data_recovery_on_startup": "true"}
+
+    def index_ddl(self):
+        return ["CREATE INDEX ON :Case(id)", "CREATE INDEX ON :Case(court_full_name)", "CREATE INDEX ON :Case(date_filed)", "CREATE INDEX ON :Ledger(id)"]
+
+    def _settle(self, create):
+        if create:
+            self._q("CREATE SNAPSHOT")      # the indexes and the ledger are the setup of the life: a `bounded` kill must not lose them to the unflushed log
+
+    def version(self):
+        return "memgraph " + self._q("SHOW VERSION")[0][0] + " image " + self.IMAGE.split("@")[-1][:19]
+
+    def settings(self):
+        cfg = {r[0]: str(r[2]).lower() for r in self._q("SHOW CONFIG")}
+        return {k: cfg.get(k) for k in self.KEYS}
+
+    def _probes(self, create):
+        self._probe("checkpoint", lambda: self._q("CREATE SNAPSHOT"), "CREATE SNAPSHOT (a snapshot of the whole store, after which the older log files are not needed)", MEMGRAPH_DOCS)
+        self._no_such("maintain", lambda: self._q("CALL mg.procedures() YIELD name RETURN name"), ("compact", "defrag", "vacuum", "optimi"), MEMGRAPH_DOCS)
+        self._no_such("integrity", lambda: self._q("CALL mg.procedures() YIELD name RETURN name"), ("integrity", "consistency", "fsck", "verify"), MEMGRAPH_DOCS)
+
+    def _maintenance(self, k):
+        if k == "checkpoint" and self.formok.get(k):
+            self._q("CREATE SNAPSHOT")
+
+    def integrity(self):
+        return self.scan_integrity(f"no native check: {self.FORMS.get('integrity')}")
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -1386,10 +1438,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "memgraph", "qdrant")}
+STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "qdrant")}
 
 
 def engine_class(name):

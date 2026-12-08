@@ -322,3 +322,30 @@ def test_neo4j_one_write_transaction_is_the_record_statement_and_the_two_ledger_
     assert log == ["MATCH ['id']", "MATCH []", "commit", "close"]
     text, p = eng._write("insert", {}, [(1, 0, "c", "j", "t", "2001-01-01", None)])
     assert text.startswith("UNWIND $rows") and p == {"rows": [[1, 0, "c", "j", "t", "2001-01-01"]]}
+
+
+# ---------------------------------------------------------------- the Memgraph class
+
+def test_memgraph_is_a_served_class_at_the_pin_of_the_graph_lanes_with_a_count_window():
+    cls = le.ENGINES["memgraph"]
+    gl = open(os.path.join(HERE, "graph_lanes", "graph_engine_bolt.py"), encoding="utf-8").read()
+    assert cls.served and "memgraph" not in le.STUBS and cls.IMAGE == le.MEMGRAPH_IMAGE and le.MEMGRAPH_IMAGE.split("@")[-1] in gl and "latest" not in le.MEMGRAPH_IMAGE
+    assert le.classes_of("memgraph") == ("bounded", "strict") and le.WINDOWS["memgraph"] == ("count", 100000)
+
+
+@pytest.mark.parametrize("klass,n", [("bounded", 100000), ("strict", 1)])
+def test_memgraph_class_is_the_wal_flush_count_set_explicitly_and_read_back(klass, n):
+    cls = le.ENGINES["memgraph"]
+    spec = cls.container(klass, 4)
+    assert f"--storage-wal-file-flush-every-n-tx={n}" in spec["args"] and "--storage-wal-enabled=true" in spec["args"] and "--data-recovery-on-startup=true" in spec["args"]
+    assert cls.expected_settings(klass) == {"storage_wal_enabled": "true", "storage_wal_file_flush_every_n_tx": str(n), "data_recovery_on_startup": "true"}
+    assert spec["mount"] == "/var/lib/memgraph" and spec["port"] == 7687
+    assert le.BOUNDED_BY_KEY["memgraph"]["setting"].startswith("WAL on, --storage-wal-file-flush-every-n-tx=100000")
+
+
+def test_memgraph_indexes_and_the_forms_that_the_server_refuses():
+    eng = le.ENGINES["memgraph"].__new__(le.ENGINES["memgraph"])
+    assert eng.index_ddl()[0] == "CREATE INDEX ON :Case(id)" and len(eng.index_ddl()) == 4
+    eng.FORMS, eng.formok = dict(le.ENGINES["memgraph"].FORMS), {}
+    eng._no_such("integrity", lambda: [("mg.procedures",), ("mg.load_all",)], ("integrity", "consistency"), le.MEMGRAPH_DOCS)
+    assert eng.FORMS["integrity"].startswith("cannot express: no procedure name on the pinned server contains integrity/consistency (https://memgraph.com/docs)")

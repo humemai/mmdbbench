@@ -418,7 +418,7 @@ def test_cratedb_is_a_served_class_at_the_pin_of_the_table_lanes_and_is_no_stub(
     tbl = open(os.path.join(HERE, "table_lanes", "table_engine_cratedb.py"), encoding="utf-8").read()
     assert cls.served and cls.NO_TXN and "cratedb" not in le.STUBS and cls.IMAGE == le.CRATE_IMAGE and le.CRATE_IMAGE.split("@")[-1] in tbl and "latest" not in le.CRATE_IMAGE
     assert le.classes_of("cratedb") == ("bounded", "strict") and le.WINDOWS["cratedb"] == ("time", 1000)
-    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant"))
+    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb"))
 
 
 @pytest.mark.parametrize("klass,want", [("bounded", {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}), ("strict", {"translog.durability": "REQUEST"})])

@@ -110,7 +110,8 @@ def test_the_record_of_a_run_has_the_covariates_of_the_study(tmp_path):
 def test_a_run_over_the_cap_is_stopped_and_logged_as_did_not_finish(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "import time; time.sleep(30)"], cap_s=0.3)
-    assert len(recs) == 2 and all(r["timeout"] and r["outcome"] == "did not finish" for r in recs)
+    # a run that hits the cap is invalid for its own reason, so each cell is tried 3 times and then broken
+    assert len(recs) >= 4 and all(r["timeout"] and r["outcome"] == "did not finish" for r in recs) and out["broken"] and set(out["broken"]) | set(out["stopped"]) == {"x/d1", "y/d2"}
     assert all(not r["valid"] and r["invalid_reason"].startswith("did not finish") for r in out["records"])
 
 

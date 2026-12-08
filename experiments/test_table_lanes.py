@@ -427,6 +427,54 @@ def test_every_oltp_cell_checks_its_own_state_on_sqlite(sqlite_engine, workload)
         assert row["ops_per_s"] > 0 and row["ops"] == len(_ws()[workload][1])
 
 
+def test_a_failure_in_the_middle_of_read_modify_write_leaves_no_partial_write_on_sqlite(sqlite_engine):
+    """#547: the check the adapter jobs run (`table_cli.py txncheck`) on an engine whose transaction is known to work. The first write has been sent when the second fails."""
+    eng, store, run = sqlite_engine
+    eng.open(store, run, True)
+    got = cells.rollback_check(eng, _ws())
+    eng.close()
+    assert got["status"] == "ok" and got["writes_sent"] == 2 and got["before"] == got["after"], got
+
+
+def test_the_rollback_check_sees_a_class_that_does_not_roll_back(sqlite_engine):
+    """The control of the check: the same engine with a rollback that does nothing leaves the first write behind, and the check says so."""
+    eng, store, run = sqlite_engine
+    eng.open(store, run, True)
+    eng.rollback = lambda: eng.commit()     # a class that keeps what was written
+    got = cells.rollback_check(eng, _ws())
+    eng.close()
+    assert got["status"] == "error" and "partial write" in got["error"], got
+
+
+def test_the_rollback_check_fails_when_the_rollback_request_fails(sqlite_engine):
+    """A rollback that raises must not pass the check: the state reads after it may not see the open transaction's write (#547 review)."""
+    eng, store, run = sqlite_engine
+    eng.open(store, run, True)
+    real = eng.rollback
+    def broken():
+        real()
+        raise RuntimeError("abort request failed")
+    eng.rollback = broken
+    got = cells.rollback_check(eng, _ws())
+    eng.close()
+    assert got["status"] == "error" and "rollback request failed" in got["error"] and "abort request failed" in got["error"], got
+
+
+def test_a_class_without_a_transaction_is_not_rolled_back():
+    """CrateDB and Elasticsearch say `has_txn = False`: a failure goes on as it is, and `rollback` is not called on an engine that has none."""
+    calls = []
+    class NoTxn(engines.Engine):
+        name = "notxn"
+        has_txn = False
+        def begin(self): calls.append("begin")
+        def commit(self): calls.append("commit")
+        def rollback(self): calls.append("rollback")
+    with pytest.raises(RuntimeError):
+        with cells.transaction(NoTxn()):
+            raise RuntimeError("boom")
+    assert calls == ["begin"]
+
+
 def test_a_wrong_state_is_reported_wrong(sqlite_engine):
     eng, store, run = sqlite_engine
     cell = {"backend": "sqlite", "lane": cells.LANE_OLTP, "scale": "t", "workload": "update", "durability_class": "bounded"}
@@ -1109,7 +1157,7 @@ def test_arangodb_class_is_registered_served_reads_the_class_back_and_has_an_aql
     import table_engine_arangodb as ta
     import table_mongo_queries as mq
     c = engines.ENGINES["arangodb"]
-    assert c.klass == "served" and not c.has_txn and c.has_check_cell() and c.FORM == "aql"
+    assert c.klass == "served" and c.has_txn and c.TXN_CHECK and c.has_check_cell() and c.FORM == "aql"
     assert c.CLASS_SETTINGS[engines.CLASS_STRICT]["waitForSync"] is True and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["waitForSync"] is False
     e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
     assert e.forms() == ["aql"] and e.expected_settings() == {"waitForSync": True, "rocksdb.sync-interval": 100, "collections": 8}

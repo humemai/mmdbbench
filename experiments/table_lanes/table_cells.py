@@ -3,6 +3,7 @@
 A cell is (backend, lane, scale, workload, durability class). `execute` opens the engine on a stored load, runs the cell as PREREG sections 5 and
 6 say, checks the answer from the timed execution's own rows and returns one row of the results schema. It never retries and never edits.
 """
+import contextlib
 import glob
 import json
 import os
@@ -311,6 +312,75 @@ def _in_list(keys):
     return ", ".join(str(int(k)) for k in keys)
 
 
+@contextlib.contextmanager
+def transaction(eng):
+    """One transaction around the statements of a transactional cell (read_modify_write, tpch_rf1, tpch_rf2): `begin`, the body, `commit`. A failure inside the body rolls the
+    transaction back before the error goes on, on an engine that has a transaction (`has_txn`), so no half of the statements stays written (#547). An engine without one
+    (CrateDB, Elasticsearch) has nothing to roll back and its `begin` and `commit` do nothing."""
+    eng.begin()
+    try:
+        yield
+    except BaseException:
+        if eng.has_txn:
+            try:
+                eng.rollback()
+            except Exception as e:      # the failure that is being raised stays the one to raise; `rollback_check` reads this
+                eng.rollback_error = f"{type(e).__name__}: {e}"[:300]
+        raise
+    eng.commit()
+
+
+def read_modify_write(eng, x):
+    """The statements of one read_modify_write operation on order key `x`: read its customer, add 1 to the order's total price, take 1 from the customer's balance."""
+    ph = eng.ph
+    with transaction(eng):
+        r = eng.fetch(f"SELECT o_custkey FROM orders WHERE o_orderkey = {ph}", (x,))
+        eng.exec(f"UPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = {ph}", (x,))
+        eng.exec(f"UPDATE customer SET c_acctbal = c_acctbal - 1 WHERE c_custkey = {ph}", (int(r[0][0]),))
+
+
+class InjectedFailure(Exception):
+    """The failure that `rollback_check` puts in the middle of a read_modify_write."""
+
+
+def rollback_check(eng, ws):
+    """Untimed, on a writable engine of a class with `has_txn` (#547): run one read_modify_write whose SECOND write fails, and read the table state before and after. The first write
+    (the order's total price) has been sent when the failure comes, so a class that does not run the operation in one transaction leaves it behind. Returns {"status", "error", ...}."""
+    warm, timed = ws["read_modify_write"]
+    x = (list(warm) + list(timed))[0]
+    before = state(eng)
+    real = eng.exec
+    calls = []
+    eng.rollback_error = None
+    def failing(sql, params=()):
+        if sql.lstrip().upper().startswith(("BEGIN", "COMMIT", "ROLLBACK")):     # a class that sends them through `exec` (SQL engines)
+            return real(sql, params)
+        calls.append(sql)
+        if len(calls) == 2:
+            raise InjectedFailure("injected between the two writes")
+        return real(sql, params)
+    eng.exec = failing
+    try:
+        read_modify_write(eng, x)
+        return {"status": "error", "error": "the injected failure did not stop the operation"}
+    except InjectedFailure:
+        pass
+    finally:
+        del eng.exec        # back to the class's own method
+    if getattr(eng, "rollback_error", None):      # the rollback request failed: the state reads below may not see the open transaction's write
+        return {"status": "error", "error": "the rollback request failed: " + eng.rollback_error, "writes_sent": len(calls)}
+    after = state(eng)
+    same = all(_close(after[k], before[k]) for k in before)
+    out = {"status": "ok" if same else "error", "error": "" if same else f"a partial write stayed after the failure: before {before}, after {after}", "writes_sent": len(calls), "before": before, "after": after}
+    server = getattr(eng, "server_failure_check", None)
+    if same and server:
+        # a class that sends its writes in ONE request at `commit` (SurrealDB) never sends the first write when the client-side failure comes first: it also lets the SERVER fail the second write
+        out["server_side"] = server(x)
+        if out["server_side"]["status"] != "ok":
+            out.update(status="error", error="after a failure of the second write on the server: " + out["server_side"]["error"])
+    return out
+
+
 def run_oltp(eng, cell, ws, row):
     w = cell["workload"]
     ph = eng.ph
@@ -325,17 +395,15 @@ def run_oltp(eng, cell, ws, row):
         t0 = time.perf_counter()
         if w == "tpch_rf1":
             for o, lines in sets:
-                eng.begin()
-                eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", o))
-                if lines:
-                    eng.many(eng.insert_sql("lineitem"), [eng.adapt_row("lineitem", x) for x in lines])
-                eng.commit()
+                with transaction(eng):
+                    eng.exec(eng.insert_sql("orders"), eng.adapt_row("orders", o))
+                    if lines:
+                        eng.many(eng.insert_sql("lineitem"), [eng.adapt_row("lineitem", x) for x in lines])
         else:
             for k in sets:
-                eng.begin()
-                eng.exec(f"DELETE FROM lineitem WHERE l_orderkey = {ph}", (k,))
-                eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (k,))
-                eng.commit()
+                with transaction(eng):
+                    eng.exec(f"DELETE FROM lineitem WHERE l_orderkey = {ph}", (k,))
+                    eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (k,))
         total = time.perf_counter() - t0
         after = state(eng)
         if w == "tpch_rf1":
@@ -357,11 +425,7 @@ def run_oltp(eng, cell, ws, row):
         elif w == "delete":
             eng.exec(f"DELETE FROM orders WHERE o_orderkey = {ph}", (x,))
         elif w == "read_modify_write":
-            eng.begin()
-            r = eng.fetch(f"SELECT o_custkey FROM orders WHERE o_orderkey = {ph}", (x,))
-            eng.exec(f"UPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = {ph}", (x,))
-            eng.exec(f"UPDATE customer SET c_acctbal = c_acctbal - 1 WHERE c_custkey = {ph}", (int(r[0][0]),))
-            eng.commit()
+            read_modify_write(eng, x)
         return True
     all_ok = True
     for x in warm:

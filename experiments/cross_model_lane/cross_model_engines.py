@@ -958,6 +958,108 @@ COMMIT;""", {"q": [float(x) for x in b["q"]]})
         return torn
 
 
+class CmSurrealEmbedded(CmSurreal):
+    """SurrealDB embedded: the vendor's Python SDK `surrealdb` 2.0.0 opens the SurrealKV disk store in the process (`surrealkv://<dir>`), the SDK carries core 2.3.10 (the pin of design 6.6).
+    The same model, statements and cells as the served class `CmSurreal` (a `records` table with the vector as a field, a `cites` relation, the HNSW index awaited, the hop as a graph path,
+    writes in `BEGIN ... COMMIT`, CM10 by `THROW`); the statements are the ones the 2.x pages document (https://surrealdb.com/docs/surrealdb/surrealql/statements/define/indexes#hnsw,
+    https://surrealdb.com/docs/surrealdb/surrealql/statements/begin), and where the pinned core refuses one the cell says so (`glue`, as CM07 does on the served class).
+    Class `bounded`: `SURREAL_SYNC_DATA` unset; the check cell at `strict`: `SURREAL_SYNC_DATA=true`, set before the store opens (the core reads it then) and read back from the environment
+    of the process, the one place the engine has it (design 6.6). A run works on a copy of the loaded store."""
+    name = "surrealdb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    DESIGN_ROW = "surrealdb_embedded"
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"SURREAL_SYNC_DATA": "unset"}, tl.CLASS_STRICT: {"SURREAL_SYNC_DATA": "true"}}
+    DIRNAME = "surrealkv"
+    BULK_PATH = ("`INSERT INTO records $docs RETURN NONE` and `INSERT RELATION INTO cites $edges` through the in-process SDK on the SurrealKV store, batches of 1,000; the HNSW index is defined "
+                 "before the load (the engine's own order) and awaited")
+    run_stats_cgroup = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        return None if importlib.util.find_spec("surrealdb") is not None else "the surrealdb package is not installed in this environment"
+
+    IMAGE = ""
+
+    def _open_store(self, path):
+        import surreal_common
+        surreal_common.apply_durability(self.durability)
+        from surrealdb import Surreal
+        self.cx = self.db = Surreal("surrealkv://" + path)
+        self.cx.use("bench", "bench")
+
+    def load(self, data_dir, store):
+        import surreal_common
+        os.makedirs(store, exist_ok=True)
+        rec, edges, vec = CmBase.load_rows(self, data_dir)
+        self.dim = len(vec[0][1])
+        self.load_conflict_retries = 0
+        path = os.path.join(store, self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        t0 = time.time()
+        self._open_store(path)
+        self._retry_conflict(f"DEFINE INDEX ix_emb ON records FIELDS embedding HNSW DIMENSION {self.dim} DIST COSINE TYPE F32")
+        self._retry_conflict("DEFINE TABLE cites TYPE RELATION IN records OUT records")
+        vmap = {i: v for i, v in vec}
+        docs = [{"id": r[0], "cid": r[0], "title": r[1], "year": r[2], "court": r[3], "cites": r[4], "views": r[5], "valid": r[6], "embedding": [float(x) for x in vmap[r[0]]]} for r in rec]
+        for i in range(0, len(docs), LOAD_BATCH):
+            self._retry_conflict("INSERT INTO records $docs RETURN NONE", {"docs": docs[i:i + LOAD_BATCH]})
+        es = [{"in": self._rid(a), "out": self._rid(b)} for a, b in edges]
+        for i in range(0, len(es), LOAD_BATCH):
+            self._retry_conflict("INSERT RELATION INTO cites $edges RETURN NONE", {"edges": es[i:i + LOAD_BATCH]})
+        t_load = time.time() - t0
+        t1 = time.time()
+        self._define_index("ix_year", "year")
+        settle = surreal_common.await_hnsw_settled(self.cx, "records", "embedding", self.dim)
+        index_s = time.time() - t1
+        rows = self.counts()
+        self.close()
+        size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
+        return {"build_s": time.time() - t0, "load_s": t_load, "index_s": index_s, "rows": rows, "store_bytes": size, "indexes": self.index_plan(), "hnsw_settle": settle,
+                "load_conflict_retries": self.load_conflict_retries, "bulk_path": self.BULK_PATH}
+
+    def open(self, store, run_dir, writable):
+        os.makedirs(run_dir, exist_ok=True)
+        dst = os.path.join(run_dir, self.DIRNAME)
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(os.path.join(store, self.DIRNAME), dst)
+        self._open_store(dst)
+
+    def raw(self, sql, vars=None):
+        """The results of the statements, indexed as the served class does. Core 2.3.10 returns no entry for `BEGIN` (the 3.x server returns one), so an empty entry stands in for it and
+        the statement numbers of the cells stay the same."""
+        rows = super().raw(sql, vars)
+        return [None] + rows if sql.lstrip().upper().startswith("BEGIN") else rows
+
+    def probe_open(self, run_dir):
+        os.makedirs(run_dir, exist_ok=True)
+        path = os.path.join(run_dir, "probe_" + self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        self._open_store(path)
+
+    def probe_commit(self, i):
+        self.cx.query("CREATE probe SET v = 'x'")
+
+    def close(self):
+        if self.cx:
+            try:
+                self.cx.close()
+            except Exception:
+                pass
+        self.cx = self.db = None
+
+    def run_stats(self):
+        return {}
+
+    def version(self):
+        import surreal_common
+        return surreal_common.engine_stamp(self.cx)
+
+    def settings(self):
+        return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA", "unset")}
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -978,8 +1080,8 @@ def _stub(name, klass, design_row):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "DESIGN_ROW": design_row})
 
 
-ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal)}
+ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal, CmSurrealEmbedded)}
 STUBS = {n: _stub(n, k, None) for n, k in (
-    ("surrealdb_embedded", "in-process"), ("mongodb", "served"), ("neo4j", "served"),
+    ("mongodb", "served"), ("neo4j", "served"),
     ("memgraph", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("ladybugdb", "in-process"),
     ("composed_qdrant_neo4j_sqlite", "composed"), ("composed_sqlite_lance_ladybug", "composed"))}

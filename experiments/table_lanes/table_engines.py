@@ -690,6 +690,6 @@ class ArcadeEngine(Engine):
 from table_engine_cratedb import CrateEngine  # noqa: E402  (after the base classes: the modules import this one)
 from table_engine_mongodb import MongoEngine  # noqa: E402
 from table_engine_arangodb import ArangoEngine  # noqa: E402
-from table_engine_surrealdb import SurrealEngine  # noqa: E402
+from table_engine_surrealdb import SurrealEngine, SurrealEmbeddedEngine  # noqa: E402
 
-ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine, MongoEngine, ArangoEngine, SurrealEngine)}
+ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine, MongoEngine, ArangoEngine, SurrealEngine, SurrealEmbeddedEngine)}

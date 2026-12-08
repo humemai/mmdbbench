@@ -35,6 +35,8 @@ The third step of the operation is a record update: a document, a table row, or 
 | Qdrant with Neo4j and SQLite (composed) | separate product (Qdrant) | separate product (Neo4j) | node properties (Neo4j) | no: `glue`, the glue code is written once, published and shown to one maintainer of each product before the run |
 | SQLite with Lance and LadybugDB (composed) | separate product (LanceDB) | separate product (LadybugDB) | table row | no: `glue`, as above |
 
+SurrealDB embedded (`CmSurrealEmbedded`) is the Python SDK 2.0.0 on the SurrealKV store in the process (core 2.3.10, the pin of design 6.6) with the statements of the served class; the pinned core returns no result entry for `BEGIN`, which the class accounts for, and CM07 runs in its `glue` form. The class is `SURREAL_SYNC_DATA` (unset at `bounded`, `true` at `strict`), set before the store opens and read back from the environment of the process.
+
 An engine that cannot express a step gets `cannot express` for the cell with what was tried, never a missing row. In-process and served engines are not ranked together: the class is on the row.
 
 The SQL reference arms (SQLite and DuckDB here, PostgreSQL next) use one layout and one SQL text, written by us from the logical definitions: `records(id, title, year, court, cites, views, valid)`, `edges(src, dst)` with an index on `dst`, `vectors(id, v)`. Each other engine loads the corpus in its best form (document, row or node), the form is written down on its row, and nobody gets a layout built by one engine's author. The vector step of the reference arms is an exact scan (no vector index), so their vector recall is 1.0 by construction and their time is not a claim about the indexed engines.

@@ -1474,6 +1474,25 @@ class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
         flags = super().server_flags()
         return flags + [f"--storage-wal-file-flush-every-n-tx={self.CLASS_SETTINGS[self.durability]['storage_wal_file_flush_every_n_tx']}"]
 
+    FORMS = {"CM09": ["cm09", "cm09_remove_vector_first", "cm09_edges_then_node"]}
+
+    def cm09_remove_vector_first(self, b):
+        """A rewrite, named: the property of the vector index is removed before the node is deleted, in the same transaction (the plain `DETACH DELETE` of the pinned version fails
+        on a node that is in the vector index: `Trying to get properties from a deleted object`)."""
+        def body(tx):
+            tx.run("MATCH (p:Paper {id: $id}) REMOVE p.embedding", id=b["id"]).consume()
+            tx.run("MATCH (p:Paper {id: $id}) DETACH DELETE p", id=b["id"]).consume()
+        self._txn(body)
+        return {}
+
+    def cm09_edges_then_node(self, b):
+        """A rewrite, named: the relationships are deleted first, then the node, in the same transaction."""
+        def body(tx):
+            tx.run("MATCH (:Paper {id: $id})-[r:CITES]-(:Paper) DELETE r", id=b["id"]).consume()
+            tx.run("MATCH (p:Paper {id: $id}) DELETE p", id=b["id"]).consume()
+        self._txn(body)
+        return {}
+
     def schema_ddl(self):
         return ["CREATE INDEX ON :Paper(id)", "CREATE CONSTRAINT ON (p:Paper) ASSERT p.id IS UNIQUE", "CREATE INDEX ON :Paper(year)"]
 

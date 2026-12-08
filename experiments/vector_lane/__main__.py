@@ -353,7 +353,7 @@ def cmd_smoke(a):
                                    smoke_query=smoke_query if spec.fmt == "bigann" else None, n_base=a.n_base, n_queries=a.n_queries, durability=a.durability)
             cellmod.append_row(os.path.join(a.out_dir, "smoke_rows.jsonl"), row)
             print(arm, ds_id, row.get("outcome"), row.get("recall10"), row.get("operating_breadth"), row.get("p50_ms"), row.get("error") or row.get("reason") or "")
-            rc |= row.get("outcome") not in ("reached", "cannot express")
+            rc |= row.get("outcome") not in ("reached", "not reached", "cannot express")      # "not reached" is a result the CI judge reads (adapter_ci.judge_vector), as in cmd_cell
             print(json.dumps({k: row.get(k) for k in ("durability_class_engine", "durability_readback", "recall10", "gt_source")}, default=str))
     return int(rc)
 

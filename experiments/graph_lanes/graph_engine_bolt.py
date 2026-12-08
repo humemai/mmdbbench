@@ -249,7 +249,7 @@ def write_neo4j_import_files(tables, out):
     """The CSV files of `neo4j-admin database import full` (header in the file, as the vendor's format asks), written from the five tables of the data root."""
     os.makedirs(out, exist_ok=True)
     for name, (header, rows) in NEO4J_IMPORT_FILES.items():
-        with open(os.path.join(out, name), "w", newline="") as fh:
+        with open(os.path.join(out, name), "w", newline="", encoding="utf-8") as fh:
             fh.write(header + "\n")
             csv.writer(fh).writerows(rows(tables))
         os.chmod(os.path.join(out, name), 0o644)      # the importer runs as another user in the container, whatever the umask of the host

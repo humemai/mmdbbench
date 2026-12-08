@@ -137,9 +137,10 @@ def state_of(rep):
 
 
 def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env=None, nice=None, taskset=None, log=lambda *_: None, model=None, expect=None, delay_floor_s=0.0,
-             cpus=None, mem_gb=None):
+             cpus=None, mem_gb=None, vector_check=None):
     """Run the schedule on one engine in one class and kill the engine at `kills` (a list of KillPoint): the worker process for an embedded engine, the container for a served
     one (`cpus` and `mem_gb` are its cpuset and memory cap). Returns {"kills": [...], "final": {...}, "completed": bool}.
+    `vector_check(worker, state)` runs INV6 after each restart for an engine with a vector part (None: INV6 does not apply).
     `expect` is the settings dict to check at open (the class as read back). The data directory is `root/store`, the acknowledgement log `root/ack.log`."""
     model = model or data.Model(sched)
     ops, n_ops = sched.ops, len(sched.ops)
@@ -222,7 +223,8 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             if not native.get("ok"):
                 raise RuntimeError(f"the integrity check failed after the kill: {native.get('error')}")
             ages = {j: (t_kill - t) * 1000.0 for j, t in ack_t.items()}
-            inv = oracle.check_invariants(model, state_of(st), st["bad"], st["ledger"], acked, issued, durability, opened, native=native, window=window, ack_ages_ms=ages, no_txn=cls.NO_TXN)
+            vec = vector_check(w, state_of(st)) if vector_check and info.get("has_vector") else None
+            inv = oracle.check_invariants(model, state_of(st), st["bad"], st["ledger"], acked, issued, durability, opened, native=native, vector=vec, window=window, ack_ages_ms=ages, no_txn=cls.NO_TXN)
             if expect is not None:
                 row["settings_ok"] = all(str(info.get("settings", {}).get(k)) == str(v) for k, v in expect.items())
             row.update({"invariants": inv["invariants"], "diagnosis": inv["diagnosis"], "failures": oracle.failures(inv), "first_answer_count": first.get("count")})

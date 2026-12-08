@@ -468,7 +468,7 @@ def run_lifecycle_job(backends, work, expected, cpus, mem_gb):
     t0 = time.time()
     failures, summary, problems, declared, rows = [], [], [], [], []
     try:
-        rc = uv(cfg["deps"], script, ["smoke", "--work", out, "--backends", ",".join(backends), "--cpus", cpus, "--mem-gb", str(max(mem_gb, 2))], {"LIFELANE_RUN_ID": LIFECYCLE_RUN_ID})
+        rc = uv(engine_deps("lifecycle", backends), script, ["smoke", "--work", out, "--backends", ",".join(backends), "--cpus", cpus, "--mem-gb", str(max(mem_gb, 2))], {"LIFELANE_RUN_ID": LIFECYCLE_RUN_ID})
     finally:
         remove_lifecycle_containers()
     path = os.path.join(out, "study", "rows.jsonl")

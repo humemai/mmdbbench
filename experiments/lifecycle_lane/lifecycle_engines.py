@@ -1410,7 +1410,7 @@ class MemgraphLife(_BoltOps, ServedLife):
     def _probes(self, create):
         self._probe("checkpoint", lambda: self._q("CREATE SNAPSHOT"), "CREATE SNAPSHOT (a snapshot of the whole store, after which the older log files are not needed)", MEMGRAPH_DOCS)
         self._no_such("maintain", lambda: self._q("CALL mg.procedures() YIELD name RETURN name"), ("compact", "defrag", "vacuum", "optimi"), MEMGRAPH_DOCS)
-        self._no_such("integrity", lambda: self._q("CALL mg.procedures() YIELD name RETURN name"), ("check", "integrity", "verify", "validate"), MEMGRAPH_DOCS)
+        self._no_such("integrity", lambda: self._q("CALL mg.procedures() YIELD name RETURN name"), ("integrity", "consistency", "fsck", "verify"), MEMGRAPH_DOCS)
 
     def _maintenance(self, k):
         if k == "checkpoint" and self.formok.get(k):

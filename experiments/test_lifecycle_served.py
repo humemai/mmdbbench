@@ -347,5 +347,5 @@ def test_memgraph_indexes_and_the_forms_that_the_server_refuses():
     eng = le.ENGINES["memgraph"].__new__(le.ENGINES["memgraph"])
     assert eng.index_ddl()[0] == "CREATE INDEX ON :Case(id)" and len(eng.index_ddl()) == 4
     eng.FORMS, eng.formok = dict(le.ENGINES["memgraph"].FORMS), {}
-    eng._no_such("integrity", lambda: [("mg.procedures",), ("mg.load_all",)], ("check", "integrity"), le.MEMGRAPH_DOCS)
-    assert eng.FORMS["integrity"].startswith("cannot express: no procedure name on the pinned server contains check/integrity (https://memgraph.com/docs)")
+    eng._no_such("integrity", lambda: [("mg.procedures",), ("mg.load_all",)], ("integrity", "consistency"), le.MEMGRAPH_DOCS)
+    assert eng.FORMS["integrity"].startswith("cannot express: no procedure name on the pinned server contains integrity/consistency (https://memgraph.com/docs)")

@@ -58,9 +58,13 @@ OPTIONS = {
         "property_columns": "not stated: filter predicates may name properties, the page does not say whether properties are carried in the projection",
         "source": "read 2026-12-08: docs.ladybugdb.com/extensions/algo (projected graphs) and docs.ladybugdb.com (columnar disk-based storage, CSR adjacency lists and join indices)"},
     "memgraph": {
-        "option": f"storage mode (transactional or analytical): {NOT_READ}", "arms": ARM_DEFAULT,
-        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
-        "source": "the vendor's documentation at the pinned version: to read; whether a storage mode is an analytics option in the sense of #272 is part of it"},
+        "option": "the storage mode (`IN_MEMORY_TRANSACTIONAL`, `IN_MEMORY_ANALYTICAL`, `ON_DISK_TRANSACTIONAL`) changes transaction handling, not the graph's layout; the `project()` subgraph of the query modules is built per query and the kit's cells are Cypher queries that use none", "arms": ARM_DEFAULT,
+        "creation": "none to create; the mode is switched by `STORAGE MODE IN_MEMORY_ANALYTICAL;` at run time or by the `--storage-mode` start flag; switching to or from the on-disk mode needs an empty database",
+        "default": "`IN_MEMORY_TRANSACTIONAL`: \"By default, an empty instance will start using in-memory transactional storage mode\"; the kit runs the default, which keeps the class `bounded` and `strict` meaningful",
+        "keep_current": "not applicable: the mode is not a structure that goes stale; the analytical mode drops the deltas, the WAL and the periodic snapshots, so it has no atomicity rollback, no consistency guarantee and weaker isolation, which is why it is not an arm of a lane that checks durability and answers",
+        "memory": "the transactional mode keeps a delta object of 56 bytes (the page's figure per delta object; one write can create several, and a property delta also keeps the old value) until commit or garbage collection; the analytical mode creates none (the page: \"up to 6 times faster import and less memory consumption\")",
+        "property_columns": "not applicable for the mode; a `project()` subgraph is made from the paths a `MATCH` returns, \"never written to the database\" (the page), so nothing is kept to be current",
+        "source": "read 2026-12-08: memgraph.com/docs/advanced-algorithms/run-algorithms (`project()`: `MATCH p=... WITH project(p) AS subgraph CALL module.procedure(subgraph, ...)`, built inline, used only when passed to a procedure; otherwise \"the query module will be executed on the whole graph\") and memgraph.com/docs/fundamentals/storage-memory-usage (storage modes, the switch statement, the default, the ACID differences); the page is the current documentation, the pinned server is 3.14.0 (COMPARATORS.md). Decided here: a mode that gives up ACID is not an analytics option in the sense of #272, so one arm"},
     "neo4j": {
         "option": f"in-memory graph projection (a separate library or edition): {NOT_READ}", "arms": ARM_DEFAULT,
         "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
@@ -84,9 +88,12 @@ OPTIONS = {
         "keep_current": "not applicable", "memory": "not applicable", "property_columns": "not applicable",
         "source": "read 2026-12-08: surrealdb.com/docs/surrealql/statements/relate (\"edge tables behave like normal tables\": updating, schema, indexes; no materialized graph view named) and surrealdb.com/docs/surrealql/datamodel/idioms (recursive paths, `+shortest`); the pages are the current documentation, the pinned server is v3.2.6 (COMPARATORS.md)"},
     "mongodb": {
-        "option": f"none found: {NOT_READ}", "arms": ARM_DEFAULT,
-        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
-        "source": "the vendor's documentation at the pinned version: to read"},
+        "option": None, "arms": ARM_DEFAULT,
+        "creation": "not applicable: the page of `$graphLookup` names no materialized graph view or in-memory projection; the kit creates the indexes of `graph_engine_mongodb.index_plan` on the edge collections",
+        "default": "an edge is a document of its own, walked by `$graphLookup` (`connectFromField` `dst`, `connectToField` `src`) and joined by `$lookup`; the page does not say whether `$graphLookup` uses an index",
+        "keep_current": "not applicable", "memory": "not applicable as an option; a `$graphLookup` stage over 100 MB writes temporary files to disk, and returns an error when `allowDiskUse` is false; the adapter passes `allowDiskUse=True`, so it spills",
+        "property_columns": "not applicable",
+        "source": "read 2026-12-08: mongodb.com/docs/manual/reference/operator/aggregation/graphLookup/ (the memory rule, `maxDepth`, no mention of a graph view or projection; precomputing a graph would be the kit's own `$merge` or `$out`); the page is the current documentation, the pinned server is 9.0.8 (COMPARATORS.md)"},
 }
 
 

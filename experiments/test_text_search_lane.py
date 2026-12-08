@@ -1109,6 +1109,39 @@ def test_arangosearch_queries_are_one_aql_statement_per_class_with_k1_and_b_give
     assert b.q_or({"op": "or", "terms": [], "k": 5}) == {"ids": [], "total": None}
 
 
+def test_arangodb_vector_side_is_the_vector_index_at_the_smallest_nprobe_that_reaches_the_target_and_the_exact_scan_is_a_diagnostic():
+    import numpy as np
+    b = te.TextArango()
+    assert b.SERVER_FLAGS == ("--vector-index", "true") and b.VECTOR_TARGET == 0.95 and b.VECTOR_K == 10
+    assert b.ladder(1000)[:3] == [10, 12, 16] and b.ladder(1000)[-1] == 1000
+    assert b.ladder(40) == [10, 12, 16, 20, 24, 32, 40] and b.ladder(5) == [5]
+    calls = []
+    b.aql = lambda text, **bind: calls.append((text, bind)) or ["d1"]
+    b.nprobe = 16
+    assert b.vector_top([1.0, 0.0], 60) == ["d1"]
+    q, bind = calls[-1]
+    assert "APPROX_NEAR_COSINE(d.vec, @q, {nProbe: @np})" in q and "COSINE_SIMILARITY" not in q and bind == {"q": [1.0, 0.0], "np": 16, "k": 60}
+    b.vector_top_exact([1.0, 0.0], 60)
+    assert "COSINE_SIMILARITY(d.vec, @q)" in calls[-1][0] and "nProbe" not in calls[-1][0]
+    # calibration: the first ladder value whose recall reaches the target, from the bottom up, against the exact top 10
+    rng = np.random.default_rng(1)
+    b.vec_ids = [f"d{i}" for i in range(50)]
+    b.vec_matrix = rng.normal(size=(50, 4)).astype("float32")
+    b.qvecs = rng.normal(size=(6, 4)).astype("float32")
+    b.nlists = 40
+    want = b.exact_top(list(b.qvecs), 10)
+    seen = []
+
+    def fake_top(q, k):
+        i = [j for j, v in enumerate(b.qvecs) if (v == q).all()][0]
+        seen.append(b.nprobe)
+        return want[i] if b.nprobe >= 24 else want[i][:5] + ["x"] * 5
+    b.vector_top = fake_top
+    b.calibrate_nprobe()
+    assert b.nprobe == 24 and b.vector_recall == 1.0 and b.vector_outcome == "reached" and [t[0] for t in b.vector_tried] == [10, 12, 16, 20, 24]
+    assert b.run_stats()["arangodb_nprobe"] == 24 and b.run_stats()["arangodb_vector_target"] == 0.95
+
+
 def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
     assert "mongodb_text" in te.ENGINES and "mongodb_text" not in te.STUBS and te.ENGINES["mongodb_text"].klass == "served" and te.ENGINES["mongodb_text"].DESIGN_ROW == "mongodb"
     e = te.ENGINES["mongodb_text"]()
@@ -1134,3 +1167,29 @@ def test_mongodb_search_is_a_real_class_that_builds_the_operators_of_the_search_
     assert d["analyzers"][0]["tokenizer"]["type"] == "regexCaptureGroup" and d["mappings"]["fields"]["contents"]["analyzer"] == "aligned" and d["mappings"]["fields"]["share"] == {"type": "number"}
     e.config = "vendor"
     assert e._clauses({"op": "or", "terms": ["a"]}) == [{"text": {"query": "a", "path": ["title", "text"]}}] and "analyzers" not in e._definition()
+
+
+def test_t08_of_an_engine_with_an_approximate_index_passes_on_recall_and_an_exact_engine_on_equality():
+    import text_search_cells as tc
+    ids = ["a", "b", "c", "d"]
+    matrix = [[1.0, 0.0], [0.9, 0.1], [0.0, 1.0], [-1.0, 0.0]]
+    binds = [{"qid": "q1", "qvec": 0, "pool": 2}]
+    q = [[1.0, 0.0]]
+
+    class Exact:
+        def vector_top(self, qv, k):
+            return ["a", "b"]
+
+    class Approx:
+        VECTOR_TARGET = 0.95
+
+        def __init__(self, got):
+            self.got = got
+
+        def vector_top(self, qv, k):
+            return self.got
+    assert tc.check_vectors(Exact(), binds, q, ids, matrix, 5)[0] is True
+    e = Approx(["a", "c"])
+    assert tc.check_vectors(Exact.__new__(Exact), binds, q, ids, matrix, 5)[0] and tc.check_vectors(e, binds, q, ids, matrix, 5)[0] is False and e.sample_recall == 0.5
+    e = Approx(["a", "b"])
+    assert tc.check_vectors(e, binds, q, ids, matrix, 5) == (True, "") and e.sample_recall == 1.0

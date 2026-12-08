@@ -23,6 +23,7 @@ reference adapters. Engines of the roster that this harness does not run are stu
 import csv
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -32,7 +33,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
 GL = os.path.join(os.path.dirname(HERE), "graph_lanes")
-for p_ in (HERE, TL, GL):
+for p_ in (HERE, TL, GL, os.path.dirname(HERE)):      # the experiments directory last: `vector_lane.scoring` gives the fixed ladder of the vector side of T08
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
@@ -1959,8 +1960,12 @@ class TextArango(TextMixin, tar.ArangoEngine):
     (`data.tokenize`) joined by spaces, made in the client at load and at every insert, and the view indexes `tokens` with a `delimiter` analyzer on a space (features `frequency`, `norm`, `position`).
     Vendor: the built-in `text_en` analyzer (English stemming and stop words) on `title` and `text`, both linked in the view. The view is created after the load and the first query waits for it
     (`OPTIONS {waitForSync: true}`, inside the clock of the index build); a later write is searchable after the view's commit interval (1 s, the default), which T09 measures, and `settle` waits with the same
-    option outside the clock. The load is `POST /_api/import` through `import_bulk`, 5,000 documents per call. T08: ArangoSearch has no vector operator, so the vector side is the documented AQL
-    function `COSINE_SIMILARITY` over a stored `vec` attribute, an exact scan with `SORT ... DESC LIMIT k` (the IVF vector index of the vector lane is a different arm). The class is the collection property `waitForSync` (`false` at
+    option outside the clock. The load is `POST /_api/import` through `import_bulk`, 5,000 documents per call. T08: ArangoSearch has no vector operator, so the vector side is the engine's vector
+    index (FAISS IVF, cosine; the server is started with `--vector-index true`, the opt-in of 3.12) on a stored `vec` attribute, searched with the AQL function `APPROX_NEAR_COSINE` at its smallest
+    `nProbe` that reaches a recall@10 of 0.95 against the exact scan (design 3.7: "each engine searches at its own smallest breadth that reaches it", #336). `nLists` is `4 * sqrt(n)`, the rule of the
+    vector lane. The `nProbe` is the first value of the fixed ladder of the vector lane (`vector_lane/scoring.py`, never derived from one engine's results) whose recall on the first 100 query vectors
+    reaches the target; it is chosen once per store, outside the clock, and read from the row (`arangodb_nprobe`, `arangodb_nlists`, `arangodb_vector_recall`). The exact scan with `COSINE_SIMILARITY`
+    stays as `vector_top_exact`, a diagnostic that no cell times. The class is the collection property `waitForSync` (`false` at
     `bounded`, `true` at `strict`), read back from `properties()` and `/_admin/options`."""
     name = "arangodb"
     klass = "served"
@@ -1970,6 +1975,12 @@ class TextArango(TextMixin, tar.ArangoEngine):
     VIEW = "docs_view"
     BATCH = 5000
     CLASS_SETTINGS = tar.ArangoEngine.CLASS_SETTINGS
+    SERVER_FLAGS = ("--vector-index", "true")
+    VECTOR_TARGET = 0.95                 # the recall@10 of the design for every engine (3.7, #239)
+    VECTOR_CALIBRATION_QUERIES = 100     # the first query vectors of the dataset, a fixed slice
+    VECTOR_K = 10
+    nprobe = nlists = None
+    vector_recall = None
     DOC = "https://docs.arango.ai/arangodb/3.12/index-and-search/arangosearch/"
     ANALYZER = {
         "aligned": {"analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into an attribute `tokens` joined by spaces, indexed with an analyzer of type `delimiter` on a space "
@@ -2053,7 +2064,11 @@ class TextArango(TextMixin, tar.ArangoEngine):
         tar.ArangoEngine.close(self)
 
     def run_stats(self):
-        return {**tl.PostgresEngine.run_stats(self), **TextMixin.run_stats(self)}
+        out = {**tl.PostgresEngine.run_stats(self), **TextMixin.run_stats(self)}
+        if self.nprobe is not None and self.vector_recall is not None:
+            out.update({"arangodb_nlists": self.nlists, "arangodb_nprobe": self.nprobe, "arangodb_vector_recall": self.vector_recall, "arangodb_vector_target": self.VECTOR_TARGET,
+                        "arangodb_vector_outcome": self.vector_outcome, "arangodb_vector_sample_recall": getattr(self, "sample_recall", None), "arangodb_vector_tried": [[b, r] for b, r in self.vector_tried]})
+        return out
 
     def settings(self):
         o = self._options()
@@ -2186,10 +2201,58 @@ class TextArango(TextMixin, tar.ArangoEngine):
         for i in range(0, len(ids), 500):
             rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i:i + 500], matrix[i:i + 500])]
             self.aql("FOR r IN @rows FOR d IN docs FILTER d.docid == r.id UPDATE d WITH {vec: r.v} IN docs", rows=rows)
+        self.nlists = max(1, min(len(ids), max(4, int(round(4 * math.sqrt(len(ids)))))))
+        self.db.collection("docs").add_index({"type": "vector", "fields": ["vec"], "sparse": True, "params": {"metric": "cosine", "dimension": dim, "nLists": self.nlists}})
+        idx = [i for i in self.db.collection("docs").indexes(with_hidden=True) if i.get("type") == "vector"]      # the hidden fields carry the training state
+        if not idx or idx[0].get("training_state") != "ready":
+            raise RuntimeError(f"the vector index is not ready: {idx}")
         self._vec_dim = dim
+        self.calibrate_nprobe()
+
+    @staticmethod
+    def ladder(nlists):
+        """The fixed ladder of the vector lane, cut at `nLists` (a probe of every list is the last step)."""
+        import vector_lane.scoring as vs
+        return [b for b in vs.LADDER if b < nlists] + [nlists]
+
+    def exact_top(self, qs, k):
+        """The exact top-k document ids by cosine over the corpus matrix of the cell, for each row of `qs` (numpy, float32, outside the clock)."""
+        import numpy as np
+        m = np.asarray(self.vec_matrix, dtype=np.float32)
+        m = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
+        q = np.asarray(qs, dtype=np.float32)
+        q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
+        k = min(k, len(self.vec_ids))
+        rank = np.argsort(np.argsort(np.asarray(self.vec_ids)))      # the document-id order, the tie-break of the exact scan
+        out = []
+        for i in range(0, len(q), 8):      # blocks of eight queries: the score matrix of a large corpus stays at a few hundred MB
+            for row in q[i:i + 8] @ m.T:
+                out.append([self.vec_ids[j] for j in np.lexsort((rank, -row))[:k]])
+        return out
+
+    def calibrate_nprobe(self):
+        """The smallest `nProbe` of the fixed ladder whose recall@10 on the first query vectors reaches the target, against the exact top 10 (`select_operating_point` of the vector lane)."""
+        import vector_lane.scoring as vs
+        qs = list(self.qvecs[:self.VECTOR_CALIBRATION_QUERIES])
+        kk = min(self.VECTOR_K, len(self.vec_ids))      # a corpus of fewer than ten documents has fewer neighbours to find
+        want = self.exact_top(qs, kk)
+
+        def measure(np_):
+            self.nprobe = np_
+            hit = sum(len(set(self.vector_top(q, kk)) & set(w)) for q, w in zip(qs, want))
+            return hit / (kk * len(qs))
+        pt = vs.select_operating_point(measure, self.ladder(self.nlists), self.VECTOR_TARGET)
+        self.nprobe, self.vector_recall, self.vector_tried = pt["breadth"], pt["recall"], pt["tried"]
+        self.vector_outcome = pt["outcome"]
+        if self.vector_outcome == "not reached":
+            raise RuntimeError(f"no nProbe of the ladder reached recall {self.VECTOR_TARGET}: best {self.vector_recall} at {self.nprobe}; no timed query runs on this index")
 
     def vector_top(self, qvec, k):
-        """The k nearest documents by `COSINE_SIMILARITY` over the stored vectors, an exact scan (AQL documentation, numeric functions)."""
+        """The k nearest documents by `APPROX_NEAR_COSINE` on the vector index at the calibrated `nProbe` (AQL documentation, vector functions)."""
+        return self.aql("FOR d IN docs LET s = APPROX_NEAR_COSINE(d.vec, @q, {nProbe: @np}) SORT s DESC LIMIT @k RETURN d.docid", q=[float(x) for x in qvec], np=int(self.nprobe), k=int(k))
+
+    def vector_top_exact(self, qvec, k):
+        """The diagnostic: the k nearest documents by `COSINE_SIMILARITY` over the stored vectors, an exact scan (AQL documentation, numeric functions). No cell times it."""
         return self.aql("FOR d IN docs FILTER HAS(d, 'vec') LET s = COSINE_SIMILARITY(d.vec, @q) SORT s DESC, d.docid LIMIT @k RETURN d.docid", q=[float(x) for x in qvec], k=int(k))
 
     def cap_bm25_params(self):

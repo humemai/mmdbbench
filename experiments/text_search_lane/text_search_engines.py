@@ -2243,3 +2243,4 @@ STUBS = {n: _stub(n, k, note) for n, k, note in (
 import text_search_engine_mongodb_text  # noqa: E402,F401
 import text_search_engine_mongodb_search  # noqa: E402,F401
 import text_search_engine_arcadedb_server  # noqa: E402,F401
+import text_search_engine_humemdb  # noqa: E402,F401

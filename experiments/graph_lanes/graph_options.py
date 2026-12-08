@@ -88,9 +88,12 @@ OPTIONS = {
         "keep_current": "not applicable", "memory": "not applicable", "property_columns": "not applicable",
         "source": "read 2026-12-08: surrealdb.com/docs/surrealql/statements/relate (\"edge tables behave like normal tables\": updating, schema, indexes; no materialized graph view named) and surrealdb.com/docs/surrealql/datamodel/idioms (recursive paths, `+shortest`); the pages are the current documentation, the pinned server is v3.2.6 (COMPARATORS.md)"},
     "mongodb": {
-        "option": f"none found: {NOT_READ}", "arms": ARM_DEFAULT,
-        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
-        "source": "the vendor's documentation at the pinned version: to read"},
+        "option": None, "arms": ARM_DEFAULT,
+        "creation": "not applicable: the page of `$graphLookup` names no materialized graph view or in-memory projection; the kit creates the indexes of `graph_engine_mongodb.index_plan` on the edge collections",
+        "default": "an edge is a document of its own, walked by `$graphLookup` (`connectFromField` `dst`, `connectToField` `src`) and joined by `$lookup`; the page does not say whether `$graphLookup` uses an index",
+        "keep_current": "not applicable", "memory": "not applicable as an option; a `$graphLookup` stage over 100 MB writes temporary files to disk, and returns an error when `allowDiskUse` is false",
+        "property_columns": "not applicable",
+        "source": "read 2026-12-08: mongodb.com/docs/manual/reference/operator/aggregation/graphLookup/ (the memory rule, `maxDepth`, no mention of a graph view or projection; precomputing a graph would be the kit's own `$merge` or `$out`); the page is the current documentation, the pinned server is 9.0.8 (COMPARATORS.md)"},
 }
 
 

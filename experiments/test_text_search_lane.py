@@ -554,9 +554,9 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
     for name in ("mongodb_search", "mongodb_text"):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
-    a = argparse.Namespace(work=str(tmp_path), backends="neo4j,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
+    a = argparse.Namespace(work=str(tmp_path), backends="mongodb_search,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
-    assert cells["neo4j/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["neo4j/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
+    assert cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
     assert cells["sqlite/text_search_load/beir_nq_small/bulk-load.aligned@-"]["form"] == "ingest"
     monkeypatch.setattr(te.TextDuckDB, "unavailable_reason", classmethod(lambda cls: "the duckdb package is not installed in this environment"))
     a2 = argparse.Namespace(work=str(tmp_path), backends="duckdb", only="T02", datasets="nq", configs="aligned,vendor")

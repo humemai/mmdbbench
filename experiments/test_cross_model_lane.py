@@ -268,7 +268,7 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 def test_the_lane_is_registered_in_the_adapter_smoke():
     assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("reference", "sqlite,duckdb")]
+    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("reference", "sqlite,duckdb")]
     assert all("@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3])
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}

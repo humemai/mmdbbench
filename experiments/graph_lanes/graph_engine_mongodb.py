@@ -1,4 +1,4 @@
-"""MongoDB in the graph lanes: a served engine (the table lanes' pinned mongod 9.0.8 image, standalone), aggregation pipelines through `pymongo`, bulk load by `mongoimport` (humemai/mmdbbench#330).
+"""MongoDB in the graph lanes: a served engine (the table lanes' pinned mongod 9.0.8 image, a single-node replica set since #547), aggregation pipelines through `pymongo`, bulk load by `mongoimport` (humemai/mmdbbench#330).
 
 Graph model: MongoDB has no graph type. The five tables of the lane are five collections in the database `graph`: `person` (`id`, `first_name`, `city`), `message` (`id`, `creator`), `tag` (`id`),
 `knows` (`src`, `dst`, `since`, once per DIRECTION, as the file holds it) and `has_tag` (`message`, `tag`). An edge is a document of its own, which is what `$graphLookup` walks

@@ -1,7 +1,7 @@
 """MongoDB in the time-series lane: the engine class `TsMongoDB` (registered by `time_series_engines.py`, which imports this file at its end; import that, not this file).
 
 What runs
-  mongod 9.0.8 from the table lanes' pinned image (`table_engine_mongodb.MONGO_IMAGE`, a digest), standalone, one container per run on a copy of the loaded data volume, `--cpuset-cpus`
+  mongod 9.0.8 from the table lanes' pinned image (`table_engine_mongodb.MONGO_IMAGE`, a digest), a single-node replica set since #547, one container per run on a copy of the loaded data volume, `--cpuset-cpus`
   and `--memory` of the cell, the WiredTiger cache at the vendor's own default proportion of the cap, client `pymongo`. The class is the table lane's (`tm.MongoEngine`) for the
   container, the clone and the close.
 

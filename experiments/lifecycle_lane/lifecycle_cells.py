@@ -360,7 +360,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
                                  cpus=eng.cpus, mem_gb=eng.mem_gb)
             ks = life["kills"]
             row.update({"kills": [dict(k, **base) for k in ks], "kills_planned": cfg.kills, "kills_done": len(ks), "short_windows": short, "completed": life["completed"],
-                        "final": life.get("final"), "summary": kill.summary(ks, klass) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})
+                        "final": life.get("final"), "summary": kill.summary(ks, klass, eng.cls.NO_TXN) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})
+            if eng.cls.NO_TXN:      # a tear is a finding about the engine: the count goes on the row with the words that explain it (design 3.11, #336)
+                row.update({"transaction": "no multi-statement transaction", "torn_kills": sum(1 for k in ks if k.get("torn")), "torn_parts": sum(k.get("torn") or 0 for k in ks)})
             fails = sorted({f for k in ks for f in k.get("failures", [])})
             row["failures"] = fails
             rec = [k["recovery_s"] * 1000 for k in ks if k.get("recovery_s")]

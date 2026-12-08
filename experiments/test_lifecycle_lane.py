@@ -232,6 +232,22 @@ def mdl():
     return data.Model(data.generate(SMALL))
 
 
+def test_a_torn_ledger_of_an_engine_with_no_transaction_is_a_counted_result_and_not_a_failure(mdl):
+    p = 3
+    a = mdl.ledger_a(p) - 1                     # the record statement was applied and the ledger statement was not
+    ledger = (a, data.LEDGER_TOTAL - a)
+    opened = {"ok": True, "s": 0.1, "manual": False}
+    for no_txn, status in ((False, "fail"), (True, "result")):
+        inv = oracle.check_invariants(mdl, mdl.after(p), [], ledger, p, p, "strict", opened, no_txn=no_txn)
+        assert inv["invariants"]["INV4"]["status"] == status and inv["invariants"]["INV4"]["torn"] == 1 and ("INV4" in oracle.failures(inv)) == (not no_txn)
+
+
+def test_the_summary_of_an_engine_with_no_transaction_reports_the_torn_count():
+    kills = [{"invariants": {"INV2": {"lost_writes": 0}}, "failures": [], "torn": 1}, {"invariants": {"INV2": {"lost_writes": 0}}, "failures": [], "torn": 0}]
+    assert kill.summary(kills, "strict", True) == "no loss in 2 kills; torn in 1 of 2 kills (1 torn parts): no multi-statement transaction"
+    assert kill.summary(kills, "strict") == "no loss in 2 kills"
+
+
 def check(m, state, acked, issued, klass="strict", ledger=None, bad=(), native=None, vector=None):
     k = max(0, min(len(m.ops), acked))
     a = m.ledger_a(k) if ledger is None else ledger

@@ -15,6 +15,15 @@ from vector_lane import containers, engines, queue_run
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _proc_state(pid):
+    """The state letter of /proc/<pid>/stat, None once the process is reaped (the entry can vanish between two reads)."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            return f.read().split(")")[-1].split()[0]
+    except FileNotFoundError:
+        return None
+
+
 class FakeDocker:
     """Answers `docker ps` with the rows it holds, honours the label filter, and records every other call."""
 
@@ -147,7 +156,7 @@ def test_the_queue_driver_stops_a_run_through_its_whole_process_group(tmp_path):
     assert queue_run.stop_group(p, 20) == -signal.SIGTERM
     gpid = int(child.read_text())
     for _ in range(100):
-        if containers.pid_start(gpid) is None or open(f"/proc/{gpid}/stat").read().split(")")[-1].split()[0] == "Z":
+        if containers.pid_start(gpid) is None or _proc_state(gpid) in (None, "Z"):
             break
         time.sleep(0.05)
     else:

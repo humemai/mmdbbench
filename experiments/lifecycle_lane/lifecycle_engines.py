@@ -1702,7 +1702,7 @@ class CrateLife(ServedLife):
 
     def open(self, create=False):
         self.FORMS, self.formok = dict(type(self).FORMS), {}
-        import crate.client      # noqa: F401  a missing client fails at once, not after the wait for the server
+        importlib.import_module("crate.client")      # a missing client fails at once, not after the wait for the server
         self.cx = self.wait_connect(self._connect)
         self.cur = self.cx.cursor()
         want = self.CLASS_SETTINGS[self.durability]

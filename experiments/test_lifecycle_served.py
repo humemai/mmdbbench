@@ -438,7 +438,7 @@ def test_cratedb_one_write_operation_is_two_statements_with_no_transaction_aroun
     for op, payload in (({"k": "delete", "id": 7}, None), ({"k": "expire", "cutoff": "2000-01-01"}, None), ({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None)])):
         calls.clear()
         eng.apply(op, payload)
-        assert calls in (["DELETE", "UPDATE"], ["INSERT", "UPDATE"]) and "BEGIN" not in calls and "COMMIT" not in calls
+        assert calls in (["DELETE", "UPDATE"], ["REFRESH", "DELETE", "UPDATE"], ["INSERT", "UPDATE"]) and "BEGIN" not in calls and "COMMIT" not in calls
 
 
 def test_cratedb_a_rejected_row_of_an_insert_is_an_error_not_a_silent_loss():

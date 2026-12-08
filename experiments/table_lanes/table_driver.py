@@ -18,7 +18,7 @@ import memory_peak  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import table_core as core  # noqa: E402
 
-CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cli.py")
+CLI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "table_cli.py")
 
 # How often the queue loop looks for a finished run: the longest a worker stays empty between two runs (plus the time to fork the child).
 QUEUE_POLL_S = 0.005

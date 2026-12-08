@@ -376,7 +376,7 @@ def test_the_e4_pre_read_says_to_copy_the_directory_first_and_keeps_its_cause():
         os.environ["BENCH_RESULTS_DIR"] = t
         sys.modules.pop("export_web", None)
         payload = Path(t) / "site.json"
-        payload.write_text(json.dumps({"tables": [{"id": "l3s"}]}))
+        payload.write_text(json.dumps({"dataset": {"tables": [{"id": "l3s"}]}}))
         msg = _refusal(L._published_lanes, payload, pin=NEW, scope={"l3s", "e4"})
     assert msg.startswith("REFUSING: cannot read which lanes") and f"e4decomp_{NEW} missing; E4 is pinned only" in msg and "Nothing was pulled or merged." in msg, msg
     assert f"/e4decomp_{NEW}/: copy that directory into experiments/results/e4decomp_{NEW}/ first" in msg and "comes before the pull" in msg, msg

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Republish the DBBench lane pages' data from the frozen 2026-11 results. One command.
+"""Republish a run's results page from the frozen 2026-11 results. One command.
 
-    BENCH_ENGINE_COMMIT=<pin> python refresh_web_page.py   # tables and figures land in results/generated
+    BENCH_ENGINE_COMMIT=<pin> python refresh_web_page.py [--run 26.12]   # tables and figures land in results/generated
 
 Run it after ANY re-measure, and after any change to the tables or the lane
 page's own table list. It regenerates, gates, and syncs; it does not commit,
@@ -13,15 +13,20 @@ measurement under a synthetic corpus's caption, and the page JSON was copied
 by hand, so nothing forced it to match what export_web.py would produce today.
 So this script derives what to publish instead of being told:
 
-  the exporter writes the JSON         ->  that file is the one the site gets
-  the lane page names its tables       ->  each must be in the payload, and the
-                                           payload carries no table the page
-                                           does not name
+  the exporter writes the payload      ->  page_build.py builds the run's page.json
+                                           from it, page_model_check.py checks it,
+                                           and that page.json is the file the site gets
+  the run names its tables per lane    ->  each must be in the payload (or declared
+      (runs/<run>/run.json lane_tables)    pending), and the payload carries no table
+                                           the run does not name
+
+The run is the page: 26.12.1 rows land into run 26.12 (the design says the 26.12.1 numbers are run 26.12), so a landing updates that
+run's payload and rebuilds its page.json. A new run is a new folder `runs/<YY.MM>/` with its own run.json (experiments/PAGE-SPEC-v2.md).
 
 WHAT THIS DOES NOT DO. It will not invent a table. Every table is generated
 from frozen rows and pinned by page_check. Adding a table to the page means
-adding it to `src/lib/dbbench/lanes.ts` and to the exporter. The lane pages
-reference no figure, so there is no figure sync.
+adding it to a lane of the run's `lane_tables` and to the exporter. The page
+references no figure, so there is no figure sync.
 """
 
 from __future__ import annotations
@@ -35,16 +40,21 @@ import subprocess
 import sys
 from pathlib import Path
 
+import page_build
+import page_model_check
 from publish_instrument import PUBLISH_INSTRUMENT, results_dir
 
 HERE = Path(__file__).resolve().parent
 # repos are siblings: .../humemai/mmdbbench and .../humemai/humem.ai
 DEFAULT_SITE = HERE.parents[1] / "humem.ai"
 
-# One target: the DBBench lane pages. The payload is synced to PAGE_DATA and
-# the tables the lane pages ask for are read from PAGE_SOURCE.
-PAGE_SOURCE = "src/lib/dbbench/lanes.ts"
-PAGE_DATA = "src/data/dbbench-benchmarks.json"
+# One target: the run's page model, vendored into the site as src/data/dbbench/<run>.json (humem.ai renders it; PAGE-SPEC-v2.md).
+SITE_PAGE_DIR = "src/data/dbbench"
+
+
+def site_page(run: str) -> str:
+    """The site's path, relative to its root, of the page model of a run."""
+    return f"{SITE_PAGE_DIR}/{run}.json"
 
 # EQUIVALENCE RUNS BEFORE THE OTHERS (DECISIONS #88). provenance_check asks
 # which engine produced a number, fairness_check asks whether the row beside it
@@ -135,14 +145,14 @@ def _rewrite_page_spec_inventory(exported: Path, spec: Path | None = None) -> No
     print(f"  PAGE-SPEC.md inventory: {len(payload['tables'])} tables")
 
 
-def check_table_coverage(exported: Path, page_source: Path, only_lanes: set) -> int:
-    """The lane pages and the payload must agree on the table list, in both directions.
+def check_table_coverage(exported: Path, run: dict, only_lanes: set) -> int:
+    """The run's lanes and the payload must agree on the table list, in both directions.
 
-    EVERY TABLE THE PAGE ASKS FOR MUST EXIST IN THE PAYLOAD (BUGS F95). The page
-    source names its tables by `tableId`, and the renderer shows nothing at all
-    for one the payload does not carry -- no error, no gap, just a heading with
-    nothing under it. PAGE-SPEC's inventory cannot catch that, because it is
-    written FROM the payload.
+    EVERY TABLE A LANE NAMES MUST EXIST IN THE PAYLOAD (BUGS F95). The run's
+    `lane_tables` (runs/<run>/run.json) name the tables the page shows, and the
+    renderer shows nothing at all for one the payload does not carry -- no
+    error, no gap, just a heading with nothing under it. PAGE-SPEC's inventory
+    cannot catch that, because it is written FROM the payload.
 
     A STAGED LANDING (BENCH_ONLY_LANES) is the one legitimate way to be missing
     tables, and it says so: the payload DECLARES `pending_tables` with a reason,
@@ -155,7 +165,7 @@ def check_table_coverage(exported: Path, page_source: Path, only_lanes: set) -> 
     """
     payload = json.loads(exported.read_text(encoding="utf-8"))
     have = {t.get("id") for t in payload.get("tables") or []}
-    wanted = re.findall(r'tableId:\s*"([A-Za-z0-9_]+)"', page_source.read_text(encoding="utf-8"))
+    wanted = [tid for tids in run["lane_tables"].values() for tid in tids]
     missing = [t for t in dict.fromkeys(wanted) if t not in have]
     if missing and only_lanes:
         pending = {}
@@ -173,28 +183,28 @@ def check_table_coverage(exported: Path, page_source: Path, only_lanes: set) -> 
               f"pending, and the page renders that in their place: {missing}")
         missing = []
     if missing:
-        print(f"  REFUSING: the page asks for {missing} and the payload carries "
-              f"{sorted(have)}; a table the page names and the data lacks renders "
+        print(f"  REFUSING: the run's lanes name {missing} and the payload carries "
+              f"{sorted(have)}; a table a lane names and the payload lacks renders "
               f"as a heading with nothing under it", file=sys.stderr)
         return 1
-    # AND THE OTHER DIRECTION: a table the payload carries and the page never
+    # AND THE OTHER DIRECTION: a table the payload carries and no lane of the run
     # names is generated, gated, published and then not shown.
     unrendered = sorted(t for t in have if t not in set(wanted))
     if unrendered:
-        print(f"  REFUSING: the payload carries {unrendered} and the page names no "
-              f"section for it; the table would be published and never rendered. "
-              f"Add it to the lane page, or stop building it.", file=sys.stderr)
+        print(f"  REFUSING: the payload carries {unrendered} and no lane of the run "
+              f"names it; the table would be published and never rendered. "
+              f"Add it to a lane of `lane_tables` in run.json, or stop building it.", file=sys.stderr)
         return 1
     pending = payload.get("pending_tables") or {}
-    print(f"  page asks for {len(set(wanted))} table(s), payload carries {len(have)}"
+    print(f"  the run's lanes name {len(set(wanted))} table(s), payload carries {len(have)}"
           f"{f' and declares {len(pending)} pending' if pending else ''}, and the two agree")
     return 0
 
 
 def sync_payload(exported: Path, target: Path) -> None:
-    """Copy the payload to the site and verify the copy is byte-identical.
+    """Copy a file to the site and verify the copy is byte-identical.
 
-    The gates read the exporter's own output; the site serves this copy.
+    The gates read the exporter's own output and page_build.py builds page.json from it; the site serves this copy of page.json.
     Nothing else compares the two, so a failed write, a stale checkout, or
     someone editing the site's copy by hand would publish numbers that no gate
     saw (demonstrated live on 2026-08-14: a wrong value planted in the site's
@@ -204,7 +214,7 @@ def sync_payload(exported: Path, target: Path) -> None:
                or target.read_bytes() != exported.read_bytes())
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(exported, target)
-    print(f"  {PAGE_DATA}: {'updated' if changed else 'unchanged'}")
+    print(f"  {target}: {'updated' if changed else 'unchanged'}")
     if target.read_bytes() != exported.read_bytes():
         raise SystemExit(
             f"  the published copy does not match what the gates checked:\n"
@@ -215,8 +225,31 @@ def sync_payload(exported: Path, target: Path) -> None:
     print("  verified: the site serves exactly the file the gates checked")
 
 
+def publish_page(run_name: str, exported: Path, site: Path) -> Path:
+    """Build the run's page.json from its payload, check the page model, and copy page.json to the site, byte for byte.
+
+    `exported` must be the payload the run names: page_build reads that file, so any other path would publish a page the gates never saw."""
+    run = page_build.load_run_spec(run_name)
+    named = (page_build.RUNS / run_name / run["payload"]).resolve()
+    if named != exported.resolve():
+        raise SystemExit(f"  REFUSING: run {run_name} reads its payload from {named}, the gates read {exported.resolve()}; "
+                         "page.json would be built from a payload the gates never checked.")
+    page = page_build.write_page(run_name)
+    print(f"  built {page}")
+    bad = page_model_check.problems(json.loads(page.read_text(encoding="utf-8")), run)
+    for p in bad:
+        print(f"  page model: {p}", file=sys.stderr)
+    if bad:
+        raise SystemExit(f"  REFUSING: the page model of run {run_name} has {len(bad)} problem(s); nothing was copied to the site.")
+    print("  page model: ok")
+    sync_payload(page, site / site_page(run_name))
+    return page
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--run", default=None,
+                    help="the run whose page is rebuilt (default: the newest folder of experiments/runs; 26.12.1 rows land into run 26.12)")
     ap.add_argument("--site", default=str(DEFAULT_SITE),
                     help=f"humem.ai checkout (default {DEFAULT_SITE})")
     ap.add_argument("--no-build", action="store_true",
@@ -232,10 +265,15 @@ def main() -> int:
     # site serves with the one just exported), and a worktree is not a sibling
     # of the other repository, so the path is passed down rather than guessed.
     os.environ["BENCH_SITE_DIR"] = str(site)
-    page_source = site / PAGE_SOURCE
-    if not page_source.exists():
-        print(f"no page source at {page_source}; pass --site", file=sys.stderr)
+    if not (site / "src" / "data").is_dir():
+        print(f"{site} is not a humem.ai checkout (no src/data); pass --site", file=sys.stderr)
         return 2
+    run_name = args.run or page_build.latest_run()
+    if run_name not in page_build.run_names():
+        print(f"no run {run_name!r} in {page_build.RUNS}; runs: {page_build.run_names()}", file=sys.stderr)
+        return 2
+    run_spec = page_build.load_run_spec(run_name)
+    os.environ["BENCH_PAGE_RUN"] = run_name   # page_check reads the page the site serves today for this run
 
     py = [sys.executable]
 
@@ -268,11 +306,11 @@ def main() -> int:
             return 1
     only_lanes = {x.strip() for x in
                   os.environ.get("BENCH_ONLY_LANES", "").split(",") if x.strip()}
-    if check_table_coverage(exported, page_source, only_lanes):
+    if check_table_coverage(exported, run_spec, only_lanes):
         return 1
 
-    step(4, "Sync the page data")
-    sync_payload(exported, site / PAGE_DATA)
+    step(4, f"Build the page of run {run_name} and copy it to the site")
+    publish_page(run_name, exported, site)
 
     if not args.no_build:
         step(5, "Build the site")

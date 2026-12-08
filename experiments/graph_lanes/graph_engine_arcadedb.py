@@ -1,0 +1,400 @@
+"""ArcadeDB in the graph lanes, embedded (the Python package, the engine in the process) and served (the pinned container, HTTP). One engine among the peers of the lane:
+nothing here is a claim about quality, it records what the classes do.
+
+Layout: vertex types Person (id, first_name, city), Message (id) and Tag (id), each with a UNIQUE index on `id`; edge types KNOWS (since, once per direction as in
+the lane's file), HAS_CREATOR (message to person) and HAS_TAG (message to tag). The data model is the engine's own graph model (docs/next-design.md 6.2: ArcadeDB's SQL has
+no ad hoc JOIN, so a graph cell is stated as a graph pattern).
+
+Bulk path: embedded, `GraphBatch` (`db.graph_batch`, the engine's documented bulk graph loader) with the write-ahead log on and the edge count given; served, the
+documented `POST /api/v1/batch/<db>` JSONL endpoint (the same loader), vertices first, edges naming their endpoints by `@id`. The indexes are created before the load
+(the batch loader maintains them).
+
+Query language: openCypher, the engine's documented language for graph patterns; the cells that openCypher cannot state in the pinned version have a second form in the
+engine's own SQL (`TRAVERSE`, `MATCH`, `out()`), tried in order by `qualify` (a later form is a `rewrite`); a cell with neither is `cannot express` with the reason.
+Durability: `txWalFlush` is a process-start setting (`-Darcadedb.txWalFlush` for the embedded engine, `JAVA_OPTS` for the container) and is read back from
+`SELECT settings FROM schema:database` after the database is opened (design 6.6).
+"""
+import itertools
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TL = os.path.join(os.path.dirname(HERE), "table_lanes")
+for p_ in (HERE, TL, os.path.dirname(HERE)):
+    if p_ not in sys.path:
+        sys.path.insert(0, p_)
+
+import bounded_class as bc  # noqa: E402
+
+import graph_base  # noqa: E402
+import graph_data as data  # noqa: E402
+import table_engines as tl  # noqa: E402
+
+DEPTH = data.MAX_DEPTH
+JAR_PIN = "==26.11.1.post4"          # the ArcadeDB wheels at the pin of adapter_ci.ARCADEDB_SPEC
+SERVER_IMAGE = os.environ.get("KV_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035")   # the key-value lane's pin
+USER, PASSWORD, DB = "root", "graphlane-local-only", "graphlanes"
+TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}
+BATCH = 5000
+PROCESS_FLUSH = {}
+
+SCHEMA = ["CREATE VERTEX TYPE Person", "CREATE PROPERTY Person.id LONG", "CREATE PROPERTY Person.first_name STRING", "CREATE PROPERTY Person.city LONG",
+          "CREATE VERTEX TYPE Message", "CREATE PROPERTY Message.id LONG", "CREATE VERTEX TYPE Tag", "CREATE PROPERTY Tag.id LONG",
+          "CREATE EDGE TYPE KNOWS", "CREATE PROPERTY KNOWS.since LONG", "CREATE EDGE TYPE HAS_CREATOR", "CREATE EDGE TYPE HAS_TAG",
+          "CREATE INDEX ON Person (id) UNIQUE", "CREATE INDEX ON Message (id) UNIQUE", "CREATE INDEX ON Tag (id) UNIQUE"]
+
+# openCypher: every column is aliased c0, c1, ... so that a row is read in column order whatever the order of the keys of a result.
+CYPHER = {
+    "G01": "MATCH (:Person {id: $p})-[k:KNOWS]->(f:Person) RETURN f.id AS c0, k.since AS c1 ORDER BY c1 DESC, c0",
+    "G02": ("MATCH path = (:Person {id: $p})-[:KNOWS*1..3]->(q:Person) WHERE q.first_name = $name AND q.id <> $p "
+            "RETURN q.id AS c0, min(length(path)) AS c1 ORDER BY c1, c0 LIMIT 20"),
+    "G03": f"MATCH path = shortestPath((:Person {{id: $a}})-[:KNOWS*1..{DEPTH}]->(:Person {{id: $b}})) RETURN length(path) AS c0",
+    "G04": "MATCH (:Person {id: $p})-[:KNOWS*1..4]->(q:Person) WHERE q.id <> $p RETURN count(DISTINCT q) AS c0",
+    "G05": ("MATCH (:Person {id: $p})-[:KNOWS]->(f:Person) OPTIONAL MATCH (m:Message)-[:HAS_CREATOR]->(f) "
+            "RETURN f.id AS c0, count(m) AS c1 ORDER BY c1 DESC, c0 LIMIT 10"),
+    "G06": "MATCH (x:Person)-[:KNOWS]->(y:Person)-[:KNOWS]->(z:Person), (x)-[:KNOWS]->(z) WHERE x.id < y.id AND y.id < z.id RETURN count(*) AS c0",
+    "G07": "MATCH (a:Person)-[:KNOWS]->(:Person)-[:KNOWS]->(c:Person) WHERE a.id <> c.id RETURN count(*) AS c0",
+    "G08": ("MATCH (m:Message)-[:HAS_TAG]->(t1:Tag), (m)-[:HAS_TAG]->(t2:Tag) WHERE t1.id < t2.id "
+            "RETURN t1.id AS c0, t2.id AS c1, count(*) AS c2 ORDER BY c2 DESC, c0, c1 LIMIT 10"),
+    "G09": "MATCH (p:Person) OPTIONAL MATCH (m:Message)-[:HAS_CREATOR]->(p) RETURN p.city AS c0, count(DISTINCT p) AS c1, count(m) AS c2 ORDER BY c0",
+}
+
+
+def cypher_params(qid, b):
+    if qid == "G02":
+        return {"p": b[0], "name": b[1]}
+    if qid == "G03":
+        return {"a": b[0], "b": b[1]}
+    if qid in ("G01", "G04", "G05"):
+        return {"p": b[0]}
+    return {}
+
+
+def vertex_lines(plan):
+    for label, tag, rows in plan["vertices"]:
+        for r in rows:
+            yield {"@type": "vertex", "@class": label, "@id": f"{tag}{r['id']}", **r}
+
+
+def edge_lines(plan):
+    for etype, pairs, props in plan["edges"]:
+        for k, (a, b) in enumerate(pairs):
+            yield {"@type": "edge", "@class": etype, "@from": a, "@to": b, **(props[k] if props else {})}
+
+
+def wal_flush(settings):
+    for e in settings or []:
+        if e.get("key") == "arcadedb.txWalFlush":
+            return int(e["value"])
+    return None
+
+
+class ArcadeGraphBase(graph_base.GraphBase, tl.Engine):
+    """What the embedded and the served class share: the cells in openCypher and in SQL, the counts and the read-back of the class."""
+    DESIGN_ROW = "arcadedb"
+    ANALYTICS_KEY = None
+    OWN_JOB = True
+    FORMS = {q: ["cypher"] for q in CYPHER}
+    SCAN_CELLS = set()
+    CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
+
+    SCHEMA = SCHEMA
+    INDEXES = ["UNIQUE on Person(id), Message(id), Tag(id)"]
+
+    def plan(self, data_dir):
+        """What to load: the schema statements, the vertices as (type, key prefix, rows with an `id`), the edges as (type, [(from key, to key)], properties or None)."""
+        t = data.read_tables(data_dir)
+        self.tables = t
+        return {"schema": self.SCHEMA,
+                "vertices": [("Person", "p", [{"id": p, "first_name": n, "city": c} for p, n, c in t["person"]]), ("Message", "m", [{"id": m} for m, _ in t["message"]]),
+                             ("Tag", "t", [{"id": x} for (x,) in t["tag"]])],
+                "edges": [("KNOWS", [(f"p{a}", f"p{b}") for a, b, _ in t["knows"]], [{"since": x} for _, _, x in t["knows"]]),
+                          ("HAS_CREATOR", [(f"m{m}", f"p{c}") for m, c in t["message"]], None), ("HAS_TAG", [(f"m{m}", f"t{x}") for m, x in t["has_tag"]], None)]}
+
+    def verify_load(self):
+        """The loaded state against the files: the counts per table (raises when a record was lost)."""
+        t = self.tables
+        got = self.counts()
+        want = {"person": len(t["person"]), "knows": len(t["knows"]), "message": len(t["message"]), "tag": len(t["tag"]), "has_tag": len(t["has_tag"])}
+        if got != want:
+            raise SystemExit(f"the load lost records: stored {got}, files {want}")
+        return got
+
+    # -- one statement: (language, text, params) -> list of row dicts; subclasses
+    def run(self, language, text, params=None):
+        raise NotImplementedError
+
+    def rows(self, qid, binding):
+        out = self.run("opencypher", CYPHER[qid], cypher_params(qid, binding))
+        cols = sorted(k for k in (out[0] if out else {}) if k.startswith("c") and k[1:].isdigit())
+        return [tuple(r[c] for c in cols) for r in out]
+
+    def cypher(self, qid, binding):
+        if qid == "G03" and binding[0] == binding[1]:
+            return [(0,)]
+        rows = self.rows(qid, binding)
+        if qid == "G03":
+            return [(int(rows[0][0]) if rows and rows[0][0] is not None else -1,)]
+        return [tuple(int(v) for v in r) for r in rows]
+
+    def counts(self):
+        one = lambda q: int(self.run("sql", q)[0]["n"])        # noqa: E731
+        return {"person": one("SELECT count(*) AS n FROM Person"), "knows": one("SELECT count(*) AS n FROM KNOWS"), "message": one("SELECT count(*) AS n FROM Message"),
+                "tag": one("SELECT count(*) AS n FROM Tag"), "has_tag": one("SELECT count(*) AS n FROM HAS_TAG")}
+
+    def after_load(self, plan):
+        """Statements that run after the bulk load, inside the clock of the load (the cross-model lane builds its vector index here)."""
+
+    def read_wal_flush(self):
+        return wal_flush(self.run("sql", "SELECT settings FROM schema:database")[0].get("settings"))
+
+    def settings(self):
+        return {"txWalFlush": self.read_wal_flush()}
+
+    def is_syntax_error(self, exc):
+        m = str(exc).lower()
+        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported", "unknown function"))
+
+
+class GraphArcadeEmbedded(ArcadeGraphBase):
+    """The engine in the process (`arcadedb-jvm`, the Java engine through JPype). One database directory per process: every run opens its own copy of the loaded store."""
+    name = "arcadedb_embedded"
+    klass = "in-process"
+    EXTRA_DEPS = [f"arcadedb-jvm{JAR_PIN}", "numpy"]          # numpy: the client turns a vector answer of the engine into arrays
+    JAVA = "21"
+    BULK_PATH = "`GraphBatch` (`db.graph_batch`, the engine's bulk graph loader) with the write-ahead log on and the edge count given, the UNIQUE indexes created first"
+
+    def _lib(self):
+        import _arcadedb_import
+        self.ai = _arcadedb_import
+        return _arcadedb_import.load()
+
+    def _kw(self):
+        # the JVM starts once per process: its argument is the class of the first database of the process; a later database at the other class is moved by `ALTER DATABASE` and a reopen
+        flush = PROCESS_FLUSH.setdefault("txWalFlush", TX_WAL_FLUSH[self.durability])
+        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={flush}"}}
+
+    def _to_class(self, path):
+        """Reopen the database at `path` in the class of this engine when it was loaded or started under the other one (design 6.6, ArcadeData/arcadedb#15265)."""
+        want = TX_WAL_FLUSH[self.durability]
+        if self.read_wal_flush() != want:
+            self.db.command("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
+            self.db.close()
+            self.db = self.cx = self._lib().open_database(path, **self._kw())
+
+    def run(self, language, text, params=None):
+        rs = self.db.query(language, text, params) if params else self.db.query(language, text)
+        return [r.to_dict() for r in rs]
+
+    def command(self, language, text):
+        self.db.command(language, text)
+
+    def probe_open(self, run_dir):
+        """A scratch database for the count of sync calls per commit (design 3.0), in the class of the cell."""
+        arcadedb = self._lib()
+        os.makedirs(run_dir, exist_ok=True)
+        path = os.path.join(run_dir, "probe-db")
+        shutil.rmtree(path, ignore_errors=True)
+        self.db = self.cx = arcadedb.create_database(path, **self._kw())
+        self.db.command("sql", "CREATE DOCUMENT TYPE Probe")
+        self._to_class(path)
+
+    def probe_commit(self, i):
+        self.db.begin()
+        self.db.command("sql", "INSERT INTO Probe SET id = ?, v = 'x'", i)
+        self.db.commit()
+
+    def sqlscript(self, text, params=None):
+        """One `sqlscript` (statements with `BEGIN` and `COMMIT`) as one request. A script that fails leaves the embedded transaction open, so it is rolled back here (the documented
+        `Database.rollback`); the served engine ends the transaction itself when the request fails."""
+        try:
+            rs = self.db.command("sqlscript", text, params) if params else self.db.command("sqlscript", text)
+            return [r.to_dict() for r in rs] if rs is not None else []
+        except Exception:
+            if self.db.is_transaction_active():
+                self.db.rollback()
+            raise
+
+    def load(self, data_dir, store):
+        arcadedb = self._lib()
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, "db")
+        shutil.rmtree(path, ignore_errors=True)
+        plan = self.plan(data_dir)
+        self.db = arcadedb.create_database(path, **self._kw())
+        t0 = time.time()
+        for st in plan["schema"]:
+            self.db.command("sql", st)
+        rid = {}
+        n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
+        with self.db.graph_batch(use_wal=True, expected_edge_count=n_edges) as gb:
+            for label, tag, rows in plan["vertices"]:
+                for i in range(0, len(rows), BATCH):
+                    chunk = rows[i:i + BATCH]
+                    for r, v in zip(chunk, gb.create_vertices(label, chunk)):
+                        rid[f"{tag}{r['id']}"] = v
+            for etype, ends, props in plan["edges"]:
+                for i in range(0, len(ends), BATCH):
+                    chunk = ends[i:i + BATCH]
+                    gb.new_edges([rid[a] for a, _ in chunk], etype, [rid[b] for _, b in chunk], props[i:i + BATCH] if props else None)
+        self.after_load(plan)
+        counts = self.verify_load()
+        flush = self.read_wal_flush()
+        self.db.close()
+        self.db = None
+        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": sum(os.path.getsize(os.path.join(a, f)) for a, _, fs in os.walk(path) for f in fs),
+                "bulk_path": self.BULK_PATH, "indexes": self.INDEXES, "load_durability": {"requested": self.durability, "txWalFlush": flush}}
+
+    def open(self, store, run_dir, writable):
+        arcadedb = self._lib()
+        os.makedirs(run_dir, exist_ok=True)
+        dst = os.path.join(run_dir, "db")
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(os.path.join(store, "db"), dst)
+        self.db = self.cx = arcadedb.open_database(dst, **self._kw())
+        self._to_class(dst)       # a database keeps the value it was loaded under; `ALTER DATABASE` reads back at once but takes effect after a close and reopen
+
+    def close(self):
+        if getattr(self, "db", None) is not None:
+            self.db.close()
+            self.db = self.cx = None
+
+    def version(self):
+        return f"arcadedb-jvm {self.ai.dist_version()}"
+
+
+class GraphArcadeServer(ArcadeGraphBase):
+    """The server in the pinned container, HTTP: SQL and openCypher through `/api/v1/query` and `/command`, the load through `/api/v1/batch`."""
+    name = "arcadedb_server"
+    klass = "served"
+    IMAGE = SERVER_IMAGE
+    BULK_PATH = "`POST /api/v1/batch/<db>` (JSONL, `wal=true`, the edge count given: the server's `GraphBatch` loader), vertices first, edges naming their endpoints by `@id`, the UNIQUE indexes created first"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        super().__init__(cpus, mem_gb, durability=durability, **kw)
+        self.cname = self.volume = self.url = None
+        self.own_volume = False
+
+    def _docker(self, *args, check=True):
+        r = subprocess.run(["docker", *args], capture_output=True, text=True)
+        if check and r.returncode:
+            raise RuntimeError(f"docker {args[0]} failed: {r.stderr.strip()[:300]}")
+        return r
+
+    def java_opts(self):
+        return (f"-Xms512m -Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]}")
+
+    def _start(self, volume):
+        import requests
+        cname = f"gl-adb-{uuid.uuid4().hex[:10]}"
+        self.cname = cname
+        with tl.term_deferred():
+            self._docker("run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+                         "-e", f"JAVA_OPTS={self.java_opts()}", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE)
+        self.url = f"http://127.0.0.1:{int(self._docker('port', cname, '2480/tcp').stdout.split(':')[-1].strip())}"
+        deadline = time.time() + 180
+        while True:
+            try:
+                if requests.get(self.url + "/api/v1/ready", timeout=3).status_code < 300:
+                    return
+            except Exception:
+                pass
+            if time.time() > deadline:
+                raise RuntimeError("the ArcadeDB server did not start: " + self._docker("logs", "--tail", "5", cname, check=False).stderr[-300:])
+            time.sleep(0.5)
+
+    def _stop(self):
+        if self.cname:
+            self._docker("stop", "-t", "60", self.cname, check=False)
+            self._docker("rm", "-f", self.cname, check=False)
+            self.cname = None
+
+    def _post(self, path, body, **kw):
+        import requests
+        r = requests.post(self.url + path, json=body, auth=(USER, PASSWORD), timeout=3600, **kw)
+        if r.status_code >= 300:
+            raise RuntimeError(f"HTTP {r.status_code} {path}: {r.text[:300]}")
+        return r.json()
+
+    def run(self, language, text, params=None):
+        body = {"language": language, "command": text}
+        if params:
+            body["params"] = params
+        if language != "sqlscript":
+            body["limit"] = 100_000_000          # the query endpoint caps the rows of an answer by default
+        return self._post(f"/api/v1/{'query' if language != 'sqlscript' else 'command'}/{DB}", body)["result"]
+
+    def command(self, language, text):
+        self._post(f"/api/v1/command/{DB}", {"language": language, "command": text})
+
+    def sqlscript(self, text, params=None):
+        return self.run("sqlscript", text, params)
+
+    def load(self, data_dir, store):
+        import requests
+        os.makedirs(store, exist_ok=True)
+        golden = f"gl_adb_{uuid.uuid4().hex[:8]}"
+        self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, golden)
+        plan = self.plan(data_dir)
+        t0 = time.time()
+        self._start(golden)
+        try:
+            self._post("/api/v1/server", {"command": f"create database {DB}"})
+            for st in plan["schema"]:
+                self._post(f"/api/v1/command/{DB}", {"language": "sql", "command": st})
+            n_edges = sum(len(pairs) for _, pairs, _ in plan["edges"])
+
+            def body():
+                buf = []
+                for ln in itertools.chain(vertex_lines(plan), edge_lines(plan)):
+                    buf.append(json.dumps(ln))
+                    if len(buf) >= BATCH:
+                        yield ("\n".join(buf) + "\n").encode()
+                        buf = []
+                if buf:
+                    yield ("\n".join(buf) + "\n").encode()
+            r = requests.post(f"{self.url}/api/v1/batch/{DB}?wal=true&expectedEdgeCount={n_edges}", data=body(), auth=(USER, PASSWORD),
+                              headers={"Content-Type": "application/x-ndjson"}, timeout=36000)
+            if r.status_code >= 300:
+                raise RuntimeError(f"HTTP {r.status_code} /batch: {r.text[:300]}")
+            self.after_load(plan)
+            counts = self.verify_load()
+            flush = self.read_wal_flush()
+            version = self.version()
+        finally:
+            self._stop()
+        open(os.path.join(store, "volume.txt"), "w").write(golden)
+        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": None, "bulk_path": self.BULK_PATH, "indexes": self.INDEXES,
+                "volume": golden, "server_version": version, "load_durability": {"requested": self.durability, "txWalFlush": flush}}
+
+    def open(self, store, run_dir, writable):
+        golden = open(os.path.join(store, "volume.txt")).read().strip()
+        self.volume = f"gl_adb_run_{uuid.uuid4().hex[:10]}"
+        self.own_volume = True
+        self._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
+        self._docker("run", "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{golden}:/from:ro", "-v", f"{self.volume}:/to", self.IMAGE, "-a", "/from/.", "/to/")
+        self._start(self.volume)
+        want = TX_WAL_FLUSH[self.durability]
+        if self.read_wal_flush() != want:
+            self.run("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
+            for c in (f"close database {DB}", f"open database {DB}"):
+                self._post("/api/v1/server", {"command": c})
+
+    def close(self):
+        self._stop()
+        if self.volume and self.own_volume:
+            self._docker("volume", "rm", "-f", self.volume, check=False)
+        self.volume = None
+
+    def version(self):
+        import requests
+        r = requests.get(self.url + "/api/v1/server?mode=basic", auth=(USER, PASSWORD), timeout=10)
+        return "arcadedb server " + str(r.json().get("version", self.IMAGE))[:40] if r.status_code < 300 else "arcadedb server " + self.IMAGE
+
+
+CLASSES = (GraphArcadeEmbedded, GraphArcadeServer)

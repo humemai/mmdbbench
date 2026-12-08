@@ -111,12 +111,12 @@ def landing(tmp_path, monkeypatch):
     (results / "runs.jsonl").unlink()                       # the first 2026-11 landing meets no store
     host = Host(tmp_path / "host")
     site = tmp_path / "site"
-    (site / "src" / "lib" / "dbbench").mkdir(parents=True)
+    (site / "src" / "data").mkdir(parents=True)
     monkeypatch.setenv("BENCH_RESULTS_DIR", str(results))
     monkeypatch.setenv("PYTHONHASHSEED", "0")
     monkeypatch.setattr(L, "RESULTS", results)
     monkeypatch.setattr(L, "SITE", site)
-    monkeypatch.setattr(L, "SITE_PAYLOAD", site / "src" / "data" / "dbbench-benchmarks.json")
+    monkeypatch.setattr(L, "SITE_PAYLOAD", site / "src" / "data" / "dbbench" / f"{L.RUN}.json")
     monkeypatch.setattr(L, "SCRATCH", tmp_path / "scratch")
     monkeypatch.setattr(L, "REMOTE", str(host.root))
     monkeypatch.setattr(L, "PY", sys.executable)
@@ -149,10 +149,19 @@ def _land(landing, *extra, pin=PIN):
     return L.main()
 
 
-def _fake_lanes_ts(site, ids):
-    body = "\n".join(f'      {{\n        tableId: "{t}",\n        caption: "x",\n      }},' for t in ids)
-    (site / "src" / "lib" / "dbbench" / "lanes.ts").write_text(
-        f"export const dbbenchLanes = [\n  {{\n    tables: [\n{body}\n    ],\n  }},\n];\n")
+def _fake_run(landing, ids):
+    """The run the landing publishes into, as a fixture: run.json names `ids` as its tables and reads the scratch results' payload.
+    page_build.RUNS moves in this process and BENCH_RUNS_DIR moves it in the refresh subprocess."""
+    import page_build
+    runs = landing["tmp"] / "runs"
+    (runs / L.RUN).mkdir(parents=True, exist_ok=True)
+    run = json.loads((HERE / "runs" / L.RUN / "run.json").read_text())
+    run["payload"] = str(landing["results"] / "web_benchmarks.json")
+    run["lane_tables"] = {"vector": list(ids)}
+    run["lane_overrides"] = {}
+    (runs / L.RUN / "run.json").write_text(json.dumps(run))
+    landing["mp"].setattr(page_build, "RUNS", runs)
+    landing["mp"].setenv("BENCH_RUNS_DIR", str(runs))
 
 
 def test_a_2026_10_file_never_reaches_the_store(landing, capsys):
@@ -304,7 +313,7 @@ def fresh_exporter():
 
 def _payload_of(tmp_path, ids):
     p = tmp_path / "payload.json"
-    p.write_text(json.dumps({"tables": [{"id": t} for t in ids]}))
+    p.write_text(json.dumps({"dataset": {"tables": [{"id": t} for t in ids]}}))
     return p
 
 
@@ -324,7 +333,7 @@ def test_the_first_scoped_landing_at_a_new_pin_reads_the_published_lanes_before_
     shutil.rmtree(landing["results"] / f"e4decomp_{PIN}")
     landing["host"].put_rows([r for r in _fixture_rows() if r["lane"] == "l2"][:20])
     L.SITE_PAYLOAD.parent.mkdir(parents=True)
-    L.SITE_PAYLOAD.write_text(json.dumps({"tables": [{"id": "l2"}, {"id": "e2"}]}))
+    L.SITE_PAYLOAD.write_text(json.dumps({"dataset": {"tables": [{"id": "l2"}, {"id": "e2"}]}}))
     assert _land(landing, "--only-lanes", "l2", "--dry-run") == 0
     out = capsys.readouterr().out
     assert "cumulative: landing l2 and keeping e2 already on the page" in out and "DRY RUN" in out
@@ -452,17 +461,17 @@ def landed_twice(landing, capfd):
 
     def spy(dirty_before, site_files, site_new=()):
         if L.SITE_PAYLOAD.exists():                         # read the payload the site would have been given
-            seen.append(json.loads(L.SITE_PAYLOAD.read_text()))
+            seen.append(json.loads(L.SITE_PAYLOAD.read_text())["dataset"])
         return real_restore(dirty_before, site_files, site_new)
 
     landing["mp"].setattr(L, "_restore_this_runs_writes", spy)
     # a first pass learns which tables the payload carries, so the fake page source can ask for exactly those
     spec_before = (HERE / "PAGE-SPEC.md").read_bytes()
     try:
-        _fake_lanes_ts(landing["site"], [])
-        first_try = _land(landing)                         # refused: the page source asks for no table, the payload has them
+        _fake_run(landing, [])
+        first_try = _land(landing)                         # refused: the run names no table, the payload has them
         ids = [t["id"] for t in json.loads((landing["results"] / "web_benchmarks.json").read_text())["tables"]]
-        _fake_lanes_ts(landing["site"], ids)
+        _fake_run(landing, ids)
         capfd.readouterr()
         rc1 = _land(landing)
         out1 = capfd.readouterr().out
@@ -482,7 +491,7 @@ def landed_twice(landing, capfd):
 @needs_chain
 def test_a_rehearsed_landing_of_the_fixture_ends_with_a_payload_with_rows(landed_twice):
     d = landed_twice
-    assert d["first_try"] == 1, "a payload whose tables the page source does not ask for is refused"
+    assert d["first_try"] == 1, "a payload whose tables no lane of the run names is refused"
     assert d["rc1"] == 0, d["out1"][-2500:]
     payload = d["seen"][-1]
     assert payload["instrument"] == "2026-11" and not payload.get("skeleton")
@@ -491,8 +500,8 @@ def test_a_rehearsed_landing_of_the_fixture_ends_with_a_payload_with_rows(landed
 
 
 @needs_chain
-def test_the_rehearsal_leaves_no_payload_in_the_site(landed_twice):
-    assert not (landed_twice["site"] / "src" / "data" / "dbbench-benchmarks.json").exists()
+def test_the_rehearsal_leaves_no_page_file_in_the_site(landed_twice):
+    assert not (landed_twice["site"] / "src" / "data" / "dbbench" / f"{L.RUN}.json").exists()
     assert "removed the site's new generated file(s)" in landed_twice["out1"]
 
 

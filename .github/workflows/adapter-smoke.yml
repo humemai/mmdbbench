@@ -8,7 +8,7 @@
 #
 # Which jobs exist is decided by experiments/adapter_ci.py from the engine registries of the lane kits: a lane whose registry holds only stubs has no job, and an
 # adapter that lands gets its job without a change here. Pull request: only the lanes whose files changed (a change to the shared table-lane harness or to this
-# file brings every lane). Every night and by hand: the full roster.
+# file brings every lane). Every night, on a push to main that changes the same paths, and by hand: the full roster.
 #
 # By hand:  uv run --no-project python -I experiments/adapter_ci.py run --lane document --backend postgresql   (needs docker)
 name: Adapter Smoke
@@ -16,6 +16,12 @@ name: Adapter Smoke
 on:
   schedule:
     - cron: '23 3 * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - 'experiments/**'
+      - '.github/workflows/adapter-smoke.yml'
   pull_request:
     paths:
       - 'experiments/**'
@@ -99,7 +105,8 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 6
+      # a nightly or main run is the full roster (about 30 jobs); the cap leaves slots of the 60 of the organization for pull request checks
+      max-parallel: 20
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - name: Checkout code
@@ -164,7 +171,7 @@ jobs:
   report-failure:
     name: open or comment on the failure issue
     needs: [plan, smoke]
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    if: ${{ failure() && (github.event_name == 'schedule' || github.event_name == 'push') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

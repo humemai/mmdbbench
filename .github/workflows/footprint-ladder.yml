@@ -1,11 +1,17 @@
 # ArcadeData/arcadedb-python#346, step 1: the memory footprint ladder (benchmarks/footprint-ladder). One fresh process per (repetition, engine): bare Python,
 # SQLite, DuckDB, and the native and JVM ArcadeDB wheels (pinned in run.py). It measures resident memory only. Hosted runners are shared, so a figure from here
 # is a memory figure of one run on one runner type, not a timing; the pinned laptop lane is the reference of the study.
-# By hand: full size (inputs below). On a pull request that changes the folder or this file: one repetition at a small size, as a check that it still runs.
+# By hand: full size (inputs below). On a pull request or a push to main that changes the folder or this file: one repetition at a small size, as a check that it still runs.
 # Actions are pinned to full commit SHAs (lint-workflows.yml).
 name: Footprint ladder (#346)
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "benchmarks/footprint-ladder/**"
+      - ".github/workflows/footprint-ladder.yml"
   pull_request:
     paths:
       - "benchmarks/footprint-ladder/**"

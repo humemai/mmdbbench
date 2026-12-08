@@ -4277,15 +4277,14 @@ def multimodel_cell(table, engine):
 
 
 def _page_table_order():
-    """The order the page places its tables in, read from the lane page's own
-    tableId entries (documents first, then graph, ...), so the coverage table's
-    columns read left to right as the page reads top to bottom. Payload order
-    when the site checkout is not at hand."""
-    site = os.environ.get("BENCH_SITE_DIR")
-    prose = Path(site) / "src" / "lib" / "dbbench" / "lanes.ts" if site else None
-    if not prose or not prose.exists():
-        return []
-    return re.findall(r'tableId:\s*"([A-Za-z0-9_]+)"', prose.read_text(encoding="utf-8"))
+    """The order the page places its tables in, read from the run's own lanes
+    (runs/<run>/run.json `lane_tables`, in the lane order of page_lanes), so the
+    coverage table's columns read left to right as the page reads top to bottom.
+    The run is BENCH_PAGE_RUN, or the newest."""
+    import page_build
+    name = os.environ.get("BENCH_PAGE_RUN") or page_build.latest_run()
+    run = json.loads((page_build.RUNS / name / "run.json").read_text(encoding="utf-8"))
+    return page_build.table_ids_in_page_order(run)
 
 
 def multimodel_sources(finished):

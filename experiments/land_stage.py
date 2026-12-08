@@ -19,15 +19,20 @@ Steps, in order:
      replaced (--drop-unless BACKEND:LANE:WORKLOAD:FIELD=VALUE drops that
      cell's rows whose FIELD is not the repair's stamp);
   3. merge (merge_campaign.py --from-file --apply);
-  4. publish through refresh_web_page.py (page-only, no site build here) and
+  4. publish through refresh_web_page.py (page-only, no site build here): the
+     gates, then page_build.py builds the run's page.json, page_model_check.py
+     checks it and it is copied to the site as src/data/dbbench/<run>.json;
      stop unless every gate passed;
   5. show which page tables changed and how many rows each gained;
   6. build the site, commit the site and the bindings repo (frozen CSV,
-     payload, generated tables, PAGE-SPEC inventory) on a NEW branch named by
+     payload, generated tables, the run's page.json, PAGE-SPEC inventory) on a NEW branch named by
      --branch, and push that branch of both (never `main`). Rows land through a
      pull request per repo, merged on green.
 
-Without --apply the script stops after step 5 and reverts the site payload,
+The landing goes into one run (--run, default the newest folder of experiments/runs; the
+26.12.1 rows land into run 26.12).
+
+Without --apply the script stops after step 5 and reverts the site's page file,
 so the merge and the diff can be read first. --apply without --branch is
 refused before anything is pulled. Raw directories (results/runs.jsonl,
 dense_mp5_*, sparse_mp_*) are never added to git: they are the bench host's
@@ -55,6 +60,8 @@ import arm_identity  # noqa: E402  (build_of: which build an ArcadeDB row ran on
 import pin_freshness  # noqa: E402  (landing_check: a pin behind the latest compatible release, with no exception line, refuses)
 import overlay_merge  # noqa: E402  (pick: the file a table reads for a plain overlay name)
 import size_classes  # noqa: E402  (row_size_class: the one classifier of small, large and extra)
+import page_build  # noqa: E402  (the runs folder and the page model of a run)
+import refresh_web_page  # noqa: E402  (site_page: where a run's page model lives in the site)
 
 
 def host_name(stem, pin, ext=""):
@@ -67,11 +74,27 @@ RESULTS = HERE / "results"
 PAYLOAD = RESULTS / "web_benchmarks.json"
 # Time windows whose rows are never landed (#557): a known-bad condition on the bench host, such as turbo on during a stage.
 EXCLUDED_WINDOWS = HERE / "excluded_windows.json"
-# The site's copy of the payload, and the lane page source that names the tables. The landing commits both on the
-# site; only the payload is a generated file (a dry run restores it, never the hand-written page source).
-SITE_PAYLOAD = SITE / "src" / "data" / "dbbench-benchmarks.json"
-SITE_PAGE_SOURCE = "src/lib/dbbench/lanes.ts"
-SITE_FILES = ["src/data/dbbench-benchmarks.json", SITE_PAGE_SOURCE]
+# The run this landing publishes into, and the site's copy of its page model (src/data/dbbench/<run>.json). The landing commits that
+# one generated file on the site (a dry run restores it). The payload the tables read is its "dataset" (see `_dataset`).
+RUN = page_build.latest_run()
+SITE_PAYLOAD = SITE / refresh_web_page.site_page(RUN)
+SITE_FILES = [refresh_web_page.site_page(RUN)]
+
+
+def _use_run(name):
+    """Point the landing at run `name`: the site's page file, the commit list and the run folder `tracked_artifacts` names."""
+    global RUN, SITE_PAYLOAD, SITE_FILES
+    RUN = name
+    SITE_PAYLOAD = SITE / refresh_web_page.site_page(RUN)
+    SITE_FILES = [refresh_web_page.site_page(RUN)]
+
+
+def _dataset(page_path):
+    """The payload a site page model carries (its "dataset"), read from the file at `page_path`. ValueError when the file is no page model."""
+    page = json.loads(Path(page_path).read_text(encoding="utf-8"))
+    if not isinstance(page, dict) or "dataset" not in page:
+        raise ValueError(f"{page_path} is not a page model (no \"dataset\")")
+    return page["dataset"]
 HOST = os.environ.get("BENCH_LAND_HOST", "mini")
 # The results directory, on HOST, of the checkout the benchmark host runs its stages from: a checkout of this repository (the
 # stage generators write BENCH_STAGE_REPO, default $HOME/repos/humemai/mmdbbench, and the rows go to its experiments/results).
@@ -237,7 +260,7 @@ def _published_lanes(payload_path, pin=None, scope=()):
     also left as that one line with no word about which step had asked. Both are handled below.
     """
     try:
-        payload = json.loads(Path(payload_path).read_text(encoding="utf-8"))
+        payload = _dataset(payload_path)
     except (OSError, ValueError):
         return set()
     # export_web REFUSES TO IMPORT without a pin -- it resolves the dense
@@ -455,6 +478,7 @@ def tracked_artifacts(_pycost=None):   # named as in main(): test_land_stage_pyc
     return ([str(_pycost.relative_to(REPO))] if _pycost else []) + [
         "experiments/results/runs_paper.csv",
         "experiments/results/web_benchmarks.json",
+        f"experiments/runs/{RUN}",
         "experiments/results/generated",
         "experiments/engine_commit_equiv.json",
         "experiments/page_status.json",
@@ -470,7 +494,7 @@ def published_large_commits(payload_path, pin):
     The size class of an entry is `size_classes.row_size_class` over its table's lane (`page_check._table_lanes`, the exporter's table map read by ast, as the other
     gates do) and its size id. An entry whose version names no commit (the native served entry of an old landing) is not counted. {} when there is no payload yet."""
     try:
-        payload = json.loads(Path(payload_path).read_text(encoding="utf-8"))
+        payload = _dataset(payload_path)
     except (OSError, ValueError):
         return {}
     import page_check
@@ -572,16 +596,16 @@ def _restore_this_runs_writes(dirty_before, site_files, site_new=()):
     if ours:
         sh(["git", "checkout", "--"] + ours, cwd=REPO)
         print(f"  restored {len(ours)} regenerated artifact(s) this run rewrote")
-    written = [f for f in site_files if f != SITE_PAGE_SOURCE]
+    written = list(site_files)
     tracked = [f for f in written
                if sh(["git", "ls-files", "--error-unmatch", f], cwd=SITE,
                      check=False, quiet=True).returncode == 0]
     if tracked:
         sh(["git", "checkout", "--"] + tracked, cwd=SITE)
         print(f"  restored the site's generated file(s): {', '.join(tracked)}")
-    # THE FIRST LANDING CREATES THE PAYLOAD. src/data/dbbench-benchmarks.json is not in the site's tree until the first 2026-11
-    # landing (the site renders no number before it), so there is nothing to `git checkout` it back to: a rehearsal that
-    # stopped at the diff left an untracked payload in the real checkout. The paths that did not exist when the run began
+    # THE FIRST LANDING OF A RUN CREATES ITS PAGE FILE. src/data/dbbench/<run>.json is not in the site's tree until the run is first
+    # published, so there is nothing to `git checkout` it back to: a rehearsal that
+    # stopped at the diff left an untracked page file in the real checkout. The paths that did not exist when the run began
     # (`site_new`, taken at step 3) are removed.
     gone = [f for f in site_new if f in written and (SITE / f).exists() and f not in tracked]
     for f in gone:
@@ -591,7 +615,7 @@ def _restore_this_runs_writes(dirty_before, site_files, site_new=()):
 
 
 def _dirty_results():
-    """Tracked, modified paths under the results tree (and PAGE-SPEC.md), as a set.
+    """Tracked, modified paths under the results tree, the runs folder (page.json) and PAGE-SPEC.md, as a set.
 
     Used to tell what a rehearsal wrote from what was already in flight, so
     the restore can be exact. Tracked only: the raw row files are deliberately
@@ -600,7 +624,7 @@ def _dirty_results():
     """
     # PAGE-SPEC.md rides along: refresh_web_page regenerates its "Published tables" block on every publish (before the gates),
     # so a rehearsal or a refused landing rewrote a tracked file the restore never knew about.
-    out = sh(["git", "status", "--porcelain", "--", "experiments/results", "experiments/PAGE-SPEC.md"],
+    out = sh(["git", "status", "--porcelain", "--", "experiments/results", "experiments/runs", "experiments/PAGE-SPEC.md"],
              cwd=REPO, check=False, capture=True, quiet=True)
     got = set()
     for line in (out.stdout or "").splitlines():
@@ -972,6 +996,8 @@ def _entry():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run", default=None,
+                    help="the run whose page the landing updates (default: the newest folder of experiments/runs; the 26.12.1 rows land into run 26.12)")
     ap.add_argument("--pin", default=os.environ.get("BENCH_ENGINE_COMMIT"),
                     help="engine commit whose rows are pulled (default: BENCH_ENGINE_COMMIT; there is no other default: the one commit the "
                          "current payload names is the build already published, so before the first landing of a new release it is the OLD "
@@ -1044,6 +1070,10 @@ def main():
                          "a run with no --apply still merges: --apply governs the "
                          "publish, not the merge.")
     args = ap.parse_args()
+    if args.run:
+        if args.run not in page_build.run_names():
+            sys.exit(f"REFUSING: --run {args.run}: no such run in {page_build.RUNS} (runs: {', '.join(page_build.run_names())}). A new run starts as a folder with its run.json.")
+        _use_run(args.run)
     # NO UNNOTICED PIN HOLD (humemai/mmdbbench#175, item 2). The pins of the stages are checked against the latest compatible release before
     # anything is pulled or written: a pin behind it with no exception line refuses, a hold with a line passes and is printed.
     _pin_problems = pin_freshness.landing_check()
@@ -1306,7 +1336,10 @@ def main():
         return 1 if _would_refuse else 0
 
     step(3, "merge into results/runs.jsonl")
-    before = SITE_PAYLOAD.read_text() if SITE_PAYLOAD.exists() else "{}"
+    try:
+        before = json.dumps(_dataset(SITE_PAYLOAD))
+    except (OSError, ValueError):
+        before = "{}"
     _site_new = [f for f in site_files if not (SITE / f).exists()]   # what this run creates, so a dry run can remove it
     # WHAT WAS ALREADY DIRTY IN THE RESULTS TREE, so a rehearsal can put back
     # what IT wrote without touching what someone else was mid-way through.
@@ -1341,7 +1374,7 @@ def main():
     step(4, "publish through the gates (page-only, no site build)")
     log = SCRATCH / "refresh.log"
     with open(log, "w") as fh:
-        rc = subprocess.run([PY, str(HERE / "refresh_web_page.py"), "--no-build", "--site", str(SITE)],
+        rc = subprocess.run([PY, str(HERE / "refresh_web_page.py"), "--no-build", "--site", str(SITE), "--run", RUN],
                             cwd=REPO, env=env, stdout=fh, stderr=subprocess.STDOUT).returncode
     text = log.read_text()
     for line in text.splitlines():
@@ -1370,7 +1403,7 @@ def main():
         old = {t["id"]: t for t in json.loads(before).get("tables", [])}
     except json.JSONDecodeError:
         old = {}
-    new_payload = json.loads(SITE_PAYLOAD.read_text())
+    new_payload = _dataset(SITE_PAYLOAD)
     new = {t["id"]: t for t in new_payload["tables"]}
 
     def _differs(a, b):

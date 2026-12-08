@@ -31,8 +31,8 @@ WHERE EACH PART COMES FROM
     `export_web.py` without running it: importing it needs a campaign pin in the
     environment and fixes its mode at import.
   * LANES. `PAGE_LANES` is the order and the table ids of
-    humem.ai/src/lib/dbbench/lanes.ts; the test compares the two when the file is
-    on disk. A lane code (`l2`, `e2`) belongs to the page lane whose table ids
+    the tables of run 26.12 (`runs/26.12/run.json`, `lane_tables`); the test compares
+    the table ids and their order. A lane code (`l2`, `e2`) belongs to the page lane whose table ids
     `_TABLE_LANE` maps to it.
   * OVERRIDES. For each arm, the registry's own sentence function, called with
     that arm's rows (the rows where the override is in force, `Override.applies`),
@@ -69,10 +69,9 @@ import publish_instrument  # noqa: E402
 
 RUNS = publish_instrument.results_dir() / "runs.jsonl"
 
-# The lane order and table ids of humem.ai/src/lib/dbbench/lanes.ts (slug, title,
-# the tableId of each of its tables, in order). The first table a lane lists is
-# its headline; the order here is the order of the page. test_gen_engines_doc
-# parses lanes.ts when it is on disk and fails if this drifts from it.
+# The lane grouping of this document (slug, title, the id of each of its tables, in order). The first table a lane lists is its
+# headline; the order here is the order of the page. test_gen_engines_doc fails if the table ids, in this order, are not the
+# ones the lanes of the latest run name (runs/<run>/run.json, in the lane order of page_lanes.py).
 PAGE_LANES = (
     ("tables", "Tables", ("docs_oltp", "docs_olap")),
     ("graphs", "Graphs", ("l2", "l2olap")),
@@ -150,7 +149,7 @@ def export_web_constants():
 
 
 def lane_codes_in_page_order():
-    """(lane code, page lane slug) in the order lanes.ts lists the tables, through
+    """(lane code, page lane slug) in the order of PAGE_LANES, through
     export_web's table-to-lane map. A table with no lane code of its own (e4, the
     durability and multimodel tables) is its own code and simply has no rows."""
     table_lane = export_web_constants()["_TABLE_LANE"]

@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -28,7 +29,8 @@ from pathlib import Path
 from page_lanes import LANES
 
 HERE = Path(__file__).resolve().parent
-RUNS = HERE / "runs"
+# BENCH_RUNS_DIR moves the runs folder (a test builds a fixture run there); a landing never sets it.
+RUNS = Path(os.environ.get("BENCH_RUNS_DIR") or HERE / "runs")
 DOCS = "https://docs.humem.ai/mmdbbench/latest/"
 REPO = "https://github.com/humemai/mmdbbench"
 SCHEMA = 1
@@ -50,12 +52,18 @@ def run_names() -> list[str]:
     return sorted((p.name for p in RUNS.iterdir() if (p / "run.json").is_file()), key=lambda n: [int(x) for x in n.split(".")])
 
 
-def load_run(name: str) -> tuple[dict, dict]:
+def load_run_spec(name: str) -> dict:
+    """run.json of a run alone (a landing reads it before the payload it is about to write exists)."""
     folder = RUNS / name
     run = json.loads((folder / "run.json").read_text())
     if run["run"] != name or not RUN_NAME.match(name):
         raise SystemExit(f"{folder}: run.json names run {run['run']!r}, the folder is {name!r}")
-    return run, json.loads((folder / run["payload"]).read_text())
+    return run
+
+
+def load_run(name: str) -> tuple[dict, dict]:
+    run = load_run_spec(name)
+    return run, json.loads((RUNS / name / run["payload"]).read_text())
 
 
 def _split_conditions(tables: list[dict]) -> tuple[dict[str, list[str]], dict[str, str]]:
@@ -163,21 +171,38 @@ def render(name: str) -> str:
     return json.dumps(build(name), indent=1, ensure_ascii=False, sort_keys=False) + "\n"
 
 
+def latest_run() -> str:
+    """The newest run folder: the run a landing publishes into unless it names another."""
+    return run_names()[-1]
+
+
+def table_ids_in_page_order(run: dict) -> list[str]:
+    """The table ids a run's lanes name, in the order the page shows them (the lane order of page_lanes.LANES, then the order inside a lane)."""
+    by_lane = run["lane_tables"]
+    return [tid for lane in LANES for tid in by_lane.get(lane["slug"], [])]
+
+
+def write_page(name: str) -> Path:
+    """Build runs/<name>/page.json from the run's files and return its path."""
+    target = RUNS / name / "page.json"
+    target.write_text(render(name))
+    return target
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--check", action="store_true", help="fail when a committed page.json differs from what the run's files build")
+    ap.add_argument("--run", help="build only this run (default: every run)")
     args = ap.parse_args(argv)
     bad = 0
-    for name in run_names():
+    for name in [args.run] if args.run else run_names():
         target = RUNS / name / "page.json"
-        text = render(name)
         if args.check:
-            if not target.is_file() or target.read_text() != text:
+            if not target.is_file() or target.read_text() != render(name):
                 print(f"{target}: not current; run `uv run --no-project python experiments/page_build.py` and commit it", file=sys.stderr)
                 bad += 1
         else:
-            target.write_text(text)
-            print(f"wrote {target}")
+            print(f"wrote {write_page(name)}")
     return 1 if bad else 0
 
 

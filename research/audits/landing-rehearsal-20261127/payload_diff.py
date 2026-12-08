@@ -2,8 +2,13 @@
 import json
 import sys
 
-old = json.load(open(sys.argv[1]))
-new = json.load(open(sys.argv[2]))
+def load(path):
+    doc = json.load(open(path))
+    return doc["dataset"] if "dataset" in doc else doc    # a page model (src/data/dbbench/<run>.json) carries the payload as its "dataset"
+
+
+old = load(sys.argv[1])
+new = load(sys.argv[2])
 show_values = "--values" in sys.argv
 show_text = "--text" in sys.argv
 

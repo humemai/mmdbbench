@@ -2,10 +2,16 @@
 # 57,638 documents (benchmarks/fulltext-postings/FtPostings.java, the engine API and the Lucene jars the engine depends on, no other
 # code). It runs on release 26.11.1 from Maven Central and on the engine built from ArcadeData/arcadedb at ARCADEDB_MAIN_SHA, each on
 # JDK 21 and 25. The corpus is downloaded from the BEIR server and checked against its md5 and sha256; it is not stored here.
-# It runs on a pull request that changes the folder or this file, and by hand. Actions are pinned to full commit SHAs (lint-workflows.yml).
+# It runs on a pull request or a push to main that changes the folder or this file, and by hand. Actions are pinned to full commit SHAs (lint-workflows.yml).
 name: Full-text postings (#344)
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "benchmarks/fulltext-postings/**"
+      - ".github/workflows/fulltext-postings.yml"
   pull_request:
     paths:
       - "benchmarks/fulltext-postings/**"
@@ -92,7 +98,6 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 4
       matrix:
         engine: ["26.11.1", "main"]
         jdk: ["21", "25"]

@@ -64,7 +64,7 @@ def test_the_expected_red_list_marks_jobs_and_a_typo_fails(monkeypatch, capsys):
 
 def test_workflow_lists_nothing_that_does_not_exist_and_pins_actions_by_sha():
     text = open(os.path.join(HERE, "..", ".github", "workflows", "adapter-smoke.yml")).read()
-    assert "max-parallel: 6" in text
+    assert "max-parallel: 20" in text
     assert ":latest" not in text
     for line in text.splitlines():
         if "uses:" in line and not line.lstrip().startswith("#"):
@@ -101,7 +101,7 @@ def test_the_key_value_arcadedb_server_image_is_pulled_by_digest():
 
 def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_engines():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "table"]
-    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "arangodb", "surrealdb", "arcadedb_embedded", "arcadedb_server", "reference"}
+    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "arangodb", "surrealdb", "surrealdb_embedded", "arcadedb_embedded", "arcadedb_server", "reference"}
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
     assert {j["name"]: j["java"] for j in jobs if j["java"]} == {"arcadedb_embedded": "21"} and "@sha256:" in next(j for j in jobs if j["name"] == "arcadedb_server")["pull_image"]
     # the table lane's own files bring it into a pull request's matrix
@@ -218,3 +218,8 @@ def test_the_document_lane_arcadedb_embedded_has_a_job_with_its_wheel_and_java()
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "document" and j["name"] == "arcadedb_embedded")
     assert job["java"] == "21" and job["backends"] == "arcadedb_embedded"
     assert "arcadedb-jvm==26.11.1" in ci.engine_deps("document", ["arcadedb_embedded"])
+
+
+def test_the_text_search_lane_arcadedb_has_a_job_with_its_wheel_and_java():
+    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "text_search" and j["name"] == "arcadedb")
+    assert job["java"] == "21" and "arcadedb-jvm==26.11.1" in ci.engine_deps("text_search", ["arcadedb"])

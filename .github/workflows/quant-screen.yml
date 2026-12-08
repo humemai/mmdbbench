@@ -7,10 +7,10 @@
 # Triggers
 #   workflow_dispatch  mode full (default) or smoke; wheel `latest` (the newest release on PyPI) or a version; inject_fault makes replica b of the sift128 cells answer the next
 #                      query's question, which the A/A arm must catch (the proof that the gate works: that run ends red with "A/A INVALID" for sift128 only).
-#   schedule           Monday, mode full against the latest release, so a new release or a change of the runner image shows within a week.
+#   schedule           every night, mode full against the latest release, so a new release or a change of the runner image shows within a day.
 #   pull_request       a change of the kit or of this file runs mode smoke: sift128 at 10,000 vectors, eleven cells, a short grid, one job. It checks that the kit still runs
 #                      end to end; its numbers are not a result.
-# Full: 36 cells (2 datasets x java 10 + py-jvm 5 + py-native 3 arms; no PQ on the native wheel, it needs more than 40 minutes a cell) x 2 replicas (the A/A arm: two builds on two runners), 72 jobs, max-parallel 12, each under 40 minutes,
+# Full: 36 cells (2 datasets x java 10 + py-jvm 5 + py-native 3 arms; no PQ on the native wheel, it needs more than 40 minutes a cell) x 2 replicas (the A/A arm: two builds on two runners), 72 jobs, max-parallel 30, each under 40 minutes,
 # then one report job.
 # By hand, one machine: `QS_WHEEL=<version> bash experiments/quant_screen/run_all.sh smoke` (README in experiments/quant_screen).
 name: Quantization Screen
@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '41 2 * * 1'
+    - cron: '41 2 * * *'
   pull_request:
     paths:
       - 'experiments/quant_screen/**'
@@ -150,7 +150,8 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      max-parallel: 12
+      # 72 jobs at once would take all 60 slots of the organization and make pull request checks wait; 30 leaves half of them free
+      max-parallel: 30
       matrix:
         cell: ${{ fromJSON(needs.plan.outputs.cells) }}
         rep: [a, b]

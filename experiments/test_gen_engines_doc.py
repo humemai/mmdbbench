@@ -23,7 +23,6 @@ sys.path.insert(0, str(HERE))
 import gen_engines_doc as G  # noqa: E402
 import override_registry as OV  # noqa: E402
 
-LANES_TS = Path.home() / "repos" / "humemai" / "humem.ai" / "src" / "lib" / "dbbench" / "lanes.ts"
 DATE = "2031-04-05"
 
 
@@ -254,7 +253,7 @@ def test_a_row_of_another_instrument_at_a_published_tier_is_refused(tmp_path, st
 
 
 # ---------------------------------------------------------------------------
-# names and lanes come from the exporter and lanes.ts
+# names and lanes come from the exporter and the run's lanes
 
 def test_names_and_lane_order_come_from_the_exporter():
     names = G.export_web_constants()
@@ -262,7 +261,7 @@ def test_names_and_lane_order_come_from_the_exporter():
     assert names["display_name"]("ghost_graph") == "ghost graph"
     assert "postgres_tuned" in names["OFF_PAGE_ARMS"]
     order, page_of = G.lane_codes_in_page_order()
-    # every lane of the final small-size pass, restart and e4 included: lanes.ts is not on disk in CI, so this list is what CI holds
+    # every lane of the final small-size pass, restart and e4 included
     seq = ["l1tpc", "l2", "l3d", "l3s", "l4", "e2", "lifecycle", "e4", "restart"]
     assert [c for c in order if c in seq] == seq
     assert [page_of[c] for c in seq] == ["tables", "graphs", "vectors", "vectors", "time-series", "cross-model", "lifecycle", "lifecycle", "lifecycle"]
@@ -274,15 +273,7 @@ def test_a_lane_code_in_the_rows_that_no_page_lane_shows_is_a_gap():
     assert "Lane codes in the rows that no page lane shows:" in text and "`l9`" in text
 
 
-@pytest.mark.skipif(not LANES_TS.exists(), reason="humem.ai checkout not on this machine")
-def test_page_lanes_match_lanes_ts():
-    src = LANES_TS.read_text(encoding="utf-8")
-    body = src.split("export const dbbenchLanes", 1)[1].split("export function", 1)[0]
-    lanes = re.split(r'\n  \{\n    slug: ', body)[1:]
-    parsed = []
-    for chunk in lanes:
-        slug = re.match(r'"([^"]+)"', chunk).group(1)
-        title = re.search(r'\n    title: "([^"]+)"', chunk).group(1)
-        tables = re.findall(r'tableId: "([^"]+)"', chunk)
-        parsed.append((slug, title, tuple(tables)))
-    assert tuple(parsed) == G.PAGE_LANES
+def test_page_lanes_match_the_latest_run():
+    import page_build
+    run = json.loads((page_build.RUNS / page_build.latest_run() / "run.json").read_text(encoding="utf-8"))
+    assert [t for _slug, _title, tables in G.PAGE_LANES for t in tables] == page_build.table_ids_in_page_order(run)

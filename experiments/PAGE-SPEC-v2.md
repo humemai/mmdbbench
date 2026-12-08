@@ -1,6 +1,6 @@
 # The MMDBBench page: spec (v2)
 
-This file says what the results page shows and how it is built. It replaces the page layout of `PAGE-SPEC.md`, which stays as the rule book of the cells of run 26.12 (`refresh_web_page.py`, the gates and their tests read it) and is retired when that run's tooling is.
+This file says what the results page shows and how it is built. It replaces the page layout of `PAGE-SPEC.md`, which stays as the rule book of the cells of run 26.12 (`refresh_web_page.py`, the gates and their tests read it) and is retired when that run's tooling is. Of `PAGE-SPEC.md`, the parts about lane pages and `lanes.ts` no longer apply: the site has no lane pages and no `lanes.ts`; the tables a page shows are the `lane_tables` of the run.
 
 ## Addresses
 
@@ -38,6 +38,17 @@ Only measured columns are drawn. A run of the new design has no solo pass, so no
 - `experiments/page_model_check.py` fails on: a repeated section id or title, a dead in-page link, a link that is not https, a paragraph of 80 characters or more that appears twice, a table a lane names that the payload lacks, a solo column, an em dash. `tools/check_live_page.py` asks the live links once a day.
 - CI (`Page Model`) runs the builder in `--check` mode, so a committed `page.json` that is not what the run's files build fails.
 - The site (`humemai/humem.ai`) vendors `page.json` as `src/data/dbbench/<YY.MM>.json` and renders it; it types no number and no lane text.
+
+## Landing new rows into a run
+
+`land_stage.py` and `refresh_web_page.py` publish into one run (`--run`, default the newest folder of `experiments/runs`). The 26.12.1 rows land into run 26.12: the payload `experiments/results/web_benchmarks.json` is the run's payload, so a landing updates it, and the page of run 26.12 changes with it. The steps, all inside `refresh_web_page.py` (called by `land_stage.py` step 4):
+
+1. the gates run on the exporter's payload;
+2. every table a lane names in `run.json` `lane_tables` must be in the payload or declared in its `pending_tables`, and every table the payload carries must be named by a lane;
+3. `page_build.py --run <run>` writes `runs/<run>/page.json`, then `page_model_check.py` checks it;
+4. `page.json` is copied to the site as `src/data/dbbench/<run>.json` and the copy is compared byte for byte.
+
+`land_stage.py --apply --branch NAME` commits `runs/<run>/` (with `page.json`), the payload, the freeze and the generated tables in this repository, and the one page file in the site, on the new branch of each, and pushes the branches. A new run is a new folder `runs/<YY.MM>/` with its own `run.json` and payload, then `--run <YY.MM>`; the earlier run's page stays as published.
 
 ## Layout
 

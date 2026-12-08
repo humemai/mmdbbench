@@ -594,7 +594,7 @@ Every query and base vector file was read completely. A row is non-finite when i
 #### Not in the manifest yet
 
 - **SIFT1M and Deep (96 dimensions), the classic vector rows**: sources are the ann-benchmarks files; not in the manifest yet.
-- **Cohere Wikipedia text (text search lane, unscored)**: not downloadable: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings answers HTTP 401 anonymously and 404 when logged in (checked 2026-12-04), so the row alignment with the published vectors cannot be checked and the design drops that check; the only Cohere Wikipedia dataset left in the organisation is CohereLabs/wikipedia-2023-11-embed-multilingual-v3, a different release that has not been shown to align with the vectors.
+- **Cohere Wikipedia text (text search lane, unscored)**: the text of Cohere/wikipedia-22-12 and Cohere/wikipedia-22-12-en-embeddings is not downloadable (HTTP 401 anonymously, 404 with a token; checked 2026-12-04 and again 2026-12-08), so the lane uses the first 1,000,000 passages of the `en` configuration of CohereLabs/wikipedia-2023-11-embed-multilingual-v3 (shards `en/0000.parquet` to `en/0009.parquet`, LFS sha256 checked against the Hub, 100,000 rows each), written as BEIR-shaped `corpus.jsonl` (`_id`, `title`, `text`, `metadata`) by `experiments/text_search_lane/cohere_corpus.py`. The file has sha256 `8f5c4905139c599bdd3f60c491f9cede90aa5d852dc9902f6758f0bdae33bd38`, 459,663,711 bytes, 1,000,000 distinct ids, shortest text 100 characters. It is not aligned with the vector lane's rows. On the mini it is at `~/build-scratch/mmdb-data/text/cohere/cohere/corpus.jsonl`.
 
 <!-- datasets-table:end -->
 

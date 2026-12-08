@@ -182,10 +182,10 @@ import time_series_engines as te
 e = te.ENGINES[{backend!r}](cpus="0", mem_gb=1, durability={cls!r})
 e.fresh = True
 e.open(None, {run_dir!r}, True)
-e.cx.execute("CREATE TABLE ck (x INTEGER)")
+e.probe_prepare() if hasattr(e, "probe_prepare") else e.cx.execute("CREATE TABLE ck (x INTEGER)")
 t0 = time.time()
 for i in range({n}):
-    e.cx.execute("INSERT INTO ck VALUES (1)")
+    e.probe_commit(i) if hasattr(e, "probe_commit") and hasattr(e, "probe_prepare") else e.cx.execute("INSERT INTO ck VALUES (1)")
 t1 = time.time()
 print(json.dumps({{"t0": t0, "t1": t1}}))
 e.close()

@@ -37,6 +37,7 @@ for p_ in (HERE, TL):
 import time_series_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_engine_cratedb as tc  # noqa: E402
+import table_engine_surrealdb as tse  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -888,6 +889,320 @@ class TsCrateDB(TsBase, tc.CrateEngine):
         return {**TsBase.run_stats(self), **self.run_stats_cgroup()}
 
 
+# ---------------------------------------------------------------- SurrealDB (embedded and served; plain SCHEMALESS tables, SurrealQL)
+
+def _int_if_whole(v):
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def surql_text(qid, b, fields):
+    """The SurrealQL of one query type for one binding (the engine does not take the lane's SQL text). SurrealDB has no time-series type, so the lane runs on plain tables, as for the
+    SQL engines: `time` is the epoch second, a bucket is `math::floor(time / w) * w`, the aggregates are `math::max` and `math::mean` (SurrealQL function reference,
+    https://surrealdb.com/docs/surrealql/functions/database/math). Returns (text, select list in order); the select list is how the result rows are put in column order."""
+    spec = data.QUERIES[qid]
+    kind = spec["kind"]
+    mets = [_q(m) for m in b.get("metrics", [])]
+    hosts = ", ".join("'" + _q(h) + "'" for h in b.get("hosts", []))
+    hp = f"{HOST_COL} IN [{hosts}]" if spec["hosts"] != "all" else ""
+    win = f"time >= {int(b['start'])} AND time < {int(b['end'])}" if "start" in b else ""
+    where = " AND ".join(x for x in (hp, win) if x)
+    where = f" WHERE {where}" if where else ""
+    w = spec.get("bucket")
+    bucket = f"math::floor(time / {w}) * {w}"
+    if kind == "groupby":
+        aggs = ", ".join(f"math::max({m}) AS a{i}" for i, m in enumerate(mets))
+        return f"SELECT {bucket} AS bucket, {aggs} FROM cpu{where} GROUP BY bucket ORDER BY bucket", ["bucket"] + [f"a{i}" for i in range(len(mets))]
+    if kind == "double":
+        aggs = ", ".join(f"math::mean({m}) AS a{i}" for i, m in enumerate(mets))
+        return (f"SELECT {bucket} AS bucket, {HOST_COL}, {aggs} FROM cpu{where} GROUP BY bucket, {HOST_COL} ORDER BY bucket, {HOST_COL}",
+                ["bucket", HOST_COL] + [f"a{i}" for i in range(len(mets))])
+    if kind == "high":
+        cols = [HOST_COL, "time"] + [_q(f) for f in fields]
+        extra = f"{' AND ' if where else ' WHERE '}{_q('usage_user')} > {spec['threshold']}"
+        return f"SELECT {', '.join(cols)} FROM cpu{where}{extra} ORDER BY {HOST_COL}, time", cols
+    if kind == "toplimit":
+        # a subquery on purpose: ordering after GROUP BY in the same statement sorts by the group key ascending on core 2.3.10 (the embedded pin)
+        return (f"SELECT * FROM (SELECT {bucket} AS bucket, math::max({mets[0]}) AS a0 FROM cpu WHERE time < {int(b['end'])} GROUP BY bucket) "
+                f"ORDER BY bucket DESC LIMIT {spec['limit']}", ["bucket", "a0"])
+    raise NotImplementedError(f"{qid}: no single SurrealQL statement is documented for this query type (SurrealQL has no join and no per-group pick of the newest row)")
+
+
+class SurrealTsMixin:
+    """What the embedded and the served SurrealDB classes share: SCHEMALESS tables (a `DEFINE TABLE` per measurement, the tags, `time` as epoch seconds and the readings as fields), the
+    bulk path `INSERT INTO t $docs RETURN NONE` (the SDK sends the documents as one parameter), record ids 1..n per measurement (so the state digest reads by id range), the two lane
+    indexes as `DEFINE INDEX` on `(hostname, time)` and `(time)`, and the answers in SurrealQL. A subclass names how a statement is sent (`q`), where the indexes are defined, and its class."""
+    BATCH = 1000
+    INDEX_BEFORE_LOAD = False
+    PAGE = 50_000
+    BULK_PATH = ""
+
+    def q(self, sql, vars=None):
+        raise NotImplementedError
+
+    def ddl(self, schema):
+        return [f"DEFINE TABLE {_q(m)} SCHEMALESS" for m in schema.m]
+
+    def index_ddl(self, schema):
+        out = []
+        for m in schema.m:
+            out.append(f"DEFINE INDEX ix_{m}_host_time ON {m} FIELDS {HOST_COL}, time")
+            out.append(f"DEFINE INDEX ix_{m}_time ON {m} FIELDS time")
+        return out
+
+    def exec(self, s):
+        return self.q(s)
+
+    def create_schema(self, schema, with_indexes):
+        self.schema = schema
+        for m in schema.m:
+            self.q(f"REMOVE TABLE IF EXISTS {_q(m)}")
+        for s in self.ddl(schema):
+            self.q(s)
+        if self.INDEX_BEFORE_LOAD:
+            for s in self.index_ddl(schema):
+                self.q(s)
+
+    def create_indexes(self, schema):
+        raise NotImplementedError
+
+    def ingest_bulk(self, schema, batches, run_dir):
+        nxt = {m: 1 for m in schema.m}
+        for batch in batches:
+            for m, rows in batch.items():
+                cols = schema.columns(m)
+                for i in range(0, len(rows), self.BATCH):
+                    docs = []
+                    for r in rows[i:i + self.BATCH]:
+                        d = dict(zip(cols, r))
+                        d["id"] = nxt[m]
+                        nxt[m] += 1
+                        docs.append(d)
+                    self.q(f"INSERT INTO {m} $docs RETURN NONE", {"docs": docs})
+        t0 = time.perf_counter()
+        if not self.INDEX_BEFORE_LOAD:
+            self.create_indexes(schema)
+        return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": time.perf_counter() - t0}
+
+    def counts(self):
+        out = {}
+        for m in self.schema.m:
+            r = self.q(f"SELECT count() AS n FROM {m} GROUP ALL")
+            out[m] = int(r[0]["n"]) if r else 0
+        return out
+
+    def state_digests(self):
+        out = {}
+        n = self.counts()
+        for m in self.schema.m:
+            cols = self.schema.columns(m)
+            d = data.TableDigest()
+            for lo in range(1, n[m] + 1, self.PAGE):
+                for r in self.q(f"SELECT {', '.join(cols)} FROM {m}:{lo}..{lo + self.PAGE}"):
+                    d.add(tuple(r.get(c) for c in cols))
+            out[m] = d.to_json()
+        return out
+
+    # -- queries
+    def sql(self, qid, binding):
+        text, cols = surql_text(qid, binding, self.cpu_fields())
+        return [tuple(_int_if_whole(r.get(c)) if c == "bucket" else r.get(c) for c in cols) for r in self.q(text)]
+
+    def lastpoint_per_host(self, qid, binding):
+        """`lastpoint`, a named rewrite: SurrealQL has no per-group pick of the newest row and no join, so the hosts are read first (`GROUP BY hostname`) and the newest row of each is one
+        statement served by the `(hostname, time)` index (`ORDER BY time DESC LIMIT 1`)."""
+        cols = [HOST_COL, "time"] + [_q(f) for f in self.cpu_fields()]
+        out = []
+        for h in sorted(r[HOST_COL] for r in self.q(f"SELECT {HOST_COL} FROM cpu GROUP BY {HOST_COL}")):
+            for r in self.q(f"SELECT {', '.join(cols)} FROM cpu WHERE {HOST_COL} = $h ORDER BY time DESC LIMIT 1", {"h": h}):
+                out.append(tuple(r.get(c) for c in cols))
+        return out
+
+    FORMS = {"lastpoint": ["sql", "lastpoint_per_host"]}
+    SCAN_CELLS = {"cpu-max-all-1", "cpu-max-all-8", "double-groupby-1", "double-groupby-5", "double-groupby-all", "high-cpu-all", "groupby-orderby-limit"}
+
+
+class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
+    """SurrealDB embedded: the Python SDK (`surrealdb==2.0.0`, core 2.3.10, `COMPARATORS.md`) in the process on its SurrealKV store on disk. The indexes are defined before the load (the SDK's
+    SurrealKV store failed on one post-load `DEFINE INDEX` at 6.0M rows, BUGS F41), so the row says the index build is spread through the ingest. The class is `SURREAL_SYNC_DATA` in the
+    environment of the process before the store opens (unset at `bounded`, `true` at `strict`, design 6.6); the engine has no SurrealQL read-back, so the read-back is that environment."""
+    name = "surrealdb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    DESIGN_ROW = "surrealdb_embedded"
+    INDEX_BEFORE_LOAD = True
+    CLASS_SETTINGS = {bc.BOUNDED: {"SURREAL_SYNC_DATA": "unset"}, bc.STRICT: {"SURREAL_SYNC_DATA": "true"}}
+    BULK_PATH = "`INSERT INTO t $docs RETURN NONE` through the SDK, 1,000 documents per statement, record id = row number; the two indexes defined before the load"
+    DIRNAME = "time_series_surrealkv"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        super().__init__(cpus, mem_gb, durability, **kw)
+        self.db = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        return None if importlib.util.find_spec("surrealdb") else "the surrealdb package is not installed in this environment"
+
+    def index_plan(self):
+        return ["every measurement: DEFINE INDEX on (hostname, time) and on (time), defined before the load (BUGS F41: a post-load DEFINE INDEX failed on the SurrealKV store at 6.0M rows)"]
+
+    def _connect(self, path):
+        if self.durability == bc.STRICT:      # read by the core when the store opens: set before `Surreal(...)`, read back by `settings`
+            os.environ["SURREAL_SYNC_DATA"] = "true"
+        else:
+            os.environ.pop("SURREAL_SYNC_DATA", None)
+        from surrealdb import Surreal
+        self.db = self.cx = Surreal("surrealkv://" + path)
+        self.db.use("bench", "timeseries")
+
+    def q(self, sql, vars=None):
+        return self.db.query(sql, vars) if vars is not None else self.db.query(sql)
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        prep = data.prepare_batches(data.files_of(data_dir), 10_000)
+        t0 = time.time()
+        self._connect(path)
+        try:
+            self.create_schema(prep[0], with_indexes=False)
+            info = self.ingest(prep)
+            counts = self.counts()
+        finally:
+            self.close()
+        return {"build_s": time.time() - t0, "rows": counts, "bulk_path": info["path"], "indexes": self.index_plan()}
+
+    def open(self, store, run_dir, writable):
+        path = os.path.join(run_dir, self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        os.makedirs(run_dir, exist_ok=True)
+        if not self.fresh:
+            shutil.copytree(os.path.join(store, self.DIRNAME), path)      # one store per run, on a copy of the loaded one
+        self._connect(path)
+
+    def probe_prepare(self):
+        self.q("DEFINE TABLE ck SCHEMALESS")
+
+    def probe_commit(self, i):
+        self.q("CREATE ck SET x = 1")
+
+    def close(self):
+        if self.db is not None:
+            try:
+                self.db.close()
+            except Exception:       # noqa: BLE001
+                pass
+            self.db = self.cx = None
+
+    def version(self):
+        import surreal_common
+        return surreal_common.engine_stamp(self.db)
+
+    def settings(self):
+        return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA", "unset")}
+
+    def is_syntax_error(self, exc):
+        t = f"{type(exc).__name__}: {exc}"
+        return isinstance(exc, NotImplementedError) or "Parse error" in t or "Invalid function/constant path" in t
+
+    def run_stats(self):
+        return TsBase.run_stats(self)
+
+
+class TsSurrealServer(SurrealTsMixin, TsBase, tse.SurrealEngine):
+    """SurrealDB served: the table lanes' container (`tse.SURREAL_IMAGE`, v3.2.6 pinned by digest) and client (the SDK over the WebSocket RPC, `surreal_common.served_client`), on RocksDB. The
+    same SCHEMALESS tables, bulk path and SurrealQL as the embedded class; the two indexes are built after the load with `DEFINE INDEX ... CONCURRENTLY` and polled until `ready`, inside the
+    clock. The class is the RocksDB path option of `surreal start` (`sync=1s` at `bounded`, `sync=every` at `strict`, design 6.6), read back from the server's startup log. The container's
+    database is the table lanes' (`bench`, `tpch`): a name only."""
+    name = "surrealdb_server"
+    klass = "served"
+    DESIGN_ROW = "surrealdb_served"
+    IMAGE = tse.SURREAL_IMAGE
+    BULK_PATH = "`INSERT INTO t $docs RETURN NONE` over the WebSocket RPC, 1,000 documents per statement, record id = row number; the two indexes built after the load (`CONCURRENTLY`, polled until `ready`)"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        super().__init__(cpus, mem_gb, durability, **kw)
+        self.cname = self.run_vol = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        import subprocess
+        if importlib.util.find_spec("surrealdb") is None:
+            return "the surrealdb package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return ["every measurement: DEFINE INDEX on (hostname, time) and on (time) with CONCURRENTLY after the load, polled until ready, inside the clock of the load"]
+
+    def q(self, sql, vars=None):
+        return self._retry(sql, vars)
+
+    def create_indexes(self, schema):
+        for m in schema.m:
+            self._define_index(f"ix_{m}_host_time", m, [HOST_COL, "time"], False)
+            self._define_index(f"ix_{m}_time", m, ["time"], False)
+
+    def load(self, data_dir, store):
+        import json
+        import uuid
+        os.makedirs(store, exist_ok=True)
+        prep = data.prepare_batches(data.files_of(data_dir), 10_000)
+        vol = f"ts_sdb_golden_{uuid.uuid4().hex[:8]}"
+        self._prepare_volume(vol)
+        t0 = time.time()
+        ok = False
+        try:
+            self._start(vol)
+            self.retries = 0
+            version = str(self.cx.version()).replace("surrealdb-", "")
+            self.create_schema(prep[0], with_indexes=False)
+            info = self.ingest(prep)
+            counts = self.counts()
+            build = time.time() - t0
+            self.cx.close()
+            self.cx = self.db = None
+            tl._sh("docker", "stop", "-t", "120", self.cname)
+            tl._sh("docker", "rm", "-f", self.cname)
+            self.cname = None
+            ok = True
+        finally:       # a failed load must not leave its container or its volume behind
+            if not ok:
+                self.cx = self.db = None
+                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan(), "server_version": version,
+                "load_conflict_retries": self.retries}
+
+    def open(self, store, run_dir, writable):
+        if not self.fresh:
+            tse.SurrealEngine.open(self, store, run_dir, writable)
+            return
+        import uuid
+        self.run_vol = f"ts_sdb_run_{uuid.uuid4().hex[:10]}"
+        self._prepare_volume(self.run_vol)
+        self._start(self.run_vol)
+
+    def probe_prepare(self):
+        self.q("DEFINE TABLE ck SCHEMALESS")
+
+    def probe_commit(self, i):
+        self.q("CREATE ck SET x = 1")
+
+    def durability_readback(self):
+        s = self.settings()
+        return {"sync_mode": s["sync_mode"], "wal_flush_interval_ms": s["wal_flush_interval_ms"], "class_flag": self.class_flag()}
+
+    def run_stats(self):
+        return {**TsBase.run_stats(self), **tse.SurrealEngine.run_stats(self)}
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -918,9 +1233,9 @@ def _stub(name, klass, reason=None, cannot=None):
     return type("Stub_" + name, (StubEngine,), attrs)
 
 
-ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB, TsCrateDB)}
+ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB, TsCrateDB, TsSurrealEmbedded, TsSurrealServer)}
 STUBS = {
     **{n: _stub(n, k) for n, k in (
         ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("mongodb", "served"),
-        ("redis", "served"), ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"))},
+        ("redis", "served"))},
 }

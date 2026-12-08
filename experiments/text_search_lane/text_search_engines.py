@@ -41,6 +41,7 @@ import table_engines as tl  # noqa: E402
 import table_engine_cratedb as tc  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
 import graph_engine_bolt as gb  # noqa: E402
+import table_engine_arangodb as tar  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -1932,6 +1933,260 @@ class TextNeo4j(TextMixin, tl.Engine):
 
 # ---------------------------------------------------------------- stubs
 
+# ---------------------------------------------------------------- ArangoDB (ArangoSearch)
+
+class TextArango(TextMixin, tar.ArangoEngine):
+    """ArangoDB 3.12.14 (served): the table lanes' pinned container and `python-arango` over HTTP, one collection `docs` in the database `textsearch`, searched through an `arangosearch` view with
+    a link on `docs`, in AQL (`SEARCH`, `ANALYZER`, `PHRASE`, `STARTS_WITH`), ranked by `BM25(d, 1.2, 0.75)` with k1 and b given in every query (ArangoSearch takes them per query, not in the view;
+    https://docs.arango.ai/arangodb/3.12/aql/functions/arangosearch/#bm25). Aligned: the documented analyzers of the pinned version either keep ICU word segmentation (a decimal point or an underscore does not split
+    a token) or break on one fixed delimiter, so the configuration is a named rewrite: the document carries the published `contents` and a second attribute `tokens`, the lane's own tokens
+    (`data.tokenize`) joined by spaces, made in the client at load and at every insert, and the view indexes `tokens` with a `delimiter` analyzer on a space (features `frequency`, `norm`, `position`).
+    Vendor: the built-in `text_en` analyzer (English stemming and stop words) on `title` and `text`, both linked in the view. The view is created after the load and the first query waits for it
+    (`OPTIONS {waitForSync: true}`, inside the clock of the index build); a later write is searchable after the view's commit interval (1 s, the default), which T09 measures, and `settle` waits with the same
+    option outside the clock. The load is `POST /_api/import` through `import_bulk`, 5,000 documents per call. T08: ArangoSearch has no vector operator, so the vector side is the documented AQL
+    function `COSINE_SIMILARITY` over a stored `vec` attribute, an exact scan with `SORT ... DESC LIMIT k` (the IVF vector index of the vector lane is a different arm). The class is the collection property `waitForSync` (`false` at
+    `bounded`, `true` at `strict`), read back from `properties()` and `/_admin/options`."""
+    name = "arangodb"
+    klass = "served"
+    DESIGN_ROW = "arangodb"
+    IMAGE = tar.ARANGO_IMAGE
+    DBNAME = "textsearch"
+    VIEW = "docs_view"
+    BATCH = 5000
+    CLASS_SETTINGS = tar.ArangoEngine.CLASS_SETTINGS
+    DOC = "https://docs.arango.ai/arangodb/3.12/index-and-search/arangosearch/"
+    ANALYZER = {
+        "aligned": {"analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into an attribute `tokens` joined by spaces, indexed with an analyzer of type `delimiter` on a space "
+                                "(features frequency, norm, position); no stop words, no stemming (no documented analyzer of the pinned version splits on every non-letter, non-digit character)",
+                    "bm25": "`BM25(d, 1.2, 0.75)` in every query, set explicitly (ArangoSearch takes k1 and b per query)", "fields": "one indexed attribute `tokens` (the published text stays in `contents`)",
+                    "index": "arangosearch view over docs, link fields {tokens: {analyzers: [aligned]}}, commitIntervalMsec 1000 (the default)"},
+        "vendor": {"analyzer": "the built-in `text_en` analyzer (English stemming and stop words) on `title` and `text`", "bm25": "`BM25(d, 1.2, 0.75)` in every query, set explicitly (the engine's own defaults)",
+                   "fields": "two indexed attributes `title` and `text`, linked in one view",
+                   "index": "arangosearch view over docs, link fields {title: {analyzers: [text_en]}, text: {analyzers: [text_en]}}, commitIntervalMsec 1000 (the default)"},
+    }
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
+        super().__init__(cpus, mem_gb, durability)
+        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self._vec_dim, self.golden_vol = config, dataset, None, False, None, None, None
+        self.cname = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        if importlib.util.find_spec("arango") is None:
+            return "the `python-arango` client is not installed"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = tl.subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    @property
+    def analyzer(self):
+        return "aligned" if self.config == "aligned" else "text_en"
+
+    @property
+    def fields(self):
+        return ["tokens"] if self.config == "aligned" else ["title", "text"]
+
+    def _connect(self):
+        self.db = self.client.db(self.DBNAME, username="root", password=tar.PASSWORD, verify=True)
+
+    def _sync(self):
+        return bool(self.CLASS_SETTINGS[self.durability]["waitForSync"])
+
+    def aql(self, query, **bind):
+        return list(self.db.aql.execute(query, bind_vars=bind, batch_size=10000))
+
+    def _create_view(self):
+        links = {f: {"analyzers": [self.analyzer]} for f in self.fields}
+        self.db.create_arangosearch_view(self.VIEW, {"links": {"docs": {"includeAllFields": False, "fields": links}}})
+
+    def open(self, store, run_dir, writable):
+        if self.fresh:
+            os.makedirs(run_dir, exist_ok=True)
+            self.store_dir = run_dir
+            self.golden_vol = f"tl_arango_text_golden_{tl.uuid.uuid4().hex[:8]}"
+            tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.golden_vol)
+            self._start(self.golden_vol)
+            self.sysdb.create_database(self.DBNAME)
+            self._connect()
+            self.db.create_collection("docs", sync=self._sync())
+            if self.config == "aligned":      # the analyzer is created before the view that names it
+                self.db.create_analyzer("aligned", "delimiter", {"delimiter": " "}, ["frequency", "norm", "position"])
+            return
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        self.run_vol = f"tl_arango_text_run_{tl.uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        r = tl.subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                               self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        self._connect()
+        self.db.collection("docs").configure(sync=self._sync())      # the class, set explicitly on the clone and read back by `settings()`
+        self.settle()      # the view of the copy opens and catches up before any query
+
+    def close(self):
+        if self.fresh and self._loaded and self.client is not None:
+            self.client.close()
+            self.client = self.db = None
+            self._stop()
+            with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
+                json.dump({"volume": self.golden_vol, "image": self.IMAGE}, fh)
+            self._loaded = False
+            self.cname = None
+        tar.ArangoEngine.close(self)
+
+    def run_stats(self):
+        return {**tl.PostgresEngine.run_stats(self), **TextMixin.run_stats(self)}
+
+    def settings(self):
+        o = self._options()
+        return {"waitForSync": bool(self.db.collection("docs").properties().get("sync")), "rocksdb.sync-interval": o.get("rocksdb.sync-interval")}
+
+    settings_ok = tl.Engine.settings_ok
+
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability])
+
+    def durability_readback(self):
+        return self.settings()
+
+    def is_syntax_error(self, exc):
+        return isinstance(exc, NotImplementedError) or getattr(exc, "error_code", None) in (1501, 1540, 1582)      # parse error, unknown function, wrong argument count
+
+    # load -------------------------------------------------------------
+    def _doc(self, i, share, t, x):
+        if self.config == "aligned":
+            flat = data.flat_text(t, x)
+            return {"docid": i, "share": share, "contents": flat, "tokens": " ".join(data.tokenize(flat))}
+        return {"docid": i, "share": share, "title": t, "text": x}
+
+    def prepare_rows(self, prep, run_dir):
+        return [self._doc(i, share, t, x) for i, share, t, x in prep]
+
+    def ingest_rows(self, rows, run_dir):
+        import arango_common as ac
+        col = self.db.collection("docs")
+        t0 = time.perf_counter()
+        for i in range(0, len(rows), self.BATCH):
+            ac.imported(col.import_bulk(rows[i:i + self.BATCH], halt_on_error=True, details=False, sync=self._sync()), len(rows[i:i + self.BATCH]))
+        t1 = time.perf_counter()
+        col.add_persistent_index(fields=["docid"], name="ix_docid")      # the vector side finds a document by its id; the digest sorts by it
+        self._create_view()
+        self.settle()
+        t2 = time.perf_counter()
+        return {"path": f"`POST /_api/import` through `import_bulk`, {self.BATCH} documents per call, `waitForSync` as the class, then a persistent index on `docid` and the `arangosearch` view, waited for with `OPTIONS {{waitForSync: true}}`",
+                "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+
+    def finish_store(self):
+        self._loaded = True
+
+    def store_bytes(self):
+        r = tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
+        return int(r.stdout.split()[0])
+
+    def settle(self):
+        """Wait until the view has applied every acknowledged write: a query with `waitForSync: true` returns after the view's next commit."""
+        self.aql(f"FOR d IN {self.VIEW} OPTIONS {{waitForSync: true}} LIMIT 1 RETURN 1")
+
+    def count(self):
+        return int(self.aql("RETURN LENGTH(docs)")[0])
+
+    def digest(self):
+        cols = "d.contents" if self.config == "aligned" else "d.title, d.text"
+        rows = []
+        for r in self.db.aql.execute(f"FOR d IN docs SORT d.docid RETURN [d.docid, d.share, {cols}]", batch_size=20000):
+            rows.append((r[0], r[1], r[2] if self.config == "aligned" else data.flat_text(r[2], r[3])))
+        return data.table_digest(rows)
+
+    # queries ----------------------------------------------------------
+    def _search(self, b):
+        """(SEARCH clause, bind variables, FILTER or empty) of a binding. The expression is inside ANALYZER(..., analyzer) so that every term goes through the same analyzer as the field."""
+        op, terms, fields = b["op"], b["terms"], self.fields
+        bind = {}
+        if op == "prefix":
+            bind["t0"] = terms[0]
+            expr = " OR ".join(f"STARTS_WITH(d.{f}, @t0)" for f in fields)
+        elif op == "phrase":
+            bind["terms"] = list(terms)
+            expr = " OR ".join(f"PHRASE(d.{f}, @terms)" for f in fields)
+        elif op == "and":
+            parts = []
+            for i, t in enumerate(terms):
+                bind[f"t{i}"] = t
+                parts.append("(" + " OR ".join(f"d.{f} == @t{i}" for f in fields) + ")")
+            expr = " AND ".join(parts)
+        else:
+            bind["terms"] = list(terms)
+            expr = " OR ".join(f"d.{f} IN @terms" for f in fields)
+        flt = ""
+        if b.get("filter"):
+            flt, bind["share_lt"] = " FILTER d.share < @share_lt", b["filter"]["share_lt"]
+        return f'SEARCH ANALYZER({expr}, "{self.analyzer}")', bind, flt
+
+    def _top(self, b, k):
+        if not b["terms"]:
+            return {"ids": [], "total": None}
+        search, bind, flt = self._search(b)
+        rows = self.aql(f"FOR d IN {self.VIEW} {search}{flt} LET s = BM25(d, 1.2, 0.75) SORT s DESC, d.docid LIMIT {int(k)} RETURN d.docid", **bind)
+        return {"ids": rows, "total": None}
+
+    def q_term(self, b):
+        return self._top(b, b["k"])
+
+    q_or = q_and = q_phrase = q_prefix = q_filtered = q_term
+
+    def q_count(self, b):
+        r = self._top(b, b["k"])
+        r["total"] = self.count_hits(b)
+        return r
+
+    def count_hits(self, b):
+        if not b["terms"]:
+            return 0
+        search, bind, flt = self._search(b)
+        return int(self.aql(f"FOR d IN {self.VIEW} {search}{flt} COLLECT WITH COUNT INTO n RETURN n", **bind)[0])
+
+    def match_all(self, b):
+        if not b["terms"]:
+            return []
+        search, bind, flt = self._search(b)
+        return self.aql(f"FOR d IN {self.VIEW} {search}{flt} RETURN d.docid", **bind)
+
+    # writes -----------------------------------------------------------
+    def insert_batch(self, docs):
+        self.db.collection("docs").insert_many([self._doc(d["id"], d["share"], d["title"], d["text"]) for d in docs], silent=True)
+
+    def insert_one(self, doc):
+        self.db.collection("docs").insert(self._doc(doc["id"], doc["share"], doc["title"], doc["text"]), silent=True)      # searchable after the view's next commit: T09 polls for it
+
+    def attach_vectors(self, ids, matrix):
+        """The vector side of T08: a `vec` attribute set on every document by id (one AQL statement per 500 documents, on the `docid` index), once per store."""
+        super().attach_vectors(ids, matrix)
+        dim = len(matrix[0])
+        if self._vec_dim == dim:
+            return
+        for i in range(0, len(ids), 500):
+            rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i:i + 500], matrix[i:i + 500])]
+            self.aql("FOR r IN @rows FOR d IN docs FILTER d.docid == r.id UPDATE d WITH {vec: r.v} IN docs", rows=rows)
+        self._vec_dim = dim
+
+    def vector_top(self, qvec, k):
+        """The k nearest documents by `COSINE_SIMILARITY` over the stored vectors, an exact scan (AQL documentation, numeric functions)."""
+        return self.aql("FOR d IN docs FILTER HAS(d, 'vec') LET s = COSINE_SIMILARITY(d.vec, @q) SORT s DESC, d.docid LIMIT @k RETURN d.docid", q=[float(x) for x in qvec], k=int(k))
+
+    def cap_bm25_params(self):
+        self.aql(f'FOR d IN {self.VIEW} SEARCH ANALYZER(d.{self.fields[0]} == @t, "{self.analyzer}") LET s = BM25(d, 0.9, 0.4) LIMIT 1 RETURN s', t="probe")
+        return "BM25(d, k, b) takes k1 and b as arguments in the query (ArangoSearch functions, BM25); the query with 0.9 and 0.4 ran"
+
+    def cap_analyzer_choice(self):
+        names = [a["name"].split("::")[-1] for a in self.db.analyzers()]
+        if "text_en" not in names:
+            raise RuntimeError(f"the built-in text_en analyzer is not listed: {names}")
+        return "db.create_analyzer(name, type, properties, features) with types such as text, delimiter, norm, stem, ngram and pipeline, named per link field in the view"
+
+
 class StubEngine(tl.Engine):
     """An engine of the design's roster whose class is not written yet. Every cell ends `not run` with this reason (a result, not a missing row)."""
     STUB = True
@@ -1964,7 +2219,6 @@ def _stub(name, klass, note=""):
                                                 "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]})
 
 
-ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal, TextArcadeDB, TextNeo4j)}
+ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal, TextArcadeDB, TextNeo4j, TextArango)}
 STUBS = {n: _stub(n, k, note) for n, k, note in (
-    ("arangodb", "served", "ArangoSearch"),
     ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"))}

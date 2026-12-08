@@ -2055,10 +2055,11 @@ class QdrantLife(ServedLife):
         return cl
 
     def _probe(self, key, fn):
+        from qdrant_client.http.exceptions import UnexpectedResponse
         try:
             fn()
             self.formok[key] = True
-        except Exception as e:      # the engine's refusal is the finding
+        except UnexpectedResponse as e:      # the server's refusal is the finding; a transport failure is an error of the open, never a cached `cannot express`
             self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:160]} ({QDRANT_DOCS}); the operation is not run", False
         print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
 
@@ -2114,7 +2115,8 @@ class QdrantLife(ServedLife):
             self.cl.create_collection("ledger", vectors_config={}, wal_config=wal, optimizers_config=opt)      # no vector: the ledger rows are payload points
             self._a, self._b = data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE
             self._put_ledger()
-        self._wait_green()
+        if create:      # a reopen is ready when the collections answer (`_connect`): after a kill in the middle of an optimization a collection can reopen Grey with the optimizers paused, which is no failure of the open
+            self._wait_green()
         self._a, self._b = self.ledger()
         self._forms_probed()
         self.FORMS["integrity"] = f"scan: the point count against the distinct ids and against the sum of the counts through the payload index of each secondary attribute; Qdrant has no native check ({QDRANT_DOCS})"
@@ -2213,12 +2215,13 @@ class QdrantLife(ServedLife):
         from qdrant_client import models
         n = self.count()
         ids = {r[0] for r in self.rows()}
+        missing = sorted({"court_type", "court_full_name", "date_filed"} - set(self.cl.get_collection("cases").payload_schema or {}))
         through = {"court_type": sum(self._count_where("court_type", match=models.MatchValue(value=t)) for t in data.COURT_TYPES),
                    "court_full_name": sum(self._count_where("court_full_name", match=models.MatchValue(value=c[0])) for c in data.COURTS),
                    "date_filed": self._count_where("date_filed", range=models.DatetimeRange(gte="1000-01-01"))}
-        ok = len(ids) == n and all(v == n for v in through.values())
-        return {"status": "ok" if ok else "fail", "form": f"scan: the point count against the distinct ids and the counts through each payload index ({self.FORMS.get('integrity')})",
-                "detail": None if ok else {"points": n, "ids": len(ids), "through": through}}
+        ok = len(ids) == n and all(v == n for v in through.values()) and not missing
+        return {"status": "ok" if ok else "fail", "form": f"scan: the point count against the distinct ids and the counts through each payload index, and the three payload indexes listed by the collection ({self.FORMS.get('integrity')})",
+                "detail": None if ok else {"points": n, "ids": len(ids), "through": through, "missing_payload_indexes": missing}}
 
     def close(self):
         if self.cl is not None:

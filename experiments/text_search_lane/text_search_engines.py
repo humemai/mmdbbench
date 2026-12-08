@@ -2222,24 +2222,25 @@ class TextArango(TextMixin, tar.ArangoEngine):
         m = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
         q = np.asarray(qs, dtype=np.float32)
         q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
+        k = min(k, len(self.vec_ids))
+        rank = np.argsort(np.argsort(np.asarray(self.vec_ids)))      # the document-id order, the tie-break of the exact scan
         out = []
         for i in range(0, len(q), 8):      # blocks of eight queries: the score matrix of a large corpus stays at a few hundred MB
-            sc = q[i:i + 8] @ m.T
-            for row in sc:
-                part = np.argpartition(-row, k - 1)[:k]
-                out.append([self.vec_ids[j] for j in part[np.argsort(-row[part], kind="stable")]])
+            for row in q[i:i + 8] @ m.T:
+                out.append([self.vec_ids[j] for j in np.lexsort((rank, -row))[:k]])
         return out
 
     def calibrate_nprobe(self):
         """The smallest `nProbe` of the fixed ladder whose recall@10 on the first query vectors reaches the target, against the exact top 10 (`select_operating_point` of the vector lane)."""
         import vector_lane.scoring as vs
         qs = list(self.qvecs[:self.VECTOR_CALIBRATION_QUERIES])
-        want = self.exact_top(qs, self.VECTOR_K)
+        kk = min(self.VECTOR_K, len(self.vec_ids))      # a corpus of fewer than ten documents has fewer neighbours to find
+        want = self.exact_top(qs, kk)
 
         def measure(np_):
             self.nprobe = np_
-            hit = sum(len(set(self.vector_top(q, self.VECTOR_K)) & set(w)) for q, w in zip(qs, want))
-            return hit / (self.VECTOR_K * len(qs))
+            hit = sum(len(set(self.vector_top(q, kk)) & set(w)) for q, w in zip(qs, want))
+            return hit / (kk * len(qs))
         pt = vs.select_operating_point(measure, self.ladder(self.nlists), self.VECTOR_TARGET)
         self.nprobe, self.vector_recall, self.vector_tried = pt["breadth"], pt["recall"], pt["tried"]
         self.vector_outcome = pt["outcome"]

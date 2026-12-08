@@ -1,0 +1,72 @@
+{
+  "run": "26.12",
+  "payload": "../../results/web_benchmarks.json",
+  "next_design_in_progress": true,
+  "compares": "Run 26.12 is the first run named by month. It carries the rows of the 2026-11 instrument, and no earlier run exists to compare with. Its document lanes use documents shaped like the TPC-H tables, where the next design uses OpenAlex works, so those rows will not compare with the next run.",
+  "lane_tables": {
+    "document-oltp": [
+      "docs_oltp"
+    ],
+    "document-olap": [
+      "docs_olap"
+    ],
+    "graph-oltp": [
+      "l2"
+    ],
+    "graph-olap": [
+      "l2olap"
+    ],
+    "vector": [
+      "l3d",
+      "l3s"
+    ],
+    "time-series": [
+      "l4"
+    ],
+    "cross-model": [
+      "e2",
+      "e2atom",
+      "multimodel"
+    ],
+    "lifecycle": [
+      "lifecycle",
+      "e4",
+      "restart",
+      "durability"
+    ]
+  },
+  "lane_overrides": {
+    "document-oltp": {
+      "data": "documents shaped like the TPC-H tables",
+      "queries": "TPC-C new-order and payment, and single-record insert, read, update and delete"
+    },
+    "document-olap": {
+      "data": "the same documents",
+      "queries": "analytical queries including TPC-H Q1 and Q6"
+    },
+    "graph-oltp": {
+      "data": "generated LDBC Social Network Benchmark networks",
+      "queries": "interactive reads and updates"
+    },
+    "graph-olap": {
+      "data": "a generated LDBC Social Network Benchmark network",
+      "queries": "analytical queries and LSQB patterns"
+    },
+    "vector": {
+      "data": "DEEP and SIFT vectors",
+      "queries": "dense search with recall, and search after an insert and after a delete"
+    },
+    "cross-model": {
+      "data": "generated products with vectors, edges and records",
+      "queries": "a composed write, a retrieval path and an interrupted operation"
+    },
+    "lifecycle": {
+      "data": "the engines' own sessions and writes",
+      "queries": "session, deployment, restart and durability measurements"
+    },
+    "time-series": {
+      "data": "TSBS devops",
+      "queries": "the TSBS devops queries"
+    }
+  }
+}

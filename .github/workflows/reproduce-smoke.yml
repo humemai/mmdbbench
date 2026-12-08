@@ -7,7 +7,7 @@
 #   e2     the e2 cell, every day, so a change outside this repository is seen within a day: a new release of a library the unpinned parts of the guide use,
 #          the PyPI wheel, the DuckDB extension server. About 3 minutes, no Docker image, no dataset download (the lane is synthetic).
 #   cells  one job per cell of the other lanes (the matrix below): l1tpc, l3d, l2 (hop3f and the analytics cell), l3s, l4, lifecycle, and the e2 cell against
-#          the release ArcadeDB server image. Every week (Monday), on a change of the guide, the runner, the lane scripts or this file, and by hand. A cell
+#          the release ArcadeDB server image. Every day, on a change of the guide, the runner, the lane scripts or this file, and by hand. A cell
 #          with a comparison of its row with the published rows also fails when one answer digest is DIFFERENT. Timings are in the step summary of each
 #          run (wall time and peak memory of the largest process, from /usr/bin/time) and are not a claim about the benchmark: the runner is 4 shared cores.
 # The cells that are not here: the sizes above the smallest (TPC-H SF10, the ten-million-vector cells, the 1,000-host time series), and the l6 and e4 models
@@ -20,9 +20,9 @@ name: Reproduce Smoke
 
 on:
   schedule:
-    # daily: the e2 job; Monday: the e2 job is skipped and the cells job runs (the `if` of each job names the cron it answers)
+    # 04:23 every day: the e2 job; 05:23 every day: the e2 job is skipped and the cells job runs (the `if` of each job names the cron it answers)
     - cron: '23 4 * * *'
-    - cron: '23 5 * * 1'
+    - cron: '23 5 * * *'
   pull_request:
     paths:
       - 'docs/reproduce.md'
@@ -101,7 +101,7 @@ concurrency:
 jobs:
   e2:
     name: e2 cell from the guide
-    if: ${{ github.event.schedule != '23 5 * * 1' }}
+    if: ${{ github.event.schedule != '23 5 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -141,7 +141,7 @@ jobs:
   # A step writes the wall time and the peak memory of the largest process of the cell to the step summary.
   cells:
     name: ${{ matrix.cell }} cell from the guide
-    if: ${{ github.event_name != 'schedule' || github.event.schedule == '23 5 * * 1' }}
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '23 5 * * *' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     defaults:

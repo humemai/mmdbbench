@@ -1,10 +1,16 @@
 # The graph lanes on the real pinned LDBC SNB Interactive v1 SF1 files at tiny scale (humemai/mmdbbench#330, loader experiments/graph_lanes/graph_ldbc.py).
 # Downloads the pinned archive (211 MB), checks its SHA-256 against datasets/manifest.json, maps it to the five tables of the lane, keeps the 100 best-connected
 # persons and what hangs on them, and runs the two reference engines (SQLite and DuckDB) through load and qualify: every cell must answer as the Python oracle does.
-# Pull request (a change to the loader or this file) and by hand. No key, no token; nothing is uploaded. A selection of the graph is never called SF1.
+# Pull request or push to main (a change to the loader or this file) and by hand. No key, no token; nothing is uploaded. A selection of the graph is never called SF1.
 name: Graph LDBC
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'experiments/graph_lanes/**'
+      - '.github/workflows/graph-ldbc.yml'
   pull_request:
     paths:
       - 'experiments/graph_lanes/**'

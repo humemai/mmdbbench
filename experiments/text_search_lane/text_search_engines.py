@@ -38,6 +38,7 @@ for p_ in (HERE, TL):
 import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_engine_cratedb as tc  # noqa: E402
+import table_engine_surrealdb as ts  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -1215,6 +1216,216 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
         return "CREATE ANALYZER with a tokenizer, token filters and char filters, or a built-in analyzer (`english`) per column in `INDEX USING FULLTEXT WITH (analyzer = ...)`"
 
 
+# ---------------------------------------------------------------- SurrealDB
+
+class TextSurreal(TextMixin, ts.SurrealEngine):
+    """SurrealDB (served): the pinned v3.2.6 image of the table lanes, the vendor's Python SDK over the WebSocket RPC, one schemaless table `docs` (record id = the document id, the id
+    again in `docid`), a `FULLTEXT` index on one field, searched with the matches operator `@0,OR@` or `@0,AND@` and ranked by `search::score(0)` (BM25, `BM25(1.2, 0.75)` set explicitly on
+    the index, as for Elasticsearch). Aligned: `TOKENIZERS blank, punct` and the `lowercase` filter (letters and digits as tokens, no stop words, no stemming). Vendor: the same tokenizers
+    with `lowercase` and `snowball(english)`, over `contents`, a field the engine computes (`DEFINE FIELD ... VALUE string::concat(title, ' ', text)`) because a full-text index takes one field.
+    The index is built after the load (`CONCURRENTLY`, polled until `ready`) and follows every later write inside its transaction, so a written document is searchable at once and `settle` has
+    nothing to do. A phrase and a prefix have no operator in the full-text documentation of the pinned version and returned 0 rows in the forms tried (design 6.4): those two classes are
+    `cannot express`. The vector side of T08 is an `HNSW` index (cosine) searched with the `<|k,ef|>` operator. The class is the RocksDB path option `sync` (`1s` at `bounded`, `every` at
+    `strict`) of `surreal start`, read back from the startup log."""
+    name = "surrealdb"
+    klass = "served"
+    DESIGN_ROW = "surrealdb_served"
+    DOC = "https://surrealdb.com/docs/surrealdb/models/full-text-search"
+    ANALYZER = {
+        "aligned": {"analyzer": "`DEFINE ANALYZER ... TOKENIZERS blank, punct FILTERS lowercase`: lowercase, letters and digits as tokens, no stop words, no stemming",
+                    "bm25": "`BM25(1.2, 0.75)` set explicitly on the full-text index; `search::score`", "fields": "one indexed field `contents`",
+                    "index": "DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER aligned BM25(1.2, 0.75) CONCURRENTLY"},
+        "vendor": {"analyzer": "`TOKENIZERS blank, punct FILTERS lowercase, snowball(english)`: English stemming, no stop word list", "bm25": "`BM25(1.2, 0.75)` set explicitly on the full-text index",
+                   "fields": "two fields `title` and `text`, indexed as one computed field `contents` (`string::concat(title, ' ', text)`)",
+                   "index": "DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text); DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER vendor BM25(1.2, 0.75) CONCURRENTLY"},
+    }
+    ANALYZER_DDL = {"aligned": "DEFINE ANALYZER aligned TOKENIZERS blank, punct FILTERS lowercase",
+                    "vendor": "DEFINE ANALYZER vendor TOKENIZERS blank, punct FILTERS lowercase, snowball(english)"}
+    EF = 200
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
+        super().__init__(cpus, mem_gb, durability)
+        self.config, self.dataset, self.store_dir, self._loaded, self.run_vol, self._vec_dim = config, dataset, None, False, None, None
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("surrealdb") else "the `surrealdb` client is not installed"
+
+    def _q(self, sql, vars=None):
+        return self._retry(sql, vars)
+
+    def open(self, store, run_dir, writable):
+        if not self.fresh:
+            return ts.SurrealEngine.open(self, store, run_dir, writable)      # a copy of the loaded volume, started with the `sync` option of the class
+        os.makedirs(run_dir, exist_ok=True)
+        self.store_dir = run_dir
+        self.golden_vol = f"tl_sdb_golden_{tl.uuid.uuid4().hex[:8]}"
+        self._prepare_volume(self.golden_vol)
+        self._start(self.golden_vol)
+        self._q("DEFINE TABLE docs SCHEMALESS")
+        self._q(self.ANALYZER_DDL[self.config])
+        if self.config == "vendor":
+            self._q("DEFINE FIELD contents ON docs VALUE string::concat(title, ' ', text)")
+
+    def close(self):
+        if self.fresh and self._loaded and self.cx is not None:
+            try:
+                self.cx.close()
+            except Exception:      # noqa: BLE001
+                pass
+            self.cx = self.db = None
+            tl._sh("docker", "stop", "-t", "120", self.cname)
+            with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
+                json.dump({"volume": self.golden_vol, "image": ts.SURREAL_IMAGE}, fh)
+            self._loaded = False
+        ts.SurrealEngine.close(self)
+
+    def run_stats(self):
+        return {**ts.SurrealEngine.run_stats(self), **TextMixin.run_stats(self)}
+
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability])
+
+    def durability_readback(self):
+        s = self.settings()
+        return {k: s[k] for k in self.CLASS_SETTINGS[self.durability]}
+
+    # load -------------------------------------------------------------
+    def prepare_rows(self, prep, run_dir):
+        if self.config == "aligned":
+            return [{"id": i, "docid": i, "share": share, "contents": data.flat_text(t, x)} for i, share, t, x in prep]
+        return [{"id": i, "docid": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
+
+    def _await_index(self, name):
+        deadline = time.time() + ts.INDEX_WAIT_S
+        while True:
+            info = self._q(f"INFO FOR INDEX {name} ON docs")
+            last = info["building"] if isinstance(info, dict) and "building" in info else info
+            st = last["status"] if isinstance(last, dict) else last
+            if st == "ready":
+                return
+            if st == "error" or time.time() > deadline:
+                raise RuntimeError(f"index {name} is {st} ({last})")
+            time.sleep(ts.INDEX_POLL_S)
+
+    def ingest_rows(self, rows, run_dir):
+        t0 = time.perf_counter()
+        for i in range(0, len(rows), ts.BATCH):
+            self._q("INSERT INTO docs $docs RETURN NONE", {"docs": rows[i:i + ts.BATCH]})
+        t1 = time.perf_counter()
+        self._q(f"DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER {self.config} BM25(1.2, 0.75) CONCURRENTLY")
+        self._await_index("ft")
+        t2 = time.perf_counter()
+        return {"path": f"`INSERT INTO docs $docs RETURN NONE`, {ts.BATCH} records per statement over the WebSocket RPC, then `DEFINE INDEX ... FULLTEXT ... CONCURRENTLY` polled until `ready`",
+                "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+
+    def finish_store(self):
+        self._loaded = True
+
+    def store_bytes(self):
+        r = tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
+        return int(r.stdout.split()[0])
+
+    def settle(self):
+        """A write is in the index when its transaction commits: nothing to wait for."""
+
+    def count(self):
+        r = self._q("SELECT count() AS n FROM docs GROUP ALL")
+        return int(r[0]["n"]) if r else 0
+
+    def digest(self):
+        cols = "contents" if self.config == "aligned" else "title, text"
+        rows, page, start = [], 20000, 0
+        while True:
+            got = self._q(f"SELECT docid, share, {cols} FROM docs ORDER BY docid LIMIT {page} START {start}")
+            rows += [(r["docid"], r["share"], r["contents"] if self.config == "aligned" else data.flat_text(r.get("title", ""), r.get("text", ""))) for r in got]
+            if len(got) < page:
+                break
+            start += page
+        return data.table_digest(rows)
+
+    # queries ----------------------------------------------------------
+    def _where(self, b):
+        op = "AND" if b["op"] == "and" else "OR"
+        sql, vars_ = f"contents @0,{op}@ $q", {"q": " ".join(b["terms"])}
+        if b.get("filter"):
+            sql += " AND share < $s"
+            vars_["s"] = b["filter"]["share_lt"]
+        return sql, vars_
+
+    def _top(self, b, k):
+        if not b["terms"]:
+            return {"ids": [], "total": None}
+        sql, vars_ = self._where(b)
+        rows = self._q(f"SELECT docid, search::score(0) AS score FROM docs WHERE {sql} ORDER BY score DESC, docid LIMIT {int(k)}", vars_)
+        return {"ids": [r["docid"] for r in rows], "total": None}
+
+    def q_term(self, b):
+        return self._top(b, b["k"])
+
+    q_or = q_and = q_filtered = q_term
+
+    def q_phrase(self, b):
+        raise NotImplementedError(f"the full-text search page of the pinned version (v3.2.6) documents the matches operator `@@` over analysed terms and no phrase operator; the forms tried in design 6.4 returned 0 rows ({self.DOC})")
+
+    def q_prefix(self, b):
+        raise NotImplementedError(f"the full-text search page of the pinned version (v3.2.6) documents no prefix operator, and an edge-ngram filter is a different analyzer from the aligned one; the forms tried in design 6.4 returned 0 rows ({self.DOC})")
+
+    def q_count(self, b):
+        r = self._top(b, b["k"])
+        r["total"] = self.count_hits(b)
+        return r
+
+    def count_hits(self, b):
+        if not b["terms"]:
+            return 0
+        sql, vars_ = self._where(b)
+        r = self._q(f"SELECT count() AS n FROM docs WHERE {sql} GROUP ALL", vars_)
+        return int(r[0]["n"]) if r else 0
+
+    def match_all(self, b):
+        if not b["terms"]:
+            return []
+        sql, vars_ = self._where(b)
+        return [r["docid"] for r in self._q(f"SELECT docid FROM docs WHERE {sql}", vars_)]
+
+    # writes -----------------------------------------------------------
+    def _doc(self, d):
+        if self.config == "aligned":
+            return {"id": d["id"], "docid": d["id"], "share": d["share"], "contents": data.flat_text(d["title"], d["text"])}
+        return {"id": d["id"], "docid": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
+
+    def insert_batch(self, docs):
+        self._q("INSERT INTO docs $docs RETURN NONE", {"docs": [self._doc(d) for d in docs]})
+
+    def insert_one(self, doc):
+        self._q("INSERT INTO docs $docs RETURN NONE", {"docs": [self._doc(doc)]})
+
+    def attach_vectors(self, ids, matrix):
+        """The vector side of T08: a field `vec` filled by bulk updates by record id, an `HNSW` index (cosine) built after, searched with `<|k,ef|>`."""
+        super().attach_vectors(ids, matrix)
+        dim = len(matrix[0])
+        if self._vec_dim == dim:
+            return
+        for i in range(0, len(ids), 500):
+            rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i:i + 500], matrix[i:i + 500])]
+            self._q("FOR $r IN $rows { UPDATE type::record('docs', $r.id) SET vec = $r.v RETURN NONE; }", {"rows": rows})
+        self._q(f"DEFINE INDEX hv ON docs FIELDS vec HNSW DIMENSION {dim} DIST COSINE CONCURRENTLY")
+        self._await_index("hv")
+        self._vec_dim = dim
+
+    def vector_top(self, qvec, k):
+        rows = self._q(f"SELECT docid, vector::distance::knn() AS d FROM docs WHERE vec <|{int(k)},{max(self.EF, 10 * int(k))}|> $q ORDER BY d, docid", {"q": [float(x) for x in qvec]})
+        return [r["docid"] for r in rows]
+
+    def cap_bm25_params(self):
+        return "DEFINE INDEX ft ON docs FIELDS contents FULLTEXT ANALYZER aligned BM25(1.2, 0.75): k1 and b are arguments of the index definition (SurrealDB documentation, DEFINE INDEX, full-text index)"
+
+    def cap_analyzer_choice(self):
+        return "DEFINE ANALYZER name TOKENIZERS blank, punct, class, camel FILTERS lowercase, ascii, snowball(english), ngram, edgengram, then FULLTEXT ANALYZER name on the index"
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1249,8 +1460,7 @@ def _stub(name, klass, note=""):
                                                 "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]})
 
 
-ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB)}
+ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal)}
 STUBS = {n: _stub(n, k, note) for n, k, note in (
     ("arcadedb", "in-process", "embedded and server"), ("arangodb", "served", "ArangoSearch"),
-    ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"), ("neo4j", "served", "fulltext index"),
-    ("surrealdb", "served", ""))}
+    ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"), ("neo4j", "served", "fulltext index"))}

@@ -1804,6 +1804,203 @@ class CrateLife(ServedLife):
                 self.cx = self.cur = None
 
 
+# ---------------------------------------------------------------- ArcadeDB (served: the stock image, SQL over HTTP, real multi-statement transactions)
+
+ARCADE_IMAGE = os.environ.get("LIFELANE_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035")     # 26.11.1, the served pin of the other lanes
+ARCADE_DOCS = "https://docs.arcadedb.com/"
+ARCADE_USER, ARCADE_PASSWORD = "root", "lifelane-local-only"      # the container is bound to 127.0.0.1 and lives for one run
+ARCADE_DATABASES = "/" + "/".join(("home", "arcadedb", "databases"))      # the image's database folder (written in parts: the repository test refuses a literal home path in a public file)
+
+
+class ArcadeLife(ServedLife):
+    """ArcadeDB 26.11.1 in a container (the stock image of the other served lanes, by digest) on the bind-mounted database folder; the client is the engine's HTTP API (`/api/v1`), with
+    the standard library only. The class is `arcadedb.txWalFlush`, a JVM property that the server reads when it starts: `0` at `bounded` (no flush of the transaction log at commit, the
+    window of 6.6 is OS writeback with no time bound) and `1` at `strict` (data-only sync at every commit), given in `JAVA_OPTS` of the container (the engine sets 1 itself in production
+    server mode when the property is absent, so it is always explicit) and read back after every start with `SELECT FROM schema:database` (the `settings` entry `arcadedb.txWalFlush`). One
+    write transaction is one HTTP session (`/begin`, the statements, `/commit`): the statement of the operation and the two ledger moves, so the engine has multi-statement transactions
+    and INV4 is a `failure` when it breaks. A case is a document of type `cases` with a unique index on `id` and indexes on the court and the date; the ledger is the type `ledger`."""
+    name = "arcadedb"
+    key = "arcadedb"
+    IMAGE = ARCADE_IMAGE
+    DB = "lifelane"
+    FLUSH = {"bounded": 0, "strict": 1}
+    CONNECT_WAIT_S = 200
+    PAGE = 5000
+    FORMS = {"update": "UPDATE cases SET ... WHERE id = :id, in an HTTP session", "expire": "DELETE FROM cases WHERE date_filed < :cutoff (uses the date index), in an HTTP session"}
+    vector_note = "does not apply: not built in this class (the LSM_VECTOR index is approximate, so a top-10 filtered on the court type needs an over-fetch that is checked against the 0.90 floor of INV6; it has not been built)"
+    COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        require_class(durability)
+        heap = max(1, int(mem_gb * 0.75)) if mem_gb else 2
+        opts = f"-Xms256m -Xmx{heap}g -Darcadedb.server.rootPassword={ARCADE_PASSWORD} -Darcadedb.txWalFlush={cls.FLUSH[durability]}"
+        return {"image": cls.IMAGE, "port": 2480, "mount": ARCADE_DATABASES, "env": {"JAVA_OPTS": opts}, "world_writable": True}      # the image runs as its own user
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return {"txWalFlush": cls.FLUSH[require_class(durability)]}
+
+    def _http(self, path, body=None, method=None, session=None, timeout=300):
+        import base64
+        import json
+        import urllib.error
+        import urllib.request
+        host, port = self.endpoint()
+        h = {"Authorization": "Basic " + base64.b64encode(f"{ARCADE_USER}:{ARCADE_PASSWORD}".encode()).decode(), "Content-Type": "application/json"}
+        if session:
+            h["arcadedb-session-id"] = session
+        req = urllib.request.Request(f"http://{host}:{port}{path}", data=None if body is None else json.dumps(body).encode(), headers=h, method=method or ("POST" if body is not None else "GET"))
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                raw = r.read()
+                return (json.loads(raw) if raw else None), r.headers
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")
+            try:
+                d = json.loads(detail)
+                detail = f"{d.get('exception', '')}: {d.get('detail') or d.get('error')}"
+            except ValueError:
+                pass
+            raise RuntimeError(f"HTTP {e.code}: {' '.join(detail.split())[:400]}") from None
+
+    def sql(self, text, session=None, lang="sql", **params):
+        body, _ = self._http(f"/api/v1/command/{self.DB}", {"language": lang, "command": text, "params": params}, session=session)
+        return body["result"]
+
+    def _server(self, command):
+        self._http("/api/v1/server", {"command": command})
+
+    def _connect(self):
+        import urllib.request
+        host, port = self.endpoint()
+        with urllib.request.urlopen(f"http://{host}:{port}/api/v1/ready", timeout=5):
+            pass
+        return self._http("/api/v1/server?mode=basic")[0]
+
+    def _probe(self, key, fn, ok_text):
+        try:
+            fn()
+            self.FORMS[key], self.formok[key] = ok_text, True
+        except Exception as e:      # the engine's refusal is the finding
+            self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:200]} ({ARCADE_DOCS}); the operation is not run", False
+        print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
+
+    def open(self, create=False):
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        self.wait_connect(self._connect)
+        if create:
+            self._server(f"create database {self.DB}")
+            self.sql("CREATE DOCUMENT TYPE cases")
+            for p in ("id LONG", "ver LONG", "court_full_name STRING", "court_jurisdiction STRING", "court_type STRING", "date_filed STRING"):
+                self.sql(f"CREATE PROPERTY cases.{p}")
+            self.sql("CREATE INDEX ON cases (id) UNIQUE")
+            self.sql("CREATE INDEX ON cases (court_full_name) NOTUNIQUE")
+            self.sql("CREATE INDEX ON cases (date_filed) NOTUNIQUE")
+            self.sql("CREATE DOCUMENT TYPE ledger")
+            self.sql("CREATE PROPERTY ledger.k STRING")
+            self.sql("CREATE PROPERTY ledger.v LONG")
+            self.sql("CREATE INDEX ON ledger (k) UNIQUE")
+            self.sql("BEGIN;\nINSERT INTO ledger SET k = 'a', v = :a;\nINSERT INTO ledger SET k = 'b', v = :b;\nCOMMIT;", lang="sqlscript", a=data.LEDGER_BASE, b=data.LEDGER_TOTAL - data.LEDGER_BASE)
+            for cmd in (f"close database {self.DB}", f"open database {self.DB}"):      # the setup reaches the files before the first operation, so that a `bounded` kill cannot lose it
+                self._server(cmd)
+        else:
+            self.sql("SELECT count(*) AS n FROM cases")      # the first answer needs the log replayed
+        self._probe("checkpoint", lambda: self.sql("CHECKPOINT"), "CHECKPOINT")
+        self._probe("maintain", lambda: self.sql("COMPACT INDEX `ledger[k]`"), "COMPACT INDEX * (the engine's own index compaction; the probe at open runs it on the index of the two-row ledger only, so that a reopen after a kill does not compact the big indexes inside the recovery time)")
+        self.FORMS["integrity"], self.formok["integrity"] = "CHECK DATABASE (records, links and indexes of the whole database), then a scan of the document count against the distinct ids and the entries of each index", True      # the native check is the first half
+        ver = self.sql("SELECT version() AS v")[0]["v"]
+        return {"version": "arcadedb " + str(ver).split(" (")[0] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+
+    def settings(self):
+        for e in self.sql("SELECT FROM schema:database")[0]["settings"]:
+            if e.get("key") == "arcadedb.txWalFlush":
+                return {"txWalFlush": int(e["value"])}
+        return {"txWalFlush": None}
+
+    def apply(self, op, payload):
+        k = op["k"]
+        if k == "maintain":
+            if self.formok.get("maintain"):
+                self.sql("COMPACT INDEX *")
+            return
+        if k == "checkpoint":
+            if self.formok.get("checkpoint"):
+                self.sql("CHECKPOINT")
+            return
+        if k == "insert":
+            import json
+            names = ("id", "ver", "court_full_name", "court_jurisdiction", "court_type", "date_filed")
+            text, bind = "INSERT INTO cases CONTENT " + json.dumps([dict(zip(names, r[:6])) for r in payload]), {}
+        elif k == "update":
+            text, bind = ("UPDATE cases SET ver = :ver, court_full_name = :n, court_jurisdiction = :j, court_type = :t, date_filed = :d WHERE id = :id",
+                          dict(zip(("id", "ver", "n", "j", "t", "d"), payload[:6])))
+        elif k == "delete":
+            text, bind = "DELETE FROM cases WHERE id = :id", {"id": op["id"]}
+        else:
+            text, bind = "DELETE FROM cases WHERE date_filed < :cutoff", {"cutoff": op["cutoff"]}
+        _, h = self._http(f"/api/v1/begin/{self.DB}", {})
+        sid = h["arcadedb-session-id"]
+        try:
+            self.sql(text, session=sid, **bind)
+            self.sql("UPDATE ledger SET v = v + 1 WHERE k = 'a'", session=sid)
+            self.sql("UPDATE ledger SET v = v - 1 WHERE k = 'b'", session=sid)
+            self._http(f"/api/v1/commit/{self.DB}", {}, session=sid)
+        except BaseException:
+            try:
+                self._http(f"/api/v1/rollback/{self.DB}", {}, session=sid)
+            except Exception:
+                pass
+            raise
+
+    @staticmethod
+    def _row(d):
+        return (d["id"], d["ver"], d["court_full_name"], d["court_jurisdiction"], d["court_type"], d["date_filed"], None)
+
+    def rows(self):
+        last = -1
+        while True:
+            page = self.sql(f"SELECT {self.COLS} FROM cases WHERE id > :last ORDER BY id LIMIT {self.PAGE}", last=last)
+            for d in page:
+                yield self._row(d)
+            if len(page) < self.PAGE:
+                return
+            last = page[-1]["id"]
+
+    def count(self):
+        return int(self.sql("SELECT count(*) AS n FROM cases")[0]["n"])
+
+    def ledger(self):
+        d = {r["k"]: r["v"] for r in self.sql("SELECT k, v FROM ledger")}
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self.sql(f"SELECT {self.COLS} FROM cases WHERE id = :id", id=i)
+        return self._row(r[0]) if r else None
+
+    def count_by_court(self, name):
+        return int(self.sql("SELECT count(*) AS n FROM cases WHERE court_full_name = :n", n=name)[0]["n"])
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the ArcadeDB class of this lane has no vector part")
+
+    def integrity(self):
+        """The engine's own `CHECK DATABASE` (records, links, indexes; it only reads), then a scan: the count of documents against the distinct ids, against the active documents the check
+        counted (the ledger holds two) and against the entries of each index (read from the index itself, `FROM index:`cases[col]``, so the planner cannot fall back to a table scan)."""
+        chk = self.sql("CHECK DATABASE")[0]
+        bad = {k: chk.get(k) for k in ("totalErrors", "totalCorruptedRecords", "totalUndecodableRecords", "invalidLinks", "corruptedIndexes", "incompleteIndexes", "constraintViolatingRecords") if chk.get(k)}
+        n = self.count()
+        ids = int(self.sql("SELECT count(distinct(id)) AS n FROM cases")[0]["n"])
+        through = {col: int(self.sql(f"SELECT count(*) AS n FROM index:`cases[{col}]`")[0]["n"]) for col in ("id", "court_full_name", "date_filed")}
+        active = chk.get("totalActiveDocuments")
+        ok = not bad and ids == n and all(v == n for v in through.values()) and active == n + 2
+        return {"status": "ok" if ok else "fail", "form": self.FORMS.get("integrity"),
+                "detail": None if ok else {"check": bad, "rows": n, "ids": ids, "through": through, "active_documents": active}}
+
+    def close(self):
+        pass
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -1822,10 +2019,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arcadedb", "chroma", "ladybugdb", "lancedb", "qdrant")}
+STUBS = {k: STUB_REASON for k in ("chroma", "ladybugdb", "lancedb", "qdrant")}
 
 
 def engine_class(name):

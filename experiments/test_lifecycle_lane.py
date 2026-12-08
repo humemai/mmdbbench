@@ -560,8 +560,8 @@ def test_page_cache_helpers_run_on_a_real_file(tmp_path):
 
 def test_stub_and_class_unreachable_rows(study, lanes):
     assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
-    r = run_cell(study, "arcadedb", "growth", "strict")
-    assert r["outcome"] == "not run" and r["class_flag"] is None and "stub" in r["error"]
+    r = run_cell(study, "chroma", "growth", "strict")
+    assert r["outcome"] == "not run" and r["class_flag"] == "stricter" and "stub" in r["error"]
     assert run_cell(study, "qdrant", "kill", "strict")["class_flag"] == "settings not read"
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
 

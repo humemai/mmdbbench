@@ -1907,7 +1907,7 @@ class ArcadeLife(ServedLife):
         else:
             self.sql("SELECT count(*) AS n FROM cases")      # the first answer needs the log replayed
         self._probe("checkpoint", lambda: self.sql("CHECKPOINT"), "CHECKPOINT")
-        self._probe("maintain", lambda: self.sql("REBUILD INDEX *"), "REBUILD INDEX * (writes every index of the database again: the engine has no statement that compacts storage)")
+        self._probe("maintain", lambda: self.sql("REBUILD INDEX `ledger[k]`"), "REBUILD INDEX * (writes every index of the database again: the engine has no statement that compacts storage; the probe at open runs it on the index of the two-row ledger only, so that a reopen after a kill does not rebuild the big indexes inside the recovery time)")
         self.FORMS["integrity"], self.formok["integrity"] = "CHECK DATABASE (records, links and indexes of the whole database), then a scan of the document count against the distinct ids and the count through each index", True      # the native check is the first half
         ver = self.sql("SELECT version() AS v")[0]["v"]
         return {"version": "arcadedb " + str(ver).split(" (")[0] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}

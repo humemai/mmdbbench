@@ -1039,6 +1039,25 @@ def test_arcadedb_server_phrase_is_decided_by_the_probe_on_the_pinned_image():
         te.TextArcadeDB(cpus="0", mem_gb=1).q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
 
 
+def test_humemdb_text_class_uses_the_public_api_and_fts5_forms():
+    c = te.ENGINES["humemdb"]
+    assert c.OWN_JOB and c.klass == "in-process" and c.DESIGN_ROW is None and c.EXTRA_DEPS == ["humemdb==0.2.0"] and "humemdb" not in te.STUBS
+    e, v = c(config="aligned"), c(config="vendor", durability="strict")
+    assert e.expected_settings() == {"journal_mode": "WAL", "synchronous": "NORMAL"} and v.expected_settings() == {"journal_mode": "WAL", "synchronous": "FULL"}
+    assert e.class_flag() is None and bc.has_check_cell(None) and e.durability_fields()["durability_design_row"] is None
+    assert e._match({"op": "or", "terms": ["a", "b"]}) == '"a" OR "b"' and e._match({"op": "and", "terms": ["a", "b"]}) == '"a" AND "b"'
+    assert e._match({"op": "phrase", "terms": ["a", "b"]}) == '"a b"' and e._match({"op": "prefix", "terms": ["abc"]}) == '"abc" *'
+    text, params = e._call({"op": "or", "terms": ["a"], "filter": {"share_lt": 10}})
+    assert text == "CALL db.index.fulltext.queryNodes('ft', $q) YIELD node, score WHERE node.share < $s" and params == {"q": '"a"', "s": 10}
+    # the aligned configuration writes the lane's tokens with non-ASCII characters encoded, and queries carry the same encoding
+    row = e.prepare_rows([("d1", 7, "T", "Caf\u00e9 au lait")], "")[0]
+    assert row[3] == "t cafqze9zq au lait" and e._match({"op": "or", "terms": ["caf\u00e9"]}) == '"cafqze9zq"'
+    assert v.prepare_rows([("d1", 7, "T", "x")], "")[0] == ("d1", 7, "T", "x") and v._match({"op": "or", "terms": ["caf\u00e9"]}) == '"caf\u00e9"'
+    with pytest.raises(NotImplementedError, match="k1 1.2 and b 0.75 are fixed"):
+        e.cap_bm25_params()
+    assert "unicode61" in e.ANALYZER["aligned"]["analyzer"] and "fixed" in e.ANALYZER["aligned"]["bm25"]
+
+
 def test_neo4j_is_a_served_class_flagged_stricter_and_builds_lucene_queries():
     assert "neo4j" in te.ENGINES and "neo4j" not in te.STUBS and te.TextNeo4j.klass == "served" and te.TextNeo4j.DESIGN_ROW == "neo4j"
     assert te.TextNeo4j.IMAGE.startswith("neo4j@sha256:") and te.data.ENGINE_DESIGN_ROW["neo4j"] == "neo4j"

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sys
+import time
 
 import pytest
 
@@ -268,7 +269,7 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 def test_the_lane_is_registered_in_the_adapter_smoke():
     assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("memgraph", "memgraph"), ("ladybugdb", "ladybugdb"), ("mongodb", "mongodb"), ("reference", "sqlite,duckdb")]
+    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("memgraph", "memgraph"), ("ladybugdb", "ladybugdb"), ("composed_qdrant_neo4j_sqlite", "composed_qdrant_neo4j_sqlite"), ("composed_sqlite_lance_ladybug", "composed_sqlite_lance_ladybug"), ("mongodb", "mongodb"), ("reference", "sqlite,duckdb")]
     assert all("@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3])  # the embedded job has no image
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}
@@ -359,3 +360,39 @@ def test_the_ladybugdb_class_is_real_embedded_and_stricter_than_the_class():
     import bounded_class as bc
     assert bc.flag_of("ladybugdb") == "stricter" and not cls.has_check_cell()
     assert cls.KIND_OF["cm04"] == "glue" and cls.FORMS == {"CM07": ["cm07", "cm07_outside"]}
+
+
+def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
+    import cross_model_composed as cmp_
+    import cross_model_engines as cm
+    assert not ({"composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug"} & set(cm.STUBS))
+    served, emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"], cm.ENGINES["composed_sqlite_lance_ladybug"]
+    assert served.BUILD == ("dbbench:composed", "experiments/Dockerfile.composed") and not hasattr(served, "IMAGE") and emb.OWN_JOB and served.OWN_JOB
+    assert set(served.KIND.values()) == {"glue"} and served.KIND == emb.KIND and served.cm01 is emb.cm01 and served.trial_atomicity is emb.trial_atomicity
+    e = emb.__new__(emb)
+    e.clock = cmp_.Clock()
+
+    class Vec:
+        PUBLIC = ("top",)
+
+        def top(self, q, k, years=None):
+            time.sleep(0.02)
+            return [2, 1]
+
+    class Rec:
+        def get(self, ids, cols=None):
+            time.sleep(0.02)
+            return {i: [i, "t", 2000, "c", 0] for i in ids}
+    e.vec, e.rec = Vec(), Rec()
+    e.clock.wrap(e.vec, Vec.PUBLIC)
+    e.clock.wrap(e.rec, ("get",))
+    t0 = time.perf_counter()
+    e.clock.depth = 1
+    out = e.cm01({"q": [0.0]})
+    time.sleep(0.04)
+    e.clock.depth = 0
+    e.clock.total += time.perf_counter() - t0
+    e.vec.top([0.0], 1)      # a call outside an operation (a check, the state read) is not counted
+    assert out["seeds"] == [2, 1] and [r[0] for r in out["rows"]] == [2, 1]
+    st = e.run_stats()
+    assert st["op_s"] >= 0.08 and 0.4 < st["glue_share"] < 0.6 and st["glue_s"] == pytest.approx(st["op_s"] - e.clock.inside)

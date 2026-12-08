@@ -161,8 +161,11 @@ def test_the_mongodb_job_builds_its_image_from_the_repository_dockerfile_and_pul
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "vector" and j["name"] == "mongodb")
     assert job["pull_image"] == "" and job["build_image"] == "dbbench:mongo-search" and job["build_file"].endswith("Dockerfile.mongosearch")
     others = [j for j in ci.build_matrix()[0] if (j["lane"], j["name"]) != ("vector", "mongodb") and j["build_image"] != "dbbench:pg-age"]
-    assert {(j["lane"], j["name"]) for j in others if j["build_image"]} == {("text_search", "mongodb_search"), ("cross_model", "mongodb")}
-    assert all(j["build_image"] == "dbbench:mongo-search" and j["pull_image"] == "" and j["build_file"].endswith("Dockerfile.mongosearch") for j in others if j["build_image"])
+    composed = {"composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug"}
+    mongo = [j for j in others if j["build_image"] and j["name"] not in composed]
+    assert {(j["lane"], j["name"]) for j in mongo} == {("text_search", "mongodb_search"), ("cross_model", "mongodb")}
+    assert all(j["build_image"] == "dbbench:mongo-search" and j["pull_image"] == "" and j["build_file"].endswith("Dockerfile.mongosearch") for j in mongo)
+    assert {j["name"] for j in others if j["build_image"] == "dbbench:composed"} == {"composed_qdrant_neo4j_sqlite"}
 
 
 def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java():

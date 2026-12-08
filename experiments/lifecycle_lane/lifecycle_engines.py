@@ -2231,6 +2231,175 @@ class QdrantLife(ServedLife):
                 self.cl = None
 
 
+LANCE_DOCS = "https://lancedb.github.io/lancedb/"
+
+
+class LanceLife(LifeEngine):
+    """LanceDB 0.39.0 embedded (the pin of COMPARATORS.md; the worker holds the client and the Rust runtime, a SIGKILL of the worker is the fault). A table is a versioned dataset in the
+    data directory: every write commits one new manifest version of ONE table, and there is no transaction over two tables. So one write operation is TWO writes with nothing around them
+    (option A of #336, the rule the composed stacks follow): the record write on `cases` (`add`, `update` or `delete`, one commit), then one `merge_insert` on `ledger` that moves one unit between
+    the rows `a` and `b` (one commit, atomic for the two rows). A kill between the two leaves a torn state: a measured count (`torn`, INV4 as a `result`, the row says `no multi-statement
+    transaction`), not a harness fault; the harness restores the ledger to the model after it has counted the tear (`set_ledger`). An insert batch is one `add`, so it cannot tear inside itself.
+    LanceDB has no durability setting and no sync at commit that was counted, so the class is `class unreachable` (design 6.6, to be confirmed with its maintainers): only the `bounded` cell
+    runs, the settings read back are the version of the client and the statement that no setting is readable. A record holds its vector (a fixed-size list of float32, the stored bytes
+    are read back), so the filtered top-10 is a vector search with a prefilter on `court_type`; no vector index is built (the scan is exact, recall 1.0 against the oracle), the two secondary
+    columns carry a BTree index each."""
+    name = "lancedb"
+    key = "lancedb"
+    NO_TXN = True
+    has_vector = True
+    OWN_JOB = True      # in-process, but with its own adapter smoke job (it needs the `lancedb` package, which the reference job does not install)
+    ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
+    COLS = ["id", "ver", *ATTRS, "vector"]
+    FORMS = {"update": "table.update(where id = ?, values), one commit of `cases`, then the ledger merge_insert", "expire": "table.delete(date_filed < cutoff), one commit of `cases`, then the ledger merge_insert",
+             "maintain": "table.optimize(cleanup_older_than=0): compact_files, cleanup_old_versions and the index update",
+             "checkpoint": f"cannot express: a write commits a manifest version and there is no write-ahead log to checkpoint; table.checkpoint_lsm is the LSM write path, which this class does not open ({LANCE_DOCS}); the operation is not run",
+             "insert": "table.add of one Arrow batch (one commit), then the ledger merge_insert"}
+    tbl = led = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("lancedb") else "the lancedb package is not installed in this environment"
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        require_class(durability)
+        return {"sync_at_commit": "none, not configurable (no durability setting is readable)"}
+
+    def _schema(self):
+        import pyarrow as pa
+        return pa.schema([("id", pa.int64()), ("ver", pa.int64()), *((a, pa.string()) for a in self.ATTRS), ("vector", pa.list_(pa.float32(), self.vdim))])
+
+    def _arrow(self, rows):
+        import numpy as np
+        import pyarrow as pa
+        cols = list(zip(*rows)) if rows else [()] * 7
+        vec = np.frombuffer(b"".join(cols[6]), dtype="<f4").reshape(-1, self.vdim) if rows else np.zeros((0, self.vdim), dtype="<f4")
+        arrays = [pa.array(cols[0], pa.int64()), pa.array(cols[1], pa.int64()), *(pa.array(cols[2 + j], pa.string()) for j in range(4)),
+                  pa.FixedSizeListArray.from_arrays(pa.array(vec.reshape(-1), pa.float32()), self.vdim)]
+        return pa.table(arrays, schema=self._schema())
+
+    def _probe_form(self, key, fn):
+        """Ask the pinned version, as the other classes do: the form that it refuses is `cannot express` with its own error text."""
+        try:
+            fn()
+            self.formok[key] = True
+        except Exception as e:      # the engine's refusal is the finding
+            self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:200]} ({LANCE_DOCS}); the operation is not run", False
+        print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
+
+    def open(self, create=False):
+        import lancedb
+        from lancedb.index import BTree
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        os.makedirs(self.path, exist_ok=True)
+        db = lancedb.connect(self.path)
+        if create:
+            self.tbl = db.create_table("cases", schema=self._schema())
+            for col in ("court_full_name", "date_filed"):
+                self.tbl.create_index(col, config=BTree())
+            self.led = db.create_table("ledger", data=[{"k": "a", "v": data.LEDGER_BASE}, {"k": "b", "v": data.LEDGER_TOTAL - data.LEDGER_BASE}])
+        else:
+            self.tbl, self.led = db.open_table("cases"), db.open_table("ledger")
+            self.count()      # the first answer needs the dataset's manifest read
+        # the form is asked of the pinned version, not read from a page: checkpoint_lsm is the closest operation the client has
+        self._probe_form("checkpoint", self.tbl.checkpoint_lsm)
+        self.FORMS["integrity"] = f"scan: the row count against the distinct ids and a filtered row count on each secondary column (a row-count scan, not a test of index use); LanceDB has no native check ({LANCE_DOCS})"
+        self.formok["integrity"] = False
+        return {"version": "lancedb " + lancedb.__version__, "settings": self.settings(), "transaction": NO_TXN_NOTE}
+
+    def settings(self):
+        return {"sync_at_commit": "none, not configurable (no durability setting is readable)"}
+
+    def _ledger_move(self):
+        import pyarrow as pa
+        cur = {r["k"]: r["v"] for r in self.led.to_arrow().to_pylist()}
+        self.led.merge_insert("k").when_matched_update_all().execute(pa.table({"k": ["a", "b"], "v": [cur["a"] + 1, cur["b"] - 1]}))
+
+    def apply(self, op, payload):
+        from datetime import timedelta
+        k = op["k"]
+        if k == "maintain":
+            self.tbl.optimize(cleanup_older_than=timedelta(0), delete_unverified=True)
+            self.led.optimize(cleanup_older_than=timedelta(0), delete_unverified=True)
+            return
+        if k == "checkpoint":
+            if self.formok.get("checkpoint"):
+                self.tbl.checkpoint_lsm()
+            return
+        # write 1: the record
+        if k == "insert":
+            self.tbl.add(self._arrow(payload))
+        elif k == "update":
+            r = payload
+            self.tbl.update(where=f"id = {int(r[0])}", values={"ver": r[1], **dict(zip(self.ATTRS, r[2:6])), "vector": list(__import__("numpy").frombuffer(r[6], dtype="<f4"))})
+        elif k == "delete":
+            self.tbl.delete(f"id = {int(op['id'])}")
+        elif k == "expire":
+            self.tbl.delete(f"date_filed < {self._lit(op['cutoff'])}")
+        # write 2: the ledger, in its own commit (the kill between the two is the finding)
+        self._ledger_move()
+
+    @staticmethod
+    def _lit(s):
+        return "'" + str(s).replace("'", "''") + "'"
+
+    def set_ledger(self, a, b):
+        """Restore the two ledger rows to the model after a tear has been counted (the harness calls it; it is not an operation of the churn)."""
+        import pyarrow as pa
+        self.led.merge_insert("k").when_matched_update_all().execute(pa.table({"k": ["a", "b"], "v": [a, b]}))
+
+    def _read(self, where=None):
+        q = self.tbl.search()
+        if where:
+            q = q.where(where)
+        return q.select(self.COLS).to_arrow()
+
+    def _row(self, t, i):
+        return (t["id"][i].as_py(), t["ver"][i].as_py(), *(t[a][i].as_py() for a in self.ATTRS), __import__("numpy").asarray(t["vector"][i].as_py(), dtype="<f4").tobytes())
+
+    def rows(self):
+        t = self._read()
+        import pyarrow.compute as pc
+        t = t.take(pc.sort_indices(t["id"]))
+        for i in range(t.num_rows):
+            yield self._row(t, i)
+
+    def count(self):
+        return self.tbl.count_rows()
+
+    def ledger(self):
+        d = {r["k"]: r["v"] for r in self.led.to_arrow().to_pylist()}
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        t = self._read(f"id = {int(i)}")
+        return self._row(t, 0) if t.num_rows else None
+
+    def count_by_court(self, name):
+        return self.tbl.count_rows(f"court_full_name = {self._lit(name)}")
+
+    def vector_search(self, q, k, court_type):
+        """The filtered top-k: the prefilter on `court_type` first, then the exact scan (no vector index), squared L2 as the oracle."""
+        qq = self.tbl.search([float(x) for x in q], vector_column_name="vector").metric("l2")
+        if court_type is not None:
+            qq = qq.where(f"court_type = {self._lit(court_type)}", prefilter=True)
+        return qq.limit(k).select(["id"]).to_arrow()["id"].to_pylist()
+
+    def integrity(self):
+        """The scan: the row count against the distinct ids and against a filtered row count on each secondary column (a row-count scan, not a test of index use)."""
+        import pyarrow.compute as pc
+        n = self.count()
+        ids = pc.count_distinct(self._read()["id"]).as_py()
+        through = {col: self.tbl.count_rows(f"{col} >= ''") for col in ("court_full_name", "date_filed")}
+        ok = ids == n and all(v == n for v in through.values())
+        return {"status": "ok" if ok else "fail", "form": f"scan: the row count against the distinct ids and the count through each secondary column ({self.FORMS.get('integrity')})",
+                "detail": None if ok else {"rows": n, "ids": ids, "through": through}}
+
+    def close(self):
+        self.tbl = self.led = None      # lancedb 0.39.0 has no close on the connection or the table: the handles are dropped
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -2249,10 +2418,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife, QdrantLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife, ArcadeLife, QdrantLife, LanceLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("chroma", "ladybugdb", "lancedb")}
+STUBS = {k: STUB_REASON for k in ("chroma", "ladybugdb")}
 
 
 def engine_class(name):

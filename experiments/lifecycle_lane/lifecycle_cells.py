@@ -338,7 +338,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
 
     def body(row, on_cap):
         row["exec_t0"] = time.time()
-        if engines.class_flag(key, klass) == "class unreachable":
+        if engines.class_flag(key, klass) == "class unreachable" and klass == engines.CHECK_CLASS:      # the engine has the `bounded` cell; only the class it cannot reach is not run
             row.update({"outcome": "class unreachable", "error": f"{key} cannot reach the {klass} class", "metrics": {}})
             return
         row["forms"] = eng.info["forms"]

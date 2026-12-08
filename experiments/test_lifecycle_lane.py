@@ -565,6 +565,49 @@ def test_stub_and_class_unreachable_rows(study, lanes):
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
 
 
+# ---------------------------------------------------------------- the LanceDB class (embedded, no transaction over two tables, class unreachable, #336)
+
+def test_lancedb_is_an_embedded_class_with_a_vector_part_and_only_the_bounded_cells():
+    cls = le.ENGINES["lancedb"]
+    assert "lancedb" not in le.STUBS and cls.NO_TXN and cls.has_vector and not cls.served and cls.OWN_JOB
+    assert le.classes_of("lancedb") == ("bounded",) and le.class_flag("lancedb", "strict") == "class unreachable" and le.WINDOWS["lancedb"] == ("unverified", None)
+    assert cls.expected_settings("bounded") == cls.expected_settings("strict") and "not configurable" in cls.expected_settings()["sync_at_commit"]
+    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb"))
+
+
+def test_lancedb_one_write_operation_is_the_record_write_then_the_ledger_write():
+    calls = []
+    cls = le.ENGINES["lancedb"]
+    eng = cls.__new__(cls)
+    eng.vdim, eng.formok = 2, {}
+    t = type("T", (), {"add": lambda s, tb: calls.append("add"), "delete": lambda s, w: calls.append("delete " + w),
+                       "update": lambda s, where, values: calls.append("update " + where)})()
+    eng.tbl = t
+    eng._ledger_move = lambda: calls.append("ledger")
+    import struct
+    vec = struct.pack("<2f", 0.5, 1.5)
+    for op, payload, want in (({"k": "delete", "id": 7}, None, ["delete id = 7", "ledger"]), ({"k": "expire", "cutoff": "2000-01-01"}, None, ["delete date_filed < '2000-01-01'", "ledger"]),
+                              ({"k": "update"}, (3, 1, "a", "b", "c", "d", vec), ["update id = 3", "ledger"])):
+        calls.clear()
+        eng.apply(op, payload)
+        assert calls == want
+
+
+def test_lancedb_literals_double_the_quote():
+    assert le.ENGINES["lancedb"]._lit("O'Brien") == "'O''Brien'"
+
+
+@pytest.mark.skipif(importlib.util.find_spec("lancedb") is None or importlib.util.find_spec("pyarrow") is None, reason="lancedb is not installed here")
+def test_lancedb_runs_its_bounded_cells_and_the_strict_cell_is_class_unreachable(study, lanes):
+    g = run_cell(study, "lancedb", "growth", "bounded")
+    assert g["outcome"] == "answered" and g["transaction"] == "no multi-statement transaction" and g["vector"] == "present" and g["class_flag"] == "class unreachable"
+    assert g["settings_ok"] is True and g["engine_version"].startswith("lancedb ") and g["forms"]["checkpoint"].startswith("cannot express")
+    assert all(s["probe"]["recall_at_10"] >= 0.90 and s["probe"]["point_get_wrong"] == 0 for s in g["steps"])
+    k = run_cell(study, "lancedb", "kill", "bounded")
+    assert k["outcome"] == "answered" and k["failures"] == [] and "torn_parts" in k
+    assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
+
+
 def test_only_bounded_and_strict_are_registered(study, lanes):
     with pytest.raises(ValueError, match="bounded, strict"):
         le.class_flag("sqlite", "relaxed")
@@ -795,7 +838,7 @@ def test_bounded_cells_set_and_read_back_the_class_and_carry_the_window(study, l
     assert b["durability_setting"] == "WAL, synchronous=NORMAL" and b["loss_window"].startswith("until the next WAL checkpoint") and b["window_within_1s"] == "no"
     assert k["durability_class"] == "strict" and k["settings"]["synchronous"] == "FULL" and k["settings_ok"] and k["durability_setting"] == "WAL, `synchronous=FULL`"
     assert k["window_within_1s"] == "not applicable" and k["outcome"] == "answered"
-    assert run_cell(study, "lancedb", "kill", "bounded")["outcome"] == "class unreachable"
+    assert run_cell(study, "lancedb", "kill", "strict")["outcome"] == "class unreachable"
     assert [c["durability_class"] for c in lc.cell_list(["duckdb"], "s") if c["workload"] == "kill"] == ["bounded"]
 
 

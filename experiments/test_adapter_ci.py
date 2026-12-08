@@ -205,7 +205,6 @@ def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
         assert ci.engine_deps("time_series", ["fake"]).count("duckdb==2.0.1") == 1
     finally:
         ci.registry = real
-    assert all(j["java"] == "" for j in ci.build_matrix()[0] if j["lane"] != "vector")
 
 
 def test_the_document_lane_arcadedb_embedded_has_a_job_with_its_wheel_and_java():

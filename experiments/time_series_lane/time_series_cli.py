@@ -239,6 +239,11 @@ def cmd_qualify(a):
     for q in tc.QUERIES:
         if q in forms:
             continue
+        if q in eng.CANNOT:      # a query type that the engine's documented tooling cannot express (design 3.8): a result, never run
+            forms[q] = stub_form(type(eng), q)
+            json.dump(forms, open(fpath, "w"), indent=1)
+            print(a.backend, q, forms[q]["outcome"])
+            continue
         forms[q] = tc.qualify_query(eng, q, params, golden, classify(eng))
         json.dump(forms, open(fpath, "w"), indent=1)
         print(a.backend, q, forms[q]["outcome"], forms[q].get("form", ""))

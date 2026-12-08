@@ -407,16 +407,22 @@ def test_duckdb_class_flag_without_the_package():
 # ---------------------------------------------------------------- stubs are rows, never gaps
 
 def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes):
-    a = type("measured", (), {"backends": "mongodb,cratedb,sqlite", "only": "", "work": str(tmp_path), "profile": "small"})()
+    a = type("measured", (), {"backends": "mongodb,sqlite", "only": "", "work": str(tmp_path), "profile": "small"})()
     cs = time_series_cli.study_cells(a)
     mongo = [(c, f) for c, f in cs if c["backend"] == "mongodb"]
     assert len(mongo) == 17 and all(f["outcome"] == "not run" and "stub" in f["error"] for _, f in mongo)
-    crate = {c["workload"]: f for c, f in cs if c["backend"] == "cratedb"}
-    assert {w for w, f in crate.items() if f["outcome"] == "cannot express"} == {"cpu-max-all-1", "cpu-max-all-8", "high-cpu-all"}
+    # CrateDB is a real class now: its three `cannot express` types are written by `qualify` as forms, and a cell with such a form is a static row
+    forms = {q: time_series_cli.stub_form(te.TsCrateDB, q) for q in te.TsCrateDB.CANNOT}
+    assert set(forms) == {"cpu-max-all-1", "cpu-max-all-8", "high-cpu-all"} and all(f["outcome"] == "cannot express" and "design 3.8" in f["error"] for f in forms.values())
+    with open(os.path.join(str(tmp_path), "forms_cratedb.json"), "w") as fh:
+        json.dump(forms, fh)
+    b = type("measured", (), {"backends": "cratedb", "only": "", "work": str(tmp_path), "profile": "small"})()
+    crate = {c["workload"]: f for c, f in time_series_cli.study_cells(b)}
+    assert {w for w, f in crate.items() if f.get("outcome") == "cannot express"} == set(forms)
     ctx = {"work": str(tmp_path), "run_name": "t"}
-    driver.static_rows(ctx, mongo + [(c, f) for c, f in cs if c["backend"] == "cratedb"])
+    driver.static_rows(ctx, mongo)
     rows = core.read_rows(os.path.join(str(tmp_path), "rows.jsonl"))
-    assert len(rows) == 17 + 17 and all(r["harness"] == "time_series_lane/1" for r in rows)
+    assert len(rows) == 17 and all(r["harness"] == "time_series_lane/1" for r in rows)
     for name, cls in te.STUBS.items():
         assert cls.STUB and name in time_series_cli.BACKENDS
     assert "postgresql" in te.ENGINES and "postgresql" not in te.STUBS
@@ -678,3 +684,22 @@ def test_adopt_takes_the_data_kit_output_and_refuses_a_wrong_commit_command_or_f
     json.dump(rec, open(rp, "w"))
     with pytest.raises(SystemExit):
         data.adopt(*args)
+
+
+def test_cratedb_class_runs_the_common_sql_with_the_translog_as_the_class():
+    b, s = te.TsCrateDB(durability="bounded"), te.TsCrateDB(durability="strict")
+    assert b.klass == "served" and b.DESIGN_ROW == "cratedb" and not getattr(b, "STUB", False)
+    assert "cratedb" not in te.STUBS and "cratedb" in te.ENGINES and b.IMAGE.startswith("crate@sha256:")
+    assert b.expected_settings()["translog.durability"] == "ASYNC" and b.expected_settings()["translog.sync_interval_ms"] == 1000 and s.expected_settings()["translog.durability"] == "REQUEST"
+    sch = types.SimpleNamespace(m={"cpu": (["hostname", "region"], [("usage_user", "f"), ("n", "i")])})
+    ddl = b.ddl(sch)
+    assert len(ddl) == 1 and ddl[0].startswith('CREATE TABLE cpu (hostname TEXT, region TEXT, "time" BIGINT, usage_user DOUBLE PRECISION, n BIGINT) CLUSTERED INTO 6 SHARDS WITH (number_of_replicas = 0')
+    assert "'ASYNC'" in ddl[0] and "'1000ms'" in ddl[0] and "'REQUEST'" in s.ddl(sch)[0] and "sync_interval" not in s.ddl(sch)[0]
+    assert set(te.CRATE_CANNOT) == set(b.CANNOT) == {"cpu-max-all-1", "cpu-max-all-8", "high-cpu-all"}
+    with pytest.raises(ValueError):
+        te.TsCrateDB(durability="relaxed")
+
+
+def test_cratedb_image_is_the_pin_of_comparators():
+    comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
+    assert te.TsCrateDB.IMAGE.split("@")[-1][:19] in comp

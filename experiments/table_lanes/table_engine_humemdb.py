@@ -3,7 +3,7 @@
 The statements are the SQLite class's, word for word (HumemDB runs SQLite SQL), so the 22 queries, the rewrite rules and the OLTP statements are the SQLite class's and the cells are
 compared on the same answers. What differs is the client and the class: `humemdb.connect(path, durability=...)` sets WAL with `synchronous=NORMAL` for `relaxed` (the class
 `bounded`) and `synchronous=FULL` for `strict`, and the class reads both back with `PRAGMA` after the connection is made (design 6.6, row `humemdb`). The library has no read-only open
-and refuses a `BEGIN` statement, so a run works on a copy of the loaded file, the bulk load is `executemany` (one transaction per call) and `begin`/`commit` are not used.
+and refuses a `BEGIN` statement, so a run works on a copy of the loaded file and the bulk load is `executemany` (one transaction per call). `has_txn` is False: `begin` and `commit` do nothing, as in the CrateDB and SurrealDB classes, so the statements of `read_modify_write`, `tpch_rf1` and `tpch_rf2` run one by one, each atomic on its own (the row says so; a multi-statement atomicity claim is not made for HumemDB).
 
 Only a tagged release from PyPI runs (E3 of the preregistration draft): `humemdb==0.2.0`.
 """
@@ -26,6 +26,13 @@ class HumemDBEngine(tl.SQLiteEngine):
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "tpch.humemdb"
+    has_txn = False     # the library refuses BEGIN: see the module text
+
+    def begin(self):
+        pass
+
+    def commit(self):
+        pass
     DESIGN_ROW = "humemdb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"}, tl.CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"}}
 

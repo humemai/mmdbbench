@@ -396,3 +396,60 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
     assert out["seeds"] == [2, 1] and [r[0] for r in out["rows"]] == [2, 1]
     st = e.run_stats()
     assert st["op_s"] >= 0.08 and 0.4 < st["glue_share"] < 0.6 and st["glue_s"] == pytest.approx(st["op_s"] - e.clock.inside)
+
+
+def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_or_the_glue_share():
+    import cross_model_composed as cmp_
+    import cross_model_engines as cm
+    emb = cm.ENGINES["composed_sqlite_lance_ladybug"]
+    e = emb.__new__(emb)
+    e.clock = cmp_.Clock()
+
+    def slow(*a, **kw):
+        time.sleep(0.02)
+
+    class Rec:
+        PUBLIC = cmp_.Records.PUBLIC
+
+        def get(self, ids, cols=None):
+            time.sleep(0.02)
+            return {i: [i, "t", 2000, "c", 0] for i in ids}
+
+    class Vec:
+        PUBLIC = ("top",)
+
+        def top(self, q, k, years=None):
+            time.sleep(0.02)
+            return [2, 1]
+
+    class Graph:
+        pass
+    for n in cmp_.Records.PUBLIC:
+        if not hasattr(Rec, n):
+            setattr(Rec, n, slow)
+    e.rec, e.vec, e.graph = Rec(), Vec(), Graph()
+    for n in cmp_.CypherGraph.PUBLIC:
+        setattr(Graph, n, slow)
+    e._wire()
+    e.cm01({"q": [0.0]})
+    once = (e.clock.total, e.clock.inside)
+    with e.unclocked():
+        e.cm01({"q": [0.0]})
+    assert once[0] >= 0.04 and (e.clock.total, e.clock.inside) == once and e.clock.muted == 0
+    e.cm01({"q": [0.0]})
+    assert e.clock.total > once[0]
+    import cross_model_cells as cc
+    src = open(cc.__file__, encoding="utf-8").read()
+    assert src.count("with quiet():") == 2
+
+
+def test_both_composed_stacks_get_the_strict_cm06_check_cell_and_the_stack_footprint_is_never_sqlite_only(tmp_path):
+    import cross_model_cells as cc
+    import cross_model_composed as cmp_
+    scale = sorted(cc.CHECK_SCALES)[0]
+    assert all(cc.check_cell_applies(b, scale) for b in cc.COMPOSED) and not cc.check_cell_applies("neo4j", "nope")
+    f = tmp_path / "r.sqlite"
+    f.write_bytes(b"x" * 10)
+    e = cmp_.CmComposedServed.__new__(cmp_.CmComposedServed)
+    e.volume_bytes = lambda v: {"a": 100, "b": 1000}.get(v)
+    assert e.stack_bytes(str(f), ["a", "b"]) == 1110 and e.stack_bytes(str(f), ["a", "missing"]) is None

@@ -15,6 +15,7 @@ CM06 to CM09 write, so they are registered in the class `bounded` (design 3.0) a
 cell, solo, n=3, never in the parallel pass. Design 3.10 says the writes run in `strict`; 3.0 says every write cell runs in `bounded` with one `strict` check cell per
 lane. The two sentences disagree, this kit follows 3.0 and says so in the PREREG (section 11, a decision to confirm): the class of a cell is one constant here (`WRITE_CLASS`).
 """
+import contextlib
 import os
 import statistics
 import sys
@@ -64,9 +65,12 @@ def scale_name(profile):
     return f"caselaw_{profile}"
 
 
+COMPOSED = ("composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug")      # no row of 6.6 of their own: the check cell is the SQLite member's (NORMAL against FULL, PREREG section 3)
+
+
 def check_cell_applies(backend, scale):
     key = ENGINE_DESIGN_ROW.get(backend)
-    return scale in CHECK_SCALES and key is not None and bc.has_check_cell(key)
+    return scale in CHECK_SCALES and (backend in COMPOSED or (key is not None and bc.has_check_cell(key)))
 
 
 def is_check_cell(cell):
@@ -177,19 +181,23 @@ def post_state_problems(eng, op, grader, results):
     gt, wt = eng.totals(), exp.totals()
     if gt != wt:
         probs.append(f"totals differ: got {gt}, expected {wt}")
+    quiet = getattr(eng, "unclocked", contextlib.nullcontext)      # a composed stack times its operations and their glue share: the validation reads are neither (#335)
     if op == "CM09":
         for b in bs:
             gone = []
             v = corpus0.vec[b["id"]]
-            top = eng.cm01({"q": v})
+            with quiet():
+                top = eng.cm01({"q": v})
+                hop = eng.cm03({"q": v})
             gone.append(b["id"] not in top["seeds"])
-            hop = eng.cm03({"q": v})
             gone.append(all(row[1] != b["id"] for row in hop["rows"]) and b["id"] not in {x[0] for x in hop["rows"]})
             if not all(gone):
                 probs.append(f"deleted id {b['id']} is still returned by CM01 or CM03")
     if op == "CM08":
         for b in bs:
-            if b["id"] not in eng.cm01({"q": b["vector"]})["seeds"]:
+            with quiet():
+                seeds = eng.cm01({"q": b["vector"]})["seeds"]
+            if b["id"] not in seeds:
                 probs.append(f"inserted id {b['id']} is not returned by CM01 for its own vector")
     return probs
 

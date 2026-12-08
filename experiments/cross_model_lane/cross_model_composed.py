@@ -23,6 +23,7 @@ members' read-backs are on the row.
 Atomicity (CM10): the failure is injected after the record write and before the vector write. The record store has committed, and nothing takes it back, so the torn count is the number
 of trials (the 26.12 result was 40 of 40 on both stacks).
 """
+import contextlib
 import json
 import os
 import shutil
@@ -53,6 +54,7 @@ class Clock:
     def __init__(self):
         self.inside = self.total = 0.0
         self.depth = 0      # inside an operation (the calls of the checks, the load and the state read are not part of an operation's time)
+        self.muted = 0      # inside a validation read (CM01 and CM03 run after CM08 and CM09 to see that an id is there or gone): an operation that runs, but is not counted
 
     def wrap(self, obj, names):
         for n in names:
@@ -63,7 +65,7 @@ class Clock:
                 try:
                     return _fn(*a, **kw)
                 finally:
-                    if self.depth:
+                    if self.depth and not self.muted:
                         self.inside += time.perf_counter() - t0
             setattr(obj, n, timed)
 
@@ -370,9 +372,18 @@ class CmComposed(tl.Engine):
                     return _fn(b)
                 finally:
                     self.clock.depth -= 1
-                    if not self.clock.depth:
+                    if not self.clock.depth and not self.clock.muted:
                         self.clock.total += time.perf_counter() - t0
             setattr(self, op, timed)
+
+    @contextlib.contextmanager
+    def unclocked(self):
+        """The validation reads of a write cell (CM01 and CM03 after CM08 and CM09) run through the same methods as the timed operations; they are neither in the operation time nor in the glue share."""
+        self.clock.muted += 1
+        try:
+            yield
+        finally:
+            self.clock.muted -= 1
 
     def run_stats(self):
         glue = max(self.clock.total - self.clock.inside, 0.0)
@@ -584,6 +595,22 @@ class CmComposedServed(CmComposed):
                 time.sleep(1)
         self.vec = QdrantVectors("127.0.0.1", port(6333), port(6334))
 
+    def volume_bytes(self, volume):
+        """Bytes in one docker volume (`du -sb` in a throwaway container of the stack's image), or None when it cannot be read."""
+        from graph_engine_bolt import _docker
+        if _docker("volume", "inspect", volume, check=False).returncode:      # a volume that is gone would be created empty by `docker run -v`, and its size read as a number
+            return None
+        r = _docker("run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--user", "0", "--entrypoint", "du", "-v", f"{volume}:/v:ro", self.LOCAL_IMAGE, "-sb", "/v", check=False)
+        try:
+            return int(r.stdout.split()[0]) if r.returncode == 0 else None
+        except (ValueError, IndexError):
+            return None
+
+    def stack_bytes(self, sqlite_path, volumes):
+        """The footprint of the whole stack: the SQLite file and both server volumes (Neo4j and Qdrant). When a volume cannot be measured the total is None, never a SQLite-only figure."""
+        sizes = [self.volume_bytes(v) for v in volumes]
+        return None if any(s is None for s in sizes) else os.path.getsize(sqlite_path) + sum(sizes)
+
     def load(self, data_dir, store):
         from graph_engine_bolt import _docker
         rec, edges, vec, years = self.load_inputs(data_dir)
@@ -610,7 +637,7 @@ class CmComposedServed(CmComposed):
             self.close(volumes=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volumes": vols, "image": self.LOCAL_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": rows, "volume": vols, "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
+        return {"build_s": time.time() - t0, "rows": rows, "volume": vols, "store_bytes": self.stack_bytes(path, vols), "bulk_path": self.BULK_PATH, "indexes": self.index_plan()}
 
     def open(self, store, run_dir, writable):
         from graph_engine_bolt import _docker

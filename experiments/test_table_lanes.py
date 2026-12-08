@@ -1176,7 +1176,7 @@ def test_surrealdb_class_is_registered_served_reads_the_class_back_and_has_a_sur
     import table_engine_surrealdb as ts
     import table_surreal_queries as sq
     c = engines.ENGINES["surrealdb"]
-    assert c.klass == "served" and not c.has_txn and c.has_check_cell() and c.FORM == "surrealql"
+    assert c.klass == "served" and c.has_txn and c.TXN_CHECK and c.has_check_cell() and c.FORM == "surrealql"
     assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}
     assert c.CLASS_SETTINGS[engines.CLASS_STRICT] == {"sync_mode": "every transaction commit"}
     e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
@@ -1190,6 +1190,79 @@ def test_surrealdb_class_is_registered_served_reads_the_class_back_and_has_a_sur
     # the image is the pin of the document lanes, by digest
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_surrealdb.py"), encoding="utf-8").read()
     assert re.search(r'"(surrealdb/surrealdb@sha256:[0-9a-f]{64})"', doc).group(1) == ts.SURREAL_IMAGE
+
+
+def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transaction_block():
+    """#547: between `begin` and `commit` the writes are collected and sent as one BEGIN .. COMMIT query with the variables renamed per statement; `rollback` sends nothing."""
+    import table_engine_surrealdb as ts
+    sent = []
+    class Cx:
+        def query(self, sql, vars=None):
+            sent.append((sql, vars))
+            return []
+        def query_raw(self, sql, vars=None):
+            sent.append((sql, vars))
+            return {"id": "x", "result": [{"result": None, "status": "OK"}]}
+    e = ts.SurrealEngine(cpus="0-3", mem_gb=3)
+    e.cx = Cx()
+    e.op_inc("orders", "o_totalprice", 1, "o_orderkey", 5)         # outside a transaction: sent at once
+    assert len(sent) == 1 and "BEGIN" not in sent[0][0]
+    e.begin()
+    e.op_inc("orders", "o_totalprice", 1, "o_orderkey", 5)
+    e.op_inc("customer", "c_acctbal", -1, "c_custkey", 2)
+    e.op_insert("region", [{"r_regionkey": 1, "r_name": "x", "r_comment": "c"}])
+    assert len(sent) == 1
+    e.commit()
+    assert len(sent) == 2
+    sql, vars = sent[1]
+    assert sql.startswith("BEGIN TRANSACTION;") and sql.endswith("COMMIT TRANSACTION;") and sql.count(";") == 5
+    assert "$d0" in sql and "$k0" in sql and "$d1" in sql and "$k1" in sql and "$docs2" in sql
+    assert vars["d0"] == 1 and vars["k0"] == 5 and vars["d1"] == -1 and vars["k1"] == 2 and "docs2" in vars
+    e.begin()
+    e.op_delete("orders", "o_orderkey", 9)
+    e.rollback()
+    e.commit()
+    assert len(sent) == 2 and e._buf is None
+    # the read of a cell is part of the block: a LET, and the next write uses its variable
+    e.begin()
+    r = e.fetch("SELECT o_custkey FROM orders WHERE o_orderkey = ?", (7,))
+    e.exec("UPDATE customer SET c_acctbal = c_acctbal - 1 WHERE c_custkey = ?", (e.key_value(r[0][0]),))
+    assert len(sent) == 2
+    e.commit()
+    sql, vars = sent[2]
+    assert "LET $r0 = (SELECT VALUE o_custkey FROM orders WHERE o_orderkey = $k0)[0];" in sql and "c_custkey = $r0" in sql and "$k1" not in sql
+    assert vars == {"k0": 7, "d1": -1}
+
+
+def test_surrealdb_class_checks_every_statement_result_of_a_block():
+    """#547 review: SDK 2.0.0 `query()` looks at the first statement only; a block the server cancelled must raise, and only the injected THROW counts as proof of a rollback."""
+    import table_engine_surrealdb as ts
+    ok = {"id": "x", "result": [{"result": None, "status": "OK"}, {"result": [], "status": "OK"}]}
+    thrown = {"id": "x", "result": [{"result": None, "status": "OK"},
+                                    {"details": {"kind": "NotExecuted"}, "kind": "Query", "result": "not executed", "status": "ERR"},
+                                    {"kind": "Thrown", "result": "An error occurred: injected failure", "status": "ERR"},
+                                    {"details": {"kind": "NotExecuted"}, "kind": "Query", "result": "Cannot COMMIT", "status": "ERR"}]}
+    class Cx:
+        def __init__(self, resp): self.resp = resp
+        def query_raw(self, sql, vars=None):
+            if isinstance(self.resp, Exception): raise self.resp
+            return self.resp
+        def query(self, sql, vars=None): return [{"o_totalprice": 1}]
+    assert ts._block_errors(ok) == [] and ts._block_errors(thrown) == [("Thrown", "An error occurred: injected failure")]
+    assert ts._block_errors({"error": {"message": "boom"}}) == [("Error", "boom")] and ts._block_errors({"id": "x", "result": []})
+    e = ts.SurrealEngine(cpus="0-3", mem_gb=3)
+    e.cx = Cx(thrown)
+    e.begin(); e.op_delete("orders", "o_orderkey", 9)
+    with pytest.raises(RuntimeError, match="injected failure"):
+        e.commit()
+    assert e.server_failure_check(1)["status"] == "ok"
+    e.cx = Cx(ok)
+    assert e.server_failure_check(1)["status"] == "error"          # the block did not fail: nothing was proven
+    e.cx = Cx({"error": {"message": "connection lost"}})
+    assert e.server_failure_check(1)["status"] == "error"          # an unrelated failure is not a rollback
+    e.cx = Cx(ConnectionError("down"))
+    with pytest.raises(ConnectionError):
+        e.server_failure_check(1)
 
 
 def test_a_calibration_peak_is_the_cgroup_peak_plus_the_server_peak_not_maxrss():

@@ -13,8 +13,13 @@ on an indexed column, or by `IN` over a `LET` set. A query that has no such form
   load        `INSERT INTO t $docs RETURN NONE`, 1,000 records per statement; a statement the server rejects as a transient transaction conflict is sent again (at most 8 attempts), row counts checked.
   durability  class `bounded`: the RocksDB path option `sync=1s` (a flush of the write-ahead log every 1 s); the check cell at `strict`: `sync=every` (the sync of every commit, the engine's own default).
               Both are options of the storage path of `surreal start`, set explicitly, and read back from the startup log (`Sync mode:`, `Background write-ahead-log flushing: ... interval=`).
-  transactions each statement is atomic on its own; the statements of `read_modify_write` run one by one, as in the MongoDB and ArangoDB classes, so `has_txn` is False and `begin` and `commit`
-              do nothing.
+  transactions the writes of a transactional cell (`read_modify_write`, `tpch_rf1`, `tpch_rf2`) run in one transaction (`has_txn` is True, humemai/mmdbbench#547). The engine's transaction is a
+              block of one query text, `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;`, so between `begin` and `commit` the class collects the write statements and `commit` sends them as that one
+              query (the parameters renamed per statement, `$d` becomes `$d0`, `$d1`); a failing statement makes the server cancel the whole block (the vendor's documentation, "BEGIN, CANCEL,
+              COMMIT"). `rollback` drops what was collected. A read of the cell (the `o_custkey` of `read_modify_write`) is part of the block too: inside `begin` and `commit` `op_get` collects
+              `LET $rN = (SELECT VALUE col FROM t WHERE key = $kN)[0];` and returns a reference to `$rN`, which the following write statements use in place of the parameter, so the read and
+              the writes are one transaction, as in the other classes. Outside `begin` and `commit` (the single-statement cells) a statement is atomic on its own. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second
+              write fails on the client, and then a block whose second statement fails on the server (`THROW`), and check that the first write is gone each time.
 """
 import json
 import os
@@ -47,15 +52,43 @@ def record_key(table, doc):
     return k[0] if len(k) == 1 else k
 
 
+class Ref:
+    """The server-side variable (`$r0`) that holds a value read inside the open transaction block; a write statement of the block takes it in place of a parameter."""
+    def __init__(self, name):
+        self.name = name
+
+
 def is_transient_conflict(exc):
     t = f"{type(exc).__name__}: {exc}".lower()
     return all(m in t for m in CONFLICT_MARKS)
 
 
+def _block_errors(resp):
+    """The (kind, text) of every statement of a raw `query_raw` response that is not OK, and of a response-level error. A response with no statement results is an error too. The `NotExecuted` and `Cancelled`
+    statements that follow a failed one are left out, so the first entry is the statement that failed."""
+    if not isinstance(resp, dict):
+        return [("Response", repr(resp)[:200])]
+    if resp.get("error"):
+        e = resp["error"]
+        return [("Error", str(e.get("message", e) if isinstance(e, dict) else e))]
+    results = resp.get("result")
+    if not isinstance(results, list) or not results:
+        return [("Response", "no statement results")]
+    out = []
+    for r in results:
+        if not isinstance(r, dict) or r.get("status") != "OK":
+            d = r.get("details") if isinstance(r, dict) else None
+            if isinstance(d, dict) and d.get("kind") in ("NotExecuted", "Cancelled"):
+                continue
+            out.append((str(r.get("kind", "Error")) if isinstance(r, dict) else "Response", str(r.get("result", r) if isinstance(r, dict) else r)))
+    return out
+
+
 class SurrealEngine(nat.NativeMixin, tl.Engine):
     name = "surrealdb"
     klass = "served"
-    has_txn = False
+    has_txn = True
+    TXN_CHECK = True
     FORM = "surrealql"
     DESIGN_ROW = "surrealdb_served"
     SYNC_OPTION = {tl.CLASS_BOUNDED: "1s", tl.CLASS_STRICT: "every"}
@@ -67,6 +100,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         super().__init__(*a, **kw)
         self.db = None
         self.retries = 0
+        self._buf = None        # the writes of the open transaction block, (statement, variables), or None outside one
 
     def index_plan(self):
         return [f"DEFINE INDEX {tpch.index_name(t, c, u)} ON {t} FIELDS {', '.join(c)}{' UNIQUE' if u else ''}" for t, c, u in tpch.INDEXES]
@@ -242,18 +276,22 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     # ------------------------------------------------------------ the OLTP statements
     def op_insert(self, table, docs):
         batch = [{**d, "id": record_key(table, d)} for d in docs]
-        self.cx.query(f"INSERT INTO {table} $docs RETURN NONE", {"docs": batch})
+        self._write(f"INSERT INTO {table} $docs RETURN NONE", {"docs": batch})
 
     def op_get(self, table, keycol, key, col):
+        if self._buf is not None and col:
+            n = len(self._buf)
+            self._buf.append((f"LET $r{n} = (SELECT VALUE {col} FROM {table} WHERE {keycol} = $k{n})[0]", {f"k{n}": key}))
+            return [(Ref(f"$r{n}"),)]
         names = [c for c, _ in tpch.TABLES[table]]
         rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k", {"k": key})
         return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
 
     def op_inc(self, table, col, delta, keycol, key):
-        self.cx.query(f"UPDATE {table} SET {col} = {col} + $d WHERE {keycol} = $k RETURN NONE", {"d": delta, "k": key})
+        self._write(f"UPDATE {table} SET {col} = {col} + $d WHERE {keycol} = $k RETURN NONE", {"d": delta, "k": key})
 
     def op_delete(self, table, keycol, key):
-        self.cx.query(f"DELETE {table} WHERE {keycol} = $k RETURN NONE", {"k": key})
+        self._write(f"DELETE {table} WHERE {keycol} = $k RETURN NONE", {"k": key})
 
     def op_count_in(self, table, col, keys):
         r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys GROUP ALL", {"keys": keys})
@@ -265,11 +303,50 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         d = r[0] if r else {}
         return [d.get(f"a{i}") or 0 for i in range(len(cols))]
 
+    # the transaction block (see the module text)
+    def _write(self, sql, vars):
+        """A write statement: sent at once outside a transaction, collected for `commit` inside one."""
+        if self._buf is None:
+            return self.cx.query(sql, vars)
+        n = len(self._buf)
+        refs = {k: v.name for k, v in vars.items() if isinstance(v, Ref)}      # a value read inside this block: the variable itself
+        names = set(vars) - set(refs)
+        self._buf.append((re.sub(r"\$(\w+)", lambda m: refs[m.group(1)] if m.group(1) in refs else f"${m.group(1)}{n}" if m.group(1) in names else m.group(0), sql),
+                          {f"{k}{n}": v for k, v in vars.items() if k in names}))
+
+    def key_value(self, v):
+        return v if isinstance(v, Ref) else int(v)
+
     def begin(self):
-        pass        # no multi-statement transaction on the single statements of the lane (see the module text)
+        self._buf = []
 
     def commit(self):
-        pass
+        buf, self._buf = self._buf, None
+        if buf:
+            self._block("BEGIN TRANSACTION;\n" + "\n".join(sql.rstrip().rstrip(";") + ";" for sql, _ in buf) + "\nCOMMIT TRANSACTION;", {k: v for _, vs in buf for k, v in vs.items()})
+
+    def _block(self, sql, vars):
+        """Send one BEGIN .. COMMIT block and check EVERY statement result: `query()` of SDK 2.0.0 looks only at the first one, so a block the server cancelled can come back as None. Raises when any
+        statement failed."""
+        resp = self.cx.query_raw(sql, vars)
+        errs = _block_errors(resp)
+        if errs:
+            raise RuntimeError("SurrealDB transaction block failed: " + "; ".join(f"{k}: {t}" for k, t in errs)[:400])
+        return resp
+
+    def rollback(self):
+        self._buf = None
+
+    def server_failure_check(self, key):
+        """A block whose second statement fails on the server: the first statement (a write to the order of `key`) must not stay (the part of `cells.rollback_check` that a client-side failure cannot reach, because `commit` sends the block in one request)."""
+        sel = "SELECT o_totalprice FROM orders WHERE o_orderkey = $k"
+        before = self.cx.query(sel, {"k": key})
+        resp = self.cx.query_raw("BEGIN TRANSACTION;\nUPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = $k RETURN NONE;\nTHROW 'injected failure';\nCOMMIT TRANSACTION;", {"k": key})
+        errs = _block_errors(resp)
+        if not any(k == "Thrown" and "injected failure" in t for k, t in errs):     # a transport or other failure is not proof of a rollback: only the injected THROW is
+            return {"status": "error", "error": "the injected failure did not come back from the server: " + (repr(errs)[:300] if errs else repr(resp)[:300]), "client_saw_error": False}
+        after = self.cx.query(sel, {"k": key})
+        return {"status": "ok" if after == before else "error", "error": "" if after == before else f"the first write stayed: {before} became {after}", "client_saw_error": True}
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -315,6 +392,14 @@ class SurrealEmbeddedEngine(SurrealEngine):
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"SURREAL_SYNC_DATA": "unset"}, tl.CLASS_STRICT: {"SURREAL_SYNC_DATA": "true"}}
     DIRNAME = "surrealkv"
     run_stats_cgroup = None
+    has_txn = False         # the embedded classes keep running a transactional cell statement by statement until the SDK 3.x migration (humemai/mmdbbench#546) has landed; #547
+    TXN_CHECK = False
+
+    def begin(self):
+        pass
+
+    def commit(self):
+        pass
 
     def _open_store(self, path):
         import surreal_common

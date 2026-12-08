@@ -194,6 +194,10 @@ class Engine:
         for r in rows:
             self.exec(sql, r)
 
+    def key_value(self, v):
+        """A key read inside a transaction, as the next statement of the cell takes it (a class that defers the read to the server overrides this)."""
+        return int(v)
+
     def begin(self):
         self.exec("BEGIN")
 

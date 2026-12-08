@@ -336,7 +336,7 @@ def read_modify_write(eng, x):
     with transaction(eng):
         r = eng.fetch(f"SELECT o_custkey FROM orders WHERE o_orderkey = {ph}", (x,))
         eng.exec(f"UPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = {ph}", (x,))
-        eng.exec(f"UPDATE customer SET c_acctbal = c_acctbal - 1 WHERE c_custkey = {ph}", (int(r[0][0]),))
+        eng.exec(f"UPDATE customer SET c_acctbal = c_acctbal - 1 WHERE c_custkey = {ph}", (eng.key_value(r[0][0]),))
 
 
 class InjectedFailure(Exception):

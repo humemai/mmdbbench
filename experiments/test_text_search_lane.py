@@ -552,7 +552,7 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("arangodb", "mongodb_search", "mongodb_text", "neo4j"):
+    for name in ("arangodb", "mongodb_search", "mongodb_text"):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
     a = argparse.Namespace(work=str(tmp_path), backends="arangodb,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
@@ -808,7 +808,7 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
 
 
 def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
-    assert te.TextDuckDB().class_flag() == "stricter" and te.STUBS["neo4j"]().class_flag() == "stricter" and te.TextElasticsearch().class_flag() is None
+    assert te.TextDuckDB().class_flag() == "stricter" and te.TextNeo4j().class_flag() == "stricter" and te.TextElasticsearch().class_flag() is None
     f = bc.row_fields("duckdb", "bounded", {"fsync": "at commit"})
     assert f["durability_setting"] == "none: no relaxed setting" and f["loss_window_fits_1s"] == "not applicable"
 
@@ -1000,3 +1000,20 @@ def test_arcadedb_text_class_statements_and_phrase_form():
     with pytest.raises(NotImplementedError, match="26.12.1"):
         e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
     assert e._doc_row({"id": "1", "share": 3, "title": "Foo_bar", "text": "it's"}) == ("1", 3, "Foo_bar\nit's", "foo bar it s")
+
+
+def test_neo4j_is_a_served_class_flagged_stricter_and_builds_lucene_queries():
+    assert "neo4j" in te.ENGINES and "neo4j" not in te.STUBS and te.TextNeo4j.klass == "served" and te.TextNeo4j.DESIGN_ROW == "neo4j"
+    assert te.TextNeo4j.IMAGE.startswith("neo4j@sha256:") and te.data.ENGINE_DESIGN_ROW["neo4j"] == "neo4j"
+    e, v = te.TextNeo4j(config="aligned"), te.TextNeo4j(config="vendor")
+    assert e.class_flag() == "stricter" and not bc.has_check_cell("neo4j")
+    assert e._lucene({"op": "or", "terms": ["a", "b"]}) == "a b" and e._lucene({"op": "and", "terms": ["a", "b"]}) == "+a +b"
+    assert e._lucene({"op": "phrase", "terms": ["a", "b"]}) == '"a b"' and e._lucene({"op": "prefix", "terms": ["abc"]}) == "abc*"
+    assert "`fulltext.analyzer`: 'whitespace'" in e._index_ddl() and "[d.title, d.text]" in v._index_ddl() and "'english'" in v._index_ddl() and "eventually_consistent`: false" in e._index_ddl()
+    assert e.prepare_rows([("d1", 7, "T", "Hello, World")], "")[0] == {"id": "d1", "share": 7, "contents": "T\nHello, World", "tokens": "t hello world"}
+    assert v.prepare_rows([("d1", 7, "T", "x")], "")[0]["title"] == "T"
+    assert "docid: r.id, share: r.share, tokens: r.tokens" not in e._create() and "contents: r.contents, tokens: r.tokens" in e._create()
+    call, params = e._call({"op": "and", "terms": ["a", "b"]}, 10)
+    assert call.startswith("CALL db.index.fulltext.queryNodes('ft', $q, {limit: 10})") and params == {"q": "+a +b"}
+    assert e._top({"op": "or", "terms": [], "k": 10}, 10) == {"ids": [], "total": None}
+    assert te.TextNeo4j.durability_readback is not te.TextMixin.durability_readback

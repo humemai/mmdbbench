@@ -31,7 +31,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
-for p_ in (HERE, TL):
+GL = os.path.join(os.path.dirname(HERE), "graph_lanes")
+for p_ in (HERE, TL, GL):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
@@ -39,6 +40,7 @@ import text_search_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 import table_engine_cratedb as tc  # noqa: E402
 import table_engine_surrealdb as ts  # noqa: E402
+import graph_engine_bolt as gb  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -1664,6 +1666,270 @@ class TextArcadeDB(TextMixin, tl.ArcadeEngine):
         return 'CREATE INDEX ON docs (col) FULL_TEXT METADATA {"analyzer": "org.apache.lucene.analysis.en.EnglishAnalyzer"} (any Lucene analyzer class with a no-argument constructor)'
 
 
+# ---------------------------------------------------------------- Neo4j
+
+class TextNeo4j(TextMixin, tl.Engine):
+    """Neo4j (served): the pinned 2026.10.2 community image of the graph lanes, the vendor's Python driver over Bolt, one node label `Doc` (`docid`, `share`, and the text properties), a
+    Lucene fulltext index (`CREATE FULLTEXT INDEX ... FOR (d:Doc) ON EACH [...]`, `fulltext.eventually_consistent` false so a committed write is in the index at commit), searched with the
+    procedure `db.index.fulltext.queryNodes` (a Lucene query string built from the binding: `a b` for OR, `+a +b` for AND, `"a b"` for a phrase, `abc*` for a prefix) and ranked by its score
+    (Lucene's default similarity, BM25; the index definition has no k1 or b option, so none is claimed as set: `cap_bm25_params` tries the key and records the answer).
+    Aligned: the documented analyzers (`db.index.fulltext.listAvailableAnalyzers`) include `standard-no-stop-words`, `simple` (letters only) and `whitespace`, and none splits on every
+    character that is not a letter or a digit, so the aligned configuration is a rewrite: the node carries the published `contents` and a second property `tokens`, the lane's own tokens
+    (`data.tokenize`) joined by single spaces, written by the client at load and at every insert, and the index is on `tokens` with the `whitespace` analyzer. Vendor: the `english` analyzer
+    on `title` and `text`, one index over both properties. The load is `UNWIND $rows` batches over Bolt (the client path the graph lanes use), then the fulltext index, polled until online
+    (`db.awaitIndexes`). The class: Neo4j has no relaxed setting, it syncs the transaction log at every commit, so the engine is flagged `stricter than the class` (design 3.0, 6.6) and the row
+    reads back the settings whose names hold `tx_log`, `checkpoint`, `sync` or `flush`. The vector side of T08 is a vector index (cosine, quantization `NONE`, search expansion 1.0 set and read
+    back) searched with the Cypher 25 `SEARCH` clause."""
+    name = "neo4j"
+    klass = "served"
+    DESIGN_ROW = "neo4j"
+    DOC = "https://neo4j.com/docs/cypher-manual/current/indexes/semantic-indexes/full-text-indexes/"
+    IMAGE = gb.NEO4J_IMAGE
+    DATA_DIR = "/data"
+    BOLT_PORT = 7687
+    AUTH = ("neo4j", gb.NEO4J_PASSWORD)
+    EF = 100
+    ANALYZER = {
+        "aligned": {"analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into a property `tokens` joined by spaces, indexed with the `whitespace` analyzer; "
+                                "no stop words, no stemming (no listed analyzer splits on every non-letter, non-digit character)",
+                    "bm25": "Lucene's default similarity (BM25, k1 1.2 and b 0.75 are Lucene's defaults); the index definition has no option for either, so neither is set", "fields": "one indexed property `tokens` (the published text stays in `contents`)",
+                    "index": "CREATE FULLTEXT INDEX ft FOR (d:Doc) ON EACH [d.tokens] OPTIONS {indexConfig: {`fulltext.analyzer`: 'whitespace', `fulltext.eventually_consistent`: false}}"},
+        "vendor": {"analyzer": "the `english` analyzer (English stemming and stop words) on `title` and `text`", "bm25": "Lucene's default similarity (BM25), not settable", "fields": "two indexed properties `title` and `text`, one index",
+                   "index": "CREATE FULLTEXT INDEX ft FOR (d:Doc) ON EACH [d.title, d.text] OPTIONS {indexConfig: {`fulltext.analyzer`: 'english', `fulltext.eventually_consistent`: false}}"},
+    }
+    memory = gb.GraphNeo4j.memory
+    container_args = gb.GraphNeo4j.container_args
+    server_version = gb.GraphNeo4j.server_version
+    _start = gb.GraphBolt._start
+    _stop = gb.GraphBolt._stop
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
+        super().__init__(cpus, mem_gb, durability)
+        self.config, self.dataset, self.store_dir, self._loaded = config, dataset, None, False
+        self.cname = self.volume = self.driver = None
+        self.own_volume = False
+        self._vec_dim = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        return None if importlib.util.find_spec("neo4j") else "the `neo4j` driver is not installed"
+
+    def server_flags(self):
+        return []
+
+    def _run(self, text, **params):
+        with self.driver.session() as s:
+            return [r.data() for r in s.run(text, **params)]
+
+    def _props(self):
+        return ["contents", "tokens"] if self.config == "aligned" else ["title", "text"]
+
+    def _index_ddl(self):
+        on = "[d.tokens]" if self.config == "aligned" else "[d.title, d.text]"
+        an = "whitespace" if self.config == "aligned" else "english"
+        return f"CREATE FULLTEXT INDEX ft IF NOT EXISTS FOR (d:Doc) ON EACH {on} OPTIONS {{indexConfig: {{`fulltext.analyzer`: '{an}', `fulltext.eventually_consistent`: false}}}}"
+
+    # state ------------------------------------------------------------
+    def open(self, store, run_dir, writable):
+        if self.fresh:
+            os.makedirs(run_dir, exist_ok=True)
+            self.store_dir = run_dir
+            self.volume = f"tx_neo4j_golden_{tl.uuid.uuid4().hex[:8]}"
+            gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
+            self.own_volume = True
+            self._start(self.volume)
+            return
+        golden = open(os.path.join(store, "volume.txt")).read().strip()
+        self.volume = f"tx_neo4j_run_{tl.uuid.uuid4().hex[:10]}"
+        self.own_volume = True
+        gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
+        gb._docker("run", "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{golden}:/from:ro", "-v", f"{self.volume}:/to", self.IMAGE, "-a", "/from/.", "/to/")
+        self._start(self.volume)
+
+    def close(self):
+        if self.fresh and self._loaded and self.driver is not None:
+            self._stop(clean=True)
+            with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
+                json.dump({"volume": self.volume, "image": self.IMAGE}, fh)
+            with open(os.path.join(self.store_dir, "volume.txt"), "w") as fh:
+                fh.write(self.volume)
+            self._loaded = self.own_volume = False       # the loaded volume is the store: a run copies it
+            self.volume = None
+            return
+        self._stop(clean=False)
+        if self.volume and self.own_volume:
+            gb._docker("volume", "rm", "-f", self.volume, check=False)
+        self.volume = None
+
+    def run_stats(self):
+        return {**TextMixin.run_stats(self), **self.settings()}
+
+    def version(self):
+        return self.server_version()
+
+    def settings(self):
+        heap, cache, source = self.memory()
+        return {"heap": heap, "pagecache": cache, "memory_source": source}
+
+    def expected_settings(self):
+        return {}
+
+    def durability_readback(self):
+        rows = self._run("SHOW SETTINGS YIELD name, value WHERE name CONTAINS 'tx_log' OR name CONTAINS 'checkpoint' OR name CONTAINS 'sync' OR name CONTAINS 'flush' RETURN name, value ORDER BY name")
+        return {"relaxed_setting": "none found: the settings whose names hold tx_log, checkpoint, sync or flush are listed, none loosens the commit", "settings": {r["name"]: r["value"] for r in rows}}
+
+    def is_syntax_error(self, exc):
+        m = f"{type(exc).__name__} {exc}".lower()
+        return "syntaxerror" in m or "syntax error" in m or "invalid input" in m
+
+    # load -------------------------------------------------------------
+    def prepare_rows(self, prep, run_dir):
+        return [self._doc(dict(id=i, share=share, title=t, text=x)) for i, share, t, x in prep]
+
+    def _doc(self, d):
+        if self.config == "aligned":
+            flat = data.flat_text(d["title"], d["text"])
+            return {"id": d["id"], "share": d["share"], "contents": flat, "tokens": " ".join(data.tokenize(flat))}
+        return {"id": d["id"], "share": d["share"], "title": d["title"], "text": d["text"]}
+
+    def _create(self):
+        sets = ", ".join(f"{p}: r.{p}" for p in self._props())
+        return f"UNWIND $rows AS r CREATE (:Doc {{docid: r.id, share: r.share, {sets}}})"
+
+    def ingest_rows(self, rows, run_dir):
+        t0 = time.perf_counter()
+        for i in range(0, len(rows), 1000):
+            self._run(self._create(), rows=rows[i:i + 1000])
+        t1 = time.perf_counter()
+        self._run(self._index_ddl())
+        self._run("CALL db.awaitIndexes(3600)")
+        t2 = time.perf_counter()
+        return {"path": "`UNWIND $rows AS r CREATE (:Doc {...})` batches of 1,000 over Bolt (the client path of the graph lanes; the import tool is an offline path and is not used), then `CREATE FULLTEXT INDEX` on the loaded label, polled with `db.awaitIndexes`",
+                "load_s": t1 - t0, "index_build_s": t2 - t1,
+                "load_durability": {"requested": f"none (bulk path); the engine has no relaxed setting and syncs at commit ({self.durability} asked)", **self.durability_readback()}}
+
+    def finish_store(self):
+        self._loaded = True
+
+    def store_bytes(self):
+        r = tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.volume}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
+        return int(r.stdout.split()[0])
+
+    def count(self):
+        return int(self._run("MATCH (d:Doc) RETURN count(d) AS n")[0]["n"])
+
+    def digest(self):
+        cols = "d.contents AS c" if self.config == "aligned" else "d.title AS t, d.text AS x"
+        rows = []
+        with self.driver.session() as s:
+            for r in s.run(f"MATCH (d:Doc) RETURN d.docid AS i, d.share AS sh, {cols}"):
+                rows.append((r["i"], r["sh"], r["c"] if self.config == "aligned" else data.flat_text(r["t"], r["x"])))
+        return data.table_digest(rows)
+
+    # queries ----------------------------------------------------------
+    def _lucene(self, b):
+        t, op = b["terms"], b["op"]
+        if op == "and":
+            return " ".join("+" + x for x in t)
+        if op == "phrase":
+            return '"' + " ".join(t) + '"'
+        if op == "prefix":
+            return t[0] + "*"
+        return " ".join(t)
+
+    def _call(self, b, limit=None):
+        opt = f", {{limit: {int(limit)}}}" if limit else ""
+        return f"CALL db.index.fulltext.queryNodes('ft', $q{opt}) YIELD node, score", {"q": self._lucene(b)}
+
+    def _top(self, b, k):
+        if not b["terms"]:
+            return {"ids": [], "total": None}
+        if b.get("filter"):
+            call, params = self._call(b)
+            where, params["s"] = " WHERE node.share < $s", b["filter"]["share_lt"]
+        else:
+            call, params = self._call(b, k)
+            where = ""
+        rows = self._run(f"{call}{where} RETURN node.docid AS id, score ORDER BY score DESC, id LIMIT {int(k)}", **params)
+        return {"ids": [r["id"] for r in rows], "total": None}
+
+    def q_term(self, b):
+        return self._top(b, b["k"])
+
+    q_or = q_and = q_phrase = q_prefix = q_filtered = q_term
+
+    def q_count(self, b):
+        r = self._top(b, b["k"])
+        r["total"] = self.count_hits(b)
+        return r
+
+    def count_hits(self, b):
+        if not b["terms"]:
+            return 0
+        call, params = self._call(b)
+        where = ""
+        if b.get("filter"):
+            where, params["s"] = " WHERE node.share < $s", b["filter"]["share_lt"]
+        return int(self._run(f"{call}{where} RETURN count(node) AS n", **params)[0]["n"])
+
+    def match_all(self, b):
+        if not b["terms"]:
+            return []
+        call, params = self._call(b)
+        return [r["id"] for r in self._run(f"{call} RETURN node.docid AS id", **params)]
+
+    # writes -----------------------------------------------------------
+    def insert_batch(self, docs):
+        self._run(self._create(), rows=[self._doc(d) for d in docs])
+
+    def insert_one(self, doc):
+        self._run(self._create(), rows=[self._doc(doc)])       # one autocommit transaction, in the index at commit (not eventually consistent)
+
+    def attach_vectors(self, ids, matrix):
+        """The vector side of T08: a property `vec` set by `docid` (a uniqueness constraint gives the lookup an index), a vector index (cosine, quantization `NONE`, search expansion 1.0, set
+        and read back: the defaults of the version quantize), searched with the Cypher 25 `SEARCH` clause asking for `EF` candidates and keeping the best k."""
+        super().attach_vectors(ids, matrix)
+        dim = len(matrix[0])
+        if self._vec_dim == dim:
+            return
+        self._run("CREATE CONSTRAINT doc_id IF NOT EXISTS FOR (d:Doc) REQUIRE d.docid IS UNIQUE")
+        self._run("CALL db.awaitIndexes(3600)")
+        for i in range(0, len(ids), 500):
+            rows = [{"id": d, "v": [float(x) for x in v]} for d, v in zip(ids[i:i + 500], matrix[i:i + 500])]
+            self._run("UNWIND $rows AS r MATCH (d:Doc {docid: r.id}) SET d.vec = r.v", rows=rows)
+        self._run(f"CREATE VECTOR INDEX hv IF NOT EXISTS FOR (d:Doc) ON (d.vec) OPTIONS {{indexConfig: {{`vector.dimensions`: {dim}, `vector.similarity_function`: 'cosine', "
+                  "`vector.quantization.type`: 'NONE', `vector.default_search_expansion_factor`: 1.0}}")
+        self._run("CALL db.awaitIndexes(3600)")
+        cfg = self._run("SHOW VECTOR INDEXES YIELD name, options WHERE name = 'hv' RETURN options.indexConfig AS c")[0]["c"]
+        if cfg.get("vector.quantization.type") != "NONE" or float(cfg.get("vector.default_search_expansion_factor") or 0) != 1.0:
+            raise RuntimeError(f"the vector index was read back as {cfg}, not quantization NONE and expansion 1.0")
+        self._vec_dim = dim
+
+    def vector_top(self, qvec, k):
+        rows = self._run("CYPHER 25 MATCH (d:Doc) SEARCH d IN (VECTOR INDEX hv FOR $q LIMIT $ef) SCORE AS score RETURN d.docid AS id ORDER BY score DESC, id LIMIT $k",
+                         q=[float(x) for x in qvec], ef=max(int(k), self.EF), k=int(k))
+        return [r["id"] for r in rows]
+
+    def cap_bm25_params(self):
+        """Try the one place a similarity setting could be: the index options. The statement is run on the pinned version, then the index config is read back."""
+        stmt = "CREATE FULLTEXT INDEX capprobe FOR (d:CapProbe) ON EACH [d.t] OPTIONS {indexConfig: {`fulltext.analyzer`: 'standard-no-stop-words', `fulltext.bm25.k1`: 0.9, `fulltext.bm25.b`: 0.4}}"
+        try:
+            self._run(stmt)
+        except Exception as e:      # noqa: BLE001
+            raise NotImplementedError(f"the pinned version refuses the options: {type(e).__name__}: {str(e)[:200]} ({self.DOC})")
+        try:
+            cfg = self._run("SHOW FULLTEXT INDEXES YIELD name, options WHERE name = 'capprobe' RETURN options.indexConfig AS c")[0]["c"]
+        finally:
+            self._run("DROP INDEX capprobe IF EXISTS")
+        if "fulltext.bm25.k1" not in cfg:
+            raise NotImplementedError(f"the statement `{stmt}` ran but the index config read back holds only {sorted(cfg)}: k1 and b are not stored ({self.DOC})")
+        return stmt
+
+    def cap_analyzer_choice(self):
+        rows = self._run("CALL db.index.fulltext.listAvailableAnalyzers() YIELD analyzer RETURN collect(analyzer) AS a")[0]["a"]
+        return "CREATE FULLTEXT INDEX ... OPTIONS {indexConfig: {`fulltext.analyzer`: <name>}} with a name from `db.index.fulltext.listAvailableAnalyzers()`: " + ", ".join(sorted(rows))
+
+
 # ---------------------------------------------------------------- stubs
 
 class StubEngine(tl.Engine):
@@ -1698,7 +1964,7 @@ def _stub(name, klass, note=""):
                                                 "DESIGN_ROW": data.ENGINE_DESIGN_ROW[name]})
 
 
-ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal, TextArcadeDB)}
+ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal, TextArcadeDB, TextNeo4j)}
 STUBS = {n: _stub(n, k, note) for n, k, note in (
     ("arangodb", "served", "ArangoSearch"),
-    ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"), ("neo4j", "served", "fulltext index"))}
+    ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"))}

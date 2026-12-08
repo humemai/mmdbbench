@@ -43,6 +43,7 @@ import bounded_class as bc  # noqa: E402
 
 import graph_base  # noqa: E402
 import graph_data as data  # noqa: E402
+import document_engine_surrealdb as _doc_surreal  # noqa: E402
 import table_engines as tl  # noqa: E402
 
 NS, DBNAME = "bench", "graph"      # the embedded arm; the served arm uses the namespace and database of the document lanes' container helper
@@ -272,14 +273,10 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
         super().__init__(cpus, mem_gb, durability=durability, **kw)
         self.cname = self.run_vol = None
 
-    @property
-    def IMAGE(self):
-        import document_engine_surrealdb as ds
-        return ds.IMAGE
+    IMAGE = _doc_surreal.IMAGE      # the pinned v3.2.6 digest of every served SurrealDB arm; the smoke job pulls it first
 
     def _ds(self):
-        import document_engine_surrealdb as ds
-        return ds
+        return _doc_surreal
 
     def _start(self, volume):
         ds = self._ds()

@@ -32,7 +32,7 @@ REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620b
 REFERENCE = ("sqlite", "duckdb")
 OK_OUTCOMES = ("answered", "rewrite")
 RECALL_FLOOR = 0.95      # the vector lane's target (vector_lane.scoring.TARGET): a tiny cell must reach it against the brute-force answers
-SMOKE_BEST_FLOOR = 0.90   # a cell that does not reach 0.95 on the 10,000-vector prefix passes the smoke when its best recall is at least this (the lane's lower target): graph indexes built fresh each run vary by a few points, and the smoke checks the plumbing, not the lane's result
+SMOKE_BEST_FLOOR = 0.90   # the same as vector_lane.scoring.SMOKE_BEST_FLOOR: see there
 DECLARED = "cannot express"
 # the table lane also has `over cap` as an outcome of a cell (a query that passes the cap of one execution); the smoke runs with a cap of 20 s (TABLELANES_SMOKE_CAP_S)
 TABLE_DECLARED = (DECLARED, "over cap")

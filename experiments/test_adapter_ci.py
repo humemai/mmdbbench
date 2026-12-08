@@ -145,6 +145,8 @@ def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed
     assert ci.judge_vector([], "bounded")[0] == ["no cell was run (no smoke rows)"]
     near = {**ok, "outcome": "not reached", "recall10": 0.949, "best_recall10": 0.949}      # a fresh graph index a few points under the target: the smoke passes it (#500)
     assert ci.judge_vector([near], "bounded") == ([], [])
+    from vector_lane import scoring
+    assert scoring.SMOKE_BEST_FLOOR == ci.SMOKE_BEST_FLOOR
     assert len(ci.judge_vector([{**near, "best_recall10": 0.8}], "bounded")[0]) == 1
     assert len(ci.judge_vector([{**near, "durability_readback": {"error": "boom"}}], "bounded")[0]) == 1
 

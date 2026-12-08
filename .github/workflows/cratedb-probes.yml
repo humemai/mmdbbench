@@ -9,10 +9,12 @@ on:
       - main
     paths:
       - 'experiments/lifecycle_lane/cratedb_probes.py'
+      - 'experiments/lifecycle_lane/lifecycle_engines.py'
       - '.github/workflows/cratedb-probes.yml'
   pull_request:
     paths:
       - 'experiments/lifecycle_lane/cratedb_probes.py'
+      - 'experiments/lifecycle_lane/lifecycle_engines.py'
       - '.github/workflows/cratedb-probes.yml'
   workflow_dispatch:
 

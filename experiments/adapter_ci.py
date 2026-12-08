@@ -434,7 +434,7 @@ def judge_lifecycle(rows, backends, classes_of):
             if r.get("outcome") == DECLARED:
                 declared.append((cell, (r.get("error") or "")[:160]))
                 continue
-            if r.get("transaction") and r.get("outcome") == "wrong" and r.get("failures") == ["INV3"] and not r.get("completed"):
+            if r.get("transaction") and r.get("outcome") == "wrong" and r.get("failures") == ["INV3"] and not r.get("completed") and r.get("settings_ok") is True:
                 # an engine with no multi-statement transaction (#336, option A): a kill inside a multi-row insert left part of the batch, which ends the life. A finding about the engine, not a fault of the harness.
                 declared.append((cell, "finding: " + (r.get("summary") or "")[:150]))
                 continue

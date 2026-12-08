@@ -21,6 +21,13 @@ import uuid
 IMAGE = os.environ.get("TABLELANES_CRATE_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8")
 
 
+def lifecycle_pin():
+    """The image the lifecycle class runs (`CRATE_IMAGE` of lifecycle_engines.py), read from the source: the probes must run against the same one."""
+    import re
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lifecycle_engines.py")).read()
+    return re.search(r'^CRATE_IMAGE = os\.environ\.get\("LIFELANE_CRATEDB_IMAGE", "([^"]+)"\)', src, re.M).group(1)
+
+
 def sh(*a, check=True):
     r = subprocess.run(a, capture_output=True, text=True)
     if check and r.returncode:
@@ -52,6 +59,8 @@ def q(cur, text, args=None):
 
 
 def main():
+    if IMAGE != lifecycle_pin():
+        sys.exit(f"the probes run {IMAGE} and the lifecycle class runs {lifecycle_pin()}: they must be the same image")
     name = f"mmdb-crate-probe-{uuid.uuid4().hex[:8]}"
     data = tempfile.mkdtemp(prefix="crate-probe-")
     os.chmod(data, 0o777)       # the image runs as its own user
@@ -90,7 +99,7 @@ def main():
             bulk = f"{type(e).__name__}"
         ids = [r[0] for r in q(cur, "SELECT id FROM t2 ORDER BY id")[0]] if count("t2") else []
         res.append(("2 multi-row INSERT with a failing row", f"one statement of 4 rows, the third a duplicate key: {e_multi or 'accepted, rowcount ' + str(rc_multi)}; rows stored by it: {n_multi - 1} of 3 others; client bulk of 4 with a duplicate key: {bulk}; ids after both: {ids}",
-                    True))
+                    e_multi is None and rc_multi == 3 and n_multi - 1 == 3 and bulk == "rowcount 3"))      # the failing row is dropped, the three others stored, the rowcount says 3: what CrateLife counts on
         # probe 3
         _, e1 = q(cur, "INSERT INTO t3 VALUES (100, 1)")           # statement 1: the record write, acknowledged
         cx.close()

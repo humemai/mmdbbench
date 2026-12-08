@@ -233,7 +233,9 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
                 row["torn"] = inv["invariants"]["INV4"]["torn"]
                 if p is not None and not inv["invariants"]["INV4"]["ledger_ok"]:
                     a_p = model.ledger_a(p)
-                    w.call({"cmd": "set_ledger", "a": a_p, "b": data.LEDGER_TOTAL - a_p}, 300)
+                    rep = w.call({"cmd": "set_ledger", "a": a_p, "b": data.LEDGER_TOTAL - a_p}, 300)
+                    if not rep.get("ok"):
+                        raise RuntimeError(f"the ledger could not be restored after the tear: {rep.get('error')}")
             out.append(row)
             log(f"kill {row['kill']} {kp.window} op {nxt} {landed}: prefix {p} lost {inv['invariants']['INV2']['lost_writes']} failures {row['failures']}")
             if p is None:

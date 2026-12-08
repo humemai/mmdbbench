@@ -40,9 +40,15 @@ concurrency:
 
 jobs:
   test:
-    name: pytest experiments
+    name: pytest experiments (shard ${{ matrix.shard }} of 4)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Four shards of the same suite (the serial run took 8 minutes and one run reached the 15-minute limit): pytest-split gives each shard a quarter of the collected tests,
+    # every test runs in exactly one shard, and each shard stays well under 10 minutes. `fail-fast` is off so one red shard does not hide the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,10 +74,10 @@ jobs:
 
       # Latest releases of the seven libraries the harness imports (no pins: the tests hold no number from them; pymongo is the client of the MongoDB document-lane
       # class, whose tests use its WriteConcern and need no server). The suite took about 75 s in its previous repository; nothing in it needs the wheel or a JVM.
-      # `python -m pytest`, so a missing package fails instead of skipping. pytest-xdist, 4 workers (the 4 cores of the runner): the serial run took 8 minutes.
+      # `python -m pytest`, so a missing package fails instead of skipping. pytest-xdist, 4 workers (the 4 cores of the runner), and pytest-split into 4 shards: the serial run took 8 minutes.
       - name: Run the harness tests
         working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with pytest-xdist python -m pytest -q -rs -p no:cacheprovider -n 4 .
+        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with pytest-xdist --with pytest-split python -m pytest -q -rs -p no:cacheprovider -n 4 --splits 4 --group ${{ matrix.shard }} .
 
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.

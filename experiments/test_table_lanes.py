@@ -1176,7 +1176,7 @@ def test_surrealdb_class_is_registered_served_reads_the_class_back_and_has_a_sur
     import table_engine_surrealdb as ts
     import table_surreal_queries as sq
     c = engines.ENGINES["surrealdb"]
-    assert c.klass == "served" and not c.has_txn and c.has_check_cell() and c.FORM == "surrealql"
+    assert c.klass == "served" and c.has_txn and c.TXN_CHECK and c.has_check_cell() and c.FORM == "surrealql"
     assert c.CLASS_SETTINGS[engines.CLASS_BOUNDED] == {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}
     assert c.CLASS_SETTINGS[engines.CLASS_STRICT] == {"sync_mode": "every transaction commit"}
     e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
@@ -1190,6 +1190,36 @@ def test_surrealdb_class_is_registered_served_reads_the_class_back_and_has_a_sur
     # the image is the pin of the document lanes, by digest
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_surrealdb.py"), encoding="utf-8").read()
     assert re.search(r'"(surrealdb/surrealdb@sha256:[0-9a-f]{64})"', doc).group(1) == ts.SURREAL_IMAGE
+
+
+def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transaction_block():
+    """#547: between `begin` and `commit` the writes are collected and sent as one BEGIN .. COMMIT query with the variables renamed per statement; `rollback` sends nothing."""
+    import table_engine_surrealdb as ts
+    sent = []
+    class Cx:
+        def query(self, sql, vars=None):
+            sent.append((sql, vars))
+            return []
+    e = ts.SurrealEngine(cpus="0-3", mem_gb=3)
+    e.cx = Cx()
+    e.op_inc("orders", "o_totalprice", 1, "o_orderkey", 5)         # outside a transaction: sent at once
+    assert len(sent) == 1 and "BEGIN" not in sent[0][0]
+    e.begin()
+    e.op_inc("orders", "o_totalprice", 1, "o_orderkey", 5)
+    e.op_inc("customer", "c_acctbal", -1, "c_custkey", 2)
+    e.op_insert("region", [{"r_regionkey": 1, "r_name": "x", "r_comment": "c"}])
+    assert len(sent) == 1
+    e.commit()
+    assert len(sent) == 2
+    sql, vars = sent[1]
+    assert sql.startswith("BEGIN TRANSACTION;") and sql.endswith("COMMIT TRANSACTION;") and sql.count(";") == 5
+    assert "$d0" in sql and "$k0" in sql and "$d1" in sql and "$k1" in sql and "$docs2" in sql
+    assert vars["d0"] == 1 and vars["k0"] == 5 and vars["d1"] == -1 and vars["k1"] == 2 and "docs2" in vars
+    e.begin()
+    e.op_delete("orders", "o_orderkey", 9)
+    e.rollback()
+    e.commit()
+    assert len(sent) == 2 and e._buf is None
 
 
 def test_a_calibration_peak_is_the_cgroup_peak_plus_the_server_peak_not_maxrss():

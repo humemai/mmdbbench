@@ -147,7 +147,7 @@ class GraphHumemDB(SqlGraph, tl.HumemDBEngine):
     only Cypher."""
     name = "humemdb"
     FILE = "graph_lanes.humemdb"
-    BULK_PATH = "`executemany` INSERT in one call per table (one transaction each; the library refuses a BEGIN statement), the class set on the connection"
+    BULK_PATH = "`executemany` INSERT in one call per table (one transaction each), the class set on the connection"
     DESIGN_ROW = "humemdb"
 
     def load(self, data_dir, store):

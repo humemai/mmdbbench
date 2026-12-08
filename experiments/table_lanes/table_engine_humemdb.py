@@ -2,8 +2,7 @@
 
 The statements are the SQLite class's, word for word (HumemDB runs SQLite SQL), so the 22 queries, the rewrite rules and the OLTP statements are the SQLite class's and the cells are
 compared on the same answers. What differs is the client and the class: `humemdb.connect(path, durability=...)` sets WAL with `synchronous=NORMAL` for `relaxed` (the class
-`bounded`) and `synchronous=FULL` for `strict`, and the class reads both back with `PRAGMA` after the connection is made (design 6.6, row `humemdb`). The library has no read-only open
-and refuses a `BEGIN` statement, so a run works on a copy of the loaded file and the bulk load is `executemany` (one transaction per call). `has_txn` is False: `begin` and `commit` do nothing, as in the CrateDB and SurrealDB classes, so the statements of `read_modify_write`, `tpch_rf1` and `tpch_rf2` run one by one, each atomic on its own (the row says so; a multi-statement atomicity claim is not made for HumemDB).
+`bounded`) and `synchronous=FULL` for `strict`, and the class reads both back with `PRAGMA` after the connection is made (design 6.6, row `humemdb`). The library has no read-only open, so a run works on a copy of the loaded file, and the bulk load is `executemany` (one transaction per call). Transactions are real: `with conn.transaction():` commits when the block ends and rolls back when it raises, and transaction statements in SQL text (`BEGIN`, `COMMIT`) raise by design. So `has_txn` is True and `begin` enters a `conn.transaction()` block, `commit` leaves it normally and `rollback` leaves it by an exception, which makes `read_modify_write`, `tpch_rf1` and `tpch_rf2` one transaction each, as in the other transactional classes (HumemDB docs/transactions.md).
 
 Only a tagged release from PyPI runs (E3 of the preregistration draft): `humemdb==0.2.0`.
 """
@@ -26,13 +25,22 @@ class HumemDBEngine(tl.SQLiteEngine):
     OWN_JOB = True
     EXTRA_DEPS = [f"humemdb=={PINNED}"]
     FILE = "tpch.humemdb"
-    has_txn = False     # the library refuses BEGIN: see the module text
+    has_txn = True      # real transactions through `conn.transaction()` blocks (the library refuses BEGIN and COMMIT in SQL text)
+    _tx = None
 
     def begin(self):
-        pass
+        self._tx = self.cx.transaction()
+        self._tx.__enter__()
 
     def commit(self):
-        pass
+        tx, self._tx = self._tx, None
+        tx.__exit__(None, None, None)       # commits at the block end
+
+    def rollback(self):
+        tx, self._tx = self._tx, None
+        exc = RuntimeError("rollback")
+        tx.__exit__(RuntimeError, exc, None)    # leaves the block by an exception: the library rolls back
+
     DESIGN_ROW = "humemdb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"journal_mode": "WAL", "synchronous": "NORMAL"}, tl.CLASS_STRICT: {"journal_mode": "WAL", "synchronous": "FULL"}}
 
@@ -60,7 +68,7 @@ class HumemDBEngine(tl.SQLiteEngine):
                 batch.append(row)
                 n += 1
                 if len(batch) >= BATCH:
-                    cx.executemany(sql, batch)          # one transaction per call (the library refuses a BEGIN statement)
+                    cx.executemany(sql, batch)          # one transaction per call (the library refuses a BEGIN statement; the cells use `transaction()` blocks)
                     batch = []
             if batch:
                 cx.executemany(sql, batch)

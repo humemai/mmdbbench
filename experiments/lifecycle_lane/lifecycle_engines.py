@@ -1487,7 +1487,7 @@ class ArangoLife(ServedLife):
         if len(ids) != 1:
             return base
         e = subprocess.run(["docker", "exec", ids[0], "sh", "-c", "tail -n 25 /tmp/init-log 2>&1; ls -ld /var/lib/arangodb3 /var/lib/arangodb3-apps /tmp 2>&1; id 2>&1"], capture_output=True, text=True)
-        return f"{base}; init-log: " + " | ".join((e.stdout + e.stderr).strip().splitlines()[-30:])[:2500]
+        return "init-log (end): " + " | ".join(ln[:240] for ln in (e.stdout + e.stderr).strip().splitlines()[-14:])[-2000:] + "; container: " + (base or "")[:700]
 
     def _connect(self):
         from arango import ArangoClient

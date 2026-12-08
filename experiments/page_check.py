@@ -125,11 +125,19 @@ class _PageCells:
                 if str(e.get("scale")) == str(scale) and column in e["metrics"]]
         return max(vals)
 
-# The site checkout holds the payload the DBBench lane pages serve. BENCH_SITE_DIR wins, because the repos are only
-# siblings in a clone and a worktree is not; refresh_web_page exports the checkout it is publishing to.
+# The site checkout holds the page model the results page serves (src/data/dbbench/<run>.json; its "dataset" is the payload the tables
+# read). BENCH_SITE_DIR wins, because the repos are only siblings in a clone and a worktree is not; BENCH_PAGE_RUN names the run
+# (default: the newest). refresh_web_page exports both for the publish it is running.
 _SITE = Path(os.environ.get("BENCH_SITE_DIR")
              or Path(__file__).resolve().parents[1].parent / "humem.ai")
-LIVE_JSON = _SITE / "src" / "data" / "dbbench-benchmarks.json"
+
+
+def _live_run() -> str:
+    import page_build
+    return os.environ.get("BENCH_PAGE_RUN") or page_build.latest_run()
+
+
+LIVE_JSON = _SITE / "src" / "data" / "dbbench" / f"{_live_run()}.json"
 
 
 # The page's DEEP-10M rows against T5's, cell for cell.
@@ -534,7 +542,7 @@ def _check_no_engine_row_lost(payload):
     if not LIVE_JSON.exists():
         print(f"  (no data file at {LIVE_JSON}; nothing the site serves to compare against)")
         return checked, bad
-    live = json.loads(LIVE_JSON.read_text(encoding="utf-8"))
+    live = json.loads(LIVE_JSON.read_text(encoding="utf-8")).get("dataset") or {}
     live_tables = {t["id"]: t for t in live.get("tables", []) if t.get("entries")}
     for tid in sorted(live_tables):
         checked += 1

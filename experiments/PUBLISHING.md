@@ -12,11 +12,11 @@ This file is the publish half of the routine, and the map of `results/` the publ
 BENCH_ENGINE_COMMIT=<pin> python refresh_web_page.py
 ```
 
-That is the whole routine. It regenerates the tables and figures into `results/generated`, exports the page data, runs the gates, syncs the JSON to `src/data/dbbench-benchmarks.json` in the humem.ai checkout, rewrites PAGE-SPEC.md's generated table inventory, builds the site, and prints the diff. The tables the page renders are the ones `src/lib/dbbench/lanes.ts` names by `tableId`; the lane pages reference no figure, so no figure is synced. It does not commit: reading the diff before publishing is the point, not an afterthought. When the comparators' chain was launched at a pin of its own (the 2026-11 comparator rows carry `e85469273`, not the page's pin), export `BENCH_COMPARATOR_PIN=<that commit>` as well (comma list); without it the failed and censored comparator cells lose their `envelope` and `censored` entries and `page_check` prints `MISSING` for them (below, "`BENCH_COMPARATOR_PIN` names the comparators' chain", humemai/mmdbbench#157).
+That is the whole routine. It regenerates the tables and figures into `results/generated`, exports the page data, runs the gates, builds the page model of the run (`page_build.py` writes `runs/<run>/page.json`, `page_model_check.py` checks it), copies `page.json` to `src/data/dbbench/<run>.json` in the humem.ai checkout and compares the copy byte for byte, rewrites PAGE-SPEC.md's generated table inventory, builds the site, and prints the diff. The tables the page renders are the ones the run's lanes name in `experiments/runs/<run>/run.json` (`lane_tables`); the page references no figure, so no figure is synced. The 26.12.1 rows land into run 26.12: the run is the page, so a landing updates its payload and rebuilds its `page.json` (PAGE-SPEC-v2.md, "Landing new rows into a run"). It does not commit: reading the diff before publishing is the point, not an afterthought. When the comparators' chain was launched at a pin of its own (the 2026-11 comparator rows carry `e85469273`, not the page's pin), export `BENCH_COMPARATOR_PIN=<that commit>` as well (comma list); without it the failed and censored comparator cells lose their `envelope` and `censored` entries and `page_check` prints `MISSING` for them (below, "`BENCH_COMPARATOR_PIN` names the comparators' chain", humemai/mmdbbench#157).
 
 Run it after **any** re-measure, after any change to the tables or figures, and after any change to the page's own table list.
 
-Flags: `--site <path>` if humem.ai is not a sibling checkout; `--no-build` to skip the Next.js build (do not, normally: the build is what catches a page that names something the payload does not carry).
+Flags: `--run <YY.MM>` for the run to rebuild (default: the newest folder of `experiments/runs`); `--site <path>` if humem.ai is not a sibling checkout; `--no-build` to skip the Next.js build (do not, normally: the build is what catches a page that names something the payload does not carry).
 
 ## The pin-freshness report before a landing
 
@@ -35,7 +35,7 @@ BENCH_MP_ARMS=fp32,arcsrv,arango,duckvss,ladybug,mongo,pgvector,qdrant,redis,sql
 .venv/bin/python experiments/refresh_web_page.py --site <humem.ai checkout>
 ```
 
-  Every gate has to pass. Then open one pull request here (the payload, the freeze, the generated tables, `PAGE-SPEC.md`, and `page_status.json`) and one in humem.ai (`src/data/dbbench-benchmarks.json`); the humem.ai merge deploys the site. `--status-only` remains for a later change of the status block alone, on a payload the exporter wrote.
+  Every gate has to pass. Then open one pull request here (the payload, `runs/26.12/page.json`, the freeze, the generated tables, `PAGE-SPEC.md`, and `page_status.json`) and one in humem.ai (`src/data/dbbench/26.12.json`); the humem.ai merge deploys the site. `--status-only` remains for a later change of the status block alone, on a payload the exporter wrote.
 - When the 26.12.1 small rows land, the full export writes the new rows; set `small_release` to `26.12.1` and `rerun_state` to `landed` in the same change (the file refuses one without the other, and the gates refuse a release the rows are not).
 
 `restate_web_page.py` also applies, to the payload of the last landing, the statements the exporter has learned since (size classes, the full-network size label and caption, precision and deployment of a cell with no result, one statement per absent cell, the dash legend). It is for a payload that cannot be exported where the bench host's row log and overlay directories are missing: it changes no row and no cell, records what it applied in the payload's `restated` field, and the next full export replaces it. A payload the exporter wrote (it carries the size classes and no `restated` field) gets only its status block refreshed.
@@ -62,7 +62,7 @@ This is PAGE-SPEC.md section 6.
 
 ## Why it is a script and not a checklist
 
-A step done by hand from memory is a step that gets skipped. The script derives what to publish instead of being told: the exporter's output is the file the site gets, and the tables the lane pages name must match the tables the payload carries, so the page JSON cannot drift from what `export_web.py` produces today.
+A step done by hand from memory is a step that gets skipped. The script derives what to publish instead of being told: the exporter's output is what `page_build.py` builds the page from, the page the site gets is that build, and the tables the run's lanes name must match the tables the payload carries, so the page JSON cannot drift from what `export_web.py` produces today.
 
 ## What blocks a bad publish
 
@@ -79,7 +79,7 @@ The gate scripts (`refresh_web_page.GATES`), then three structural checks. All o
 | `version_consistency_check` | does one engine wear two version strings inside one size class, on one table or across tables (the small and the large rows of a table may be on two versions, for ArcadeDB and every other engine, humemai/mmdbbench#192), a comparator an ArcadeDB release number, or the payload's engine list (`arcadedb_engines`) a release no ArcadeDB row of any table prints (humemai/mmdbbench#210) |
 | `version_pin_check` | do `runner.py`, `build_images.sh`, the three Dockerfiles, and COMPARATORS.md agree on every image digest and package pin (it reads no rows) |
 | `_check_no_orphan_figures` | is every generated figure cited |
-| refresh step 3, `tableId` coverage | does every table `src/lib/dbbench/lanes.ts` names by `tableId` exist in the payload, and does every table in the payload have a section on a lane page to render it; a scoped landing declares the tables it lacks in `pending_tables` instead of being refused |
+| refresh step 3, table coverage | does every table the run's lanes name (`lane_tables` in `runs/<run>/run.json`) exist in the payload, and does a lane name every table in the payload; a scoped landing declares the tables it lacks in `pending_tables` instead of being refused |
 
 The gates the procedure runs are the seven in `refresh_web_page.GATES`, plus `override_registry`, `degenerate_check` (on `runs_paper.csv`) and the two internal gates of `make_paper_tables` (`fairness_check` and `provenance_check` again, which print `GATES REPORTED FAILURES` and exit 0 unless `--strict`), then `make_paper_figures`. `claims_check.py` is a helper library and no gate: its default mode pins the typed numbers of the retired paper's prose to the rows behind them and cannot pass on any other rows; its `--regen` mode (do the committed tables regenerate from the rows) is the part a publish can use. `make_paper_figures` skips f3 with a printed reason when `results/sparse_cliff.jsonl`, a one-shot probe artifact of the retired instruments, is absent.
 
@@ -92,7 +92,7 @@ A disagreement that has been reproduced, understood, and filed upstream prints a
 ## Adding a table to the page
 
 1. Confirm it is generated from frozen rows and add it to `export_web.LANES` or a builder in `export_web.py`.
-2. Name it by `tableId` in a lane of `src/lib/dbbench/lanes.ts` in the humem.ai checkout, with its caption.
+2. Name its id in a lane of `lane_tables` in `experiments/runs/<run>/run.json`.
 3. If it reports operations of the query set, add them to `page_check.OPERATION_MANIFEST`, so every operation is a column with every engine answering or declared. A table nothing checks can drift silently.
 4. If the prose around it quotes any number, add each one to `page_check.PROSE` with a regex that captures the digits as printed. Quoting a number in a sentence is making a claim; a claim nothing pins is one nothing checks.
 5. State in the table's conditions any measurement from the standard set it does not carry (PROTOCOL.md section 2, DECISIONS #89). `page_check` fails an omission that carries no reason.

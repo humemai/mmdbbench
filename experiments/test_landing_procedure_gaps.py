@@ -75,7 +75,7 @@ def _land(argv, payload=None, harness=None, store=None, pulled=None, env=None, s
             os.environ.pop(k, None)
         os.environ.update(env or {})
         if payload is not None:
-            (t / "site.json").write_text(json.dumps(payload))
+            (t / "site.json").write_text(json.dumps({"dataset": payload}))   # the site serves a page model; its "dataset" is the payload
         if harness is not None:
             (t / "harness.json").write_text(json.dumps({"arcadedb_commits": harness}))
         if store is not None:
@@ -187,7 +187,7 @@ def test_the_large_commits_of_the_published_page_are_the_large_arcadedb_entries_
     ]}
     with tempfile.TemporaryDirectory() as t:
         p = Path(t) / "site.json"
-        p.write_text(json.dumps(payload))
+        p.write_text(json.dumps({"dataset": payload}))
         assert L.published_large_commits(p, NEW) == {OLD: 4}, L.published_large_commits(p, NEW)    # sf10 twice, deep10m once, l3s medium at the long form of OLD
         assert L.published_large_commits(p, OLD) == {NEW: 1}                                       # at the old pin the l3s entry at the new one is the odd one
         assert L.published_large_commits(p, OLD[:6]) == {NEW: 1}

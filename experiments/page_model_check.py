@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from page_build import RUNS  # noqa: E402  (the one place the runs folder is named)
 LINK = re.compile(r"\]\(([^)\s]+)\)|href=\"([^\"]+)\"")
 
 
@@ -71,7 +73,7 @@ def problems(model: dict, run: dict) -> list[str]:
 
 def main() -> int:
     bad = 0
-    for folder in sorted((HERE / "runs").iterdir()):
+    for folder in sorted(RUNS.iterdir()):
         page = folder / "page.json"
         if not page.is_file():
             print(f"{folder.name}: no page.json", file=sys.stderr)

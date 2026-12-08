@@ -2067,7 +2067,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
         out = {**tl.PostgresEngine.run_stats(self), **TextMixin.run_stats(self)}
         if self.nprobe is not None and self.vector_recall is not None:
             out.update({"arangodb_nlists": self.nlists, "arangodb_nprobe": self.nprobe, "arangodb_vector_recall": self.vector_recall, "arangodb_vector_target": self.VECTOR_TARGET,
-                        "arangodb_vector_outcome": self.vector_outcome, "arangodb_vector_tried": [[b, r] for b, r in self.vector_tried]})
+                        "arangodb_vector_outcome": self.vector_outcome, "arangodb_vector_sample_recall": getattr(self, "sample_recall", None), "arangodb_vector_tried": [[b, r] for b, r in self.vector_tried]})
         return out
 
     def settings(self):

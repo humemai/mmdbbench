@@ -175,12 +175,23 @@ def check_sets(eng, cls, config, binds, results, exp, sample):
     return (not bad), "; ".join(bad[:3]), extra
 
 
+VECTOR_RECALL_FLOOR = 0.9      # an engine that searches an approximate index (`VECTOR_TARGET` set) passes the sample when its mean recall against brute force is at least this (0.05 below the target of 0.95, as INV6 of the lifecycle lane)
+
+
 def check_vectors(eng, binds, qvecs, ids, matrix, sample):
-    bad = []
+    """The vector side equals brute force on a sample: exactly for an engine that scans, and by recall for one that searches an approximate index at its calibrated breadth (design 3.7)."""
+    bad, hits, total = [], 0, 0
+    approx = getattr(eng, "VECTOR_TARGET", None) is not None
     for b in binds[:sample]:
         want = set(data.cosine_top(qvecs[b["qvec"]], matrix, ids, b["pool"]))
-        if set(eng.vector_top(qvecs[b["qvec"]], b["pool"])) != want:
+        got = set(eng.vector_top(qvecs[b["qvec"]], b["pool"]))
+        hits, total = hits + len(want & got), total + len(want)
+        if not approx and got != want:
             bad.append(f"query {b['qid']}: the vector top {b['pool']} differs from brute force")
+    if approx:
+        eng.sample_recall = hits / total if total else None
+        if eng.sample_recall is not None and eng.sample_recall < VECTOR_RECALL_FLOOR:
+            bad.append(f"the recall of the vector top {binds[0]['pool']} against brute force is {eng.sample_recall:.3f} on {min(sample, len(binds))} queries, below {VECTOR_RECALL_FLOOR}")
     return not bad, "; ".join(bad[:3])
 
 

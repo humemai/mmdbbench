@@ -1167,3 +1167,29 @@ def test_mongodb_search_is_a_real_class_that_builds_the_operators_of_the_search_
     assert d["analyzers"][0]["tokenizer"]["type"] == "regexCaptureGroup" and d["mappings"]["fields"]["contents"]["analyzer"] == "aligned" and d["mappings"]["fields"]["share"] == {"type": "number"}
     e.config = "vendor"
     assert e._clauses({"op": "or", "terms": ["a"]}) == [{"text": {"query": "a", "path": ["title", "text"]}}] and "analyzers" not in e._definition()
+
+
+def test_t08_of_an_engine_with_an_approximate_index_passes_on_recall_and_an_exact_engine_on_equality():
+    import text_search_cells as tc
+    ids = ["a", "b", "c", "d"]
+    matrix = [[1.0, 0.0], [0.9, 0.1], [0.0, 1.0], [-1.0, 0.0]]
+    binds = [{"qid": "q1", "qvec": 0, "pool": 2}]
+    q = [[1.0, 0.0]]
+
+    class Exact:
+        def vector_top(self, qv, k):
+            return ["a", "b"]
+
+    class Approx:
+        VECTOR_TARGET = 0.95
+
+        def __init__(self, got):
+            self.got = got
+
+        def vector_top(self, qv, k):
+            return self.got
+    assert tc.check_vectors(Exact(), binds, q, ids, matrix, 5)[0] is True
+    e = Approx(["a", "c"])
+    assert tc.check_vectors(Exact.__new__(Exact), binds, q, ids, matrix, 5)[0] and tc.check_vectors(e, binds, q, ids, matrix, 5)[0] is False and e.sample_recall == 0.5
+    e = Approx(["a", "b"])
+    assert tc.check_vectors(e, binds, q, ids, matrix, 5) == (True, "") and e.sample_recall == 1.0

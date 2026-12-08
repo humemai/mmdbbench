@@ -30,7 +30,7 @@ The third step of the operation is a record update: a document, a table row, or 
 | MongoDB with `mongot` | separate process (`mongot`) | none: the hop is a `$lookup` join (a `$graphLookup` is the alternative form, tried and printed) | document | `txn` for the records only: the vector search cannot run inside a multi-document transaction (error text measured in 26.12); form `glue` for CM07 |
 | Neo4j | built in (vector index) | built in | node properties | `txn` (D) |
 | Memgraph | built in (vector index) | built in | node properties | `txn` (V in 26.12) |
-| ArcadeDB (embedded and server) | built in (vector index) | built in (`MATCH`, `TRAVERSE`, openCypher); no ad hoc `JOIN` (design 6.2) | document or vertex properties | `txn` |
+| ArcadeDB (embedded and server) | built in (vector index: `LSM_VECTOR`, cosine, fp32, built after the load) | built in (`out('CITES')` and `TRAVERSE` in the engine's SQL; no ad hoc `JOIN`, design 6.2) | node properties | `txn` (one `sqlscript` with `BEGIN` and `COMMIT`, the vector search inside it for CM07); the seeds and the reach of CM04 are two statements, form `glue` |
 | LadybugDB | extension (vector) | built in | node properties | `txn` (V in 26.12) |
 | Qdrant with Neo4j and SQLite (composed) | separate product (Qdrant) | separate product (Neo4j) | node properties (Neo4j) | no: `glue`, the glue code is written once, published and shown to one maintainer of each product before the run |
 | SQLite with Lance and LadybugDB (composed) | separate product (LanceDB) | separate product (LadybugDB) | table row | no: `glue`, as above |

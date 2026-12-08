@@ -141,6 +141,39 @@ class GraphSQLite(SqlGraph, tl.SQLiteEngine):
                 "indexes": self.index_plan()}
 
 
+class GraphHumemDB(SqlGraph, tl.HumemDBEngine):
+    """HumemDB (review issue #521): the same five tables and the same SQL texts as `GraphSQLite`, through `humemdb.connect` (SQLite SQL on a SQLite file). Its Cypher form over the same tables
+    ("tables as a graph", docs/mapping.md of the library) is not a cell of this class: the graph cells of the reference engines are SQL, and the kit runs the Cypher forms of the engines that have
+    only Cypher."""
+    name = "humemdb"
+    FILE = "graph_lanes.humemdb"
+    BULK_PATH = "`executemany` INSERT in one call per table (one transaction each; the library refuses a BEGIN statement), the class set on the connection"
+    DESIGN_ROW = "humemdb"
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, self.FILE)
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(path + suffix):
+                os.remove(path + suffix)
+        tables = data.read_tables(data_dir)
+        self._connect(path)
+        cx = self.cx
+        t0 = time.time()
+        for s in DDL:
+            cx.execute(s)
+        for t, rows in tables.items():
+            cx.executemany(f"INSERT INTO {t} VALUES ({', '.join('?' * len(data.TABLES[t]))})", rows)
+        for s in INDEXES:
+            cx.execute(s)
+        cx.execute("ANALYZE")
+        cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        cx.close()
+        self.cx = None
+        return {"build_s": time.time() - t0, "rows": {t: len(r) for t, r in tables.items()}, "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH,
+                "indexes": self.index_plan()}
+
+
 class GraphDuckDB(SqlGraph, tl.DuckDBEngine):
     name = "duckdb"
     FILE = "graph_lanes.duckdb"
@@ -213,5 +246,5 @@ import graph_engine_mongodb as mongo  # noqa: E402
 import graph_engine_postgresql_age as pgage  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
 
-ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB, *bolt.CLASSES, *arango.CLASSES, *embedded.CLASSES, *arcadedb.CLASSES, *surreal.CLASSES, *mongo.CLASSES, *pgage.CLASSES)}
+ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB, *bolt.CLASSES, *arango.CLASSES, *embedded.CLASSES, *arcadedb.CLASSES, *surreal.CLASSES, *mongo.CLASSES, *pgage.CLASSES, GraphHumemDB)}
 STUBS = {}

@@ -140,7 +140,7 @@ def test_result_files_use_the_engine_labels_and_the_registry_names():
     for e, sv, dv, *_ in report.DOC:
         assert (e, sv) in seen and (dv is None or (e, dv) in seen), (e, sv, dv)
     for name, key, *_ in report.BOUNDED:
-        assert key is None or key in seen, (name, key)
+        assert key is None or key == report.NOT_COUNTED or key in seen, (name, key)
 
 
 def test_the_cratedb_pin_names_the_right_digest():

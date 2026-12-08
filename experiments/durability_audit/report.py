@@ -130,12 +130,16 @@ def _kill(engine, survives):
 
 
 NOT_TESTED = "not tested; not verified"
+NOT_COUNTED = ("not counted yet", "")      # an engine whose class is registered and whose audit variant has not been run (the audit runs on the benchmark cores)
 BOUNDED = [
     ("ArcadeDB (embedded and served)", ("arcadedb-jvm", "txWalFlush_0"), "`arcadedb.txWalFlush=0`, set explicitly at process start (`ARCADEDB_JVM_ARGS` for `arcadedb-jvm`, `ARCADEDB_NATIVE_ISOLATE_ARGS` for `arcadedb`, `JAVA_OPTS` for the server); the engine sets 1 in `production` server mode when it is not set",
      "`SELECT settings FROM schema:database` (key `arcadedb.txWalFlush`), read after a reopen, plus the `fdatasync` count against commits: in the embedded engine `ALTER DATABASE arcadedb.txWalFlush N` reads back at once but takes effect only after the database is closed and reopened (ArcadeData/arcadedb#15265), so a read-back alone is not proof", "OS writeback, no time bound (the settings page lists no flush interval)", "no", NOT_TESTED, "", "[ArcadeDB settings](https://docs.arcadedb.com/arcadedb/reference/settings)"),
     ("SQLite (also under sqlite-vec)", ("sqlite", "bounded"), "WAL, `synchronous=NORMAL`", "`PRAGMA journal_mode; PRAGMA synchronous`",
      "until the next WAL checkpoint: 1,000 pages by default (`wal_autocheckpoint`), about 4 MB of WAL; no time bound at a low write rate", "no",
      _kill("sqlite", "survives (documented: durable across application crashes)"), "", "[SQLite WAL](https://www.sqlite.org/wal.html), [pragmas](https://www.sqlite.org/pragma.html)"),
+    ("HumemDB", NOT_COUNTED, "`humemdb.connect(path, durability=\"relaxed\")`: WAL with `synchronous=NORMAL`", "`PRAGMA journal_mode; PRAGMA synchronous`",
+     "not verified (the page says the commits since the last sync of the log may be lost at a power cut or an operating system crash; no interval is stated and none was counted)", "not verified",
+     "survives a crash of the process (documented); not tested", "", "[HumemDB transactions, Durability](https://github.com/humemai/humemdb/blob/main/docs/transactions.md#durability)"),
     ("DuckDB", None, "none: no relaxed setting", "`SELECT name, value FROM duckdb_settings()`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
     ("LadybugDB", None, "none: no relaxed setting found", "`CALL current_setting(...)`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
     ("Neo4j", None, "none: no relaxed setting found", "`SHOW SETTINGS`", "none: syncs at every commit", "not applicable", "not applicable", "stricter than the class", "[durability audit](durability-audit.md)"),
@@ -178,6 +182,8 @@ def load_kills(d=HERE / "kill_tests"):
 def _calls(by, key):
     if key is None:
         return "not applicable"
+    if key == NOT_COUNTED:
+        return "not counted yet"
     d = by.get(key)
     if d is None or "error" in d:
         return "not measured"

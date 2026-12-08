@@ -41,6 +41,14 @@ ROWS = {
         'flag': 'none',
         'strict': 'WAL, `synchronous=FULL`',
     },
+    'humemdb': {
+        'label': 'HumemDB',
+        'bounded': '`humemdb.connect(path, durability="relaxed")`: WAL with `synchronous=NORMAL`',
+        'window': 'not verified (the page says the commits since the last sync of the log may be lost at a power cut or an operating system crash; no interval is stated and none was counted)',
+        'fits_1s': 'not verified',
+        'flag': 'none',
+        'strict': '`durability="strict"`: WAL with `synchronous=FULL` (`fullfsync=ON` on macOS)',
+    },
     'duckdb': {
         'label': 'DuckDB',
         'bounded': 'none: no relaxed setting',

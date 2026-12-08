@@ -32,7 +32,7 @@ import table_driver as driver  # noqa: E402
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
 PREREG = open(os.path.join(GL, "PREREG-graph-lanes.md"), encoding="utf-8").read()
 ROSTER_NAMES = {"ArangoDB": ["arangodb"], "ArcadeDB": ["arcadedb_embedded", "arcadedb_server"], "DuckDB with DuckPGQ": ["duckdb_duckpgq"], "LadybugDB": ["ladybugdb"],
-                "Memgraph": ["memgraph"], "MongoDB": ["mongodb"], "Neo4j": ["neo4j"], "PostgreSQL with AGE": ["postgresql_age"], "SurrealDB": ["surrealdb_embedded", "surrealdb_server"]}
+                "Memgraph": ["memgraph"], "MongoDB": ["mongodb"], "Neo4j": ["neo4j"], "PostgreSQL with AGE": ["postgresql_age"], "SurrealDB": ["surrealdb_embedded", "surrealdb_server"], "HumemDB": ["humemdb"]}
 
 
 @pytest.fixture
@@ -69,8 +69,8 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
     wanted = [re.sub(r" \(embedded and server\)", "", x) for x in named]
     assert set(wanted) == set(ROSTER_NAMES), wanted
     keys = {k for ks in ROSTER_NAMES.values() for k in ks}
-    assert keys == set(ge.STUBS) | {"neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb", "postgresql_age"}       # every engine of the roster has a class, real or a stub
-    assert set(ge.ENGINES) == {"sqlite", "duckdb", "neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb", "postgresql_age"} and not (set(ge.ENGINES) & set(ge.STUBS))
+    assert keys == set(ge.STUBS) | {"neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb", "postgresql_age", "humemdb"}       # every engine of the roster has a class, real or a stub
+    assert set(ge.ENGINES) == {"sqlite", "humemdb", "duckdb", "neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb", "postgresql_age"} and not (set(ge.ENGINES) & set(ge.STUBS))
 
 
 def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
@@ -222,7 +222,7 @@ def test_the_five_things_an_option_needs_are_the_issues_two():
 
 def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
     jobs, skipped = adapter_ci.build_matrix(only_lanes={"graph"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("arangodb", "arangodb"), ("ladybugdb", "ladybugdb"), ("duckdb_duckpgq", "duckdb_duckpgq"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("surrealdb_server", "surrealdb_server"), ("mongodb", "mongodb"), ("postgresql_age", "postgresql_age"), ("reference", "sqlite,duckdb")] and not skipped
+    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("arangodb", "arangodb"), ("ladybugdb", "ladybugdb"), ("duckdb_duckpgq", "duckdb_duckpgq"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("surrealdb_server", "surrealdb_server"), ("mongodb", "mongodb"), ("postgresql_age", "postgresql_age"), ("humemdb", "humemdb"), ("reference", "sqlite,duckdb")] and not skipped
     assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE and "sha256:" in bolt.MEMGRAPH_IMAGE
     changed, _ = adapter_ci.build_matrix(["experiments/graph_lanes/graph_cells.py"])
     assert {j["lane"] for j in changed} == {"graph"}

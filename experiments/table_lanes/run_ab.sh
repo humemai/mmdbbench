@@ -11,7 +11,7 @@
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-CLI=${TL_CLI:-$HERE/cli.py}
+CLI=${TL_CLI:-$HERE/table_cli.py}
 TL_DATA=${TL_DATA:?TL_DATA is the dbgen output folder}
 TL_WORK=${TL_WORK:?TL_WORK is the study folder}
 TL_RUN=${TL_RUN:?TL_RUN is the run name, YY.MM}

@@ -234,12 +234,67 @@ def test_an_invalid_run_is_replaced_by_the_spare():
     assert bad and bad[0]["invalid_reason"] == "bad row"
 
 
-def test_a_cell_with_two_bad_runs_is_short_not_silently_complete():
+def test_a_cell_short_after_the_six_queued_is_topped_up_until_it_has_five():
     c = cfg(3)
     q = sq.build_queue(CELLS, 3, seed=9, tries=10)
     cell = _cell_with_spare_outside_the_tail(q, 3)
-    out, _ = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
-    assert out["short"][cell] == 1
+    out, started = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
+    assert out["short"] == {} and out["valid"][cell] >= 5 and out["broken"] == {} and out["stopped"] == {}
+    assert out["topups"] and all(j["block"] >= 3 for j in out["topups"]) and len(started) > 6 * 12 - len(out["dropped"]) - 1
+    assert {j["cell"] for j in out["topups"] if not j["filler"]} == {cell}
+    # the fillers are runs of cells that were already complete, and they are logged extra
+    by_job = {r["job"]: r for r in out["records"]}
+    for j in out["topups"]:
+        if j["filler"] and j["job"] in by_job:
+            assert by_job[j["job"]]["extra"] and j["cell"] != cell
+
+
+def test_topup_blocks_are_a_function_of_the_seed():
+    c = cfg(3)
+    q = sq.build_queue(CELLS, 3, seed=9, tries=10)
+    cell = _cell_with_spare_outside_the_tail(q, 3)
+    out1, _ = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
+    out2, _ = drive(c, q, {x: 10 for x in CELLS}, bad={(cell, 1), (cell, 2)})
+    assert [(j["job"], j["cell"], j["rep"]) for j in out1["topups"]] == [(j["job"], j["cell"], j["rep"]) for j in out2["topups"]]
+
+
+def test_a_cell_that_crashes_three_times_is_broken_and_the_pass_goes_on():
+    c = cfg(3)
+    q = sq.build_queue(CELLS, 3, seed=9, tries=10)
+    cell = CELLS[4]
+    clk = Clock()
+    seen = []
+
+    def start(job, cpus, need):
+        seen.append(job["cell"])
+        return FakeProc(clk, 1.0)
+
+    def finish(job, proc, rec):
+        return "exit 1" if job["cell"] == cell else rec["busy_reason"]
+
+    out = sq.run_queue(c, q, {x: 100 for x in CELLS}, start, finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None)
+    assert out["broken"] == {cell: ["exit 1"] * sq.MAX_OWN_INVALID} and seen.count(cell) == sq.MAX_OWN_INVALID
+    assert out["short"] == {cell: 5}
+    assert all(out["valid"][x] >= 5 for x in CELLS if x != cell) and out["stopped"] == {}
+    assert not any(r["job"] in out["dropped"] for r in out["records"])
+
+
+def test_busy_invalid_runs_never_count_toward_broken():
+    assert sq.is_busy_reason(sq.busy_reason(0.1, 3)) and not sq.is_busy_reason("exit 1") and not sq.is_busy_reason(None)
+    cells = ["a", "b", "c", "d"]
+    q = {"seed": 1, "n_workers": 2, "needed": {x: 1 for x in cells}, "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
+    clk = Clock()
+    calls = []
+
+    def finish(job, proc, rec):
+        if job["cell"] == "d":
+            calls.append(1)
+            return sq.busy_reason(0.0, 2) if len(calls) <= sq.MAX_OWN_INVALID else None
+        return None
+
+    out = sq.run_queue(cfg(2), q, {x: 10 for x in cells}, lambda j, cpus, need: FakeProc(clk, 1.0), finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01,
+                       log=lambda *_: None)
+    assert out["broken"] == {} and out["short"] == {} and out["valid"]["d"] == 1 and len(calls) == sq.MAX_OWN_INVALID + 1
 
 
 def test_valid_runs_already_on_disk_count(tmp_path):
@@ -259,11 +314,50 @@ def test_idle_tail_runs_are_invalid_and_the_overlap_is_logged():
     q = {"n_workers": 2, "needed": {x: 1 for x in cells}, "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
     out, _ = drive(cfg(2), q, {x: 10 for x in cells}, dur={"a": 1.0, "b": 1.0, "c": 1.0, "d": 10.0})
     by = {r["cell"]: r for r in out["records"]}
-    assert by["d"]["valid"] is False and "not all busy" in by["d"]["invalid_reason"]
-    assert by["d"]["busy_fraction"] < 0.9 and by["a"]["valid"]
-    assert {o["cell"] for o in by["a"]["overlaps"]} == {"b"}
+    assert by["a"]["valid"]
+    assert by["a"]["overlaps"]
     assert all("overlaps" in r and "busy_fraction" in r and "cpus" in r and "worker" in r for r in out["records"])
-    assert out["short"] == {"d": 1}
+    # the idle tail is not data: filler runs of complete cells are queued beside d (extra, never analysed) so that d is busy all the way
+    assert out["short"] == {} and by["d"]["valid"] and by["d"]["busy_fraction"] >= 0.9
+    fill = [r for r in out["records"] if r["job"].startswith("t")]
+    assert fill and all(r["extra"] and r["cell"] != "d" for r in fill) and len(fill) <= len(out["topups"])
+    assert all(r["busy_fraction"] >= 0.9 for r in out["records"] if r["cell"] == "d")
+
+
+def test_a_run_that_lost_its_neighbours_is_invalid_and_topped_up_with_fillers():
+    cells = ["a", "b", "d"]
+    q = {"seed": 3, "n_workers": 2, "needed": {x: 1 for x in cells}, "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
+    out, _ = drive(cfg(2), q, {x: 10 for x in cells}, dur={"a": 1.0, "b": 1.0, "d": 10.0})
+    bad = [r for r in out["records"] if not r["valid"]]
+    assert out["short"] == {} and out["broken"] == {}
+    assert all(sq.is_busy_reason(r["invalid_reason"]) for r in bad)
+
+
+def test_a_lone_cell_with_no_fillable_neighbours_stops_short_with_the_reason():
+    q = {"seed": 1, "n_workers": 2, "needed": {"a": 2}, "jobs": [{"job": f"q{i}", "cell": "a", "rep": i + 1, "block": 1} for i in range(3)]}
+    out, _ = drive(cfg(2), q, {"a": 10})
+    assert out["short"] == {"a": 2} and "no fillable neighbours" in out["stopped"]["a"] and out["broken"] == {}
+    assert out["topups"] == []
+
+
+def test_a_lone_cell_on_one_worker_needs_no_neighbours():
+    q = {"seed": 1, "n_workers": 1, "needed": {"a": 2}, "jobs": [{"job": "q0", "cell": "a", "rep": 1, "block": 1}]}
+    out, _ = drive(cfg(1), q, {"a": 10})
+    assert out["short"] == {} and out["valid"]["a"] == 2 and len(out["topups"]) == 1
+
+
+def test_blocks_without_a_new_valid_run_stop_the_pass():
+    # every run of d ends invalid by the busy rule whatever the fillers do, so the pass must not loop for ever
+    cells = ["a", "b", "d"]
+    q = {"seed": 1, "n_workers": 2, "needed": {x: 1 for x in cells}, "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
+    clk = Clock()
+
+    def finish(job, proc, rec):
+        return sq.busy_reason(0.0, 2) if job["cell"] == "d" else None
+
+    out = sq.run_queue(cfg(2), q, {x: 10 for x in cells}, lambda j, cpus, need: FakeProc(clk, 1.0), finish, clock=clk.now, sleep=clk.sleep,
+                       poll_s=0.01, log=lambda *_: None)
+    assert out["short"] == {"d": 1} and "no new valid run" in out["stopped"]["d"] and out["broken"] == {}
 
 
 def test_a_job_above_the_budget_is_refused_before_anything_starts():

@@ -53,6 +53,7 @@ RULES = {
     "duckdb": ["interval-precision"],
     "postgresql": ["interval-precision"],
     "sqlite": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],
+    "humemdb": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],      # SQLite SQL on a SQLite file
     "arcadedb_embedded": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "arcadedb_server": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "cratedb": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
@@ -705,5 +706,6 @@ from table_engine_mongodb import MongoEngine  # noqa: E402
 from table_engine_arangodb import ArangoEngine  # noqa: E402
 from table_engine_surrealdb import SurrealEngine, SurrealEmbeddedEngine  # noqa: E402
 from table_engine_arcadedb_server import ArcadeServerEngine  # noqa: E402
+from table_engine_humemdb import HumemDBEngine  # noqa: E402
 
-ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine, MongoEngine, ArangoEngine, SurrealEngine, SurrealEmbeddedEngine, ArcadeServerEngine)}
+ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine, MongoEngine, ArangoEngine, SurrealEngine, SurrealEmbeddedEngine, ArcadeServerEngine, HumemDBEngine)}

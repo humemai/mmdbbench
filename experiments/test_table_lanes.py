@@ -795,7 +795,7 @@ def test_the_kit_of_the_second_pass_builds_verifies_and_knows_its_claims(tmp_pat
 # ---------------------------------------------------------------- durability: the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
-DESIGN_NAME = {"sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB", "arangodb": "ArangoDB", "surrealdb": "SurrealDB served", "surrealdb_embedded": "SurrealDB embedded", "arcadedb_server": "ArcadeDB (embedded and served)"}
+DESIGN_NAME = {"humemdb": "HumemDB", "sqlite": "SQLite (also under sqlite-vec)", "duckdb": "DuckDB", "postgresql": "PostgreSQL (all variants)", "arcadedb_embedded": "ArcadeDB (embedded and served)", "cratedb": "CrateDB", "mongodb": "MongoDB", "arangodb": "ArangoDB", "surrealdb": "SurrealDB served", "surrealdb_embedded": "SurrealDB embedded", "arcadedb_server": "ArcadeDB (embedded and served)"}
 
 
 def _design_rows(header_word):
@@ -845,7 +845,7 @@ def test_every_engine_class_takes_its_words_from_its_row_of_6_6_and_the_shared_m
         assert cls.has_check_cell() == (bc.flag_of(cls.DESIGN_ROW) is None), name
     for token in ("synchronous=NORMAL", "synchronous_commit=off", "txWalFlush=0"):
         assert any(token in row[1] for row in settings.values()), token
-    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True, "arangodb": True, "surrealdb": True, "surrealdb_embedded": True, "arcadedb_server": True}
+    assert {n: c.has_check_cell() for n, c in engines.ENGINES.items()} == {"sqlite": True, "duckdb": False, "postgresql": True, "arcadedb_embedded": True, "cratedb": True, "mongodb": True, "arangodb": True, "surrealdb": True, "surrealdb_embedded": True, "arcadedb_server": True, "humemdb": True}
 
 
 def test_a_write_row_says_the_class_the_setting_as_read_back_the_window_and_the_flag(sqlite_engine):
@@ -1223,3 +1223,18 @@ def test_surrealdb_embedded_class_reads_the_environment_back_and_writes_the_core
     assert "ORDER BY revenue DESC, o_orderdate LIMIT 10" in ts.CORE2_QUERIES[3] and "ps_suppkey >= 0" in ts.CORE2_QUERIES[20]
     e = c(durability=engines.CLASS_STRICT)
     assert e._lead("lineitem", "l_orderkey") == " AND l_linenumber >= 0" and e._lead("orders", "o_orderkey") == ""
+
+
+def test_humemdb_transactions_are_real(tmp_path):
+    """HumemDB refuses BEGIN in SQL text but has `transaction()` blocks: the class enters one at `begin`, commits at `commit` and rolls back at `rollback` (so has_txn is True)."""
+    pytest.importorskip("humemdb")
+    import table_engine_humemdb as h
+    c = h.HumemDBEngine.__new__(h.HumemDBEngine)
+    c.durability = engines.CLASS_BOUNDED
+    c._connect(str(tmp_path / "t.humemdb"))
+    assert c.has_txn
+    c.exec("CREATE TABLE t (a INTEGER)")
+    c.begin(); c.exec("INSERT INTO t VALUES (1)"); assert c.cx.in_transaction; c.commit()
+    assert not c.cx.in_transaction
+    c.begin(); c.exec("INSERT INTO t VALUES (2)"); c.rollback()
+    assert c.fetch("SELECT a FROM t") == [(1,)]

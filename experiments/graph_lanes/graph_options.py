@@ -28,6 +28,11 @@ OPTIONS = {
         "creation": "none: tables and the indexes of `graph_engines.index_plan`", "default": "the engine's own storage",
         "keep_current": "not applicable", "memory": "not applicable", "property_columns": "not applicable",
         "source": "this kit: a reference engine on plain tables, no graph option; the DuckPGQ arm of the same engine is the roster row `duckdb_duckpgq`"},
+    "humemdb": {
+        "option": None, "arms": ARM_DEFAULT,
+        "creation": "none: tables and the indexes of `graph_engines.index_plan`; the library's graph is a mapping over tables (inferred or `CREATE PROPERTY GRAPH`), not a separate structure", "default": "the row store of the engine (SQLite storage)",
+        "keep_current": "not applicable", "memory": "not applicable", "property_columns": "not applicable",
+        "source": "read 2026-12-09: github.com/humemai/humemdb docs/mapping.md (\"Tables as a graph\": the mapping, the inferred mapping, `CREATE PROPERTY GRAPH`; no analytics structure) and docs/components.md; the SQL cells of this class run on tables like the SQLite reference"},
     "arcadedb_embedded": {
         "option": "Graph Analytical View", "arms": ARMS_WITH_OPTION,
         "creation": "`CREATE GRAPH ANALYTICAL VIEW <name> VERTEX TYPES (...) EDGE TYPES (...) PROPERTIES (...) EDGE PROPERTIES (...) UPDATE MODE OFF`; the engine reports READY when built",

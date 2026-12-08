@@ -192,6 +192,32 @@ e.close()
 """
 
 
+# An engine whose class is a setting of the process (`PROCESS_START_CLASS`: ArcadeDB's `txWalFlush` is a JVM argument, and a JVM starts once) reads each class back in a process of its own.
+READBACK_CHILD = """
+import json, sys
+sys.path[:0] = {paths!r}
+import time_series_engines as te
+e = te.ENGINES[{backend!r}](cpus={cpus!r}, mem_gb={mem_gb}, durability={cls!r})
+e.fresh = True
+e.open(None, {run_dir!r}, True)
+ok, bad = e.settings_ok()
+fields = e.durability_fields()
+e.close()
+print("READBACK" + json.dumps({{"ok": ok, "bad": bad, "fields": fields}}, default=str))
+"""
+
+
+def readback_in_child(a, cls, run):
+    import subprocess
+    code = READBACK_CHILD.format(paths=[HERE, TL, EXP], backend=a.backend, cls=cls, run_dir=run, cpus=a.cpus, mem_gb=max(a.mem_gb, 1))
+    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    lines = [x for x in r.stdout.splitlines() if x.startswith("READBACK")]
+    if r.returncode or not lines:
+        raise SystemExit(f"the read-back of {a.backend} at {cls} failed: {r.stderr[-400:]}")
+    d = json.loads(lines[-1][len("READBACK"):])
+    return d["ok"], d["bad"], d["fields"]
+
+
 def durability_record(a, commits=300):
     """Per class (design 3.0): the setting read back from the running engine, and the durability calls per commit counted under a tracer in a short untimed pass of
     single-row autocommit inserts through the engine's own connection. Returns ({class: record}, ok). `ok` is False when a read-back differs or a count fails its
@@ -200,12 +226,15 @@ def durability_record(a, commits=300):
     key = data.ENGINE_DESIGN_ROW.get(a.backend)
     for cls in [bc.BOUNDED] + ([bc.STRICT] if bc.has_check_cell(key) else []):
         run = p(a.work, "run", f"dur-{a.backend}-{cls}")
-        e = make_engine(a.backend, a, cls)
-        e.fresh = True
-        e.open(None, run, True)
-        ok, bad = e.settings_ok()
-        fields = e.durability_fields()
-        e.close()
+        if getattr(ENGINES[a.backend], "PROCESS_START_CLASS", False):
+            ok, bad, fields = readback_in_child(a, cls, run)
+        else:
+            e = make_engine(a.backend, a, cls)
+            e.fresh = True
+            e.open(None, run, True)
+            ok, bad = e.settings_ok()
+            fields = e.durability_fields()
+            e.close()
         shutil.rmtree(run, ignore_errors=True)
         if getattr(ENGINES[a.backend], "klass", "") == "served":
             counted = {"status": "not run", "reason": "a served engine: its sync calls are counted on the server side by experiments/durability_audit, the tracer of this kit follows a client process"}

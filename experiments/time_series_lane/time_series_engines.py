@@ -1427,6 +1427,442 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
         return {**TsBase.run_stats(self), **tl.PostgresEngine.run_stats(self)}
 
 
+# ---------------------------------------------------------------- ArcadeDB (the native time-series type, embedded and server)
+
+ARCADE_DB = "tslane"
+ARCADE_DOCS = "https://docs.arcadedb.com/"          # the time-series chapter: CREATE TIMESERIES TYPE, `ts.timeBucket`, `ts.last`, the line protocol endpoint and the Python package's `append_samples`
+ARCADE_TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}
+
+
+def _arcade_epoch(v):
+    """A timestamp as the engine returns it (a datetime from the embedded engine, an ISO text or epoch milliseconds over HTTP) as epoch seconds."""
+    import calendar
+    import datetime
+    if isinstance(v, datetime.datetime):
+        return int(v.timestamp()) if v.tzinfo else calendar.timegm(v.timetuple())
+    if isinstance(v, str):
+        d = datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
+        return int(d.timestamp()) if d.tzinfo else calendar.timegm(d.timetuple())
+    return int(v) // 1000
+
+
+def _arcade_wal_flush(settings):
+    for e in settings or ():
+        if e.get("key") == "arcadedb.txWalFlush":
+            return int(e["value"])
+    return None
+
+
+def _arcade_mutable(text):
+    """Samples still in the mutable tail of a type, from the text of its `schema:types` row; -1 when the row does not say."""
+    import re
+    found = re.findall(r'mutableSamples["\']?\s*[:=]\s*(\d+)', text)
+    return sum(int(x) for x in found) if found else -1
+
+
+class ArcadeTsSql:
+    """The queries and the reading of the state, the same for the embedded engine and the server (ArcadeDB SQL, documented at ARCADE_DOCS). One TIMESERIES type per measurement:
+    the timestamp column `ts` (milliseconds), the tags as `STRING` and the fields as `LONG` or `DOUBLE`. ArcadeDB SQL has no ad hoc JOIN, so `lastpoint` is one statement with
+    the engine's own `ts.last(field, ts)` aggregate per host and not the join of the lane's common text; a bucket is `ts.timeBucket('<n>s', ts)`. Every selected column has an
+    alias (`c0`, `c1`, ...) so that rows are read by position. All 15 query types are expressed in one statement, so no form is a rewrite and none is `cannot express`."""
+    FORMS = {}
+    SCAN_CELLS = set()
+    TYPES = {"i": "LONG", "f": "DOUBLE"}
+    STATE_WINDOW_S = 600
+
+    def ddl(self, schema):
+        out = []
+        for m, (tags, fields) in schema.m.items():
+            cols = ", ".join(f"{_q(t)} STRING" for t in tags)
+            fl = ", ".join(f"{_q(f)} {self.TYPES[k]}" for f, k in fields)
+            out.append(f"CREATE TIMESERIES TYPE {_q(m)} TIMESTAMP ts" + (f" TAGS ({cols})" if cols else "") + f" FIELDS ({fl})")
+        return out
+
+    def create_indexes(self, schema):
+        pass
+
+    def index_plan(self):
+        return ["no index step: a TIMESERIES type has no CREATE INDEX (it keeps the tags and the timestamp in its own blocks), so (hostname, time) and (time) have no equivalent"]
+
+    def arcade_sql(self, qid, b, fields):
+        """(statement, positions of the timestamp columns in the answer)."""
+        spec = data.QUERIES[qid]
+        kind = spec["kind"]
+        mets = [_q(m) for m in b.get("metrics", [])]
+        hosts = ", ".join("'" + _q(h) + "'" for h in b.get("hosts", []))
+        conds = []
+        if spec["hosts"] != "all":
+            conds.append(f"{HOST_COL} IN [{hosts}]")
+        if "start" in b:
+            conds.append(f"ts >= {int(b['start']) * 1000} AND ts < {int(b['end']) * 1000}")
+        w = spec.get("bucket")
+        bucket = "ts.timeBucket('%ds', ts)" % w if w else None
+
+        def sel(exprs):
+            return ", ".join(f"{e} AS c{i}" for i, e in enumerate(exprs))
+        if kind == "groupby":
+            where = " WHERE " + " AND ".join(conds) if conds else ""
+            return f"SELECT {sel([bucket] + [f'max({m})' for m in mets])} FROM cpu{where} GROUP BY c0 ORDER BY c0", (0,)
+        if kind == "double":
+            where = " WHERE " + " AND ".join(conds) if conds else ""
+            return (f"SELECT {sel([bucket, HOST_COL] + [f'avg({m})' for m in mets])} FROM cpu{where} GROUP BY c0, c1 ORDER BY c0, c1"), (0,)
+        if kind == "high":
+            conds.append(f"usage_user > {spec['threshold']}")
+            return f"SELECT {sel([HOST_COL, 'ts'] + [_q(f) for f in fields])} FROM cpu WHERE {' AND '.join(conds)} ORDER BY c0, c1", (1,)
+        if kind == "last":
+            return f"SELECT {sel([HOST_COL, 'max(ts)'] + [f'ts.last({_q(f)}, ts)' for f in fields])} FROM cpu GROUP BY c0 ORDER BY c0", (1,)
+        if kind == "toplimit":
+            return (f"SELECT {sel([bucket, f'max({mets[0]})'])} FROM cpu WHERE ts < {int(b['end']) * 1000} GROUP BY c0 ORDER BY c0 DESC LIMIT {spec['limit']}"), (0,)
+        raise ValueError(kind)
+
+    def sql(self, qid, binding):
+        stmt, tcols = self.arcade_sql(qid, binding, self.cpu_fields())
+        out = []
+        for r in self.rows(stmt):
+            vals = [r[f"c{i}"] for i in range(len([k for k in r if re.fullmatch(r"c\d+", k)]))]
+            for i in tcols:
+                vals[i] = _arcade_epoch(vals[i])
+            out.append(tuple(vals))
+        return out
+
+    def counts(self):
+        return {m: int(self.rows(f"SELECT count(*) AS c0 FROM {m}")[0]["c0"]) for m in self.schema.m}
+
+    def state_digests(self):
+        """The rows of every measurement in windows of `STATE_WINDOW_S` seconds of the timestamp, read in the lane's column order, hashed in the lane's order-independent way."""
+        out = {}
+        for m, (tags, fields) in self.schema.m.items():
+            d = data.TableDigest()
+            span = self.rows(f"SELECT min(ts) AS c0, max(ts) AS c1 FROM {m}")[0]
+            if span["c0"] is not None:
+                lo, hi = _arcade_epoch(span["c0"]), _arcade_epoch(span["c1"])
+                cols = ", ".join([f"{_q(t)} AS c{i}" for i, t in enumerate(tags)] + [f"ts AS c{len(tags)}"] + [f"{_q(f)} AS c{len(tags) + 1 + i}" for i, (f, _) in enumerate(fields)])
+                n = len(tags) + 1 + len(fields)
+                for a in range(lo, hi + 1, self.STATE_WINDOW_S):
+                    for r in self.rows(f"SELECT {cols} FROM {m} WHERE ts >= {a * 1000} AND ts < {(a + self.STATE_WINDOW_S) * 1000}"):
+                        row = [r[f"c{i}"] for i in range(n)]
+                        row[len(tags)] = _arcade_epoch(row[len(tags)])
+                        d.add(tuple(row))
+            out[m] = d.to_json()
+        return out
+
+    def mutable_samples(self):
+        return _arcade_mutable(self.types_text())
+
+    def wait_compacted(self, bound_s=180.0):
+        """The engine compacts the mutable tail in the background (every 60 s): a read of the tail is slower than a read of sealed blocks. The golden store is closed after the engine reports no mutable sample (or the bound), outside the clock of the load."""
+        t0 = time.perf_counter()
+        left = self.mutable_samples()
+        while left > 0 and time.perf_counter() - t0 < bound_s:
+            time.sleep(2)
+            left = self.mutable_samples()
+        return {"compaction_wait_s": round(time.perf_counter() - t0, 1), "mutable_samples_left": left}
+
+    def is_syntax_error(self, exc):
+        m = str(exc).lower()
+        return any(w in m for w in ("syntax", "parse", "encountered", "mismatched", "unexpected", "not supported", "unsupported"))
+
+
+class TsArcadeEmbedded(ArcadeTsSql, TsBase, tl.Engine):
+    """ArcadeDB in the process (`arcadedb-jvm`, the Java engine through JPype), the native TIMESERIES type: one type per measurement, `ts` in milliseconds, the tags as `STRING`, the
+    fields as `LONG` or `DOUBLE`, shards and compaction at the engine's defaults. Bulk path: the Python package's `append_samples` on the async executor (the package's bulk path for a
+    time-series type; the SQL `INSERT` takes one row), in the lane's batches, then `wait_completion()`, inside the clock. The class is `arcadedb.txWalFlush` (0 for `bounded`, 1 for
+    `strict`, design 6.6) passed as a JVM argument at process start and read back from `schema:database`; a store loaded under the other class is asked with `ALTER DATABASE` and
+    reopened, and read back again, because the setting acts only after a reopen (ArcadeData/arcadedb#15265)."""
+    name = "arcadedb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    PROCESS_START_CLASS = True      # `txWalFlush` is a JVM argument: each class is read back in a process of its own (time_series_cli.durability_record)
+    JAVA = "21"
+    EXTRA_DEPS = ["arcadedb-jvm==26.11.1", "numpy"]
+    DESIGN_ROW = "arcadedb"
+    CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
+    BULK_PATH = "the Python package's `append_samples` on the async executor (one call per measurement and batch of 10,000 lines), `wait_completion()` at the end; no index step"
+    db = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        return None if importlib.util.find_spec("arcadedb") else "the `arcadedb-jvm` package is not installed in this environment"
+
+    def _lib(self):
+        import _arcadedb_import
+        self.ai = _arcadedb_import
+        return _arcadedb_import.load()
+
+    def _kw(self):
+        return {"jvm_kwargs": {"heap_size": f"{max(1, int(self.mem_gb * 0.75))}g", "jvm_args": f"-Darcadedb.txWalFlush={ARCADE_TX_WAL_FLUSH[self.durability]}"}}
+
+    def exec(self, sql, params=()):
+        self.db.command("sql", sql)
+
+    def rows(self, sql):
+        return self.db.query("sql", sql).to_list()
+
+    def types_text(self):
+        return str(self.db.query("sql", "SELECT FROM schema:types").to_json_list())      # the nested shards are text in the embedded result
+
+    def ingest_bulk(self, schema, batches, run_dir):
+        import numpy as np
+        ex = self.db.async_executor()
+        for batch in batches:
+            for m, rows in batch.items():
+                tags, fields = schema.m[m]
+                nt = len(tags)
+                cols = list(zip(*rows))
+                args = [np.asarray(cols[nt], dtype=np.int64) * 1000] + [list(c) for c in cols[:nt]]
+                args += [np.asarray(cols[nt + 1 + i], dtype=np.int64 if k == "i" else np.float64) for i, (_, k) in enumerate(fields)]
+                ex.append_samples(m, *args)
+        ex.wait_completion()
+        return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": 0.0}
+
+    def load(self, data_dir, store):
+        arcadedb = self._lib()
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, "db")
+        shutil.rmtree(path, ignore_errors=True)
+        prep = data.prepare_batches(data.files_of(data_dir), 10_000)
+        self.db = self.cx = arcadedb.create_database(path, **self._kw())
+        t0 = time.time()
+        self.create_schema(prep[0], with_indexes=False)
+        info = self.ingest(prep)
+        counts = self.counts()
+        build = time.time() - t0
+        settle = self.wait_compacted()
+        back = self.settings()["txWalFlush"]
+        self.close()
+        size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path) for f in fs)
+        return {"build_s": build, "rows": counts, "store_bytes": size, "bulk_path": info["path"], "indexes": self.index_plan(), "load_durability": {"requested": self.durability, "txWalFlush": back}, **settle}
+
+    def open(self, store, run_dir, writable):
+        arcadedb = self._lib()
+        os.makedirs(run_dir, exist_ok=True)
+        dst = os.path.join(run_dir, "db")
+        shutil.rmtree(dst, ignore_errors=True)
+        if self.fresh:
+            self.db = self.cx = arcadedb.create_database(dst, **self._kw())
+            self.applied_by = "process start (JVM argument)"
+            return
+        shutil.copytree(os.path.join(store, "db"), dst)       # one JVM per database directory: every run has its own copy
+        self.db = self.cx = arcadedb.open_database(dst, **self._kw())
+        self.applied_by = "process start (JVM argument)"
+        want = ARCADE_TX_WAL_FLUSH[self.durability]
+        if self.settings()["txWalFlush"] != want:
+            # a database keeps the `txWalFlush` it was loaded under: ask for the class, reopen, read back again (the read-back after the reopen is the one that counts)
+            self.db.command("sql", f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
+            self.db.close()
+            self.db = self.cx = arcadedb.open_database(dst, **self._kw())
+            self.applied_by = "ALTER DATABASE, then close and reopen"
+
+    def close(self):
+        if self.db is not None:
+            self.db.close()
+            self.db = self.cx = None
+
+    def version(self):
+        return f"arcadedb-jvm {self.ai.dist_version()}"
+
+    def settings(self):
+        row = self.db.query("sql", "SELECT settings FROM schema:database").first().to_dict()
+        return {"txWalFlush": _arcade_wal_flush(row["settings"]), "heap": f"{max(1, int(self.mem_gb * 0.75))}g"}
+
+    def durability_readback(self):
+        return {"txWalFlush": self.settings()["txWalFlush"], "applied_by": getattr(self, "applied_by", None), "class_flag": self.class_flag()}
+
+    def probe_prepare(self):
+        self.db.command("sql", "CREATE TIMESERIES TYPE ck TIMESTAMP ts TAGS (h STRING) FIELDS (x LONG)")
+
+    def probe_commit(self, i):
+        with self.db.transaction():
+            self.db.command("sql", f"INSERT INTO ck SET ts = {1000 + i}, h = 'a', x = 1")
+
+
+class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
+    """The ArcadeDB server in a container (the image of the key-value lane, pinned by digest), the native TIMESERIES type, SQL over HTTP (`/api/v1/command` and `/api/v1/query`). Bulk path: the
+    server's own time-series endpoint, `POST /api/v1/ts/<db>/write?precision=s`, InfluxDB line protocol in chunks of 10,000 lines (the endpoint is the server's documented bulk path for a
+    time-series type), inside the clock. The class is `arcadedb.txWalFlush` in `JAVA_OPTS` at the start of the container (0 for `bounded`, 1 for `strict`), read back from `schema:database`; one
+    container per run on a clone of the loaded volume, or on an empty volume for an ingest cell. The sync calls of a served engine are counted on the server side by `experiments/durability_audit`."""
+    name = "arcadedb_server"
+    klass = "served"
+    EXTRA_DEPS = ["requests"]
+    DESIGN_ROW = "arcadedb"
+    IMAGE = "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035"      # the pin of the key-value lane (key_value_engines.KVArcadeServer.IMAGE)
+    USER, PASSWORD = "root", "tslane-local-only"
+    CLASS_SETTINGS = {bc.BOUNDED: {"txWalFlush": 0}, bc.STRICT: {"txWalFlush": 1}}
+    BULK_PATH = "`POST /api/v1/ts/<db>/write?precision=s` with InfluxDB line protocol, 10,000 lines per request; no index step"
+    LINES = 10_000
+    LIMIT = 2_000_000
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        super().__init__(cpus, mem_gb, durability, **kw)
+        self.cname = self.run_vol = self.url_ = self.http = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        import subprocess
+        if importlib.util.find_spec("requests") is None:
+            return "the requests package is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def java_opts(self):
+        return (f"-Xms512m -Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={self.PASSWORD} "
+                f"-Darcadedb.txWalFlush={ARCADE_TX_WAL_FLUSH[self.durability]}")
+
+    def _start(self, volume):
+        import subprocess
+        import uuid
+        import requests
+        cname = f"ts-adb-{uuid.uuid4().hex[:10]}"
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+                "-e", f"JAVA_OPTS={self.java_opts()}", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+        self.cname = cname
+        port = tl._sh("docker", "port", cname, "2480/tcp").stdout.split(":")[-1].strip()
+        self.url_ = f"http://127.0.0.1:{int(port)}"
+        deadline = time.time() + 180
+        while True:
+            try:
+                if requests.get(self.url_ + "/api/v1/ready", timeout=3).status_code < 300:
+                    break
+            except Exception:       # noqa: BLE001
+                pass
+            if time.time() > deadline:
+                raise RuntimeError("the ArcadeDB server did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+            time.sleep(0.5)
+        self.http = requests.Session()
+        self.http.auth = (self.USER, self.PASSWORD)
+
+    def _post(self, path, body, timeout=900):
+        r = self.http.post(self.url_ + path, json=body, timeout=timeout)
+        if r.status_code >= 300:
+            raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
+        return r.json().get("result", [])
+
+    def server_command(self, command):
+        self._post("/api/v1/server", {"command": command})
+
+    def types_text(self):
+        return str(self.rows("SELECT FROM schema:types"))
+
+    def exec(self, sql, params=()):
+        self._post(f"/api/v1/command/{ARCADE_DB}", {"language": "sql", "command": sql})
+
+    def rows(self, sql):
+        return self._post(f"/api/v1/query/{ARCADE_DB}", {"language": "sql", "command": sql, "limit": self.LIMIT})
+
+    @staticmethod
+    def line(m, tags, fields, row):
+        nt = len(tags)
+        t = ",".join(f"{k}={v}" for k, v in zip(tags, row[:nt]))
+        f = ",".join(f"{k}={row[nt + 1 + i]}{'i' if kind == 'i' else ''}" for i, (k, kind) in enumerate(fields))
+        return f"{m}{',' + t if t else ''} {f} {row[nt]}"
+
+    def ingest_bulk(self, schema, batches, run_dir):
+        url = f"{self.url_}/api/v1/ts/{ARCADE_DB}/write?precision=s"
+        buf = []
+
+        def flush():
+            r = self.http.post(url, data="\n".join(buf).encode(), headers={"Content-Type": "text/plain"}, timeout=900)
+            if r.status_code >= 300:
+                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
+            buf.clear()
+        for batch in batches:
+            for m, rows in batch.items():
+                tags, fields = schema.m[m]
+                for r in rows:
+                    buf.append(self.line(m, tags, fields, r))
+                    if len(buf) >= self.LINES:
+                        flush()
+        if buf:
+            flush()
+        return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": 0.0}
+
+    def load(self, data_dir, store):
+        import json
+        import uuid
+        os.makedirs(store, exist_ok=True)
+        prep = data.prepare_batches(data.files_of(data_dir), 10_000)
+        vol = f"ts_adb_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        ok = False
+        try:
+            self._start(vol)
+            self.server_command(f"create database {ARCADE_DB}")
+            t0 = time.time()
+            self.create_schema(prep[0], with_indexes=False)
+            info = self.ingest(prep)
+            counts = self.counts()
+            build = time.time() - t0
+            settle = self.wait_compacted()
+            back = self.settings()["txWalFlush"]
+            self.http.close()
+            self.http = None
+            tl._sh("docker", "stop", "-t", "60", self.cname)
+            tl._sh("docker", "rm", "-f", self.cname)
+            self.cname = None
+            ok = True
+        finally:
+            if not ok:
+                tl._sh("docker", "rm", "-f", self.cname or "none", check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan(), "load_durability": {"requested": self.durability, "txWalFlush": back}, **settle}
+
+    def open(self, store, run_dir, writable):
+        import json
+        import subprocess
+        import uuid
+        self.run_vol = f"ts_adb_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        if self.fresh:
+            self._start(self.run_vol)
+            self.server_command(f"create database {ARCADE_DB}")
+            return
+        meta = json.load(open(os.path.join(store, "store.json")))
+        r = subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{meta['volume']}:/from:ro",
+                            "-v", f"{self.run_vol}:/to", self.IMAGE, "-c", "cp -a /from/. /to/ && chown --reference=/from /to"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        want = ARCADE_TX_WAL_FLUSH[self.durability]
+        self.applied_by = "process start (JAVA_OPTS)"
+        if self.settings()["txWalFlush"] != want:
+            self.exec(f"ALTER DATABASE `arcadedb.txWalFlush` {want}")
+            for cmd in (f"close database {ARCADE_DB}", f"open database {ARCADE_DB}"):
+                self.server_command(cmd)
+            self.applied_by = "ALTER DATABASE, then close and open database"
+
+    def close(self):
+        try:
+            if self.http is not None:
+                self.http.close()
+        finally:
+            self.http = None
+            if self.cname:
+                tl._sh("docker", "rm", "-f", self.cname, check=False)
+                self.cname = None
+            if self.run_vol:
+                tl._sh("docker", "volume", "rm", "-f", self.run_vol, check=False)
+                self.run_vol = None
+
+    def version(self):
+        r = self.http.get(self.url_ + "/api/v1/server?mode=basic")
+        return "arcadedb server " + str(r.json().get("version", self.IMAGE))[:40] if r.status_code < 300 else "arcadedb server " + self.IMAGE
+
+    def settings(self):
+        return {"txWalFlush": _arcade_wal_flush(self.rows("SELECT settings FROM schema:database")[0]["settings"])}
+
+    def durability_readback(self):
+        return {"txWalFlush": self.settings()["txWalFlush"], "applied_by": getattr(self, "applied_by", None), "class_flag": self.class_flag()}
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -1457,11 +1893,8 @@ def _stub(name, klass, reason=None, cannot=None):
     return type("Stub_" + name, (StubEngine,), attrs)
 
 
-ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB, TsCrateDB, TsSurrealEmbedded, TsSurrealServer, TsArangoDB)}
-STUBS = {
-    **{n: _stub(n, k) for n, k in (
-        ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"))},
-}
+ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB, TsCrateDB, TsSurrealEmbedded, TsSurrealServer, TsArangoDB, TsArcadeEmbedded, TsArcadeServer)}
+STUBS = {}
 
 # the engines whose classes are in their own files (they take `TsBase` from this module, so they are imported here, after it exists)
 import time_series_engine_mongodb  # noqa: E402,F401

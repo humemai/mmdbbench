@@ -406,7 +406,9 @@ def test_duckdb_class_flag_without_the_package():
 
 # ---------------------------------------------------------------- stubs are rows, never gaps
 
-def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes):
+def test_stub_cells_are_not_run_rows_and_cratedb_cannot_three(tmp_path, lanes, monkeypatch):
+    # every engine of the roster has a class now, so the stub path is checked on a stub made for the test
+    monkeypatch.setitem(time_series_cli.ENGINES, "arcadedb_server", te._stub("arcadedb_server", "served"))
     a = type("measured", (), {"backends": "arcadedb_server,sqlite", "only": "", "work": str(tmp_path), "profile": "small"})()
     cs = time_series_cli.study_cells(a)
     mongo = [(c, f) for c, f in cs if c["backend"] == "arcadedb_server"]
@@ -850,3 +852,37 @@ def test_redis_series_keys_round_trip_and_filters_name_every_value():
     k = tr.key_of("diskio", ["host_3", "123456"], "reads")
     assert k == "diskio:host_3|123456:reads" and tr.split_key(k.encode()) == ("diskio", ["host_3", "123456"], "reads")
     assert tr._eq("field", ["a"]) == "field=a" and tr._eq("hostname", ["h1", "h2"]) == "hostname=(h1,h2)"
+
+
+def test_arcadedb_classes_replace_the_two_stubs_and_write_native_timeseries_sql():
+    for name, klass in (("arcadedb_embedded", "in-process"), ("arcadedb_server", "served")):
+        assert name in te.ENGINES and name not in te.STUBS and te.ENGINES[name].klass == klass and te.ENGINES[name].DESIGN_ROW == "arcadedb"
+    b, s = te.TsArcadeEmbedded(durability="bounded"), te.TsArcadeServer(durability="strict")
+    assert b.expected_settings() == {"txWalFlush": 0} and s.expected_settings() == {"txWalFlush": 1}
+    assert te.TsArcadeEmbedded.JAVA == "21" and any(d.startswith("arcadedb-jvm==") for d in te.TsArcadeEmbedded.EXTRA_DEPS) and te.TsArcadeEmbedded.OWN_JOB
+    sch = types.SimpleNamespace(m={"cpu": (["hostname", "region"], [("usage_user", "f"), ("n", "i")]), "kernel": ([], [("boot_time", "i")])})
+    assert b.ddl(sch) == ["CREATE TIMESERIES TYPE cpu TIMESTAMP ts TAGS (hostname STRING, region STRING) FIELDS (usage_user DOUBLE, n LONG)",
+                          "CREATE TIMESERIES TYPE kernel TIMESTAMP ts FIELDS (boot_time LONG)"]
+    fields = ["usage_user", "usage_system"]
+    bind = {"metrics": ["usage_user"], "hosts": ["host_1", "host_2"], "start": 100, "end": 200}
+    stmt, tcols = b.arcade_sql("single-groupby-1-8-1", bind, fields)
+    assert stmt == ("SELECT ts.timeBucket('60s', ts) AS c0, max(usage_user) AS c1 FROM cpu WHERE hostname IN ['host_1', 'host_2'] AND ts >= 100000 AND ts < 200000 GROUP BY c0 ORDER BY c0")
+    assert tcols == (0,)
+    last, _ = b.arcade_sql("lastpoint", {}, fields)
+    assert "ts.last(usage_user, ts)" in last and "JOIN" not in last
+    assert not any(q in te.TsArcadeEmbedded.CANNOT for q in data.QUERY_IDS) and not te.TsArcadeEmbedded.FORMS
+    for q in data.QUERY_IDS:
+        b.arcade_sql(q, {"metrics": ["usage_user"] * (5 if "5" in q else 1), "hosts": ["host_1"], "start": 0, "end": 3600}, fields)
+
+
+def test_arcadedb_timestamps_and_mutable_samples_are_read_from_either_arm():
+    import datetime
+    assert te._arcade_epoch(datetime.datetime(1970, 1, 1, 0, 1)) == 60 and te._arcade_epoch("1970-01-01T00:01:00Z") == 60 and te._arcade_epoch(60000) == 60
+    assert te._arcade_mutable("{'mutableSamples': 3} and \"mutableSamples\": 4") == 7 and te._arcade_mutable("no shards") == -1
+
+
+def test_arcadedb_server_image_is_the_pin_of_the_key_value_lane():
+    kv = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py")).read()
+    assert te.TsArcadeServer.IMAGE.split("@")[-1] in kv
+    line = te.TsArcadeServer.line("cpu", ["hostname", "region"], [("u", "f"), ("n", "i")], ("h1", "r1", 1700, 1.5, 7))
+    assert line == "cpu,hostname=h1,region=r1 u=1.5,n=7i 1700"

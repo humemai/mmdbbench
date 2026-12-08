@@ -387,6 +387,8 @@ class CmComposed(tl.Engine):
     def settings(self):
         out = dict(self.rec.readback())
         out["members"] = self.version()
+        # the vector and graph members set nothing for durability in this lane (product defaults); the row says so, with the version that was run
+        out["member_settings"] = {"vectors": f"no durability setting changed, defaults of {self.vec.version()}", "graph": f"no durability setting changed, defaults of {self.graph.version()}"}
         return out
 
     def is_syntax_error(self, exc):
@@ -555,6 +557,10 @@ class CmComposedServed(CmComposed):
     BULK_PATH = ("SQLite: `executemany` in one transaction; Qdrant: upsert batches of 5,000 over gRPC, then the payload index and a wait for green; Neo4j: `UNWIND` batches over Bolt "
                  "(nodes, then `CITES`), the constraint first")
     SQLITE = "records.sqlite"
+
+    def run_stats(self):
+        """The glue fields, and the container's cgroup counters (peak memory, CPU time, bytes moved) as the other served classes report them."""
+        return {**super().run_stats(), **tl.PostgresEngine.run_stats(self)}
 
     def _container(self, vols):
         from graph_engine_bolt import GraphNeo4j, _docker

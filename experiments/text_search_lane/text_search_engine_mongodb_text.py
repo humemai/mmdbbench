@@ -46,6 +46,8 @@ class TextMongoText(te.TextMixin, tl.Engine):
     DESIGN_ROW = "mongodb"
     IMAGE = tm.MONGO_IMAGE
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
+    REPLSET = tm.MongoEngine.REPLSET            # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    _initiate = tm.MongoEngine._initiate
     ANALYZER = {
         "aligned": {"analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into `tokens`, joined by spaces, indexed with `default_language: none` (no stop words, no stemming), "
                                 "`$diacriticSensitive` true",

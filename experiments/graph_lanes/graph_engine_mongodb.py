@@ -103,6 +103,8 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
     BULK_PATH = ("`mongoimport` of the pinned image, one process per collection fed with NDJSON written before the clock, one insertion worker per core (at most 8), "
                  "write concern {w: 1, j: false}; the indexes after the load")
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
+    REPLSET = tm.MongoEngine.REPLSET            # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    _initiate = tm.MongoEngine._initiate
     INDEXES = [("person", [("id", 1)], {"unique": True, "name": "ix_person_id"}), ("knows", [("src", 1), ("dst", 1)], {"name": "ix_knows"}),
                ("message", [("creator", 1)], {"name": "ix_creator"}), ("has_tag", [("message", 1)], {"name": "ix_hastag"})]
 

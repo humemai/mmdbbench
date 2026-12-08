@@ -552,11 +552,11 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("arangodb", "mongodb_search", "mongodb_text"):
+    for name in ("mongodb_search", "mongodb_text"):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
-    a = argparse.Namespace(work=str(tmp_path), backends="arangodb,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
+    a = argparse.Namespace(work=str(tmp_path), backends="neo4j,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
-    assert cells["arangodb/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["arangodb/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
+    assert cells["neo4j/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["neo4j/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
     assert cells["sqlite/text_search_load/beir_nq_small/bulk-load.aligned@-"]["form"] == "ingest"
     monkeypatch.setattr(te.TextDuckDB, "unavailable_reason", classmethod(lambda cls: "the duckdb package is not installed in this environment"))
     a2 = argparse.Namespace(work=str(tmp_path), backends="duckdb", only="T02", datasets="nq", configs="aligned,vendor")
@@ -706,7 +706,7 @@ def test_prereg_has_no_results_and_neutral_wording():
 # ---------------------------------------------------------------- the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
-    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and te.STUBS["arangodb"]().durability == "bounded"
+    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and te.STUBS["mongodb_search"]().durability == "bounded"
     assert te.TextSQLite(durability="strict").durability == "strict"
     for bad in ("loose", "none", ""):
         with pytest.raises(ValueError, match="bounded"):
@@ -814,7 +814,7 @@ def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
 
 
 def test_an_engine_without_a_row_in_the_design_says_so():
-    assert te.STUBS["arangodb"].DESIGN_ROW == "arangodb" and bc.has_check_cell(None)
+    assert te.STUBS["mongodb_search"].DESIGN_ROW == "mongodb" and bc.has_check_cell(None)
     f = bc.not_in_design("surrealdb")
     assert f["durability_setting"] == "no row in design 6.6" and f["loss_window"] == "not verified"
 
@@ -1017,3 +1017,37 @@ def test_neo4j_is_a_served_class_flagged_stricter_and_builds_lucene_queries():
     assert call.startswith("CALL db.index.fulltext.queryNodes('ft', $q, {limit: 10})") and params == {"q": "+a +b"}
     assert e._top({"op": "or", "terms": [], "k": 10}, 10) == {"ids": [], "total": None}
     assert te.TextNeo4j.durability_readback is not te.TextMixin.durability_readback
+
+
+def test_arangodb_class_runs_arangosearch_with_explicit_bm25_and_waitforsync_as_the_class():
+    b, s = te.TextArango(durability="bounded"), te.TextArango(durability="strict")
+    assert b.klass == "served" and b.DESIGN_ROW == "arangodb" and b.class_flag() is None and "arangodb" not in te.STUBS and "arangodb" in te.ENGINES
+    assert b.expected_settings() == {"waitForSync": False, "rocksdb.sync-interval": 100} and s.expected_settings() == {"waitForSync": True, "rocksdb.sync-interval": 100}
+    assert b.IMAGE.startswith("arangodb@sha256:") and b.analyzer == "aligned" and te.TextArango(config="vendor").analyzer == "text_en"
+    assert b.ANALYZER["aligned"]["analyzer"].startswith("rewrite:") and "BM25(d, 1.2, 0.75)" in b.ANALYZER["vendor"]["bm25"]
+    doc = b._doc("d1", 7, "A_b", "3.5 Cats")
+    assert doc == {"docid": "d1", "share": 7, "contents": "A_b\n3.5 Cats", "tokens": "a b 3 5 cats"}
+    assert te.TextArango(config="vendor")._doc("d1", 7, "T", "x") == {"docid": "d1", "share": 7, "title": "T", "text": "x"}
+
+
+def test_arangosearch_queries_are_one_aql_statement_per_class_with_k1_and_b_given():
+    b = te.TextArango()
+    calls = []
+    b.aql = lambda q, **bind: calls.append((q, bind)) or ["d1"]
+    assert b.q_or({"op": "or", "terms": ["a", "b"], "k": 5})["ids"] == ["d1"]
+    q, bind = calls[-1]
+    assert q == ('FOR d IN docs_view SEARCH ANALYZER(d.tokens IN @terms, "aligned") LET s = BM25(d, 1.2, 0.75) SORT s DESC, d.docid LIMIT 5 RETURN d.docid') and bind == {"terms": ["a", "b"]}
+    b.q_and({"op": "and", "terms": ["a", "b"], "k": 5, "filter": {"share_lt": 10}})
+    q, bind = calls[-1]
+    assert "(d.tokens == @t0) AND (d.tokens == @t1)" in q and " FILTER d.share < @share_lt LET s" in q and bind == {"t0": "a", "t1": "b", "share_lt": 10}
+    b.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 5})
+    assert "PHRASE(d.tokens, @terms)" in calls[-1][0]
+    b.q_prefix({"op": "prefix", "terms": ["ab"], "k": 5})
+    assert "STARTS_WITH(d.tokens, @t0)" in calls[-1][0]
+    b.aql = lambda q, **bind: calls.append((q, bind)) or [3]
+    assert b.count_hits({"op": "or", "terms": ["a"], "k": 5}) == 3 and "COLLECT WITH COUNT INTO n" in calls[-1][0]
+    v = te.TextArango(config="vendor")
+    v.aql = lambda q, **bind: calls.append((q, bind)) or []
+    v.q_and({"op": "and", "terms": ["a"], "k": 5})
+    assert '(d.title == @t0 OR d.text == @t0)' in calls[-1][0] and '"text_en"' in calls[-1][0]
+    assert b.q_or({"op": "or", "terms": [], "k": 5}) == {"ids": [], "total": None}

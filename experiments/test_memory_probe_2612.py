@@ -488,5 +488,5 @@ def test_the_close_timer_moves_inside_the_close_mark_only_under_2026_12():
     here = pathlib.Path(__file__).resolve().parent
     for lane in ("l1_tpc", "l2_graph", "l3_sparse", "l4_tsbs", "e2_hybrid"):
         src = (here / f"{lane}.py").read_text(encoding="utf-8")
-        assert 'with _beat.phase("close"):\n        if bench_common.instrument_at_least("2026-12"):\n            _t = time.perf_counter()' in src, lane
+        assert 'with _beat.phase("close"):\n        if _v12:\n            _t = time.perf_counter()' in src and "if not _v12:\n        out[\"close_s\"]" in src, lane
     assert 'with _beat.phase("close"):' in (here / "l3d_dense.py").read_text(encoding="utf-8")

@@ -2586,11 +2586,15 @@ def main():
     # on 26.8.1 it settles a roughly fixed 30-87 MB, against nothing at all for
     # an already-settled comparator. An unrecorded close is an unpriced one.
     _t = time.perf_counter()
+    _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
-        if bench_common.instrument_at_least("2026-12"):
-            _t = time.perf_counter()      # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104); 2026-11 rows kept the wait inside close_s and keep it
+        if _v12:
+            _t = time.perf_counter()      # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         b.close()
-        out["close_s"] = round(time.perf_counter() - _t, 3)
+        if _v12:
+            out["close_s"] = round(time.perf_counter() - _t, 3)
+    if not _v12:
+        out["close_s"] = round(time.perf_counter() - _t, 3)      # 2026-11: read after the mark's exit work, as every earlier row was
     # `reconnects` on every SurrealDB row, zero when nothing happened
     # (DECISIONS #91): a dropped connection has to be visible as a number on
     # the row, not as a traceback in a log nobody reads until a cell dies.

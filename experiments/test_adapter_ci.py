@@ -207,3 +207,9 @@ def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
     finally:
         ci.registry = real
     assert all(j["java"] == "" for j in ci.build_matrix()[0] if j["lane"] not in ("vector", "table", "document"))      # the document class derives from the table one and inherits its job
+
+
+def test_the_table_arcadedb_embedded_job_reads_each_class_back_in_a_process_of_its_own():
+    steps = ci.engine_steps("table", "arcadedb_embedded")
+    assert steps[-2:] == [("readback", ["--only-class", "bounded"]), ("readback", ["--only-class", "strict"])]
+    assert ci.engine_steps("table", "postgresql")[-1] == ("readback", [])

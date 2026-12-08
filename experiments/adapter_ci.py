@@ -235,6 +235,8 @@ def engine_steps(lane, backend):
     if lane == "document":
         return [(st, []) for st in ("load", "qualify", "capabilities")]
     if lane == "table":
+        if getattr(registry(lane).get(backend), "JAVA", ""):       # the class is a JVM argument of the process: one process per class
+            return [("load", []), ("qualify", []), ("readback", ["--only-class", "bounded"]), ("readback", ["--only-class", "strict"])]
         return [(st, []) for st in ("load", "qualify", "readback")]
     if lane in ("time_series", "graph", "cross_model"):
         return [(st, []) for st in ("load", "qualify")]

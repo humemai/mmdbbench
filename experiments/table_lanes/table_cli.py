@@ -270,6 +270,11 @@ def cmd_readback(a):
     os.makedirs(a.work, exist_ok=True)
     out, bad_any = {}, False
     classes = [engines.CLASS_BOUNDED] + ([engines.CLASS_STRICT] if engines.ENGINES[a.backend].has_check_cell() else [])
+    fpath = p(a.work, f"capabilities_{a.backend}.json")
+    if a.only_class:
+        # an engine whose setting is a JVM argument of the process (ArcadeDB embedded) reads one class per process: the call merges its class into the file
+        classes = [c for c in classes if c == a.only_class]
+        out = json.load(open(fpath)) if os.path.exists(fpath) else {}
     for cls in classes:
         eng = make_engine(a.backend, a, cls)
         run_dir = p(a.work, "run", f"readback-{a.backend}-{cls}")
@@ -283,7 +288,7 @@ def cmd_readback(a):
             eng.close()
         bad_any |= out[f"durability_{cls}"]["status"] == "error"
         print(a.backend, cls, out[f"durability_{cls}"]["status"], out[f"durability_{cls}"].get("error", ""))
-    json.dump(out, open(p(a.work, f"capabilities_{a.backend}.json"), "w"), indent=1, default=str)
+    json.dump(out, open(fpath, "w"), indent=1, default=str)
     return 1 if bad_any else 0
 
 
@@ -360,7 +365,7 @@ def parser():
     s = sub.add_parser("analyze"); common(s, True); s.set_defaults(f=cmd_analyze)
     s = sub.add_parser("durability"); s.add_argument("--work", required=True); s.add_argument("--backend", required=True, choices=BACKENDS)
     s.add_argument("--cpus", default="14,15"); s.add_argument("--commits", type=int, default=300); s.set_defaults(f=cmd_durability)
-    s = sub.add_parser("readback"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.set_defaults(f=cmd_readback)
+    s = sub.add_parser("readback"); common(s); s.add_argument("--backend", required=True, choices=BACKENDS); s.add_argument("--only-class", default="", choices=["", "bounded", "strict"]); s.set_defaults(f=cmd_readback)
     s = sub.add_parser("smoke-data"); common(s, True)
     s.add_argument("--dbgen-dir", required=True, help="the built dbgen folder of the TPC-H kit (smoke data only)")
     s.add_argument("--sf", default="0.01"); s.set_defaults(f=cmd_smoke_data)

@@ -1471,7 +1471,8 @@ class ArangoLife(ServedLife):
         env = {"ARANGO_NO_AUTH": "1"}
         if mem_gb:
             env["ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY"] = str(int(mem_gb) * 1024 ** 3)
-        return {"image": cls.IMAGE, "port": 8529, "mount": "/var/lib/arangodb3", "env": env, "host_user": True, "extra": ["--tmpfs", "/var/lib/arangodb3-apps:mode=1777"],
+        return {"image": cls.IMAGE, "port": 8529, "mount": "/var/lib/arangodb3", "env": env, "world_writable": True,      # the image runs as its own user: the entrypoint did not finish its database initialisation under the harness user
+                
                 "args": ["arangod", "--server.options-api", "admin"]}
 
     @classmethod

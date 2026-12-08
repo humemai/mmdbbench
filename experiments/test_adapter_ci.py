@@ -206,3 +206,9 @@ def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
     finally:
         ci.registry = real
     assert all(j["java"] == "" for j in ci.build_matrix()[0] if j["lane"] != "vector")
+
+
+def test_the_document_lane_arcadedb_embedded_has_a_job_with_its_wheel_and_java():
+    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "document" and j["name"] == "arcadedb_embedded")
+    assert job["java"] == "21" and job["backends"] == "arcadedb_embedded"
+    assert "arcadedb-jvm==26.11.1" in ci.engine_deps("document", ["arcadedb_embedded"])

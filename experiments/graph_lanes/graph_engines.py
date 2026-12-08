@@ -210,8 +210,8 @@ import graph_engine_arcadedb as arcadedb  # noqa: E402
 import graph_engine_bolt as bolt  # noqa: E402
 import graph_engine_embedded as embedded  # noqa: E402
 import graph_engine_mongodb as mongo  # noqa: E402
+import graph_engine_postgresql_age as pgage  # noqa: E402
 import graph_engine_surrealdb as surreal  # noqa: E402
 
-ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB, *bolt.CLASSES, *arango.CLASSES, *embedded.CLASSES, *arcadedb.CLASSES, *surreal.CLASSES, *mongo.CLASSES)}
-STUBS = {n: _stub(n, k) for n, k in (
-    ("postgresql_age", "served"),)}
+ENGINES = {c.name: c for c in (GraphSQLite, GraphDuckDB, *bolt.CLASSES, *arango.CLASSES, *embedded.CLASSES, *arcadedb.CLASSES, *surreal.CLASSES, *mongo.CLASSES, *pgage.CLASSES)}
+STUBS = {}

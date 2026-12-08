@@ -160,7 +160,7 @@ def test_the_vector_lane_has_a_job_for_the_reference_engines_and_each_served_eng
 def test_the_mongodb_job_builds_its_image_from_the_repository_dockerfile_and_pulls_nothing():
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "vector" and j["name"] == "mongodb")
     assert job["pull_image"] == "" and job["build_image"] == "dbbench:mongo-search" and job["build_file"].endswith("Dockerfile.mongosearch")
-    others = [j for j in ci.build_matrix()[0] if (j["lane"], j["name"]) != ("vector", "mongodb")]
+    others = [j for j in ci.build_matrix()[0] if (j["lane"], j["name"]) != ("vector", "mongodb") and j["build_image"] != "dbbench:pg-age"]
     assert {(j["lane"], j["name"]) for j in others if j["build_image"]} == {("text_search", "mongodb_search"), ("cross_model", "mongodb")}
     assert all(j["build_image"] == "dbbench:mongo-search" and j["pull_image"] == "" and j["build_file"].endswith("Dockerfile.mongosearch") for j in others if j["build_image"])
 

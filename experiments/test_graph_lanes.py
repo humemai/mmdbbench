@@ -69,8 +69,8 @@ def test_roster_of_the_design_is_the_roster_of_the_kit():
     wanted = [re.sub(r" \(embedded and server\)", "", x) for x in named]
     assert set(wanted) == set(ROSTER_NAMES), wanted
     keys = {k for ks in ROSTER_NAMES.values() for k in ks}
-    assert keys == set(ge.STUBS) | {"neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb"}       # every engine of the roster has a class, real or a stub
-    assert set(ge.ENGINES) == {"sqlite", "duckdb", "neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb"} and not (set(ge.ENGINES) & set(ge.STUBS))
+    assert keys == set(ge.STUBS) | {"neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb", "postgresql_age"}       # every engine of the roster has a class, real or a stub
+    assert set(ge.ENGINES) == {"sqlite", "duckdb", "neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb", "postgresql_age"} and not (set(ge.ENGINES) & set(ge.STUBS))
 
 
 def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
@@ -175,12 +175,12 @@ def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes)
     assert f["outcome"] == "cannot express" and "no form" in f["error"]
 
 
-def test_the_smoke_runs_every_cell_once_and_stubs_say_so(tmp_path, lanes):
+def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
     work = str(tmp_path / "smoke")
-    ns = graph_cli.parser().parse_args(["smoke", "--work", work, "--backends", "sqlite,postgresql_age", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"])
+    ns = graph_cli.parser().parse_args(["smoke", "--work", work, "--backends", "sqlite", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"])
     assert graph_cli.cmd_smoke(ns) == 0
     table = open(os.path.join(work, "study", "smoke_outcomes.md")).read().splitlines()
-    assert len(table) == 2 + len(gc.QUERIES) and all(ln.endswith("| answered | stub |") for ln in table[2:])
+    assert len(table) == 2 + len(gc.QUERIES) and all(ln.endswith("| answered |") for ln in table[2:])
     rows = [json.loads(ln) for ln in open(os.path.join(work, "study", "rows.jsonl"))]
     assert {r["harness"] for r in rows} == {"graph_lanes/1"}
     answered = [r for r in rows if r["backend"] == "sqlite"]
@@ -208,7 +208,7 @@ def test_every_engine_of_the_registry_has_a_complete_option_entry():
 
 def test_the_registration_file_holds_the_table_of_the_code():
     assert options.markdown() in PREREG
-    assert set(options.pending()) == set(options.OPTIONS) - {"sqlite", "duckdb", "arcadedb_embedded", "arcadedb_server", "arangodb", "ladybugdb", "duckdb_duckpgq", "surrealdb"}
+    assert set(options.pending()) == set(options.OPTIONS) - {"sqlite", "duckdb", "arcadedb_embedded", "arcadedb_server", "arangodb", "ladybugdb", "duckdb_duckpgq", "surrealdb", "postgresql_age"}
     for k in options.pending():       # a row that is not read yet is not in the registration
         assert f"| {k} |" not in PREREG
 
@@ -221,7 +221,7 @@ def test_the_five_things_an_option_needs_are_the_issues_two():
 
 def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
     jobs, skipped = adapter_ci.build_matrix(only_lanes={"graph"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("arangodb", "arangodb"), ("ladybugdb", "ladybugdb"), ("duckdb_duckpgq", "duckdb_duckpgq"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("surrealdb_server", "surrealdb_server"), ("mongodb", "mongodb"), ("reference", "sqlite,duckdb")] and not skipped
+    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("arangodb", "arangodb"), ("ladybugdb", "ladybugdb"), ("duckdb_duckpgq", "duckdb_duckpgq"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("surrealdb_server", "surrealdb_server"), ("mongodb", "mongodb"), ("postgresql_age", "postgresql_age"), ("reference", "sqlite,duckdb")] and not skipped
     assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE and "sha256:" in bolt.MEMGRAPH_IMAGE
     changed, _ = adapter_ci.build_matrix(["experiments/graph_lanes/graph_cells.py"])
     assert {j["lane"] for j in changed} == {"graph"}
@@ -285,3 +285,25 @@ def test_mongodb_pipelines_walk_the_edge_collection_with_graph_lookup():
     assert coll == "person" and pipe[1]["$graphLookup"]["from"] == "knows" and pipe[1]["$graphLookup"]["maxDepth"] == gm.DEPTH - 1
     assert gm.pipeline("G02", (1, "Ann"))[1][1]["$graphLookup"]["maxDepth"] == 2 and gm.pipeline("G04", (1,))[1][1]["$graphLookup"]["maxDepth"] == 3
     assert gm.rows_of("G03", []) == [(-1,)] and gm.rows_of("G04", []) == [(0,)] and gm.rows_of("G08", [{"a": 1, "b": 2, "c": 3}]) == [(1, 2, 3)]
+
+
+def test_the_postgresql_age_class_wraps_every_cell_as_one_cypher_call_and_builds_its_image():
+    import graph_engine_postgresql_age as ga
+    cls = ge.ENGINES["postgresql_age"]
+    assert cls.klass == "served" and cls.DESIGN_ROW == "postgresql" and cls.BUILD == ("dbbench:pg-age", "experiments/Dockerfile.pgage") and not hasattr(cls, "IMAGE")
+    assert set(ga.CYPHER) == {f"G0{i}" for i in range(1, 10)} and set(cls.FORMS) == set(ga.CYPHER)
+    for q, text in ga.CYPHER.items():
+        sql, cols = ga.wrap(text, bool(ga.params_of(q, (1, "Ada"))))
+        assert sql.startswith("SELECT * FROM cypher('glgraph', $$ ") and sql.count("agtype") == len(cols) and "$p" not in sql.split("$$")[0]
+    assert ga.columns(ga.CYPHER["G08"]) == ["a", "b", "c"] and ga.columns(ga.CYPHER["G01"]) == ["f", "since"]
+    assert ga.value("3") == 3 and ga.value('"Ada"') == "Ada" and ga.value("2::numeric") == 2 and ga.value(None) is None
+    assert cls.CLASS_SETTINGS["bounded"]["synchronous_commit"] == "off" and cls.CLASS_SETTINGS["strict"]["synchronous_commit"] == "on"
+
+
+def test_the_postgresql_age_levels_form_answers_from_one_call_per_level():
+    cls = ge.ENGINES["postgresql_age"]
+    e = cls.__new__(cls)
+    graph = {1: [2, 3], 2: [4], 3: [4], 4: [5], 5: []}
+    e.run = lambda text, params=None, timeout_s=None: [(b,) for a in params["f"] for b in graph[a]] if "DISTINCT b.id" in text else [(i,) for i in params["ids"]]
+    assert e.levels(1, 8) == {1: 0, 2: 1, 3: 1, 4: 2, 5: 3}
+    assert e.bfs("G03", (1, 5)) == [(3,)] and e.bfs("G03", (5, 1)) == [(-1,)] and e.bfs("G04", (1,)) == [(4,)]

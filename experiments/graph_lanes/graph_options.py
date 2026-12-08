@@ -72,9 +72,11 @@ OPTIONS = {
         "keep_current": "not applicable", "memory": "not applicable", "property_columns": "not applicable",
         "source": "read 2026-12-08: docs.arango.ai/arangodb/3.12/data-science/pregel/ (\"no longer supported from v3.12 onward\"; \"AQL graph traversals and path finding algorithms are unaffected\"; the page names no graph analytics engine); the pinned image is 3.12.14 (COMPARATORS.md)"},
     "postgresql_age": {
-        "option": f"none found: {NOT_READ}", "arms": ARM_DEFAULT,
-        "creation": NOT_READ, "default": NOT_READ, "keep_current": NOT_READ, "memory": NOT_READ, "property_columns": NOT_READ,
-        "source": "the extension's documentation at the pinned version: to read"},
+        "option": None, "arms": ARM_DEFAULT,
+        "creation": "not applicable: there is no analytics structure to create; the kit creates the btree indexes of `graph_engine_postgresql_age.index_plan` on the label tables",
+        "default": "the label tables (vertices `id, properties`; edges add `start_id, end_id`) read by `cypher()` through the PostgreSQL planner, with the primary key and edge-end btree indexes AGE creates",
+        "keep_current": "not applicable", "memory": "not applicable", "property_columns": "not applicable",
+        "source": "read 2026-12-08: age.apache.org/age-manual/master/intro/overview.html (\"single storage that can handle both relational and graph model data\"; no in-memory projection, materialized graph view or analytics structure is named); pinned AGE 1.8.0 (COMPARATORS.md)"},
     "surrealdb": {
         "option": None, "arms": ARM_DEFAULT,
         "creation": "not applicable: there is no analytics structure to create; the kit creates the indexes of `graph_engine_surrealdb.index_plan` on the RELATION tables",

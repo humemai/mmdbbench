@@ -2236,9 +2236,15 @@ def main():
     # already-settled comparator. An unrecorded close is an unpriced one, and
     # the row cannot be told apart from a lane that never settles.
     _t = time.perf_counter()
+    _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
+        if _v12:
+            _t = time.perf_counter()      # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         b.close()
-    out["close_s"] = round(time.perf_counter() - _t, 3)
+        if _v12:
+            out["close_s"] = round(time.perf_counter() - _t, 3)
+    if not _v12:
+        out["close_s"] = round(time.perf_counter() - _t, 3)      # 2026-11: read after the mark's exit work, as every earlier row was
     # `reconnects` on every SurrealDB row, zero when nothing happened (#91).
     surreal_common.stamp_reconnects(out, b)
 

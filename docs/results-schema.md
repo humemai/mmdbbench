@@ -37,4 +37,5 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | `answer_ok`, `answer_digest`, `answer_note`, `reference` | the answer check against the kit's file (`kit`) or the DuckDB result (`duckdb`, smoke scales), taken from the timed run's own rows |
 | `settings`, `settings_ok` | the settings read back from the running engine and whether they equal the registered ones |
 | `wall_s`, `cpu_s`, `maxrss_mib`, `io_blocks`, `server_*` | covariates: time, CPU seconds, peak memory and bytes moved of the client process and of a server container |
+| `cgroup_peak_mib`, `container_peak_mib` (table lanes: `server_mem_peak_mib`) | peak memory of the run's cgroup scope (client, children, all threads) and of its server container: the calibration block of the parallel pass learns a cell's peak as their sum (`experiments/memory_peak.py`, both drivers) |
 | `foreign_cores_mean`, `temp_start_c`, `temp_max_c`, `throttle_ms`, `foreign_containers` | covariates of the host during the run |

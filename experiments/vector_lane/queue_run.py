@@ -14,6 +14,7 @@ import time
 from . import containers, covariates, verdict
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # experiments/: shared_queue.py
+import memory_peak  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
 STOP_WAIT_S = 120       # a stopped cell closes its engine (a container stop takes up to 5 s plus the removal); past this the group is killed
@@ -42,7 +43,7 @@ def stop_group(proc, wait_s=STOP_WAIT_S):
 
 
 class _Child:
-    def __init__(self, p, stat0, stop_wait_s, temp0=None, throttle0=None, peak_of=covariates.cgroup_peak_mib, temp_of=covariates.package_temp_c, cap_s=None):
+    def __init__(self, p, stat0, stop_wait_s, temp0=None, throttle0=None, peak_of=memory_peak.cgroup_peak_mib, temp_of=covariates.package_temp_c, cap_s=None):
         self.p, self.stat0, self.stop_wait_s = p, stat0, stop_wait_s
         self.cap_s, self.t_start, self.timed_out = cap_s, time.time(), False
         self.temp0, self.throttle0, self.peak_of, self.temp_of = temp0, throttle0, peak_of, temp_of
@@ -88,9 +89,9 @@ def learn_peaks(qlog, rows):
         row = row_of.get(rec["job"])
         if row is None or rec.get("timeout") or row.get("error") or row.get("outcome") in ("error", None):
             continue
-        parts = [x for x in (rec.get("memory_peak_mib"), row.get("container_peak_mib")) if x is not None]
-        if parts:
-            out[rec["cell"]] = max(out.get(rec["cell"], 0.0), sum(parts))
+        v = memory_peak.run_peak_mib(rec.get("memory_peak_mib"), row.get("container_peak_mib"))
+        if v is not None:
+            out[rec["cell"]] = max(out.get(rec["cell"], 0.0), v)
     return {c: round(v, 1) for c, v in out.items()}
 
 

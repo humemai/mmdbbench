@@ -1142,3 +1142,9 @@ def test_surrealdb_class_is_registered_served_reads_the_class_back_and_has_a_sur
     # the image is the pin of the document lanes, by digest
     doc = open(os.path.join(HERE, "document_lanes", "document_engine_surrealdb.py"), encoding="utf-8").read()
     assert re.search(r'"(surrealdb/surrealdb@sha256:[0-9a-f]{64})"', doc).group(1) == ts.SURREAL_IMAGE
+
+
+def test_a_calibration_peak_is_the_cgroup_peak_plus_the_server_peak_not_maxrss():
+    assert driver.run_peak_mib({"cgroup_peak_mib": 900.0, "server_mem_peak_mib": 300.0, "maxrss_mib": 50.0}) == 1200.0
+    assert driver.run_peak_mib({"cgroup_peak_mib": 900.0, "maxrss_mib": 50.0}) == 900.0
+    assert driver.run_peak_mib({"maxrss_mib": 50.0}) is None        # no scope of its own: no figure, the cell keeps the cap

@@ -2225,3 +2225,4 @@ STUBS = {n: _stub(n, k, note) for n, k, note in (
 
 # the engines whose classes are in their own files (they take `TextMixin` from this module, so they are imported here, after it exists)
 import text_search_engine_mongodb_text  # noqa: E402,F401
+import text_search_engine_mongodb_search  # noqa: E402,F401

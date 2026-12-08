@@ -268,7 +268,7 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 def test_the_lane_is_registered_in_the_adapter_smoke():
     assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("memgraph", "memgraph"), ("reference", "sqlite,duckdb")]
+    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("memgraph", "memgraph"), ("mongodb", "mongodb"), ("reference", "sqlite,duckdb")]
     assert all("@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3])  # the embedded job has no image
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}
@@ -339,3 +339,14 @@ def test_the_memgraph_class_sets_the_wal_flush_in_both_classes_and_reads_it_back
     assert "--storage-wal-file-flush-every-n-tx=100000" in mem(cpus="0", mem_gb=1, durability=bc.BOUNDED).server_flags()
     assert "--storage-wal-file-flush-every-n-tx=1" in mem(cpus="0", mem_gb=1, durability=bc.STRICT).server_flags()
     assert mem(cpus="0", mem_gb=1, durability=bc.BOUNDED).expected_settings()["storage_wal_enabled"] == "true"
+
+
+def test_mongodb_is_a_real_class_with_the_search_process_and_a_glue_form_for_cm07():
+    cls = ce.ENGINES["mongodb"]
+    assert "mongodb" not in ce.STUBS and cls.klass == "served" and cls.DESIGN_ROW == "mongodb" and cls.BUILD == ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")
+    assert cls.FORMS["CM07"] == ["cm07", "cm07_update_only"] and cls.KIND_OF["cm07_update_only"] == "glue" and cls.MODELS["vector"].startswith("separate process (")
+    assert cls.CLASS_SETTINGS["bounded"]["write_concern_j"] is False and cls.CLASS_SETTINGS["strict"]["write_concern_j"] is True
+    e = cls()
+    st = e._vs({"q": [1, 2], "year": [1990, 2000]}, exact=True, filt=True)["$vectorSearch"]
+    assert st["exact"] is True and "numCandidates" not in st and st["filter"] == {"year": {"$gte": 1990, "$lte": 2000}} and st["limit"] == 10
+    assert e._vs({"q": [1.0]})["$vectorSearch"]["numCandidates"] == 400

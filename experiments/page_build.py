@@ -39,7 +39,7 @@ METHOD = [
     "**Answers are checked.** Each answer is reduced to a digest and compared between engines. A fast wrong answer is a failure, not a result.",
     "**Settings are published.** Each engine runs at its documented defaults unless the task needs a change. Every change is listed with its reason.",
     "**Equal resources.** Every engine in a lane gets the same memory cap and processor allotment, and durability is set the same way for every engine that has the setting.",
-    "**Repeated runs.** Each cell is repeated and the page prints the median, never a single run.",
+    "**Repeated runs.** Each cell is repeated and the page prints the median, never a single run. In a table, an arrow ↑ after a column name means higher is better and ↓ means lower is better; the best value of a column within one size is bold.",
     "**Limits and failures are results.** A query that cannot finish in its budget is recorded as censored, with the budget. A crash, a timeout or a refusal is recorded with the error.",
     "**Versions are exact.** Every row records the engine version and, for containers, the image digest.",
     "**History is kept.** A correction or a new run adds rows. Earlier rows stay.",

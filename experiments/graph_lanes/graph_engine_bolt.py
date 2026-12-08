@@ -6,8 +6,10 @@ Roster and pins (COMPARATORS.md): `neo4j@sha256:b022ed34...` (2026.10.2 communit
 Graph model, the same for both: `(:Person {id, first_name, city})`, `(:Message {id})-[:HAS_CREATOR]->(:Person)`, `(:Message)-[:HAS_TAG]->(:Tag {id})`, and
 `(:Person)-[:KNOWS {since}]->(:Person)` once per DIRECTION of a friendship (the file holds both directions, so a cell counts what the SQL forms count).
 
-Load: an index on every label's `id` first, then `UNWIND $rows` batches over Bolt (the engines' standard client bulk path), `INGEST_BATCH` rows per statement. The
-index DDL differs (`CREATE INDEX FOR (n:L) ON (n.id)` for Neo4j, `CREATE INDEX ON :L(id)` for Memgraph) and Neo4j populates its index in the background, so the
+Load: Memgraph: an index on every label's `id` first, then `UNWIND $rows` batches over Bolt (its standard client bulk path), `INGEST_BATCH` rows per statement. Neo4j: the
+vendor's offline bulk path, `neo4j-admin database import full` from CSV files that the harness writes from the same five tables, into the empty data volume (design 3.0: "the initial
+load uses the bulk-load path only and names it", decided in humemai/mmdbbench#336); then the server starts and the index on every label's `id` is created and awaited. `UNWIND`
+batches stay for the insert cells of a write lane (none in this first cut). The index DDL differs (`CREATE INDEX FOR (n:L) ON (n.id)` for Neo4j, `CREATE INDEX ON :L(id)` for Memgraph) and Neo4j populates its index in the background, so the
 load waits (`CALL db.awaitIndexes()`). The loaded database is stopped cleanly into a docker volume; every run copies the volume and starts its own container.
 
 Memory (design 3.0, "the memory budget of the cell in the vendor's proportion"): Neo4j takes the heap and page cache of `vendor_memory.NEO4J_MEMORY` for the
@@ -20,9 +22,12 @@ Analytics option (#272): neither registered row has an option arm yet (`graph_op
 Forms: `cypher` is the one text; G03 first tries the engine's own shortest-path form (`shortestPath` for Neo4j, the `*BFS` expansion for Memgraph), then the
 plain bounded variable-length pattern as a rewrite.
 """
+import csv
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -170,6 +175,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
                 self.unwind(s, "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (p:Person {id: r[1]}) CREATE (m)-[:HAS_CREATOR]->(p)", tables["message"])
                 self.unwind(s, "UNWIND $rows AS r MATCH (m:Message {id: r[0]}), (t:Tag {id: r[1]}) CREATE (m)-[:HAS_TAG]->(t)", tables["has_tag"])
                 counts = self.counts_in(s)
+            self.check_counts(counts, tables)
             version = self.server_version()
         finally:
             self._stop(clean=True)
@@ -182,6 +188,11 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         rows = [list(r) for r in rows]
         for i in range(0, len(rows), INGEST_BATCH):
             s.run(stmt, rows=rows[i:i + INGEST_BATCH]).consume()
+
+    def check_counts(self, counts, tables):
+        want = {"person": len(tables["person"]), "knows": len(tables["knows"]), "message": len(tables["message"]), "tag": len(tables["tag"]), "has_tag": len(tables["has_tag"])}
+        if counts != want:
+            raise RuntimeError(f"{self.name} load: stored {counts}, the tables hold {want}")
 
     def counts_in(self, s):
         one = lambda q: s.run(q).single()[0]       # noqa: E731
@@ -221,8 +232,35 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
         return "syntaxerror" in m or "syntax error" in m or "mismatched input" in m
 
 
+IMPORT_DIR = "/import"
+NEO4J_IMPORT_FILES = {      # file -> (header, rows of the tables); the ID columns of a node file are stored as the property `id` (an integer: `--id-type=integer`)
+    "person.csv": ("id:ID(Person),first_name,city", lambda t: [(i, f, c) for i, f, c in t["person"]]),
+    "message.csv": ("id:ID(Message)", lambda t: [(m,) for m, _ in t["message"]]),
+    "tag.csv": ("id:ID(Tag)", lambda t: list(t["tag"])),
+    "knows.csv": (":START_ID(Person),:END_ID(Person),since:long", lambda t: list(t["knows"])),
+    "has_creator.csv": (":START_ID(Message),:END_ID(Person)", lambda t: list(t["message"])),
+    "has_tag.csv": (":START_ID(Message),:END_ID(Tag)", lambda t: list(t["has_tag"])),
+}
+NEO4J_IMPORT_ARGS = ["database", "import", "full", "neo4j", "--overwrite-destination", "--id-type=integer", "--bad-tolerance=0",
+                     f"--nodes=Person={IMPORT_DIR}/person.csv", f"--nodes=Message={IMPORT_DIR}/message.csv", f"--nodes=Tag={IMPORT_DIR}/tag.csv",
+                     f"--relationships=KNOWS={IMPORT_DIR}/knows.csv", f"--relationships=HAS_CREATOR={IMPORT_DIR}/has_creator.csv", f"--relationships=HAS_TAG={IMPORT_DIR}/has_tag.csv"]      # the database name comes first: the options `--nodes` and `--relationships` take any number of files and would read a name after them as a file
+
+
+def write_neo4j_import_files(tables, out):
+    """The CSV files of `neo4j-admin database import full` (header in the file, as the vendor's format asks), written from the five tables of the data root."""
+    os.makedirs(out, exist_ok=True)
+    for name, (header, rows) in NEO4J_IMPORT_FILES.items():
+        with open(os.path.join(out, name), "w", newline="") as fh:
+            fh.write(header + "\n")
+            csv.writer(fh).writerows(rows(tables))
+    os.chmod(out, 0o755)
+    return sorted(NEO4J_IMPORT_FILES)
+
+
 class GraphNeo4j(GraphBolt):
     name = "neo4j"
+    BULK_PATH = ("`neo4j-admin database import full` from CSV files written from the same tables (the vendor's offline bulk path, `--id-type=integer`, `--bad-tolerance=0`), "
+                 "then the server starts and the index on `id` of every label is created and awaited; `UNWIND` batches are not used for the initial load")
     IMAGE = NEO4J_IMAGE
     DATA_DIR = "/data"
     AUTH = ("neo4j", NEO4J_PASSWORD)
@@ -255,6 +293,44 @@ class GraphNeo4j(GraphBolt):
     def settings(self):
         heap, cache, source = self.memory()
         return {"heap": heap, "pagecache": cache, "memory_source": source}
+
+    def load(self, data_dir, store):
+        os.makedirs(store, exist_ok=True)
+        golden = f"gl_{self.name}_{uuid.uuid4().hex[:8]}"
+        _docker("volume", "create", "--label", tl.LABEL, golden)
+        tables = data.read_tables(data_dir)
+        t0 = time.time()
+        csv_dir = tempfile.mkdtemp(prefix="gl-neo4j-import-")
+        ok = False
+        try:
+            write_neo4j_import_files(tables, csv_dir)
+            heap, cache, _ = self.memory()
+            self.cname = f"gl-neo4j-import-{uuid.uuid4().hex[:10]}"        # recorded so that a failed import is cleaned up
+            r = subprocess.run(["docker", "run", "--rm", "--name", self.cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+                                "-e", "NEO4J_AUTH=none", "-v", f"{golden}:{self.DATA_DIR}", "-v", f"{csv_dir}:{IMPORT_DIR}:ro", self.IMAGE, "neo4j-admin", *NEO4J_IMPORT_ARGS],
+                               capture_output=True, text=True)
+            self.cname = None
+            if r.returncode:
+                raise RuntimeError("neo4j-admin database import failed: " + (r.stdout + r.stderr).strip()[-600:])
+            self.import_s = time.time() - t0
+            self._start(golden)
+            with self.driver.session() as s:
+                for label in LABELS:
+                    s.run(self.index_ddl(label)).consume()
+                self.await_indexes(s)
+                counts = self.counts_in(s)
+            self.check_counts(counts, tables)
+            version = self.server_version()
+            ok = True
+        finally:
+            self._stop(clean=True)
+            shutil.rmtree(csv_dir, ignore_errors=True)
+            if not ok:
+                _docker("volume", "rm", "-f", golden, check=False)
+        with open(os.path.join(store, "volume.txt"), "w") as fh:
+            fh.write(golden)
+        return {"build_s": time.time() - t0, "import_s": self.import_s, "rows": counts, "store_bytes": None, "bulk_path": self.BULK_PATH, "indexes": [f"{lb}(id)" for lb in LABELS],
+                "volume": golden, "server_version": version}
 
     def cypher_shortest(self, qid, binding):
         a, b = binding

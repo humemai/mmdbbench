@@ -283,8 +283,10 @@ class GraphNeo4j(GraphBolt):
     def index_ddl(self, label):
         return f"CREATE INDEX IF NOT EXISTS FOR (n:{label}) ON (n.id)"
 
+    INDEX_WAIT_S = 3600  # populating indexes over a full graph can pass the five-minute default of db.awaitIndexes; an index that fails still raises
+
     def await_indexes(self, s):
-        s.run("CALL db.awaitIndexes()").consume()
+        s.run("CALL db.awaitIndexes($t)", t=self.INDEX_WAIT_S).consume()
 
     def server_version(self):
         with self.driver.session() as s:

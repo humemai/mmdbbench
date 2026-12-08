@@ -14,7 +14,8 @@ The corpus in MongoDB's own form
   Writes: one multi-document transaction (`start_transaction`, write concern `{w: 1, j: <class>}` at commit) over `records` and `edges`. CM07 first tries the vector search inside the transaction; `$vectorSearch`
   is a stage that `mongot` answers and the server does not allow in a transaction (the cell's `tried` entry holds the refusal the pinned server gives), so the accepted form is the update alone in a transaction after
   the search outside it (`glue`, as on the other engines whose search is a separate process). CM10 injects the failure after the one write of the record and its vector, inside the transaction, which is then aborted.
-  A document that is deleted or inserted is in the search index when `mongot` has applied it from the oplog (no refresh step to call); the cells of this lane read vectors only after the store is loaded.
+  A write reaches the search index when `mongot` has applied it from the oplog, after the commit: CM08 ends when the vector search returns the new paper (the poll is part of the operation, as T09 of the text lane). A deleted paper is
+  never returned, because the server reads each hit's document by id.
 
 Durability (design 3.0 and 6.6): `bounded` is write concern `{w: 1, j: false}` with `--journalCommitInterval 100`, `strict` is `{w: 1, j: true}`; the write concern of the collection handles and the interval
   (`getParameter`) are read back. MongoDB `$text`, Search and the table classes are one server and one row.
@@ -259,7 +260,21 @@ class CmMongo(tl.Engine):
             if b["refs"]:
                 self.edges.insert_many([{"src": b["id"], "dst": r} for r in b["refs"]], session=s)
             return {}
-        return self.txn(body)
+        out = self.txn(body)
+        self._until_searchable(b["id"], b["vector"])
+        return out
+
+    def _until_searchable(self, i, vector, cap_s=60):
+        """`mongot` applies a committed write to the vector index after the commit (it reads the oplog), so the operation is over when the vector search returns the new paper: the poll is part of the
+        operation, as the text lane's T09 does for a text index. An index that never returns it ends the operation with an error."""
+        t0 = time.perf_counter()
+        while True:
+            hits = [d["_id"] for d in self.rec.aggregate([self._vs({"q": vector}), {"$project": {"_id": 1}}])]
+            if i in hits:
+                return
+            if time.perf_counter() - t0 > cap_s:
+                raise RuntimeError(f"the inserted paper {i} was not returned by the vector search {cap_s} s after its commit")
+            time.sleep(0.01)
 
     def cm09(self, b):
         def body(s):

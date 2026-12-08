@@ -246,7 +246,7 @@ class TextMongoSearch(mt.TextMongoText):
             try:
                 msc.create_search_index(probe, "probe", stmt)
             except Exception as e:      # noqa: BLE001
-                raise NotImplementedError(f"the pinned version refuses the definition `{json.dumps(stmt['mappings']['fields'])}`: {type(e).__name__}: {str(e)[:200]} ({OPS})")
+                raise NotImplementedError(f"the server answered {str(e)[:260]} to the field option `similarity` with k1 and b ({OPS})")
             back = (msc.search_index(probe, "probe") or {}).get("latestDefinition") or {}
             sim = (((back.get("mappings") or {}).get("fields") or {}).get("t") or {}).get("similarity")
             if not isinstance(sim, dict) or "k1" not in sim:

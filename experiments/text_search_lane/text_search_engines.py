@@ -2222,8 +2222,13 @@ class TextArango(TextMixin, tar.ArangoEngine):
         m = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
         q = np.asarray(qs, dtype=np.float32)
         q = q / np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-12)
-        top = np.argsort(-(q @ m.T), axis=1, kind="stable")[:, :k]
-        return [[self.vec_ids[j] for j in row] for row in top]
+        out = []
+        for i in range(0, len(q), 8):      # blocks of eight queries: the score matrix of a large corpus stays at a few hundred MB
+            sc = q[i:i + 8] @ m.T
+            for row in sc:
+                part = np.argpartition(-row, k - 1)[:k]
+                out.append([self.vec_ids[j] for j in part[np.argsort(-row[part], kind="stable")]])
+        return out
 
     def calibrate_nprobe(self):
         """The smallest `nProbe` of the fixed ladder whose recall@10 on the first query vectors reaches the target, against the exact top 10 (`select_operating_point` of the vector lane)."""

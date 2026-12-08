@@ -29,6 +29,18 @@ import bounded_class as bc  # noqa: E402
 
 # postgres:18.7 by digest: the tag can move, the digest cannot.
 PG_IMAGE = os.environ.get("TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328")
+MEM_LIMIT_ENV = "TABLELANES_MEM_LIMIT_MB"
+
+
+def docker_memory(mem_gb, env=None):
+    """The `docker run --memory` (and `--memory-swap`) of a served engine: the queue's limit for this run (the learned peak times 1.2 plus the margin, or the cap plus
+    the margin in the calibration block) but never above the cell's cap `mem_gb`; without one, the cap. The user systemd scope of a run does not contain
+    dockerd's containers, so this is what makes the per-run limit real for them. The engine's own memory settings (heap, buffers) still follow `mem_gb`."""
+    env = os.environ if env is None else env
+    lim = env.get(MEM_LIMIT_ENV)
+    return f"{min(int(lim), int(mem_gb * 1024))}m" if lim else f"{mem_gb}g"
+
+
 LABEL = "mmdb.table_lanes=1"
 RUN_LABEL = "mmdb.table_lanes.run=" + os.environ.get("TABLELANES_RUN_ID", "manual")
 DB = "tpch"
@@ -420,7 +432,7 @@ class PostgresEngine(Engine):
 
     def _start(self, volume, data_dir=None, flags=()):
         cname = f"tl-pg-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", LABEL, "--label", RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", LABEL, "--label", RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", docker_memory(self.mem_gb),
                 "--shm-size", "1g", "-e", "POSTGRES_PASSWORD=bench", "-v", f"{volume}:/var/lib/postgresql", "-p", "127.0.0.1::5432"]
         if data_dir:
             args += ["-v", f"{data_dir}:/data:ro"]

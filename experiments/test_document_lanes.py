@@ -338,16 +338,17 @@ def test_schedule_and_verdicts_over_document_cells(lanes):
     oltp = [core.cell_id(c) for c in cells if c["lane"] == dc.LANE_OLTP]
     olap = [core.cell_id(c) for c in cells if c["lane"] == dc.LANE_OLAP]
     rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
-    assert all(len(rounds[c]) == 20 for c in oltp) and all(len(rounds[c]) == 5 for c in olap)
-    v = analyze.verdicts(_fake_rows(cells), sched["classes"])
-    assert set(v["aa"]["anchors"]) == {"all", dc.LANE_OLAP, dc.LANE_OLTP}
+    assert all(len(rounds[c]) == 5 for c in oltp + olap)
+    fake = _fake_rows(cells)
+    v = analyze.verdicts(fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"])      # the A/A copy is the control cell run again
+    assert v["aa"] is not None and v["aa"]["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE") and v["aa"]["copy"].endswith(core.AA_SUFFIX)
     assert len(v["cells"]) == len(cells)
     assert "document_oltp" in analyze.table(v)
 
 
 def test_table_lanes_are_unchanged_without_setup():
     assert core.LANES == ["table_olap", "table_oltp"] and core.is_oltp("x/table_oltp/s/point_read@-") and not core.is_oltp("x/document_oltp/s/D01@-")
-    assert core.runs_per_side("x/table_oltp/s/insert@strict") == core.N_RUNS_OLTP and core.runs_per_side("x/table_olap/s/q01@-") == core.N_RUNS
+    assert core.runs_per_side("x/table_oltp/s/insert@strict") == core.N_RUNS and core.runs_per_side("x/table_olap/s/q01@-") == core.N_RUNS
 
 
 # ---------------------------------------------------------------- the registration and the code agree
@@ -362,7 +363,7 @@ def test_prereg_states_the_profile_and_constants():
     for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms"):
         assert needle in PREREG, needle
     assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
-    assert core.N_RUNS == 5 and core.N_RUNS_OLTP == 20
+    assert core.N_RUNS == 5
 
 
 def test_prereg_has_no_results_and_neutral_wording():
@@ -416,7 +417,7 @@ def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_t
                                                        "outcome": "answered", "metrics": {"median_ms": 10.0 + i, "ops_per_s": 100.0 - i}, "wall_s": 1.0 + i, "maxrss_mib": 1.0 + i, "cpu_s": 1.0, "io_blocks": 1})
     document_cli.cmd_plan(argparse.Namespace(work=str(tmp_path), allow_problems=True))
     sched = json.load(open(tmp_path / "schedule.json"))
-    assert "D02@strict" not in json.dumps(sched) and len(sched["classes"]) == len(ids) - 1
+    assert "D02@strict" not in json.dumps(sched) and len(sched["classes"]) == len(ids)
     assert "check_reps=core.CHECK_RUNS" in open(os.path.join(DL, "document_cli.py")).read()
 
 

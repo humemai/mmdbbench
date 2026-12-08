@@ -649,21 +649,22 @@ def test_schedule_and_verdicts_over_text_cells(lanes):
     assert core.schedule_check(sched) == []
     rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
     for c in cells:
-        assert len(rounds[core.cell_id(c)]) == (core.N_RUNS_OLTP if c["lane"] == tc.LANE_WRITE else core.N_RUNS), core.cell_id(c)
-    v = analyze.verdicts(_fake_rows(cells), sched["classes"])
-    assert set(v["aa"]["anchors"]) == {"all", tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE} and len(v["cells"]) == len(cells)
+        assert len(rounds[core.cell_id(c)]) == core.N_RUNS, core.cell_id(c)
+    fake = _fake_rows(cells)
+    v = analyze.verdicts(fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"])      # the A/A copy is the control cell run again
+    assert v["aa"] is not None and v["aa"]["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE") and v["aa"]["copy"].endswith(core.AA_SUFFIX) and len(v["cells"]) == len(cells)
     assert "/text_search_query/" in analyze.table(v)
 
 
 def test_table_lanes_are_unchanged_without_setup():
     assert core.LANES == ["table_olap", "table_oltp"] and not core.is_oltp("x/text_search_write/s/T09.aligned@strict")
-    assert core.runs_per_side("x/table_oltp/s/insert@strict") == core.N_RUNS_OLTP
+    assert core.runs_per_side("x/table_oltp/s/insert@strict") == core.N_RUNS
 
 
 def test_setup_names_the_lanes_and_the_driver(lanes):
     assert core.HARNESS == "text_search_lane/1" and core.LANES == [tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE] and driver.CLI.endswith("text_search_cli.py")
     assert core.is_oltp("x/text_search_write/s/T09.aligned@strict") and not core.is_oltp("x/text_search_query/s/T02.aligned@-") and not core.is_oltp("x/text_search_load/s/bulk-load.aligned@-")
-    assert core.runs_per_side("x/text_search_query/s/T02.aligned@-") == core.N_RUNS == 5 and core.runs_per_side("x/text_search_write/s/T09.aligned@strict") == core.N_RUNS_OLTP
+    assert core.runs_per_side("x/text_search_query/s/T02.aligned@-") == core.N_RUNS == 5 and core.runs_per_side("x/text_search_write/s/T09.aligned@strict") == core.N_RUNS
 
 
 # ---------------------------------------------------------------- the registration and the code agree
@@ -796,7 +797,7 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
         fh.write("".join(json.dumps(r) + "\n" for r in rows))
     got = {}
     monkeypatch.setattr(text_search_cli.analyze, "solo_stats", lambda rs: got.setdefault("plan", [r["durability_class"] for r in rs]) and [])
-    monkeypatch.setattr(text_search_cli.core, "build_schedule", lambda st: {"units": [], "cells": {}})
+    monkeypatch.setattr(text_search_cli.core, "build_schedule", lambda st: {"needed": {}, "cells": {}})
     monkeypatch.setattr(text_search_cli.core, "schedule_check", lambda sched: [])
     text_search_cli.cmd_plan(argparse.Namespace(work=w, allow_problems=True))
     assert set(got["plan"]) == {"bounded"}

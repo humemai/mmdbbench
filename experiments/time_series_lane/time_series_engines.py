@@ -452,7 +452,7 @@ class TsTimescale(TsPostgres):
         import subprocess
         import uuid
         cname = f"ts-tsdb-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "--shm-size", "1g", "-e", "POSTGRES_PASSWORD=bench", "-v", f"{volume}:/var/lib/postgresql", "-p", "127.0.0.1::5432", self.IMAGE, "postgres",
                 *self.memory_flags(), "-c", "timescaledb.telemetry_level=off", *flags]
         self.cname = cname          # recorded before the container exists, so close() removes it however `docker run -d` ends
@@ -556,7 +556,7 @@ class TsQuestDB(TsPostgres):
         import uuid
         import psycopg
         cname = f"ts-qdb-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-e", f"QDB_CAIRO_COMMIT_MODE={self.COMMIT_MODE[self.durability]}", "-e", "QDB_TELEMETRY_ENABLED=false",
                 "-v", f"{volume}:/var/lib/questdb", "-p", "127.0.0.1::8812", "-p", "127.0.0.1::9000", self.IMAGE]
         self.cname = cname          # recorded before the container exists, so close() removes it however `docker run -d` ends

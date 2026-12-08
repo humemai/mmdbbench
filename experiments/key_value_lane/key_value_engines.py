@@ -944,7 +944,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
     def _start(self, volume):
         import uuid
         cname = f"kv-adb-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-e", f"JAVA_OPTS={self.java_opts()}", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -1292,7 +1292,7 @@ class KVMongoDB(KVMixin, tl.Engine):
     def _start(self, volume):
         import uuid
         cname = f"kv-mongo-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", self.IMAGE, "mongod", "--bind_ip_all", "--nounixsocket",
                 "--wiredTigerCacheSizeGB", str(self.cache_gb()), "--journalCommitInterval", str(MONGO_JOURNAL_MS)]
         r = subprocess.run(args, capture_output=True, text=True)
@@ -1558,7 +1558,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
         import uuid
         cname = f"kv-sdb-{uuid.uuid4().hex[:10]}"
         path = f"rocksdb:/store/db?sync={SURREAL_SYNC[self.durability]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", self.IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -1814,7 +1814,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         import uuid
         from arango import ArangoClient
         cname = f"kv-arango-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-e", f"ARANGO_ROOT_PASSWORD={ARANGO_PASSWORD}", "-e", f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024 ** 3}",
                 "-e", f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={arango_cpu_count(self.cpus)}", "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529",
                 self.IMAGE, "arangod", "--server.options-api", "admin"]

@@ -4,7 +4,8 @@
 # Environment: TS_DATA (the data root this study reads: load/ and inputs.json), TS_WORK (the study folder), TS_RUN (run name, YY.MM),
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), TS_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB), TS_PROFILE (small by default),
 # TS_BACKENDS, TS_ONLY (comma list of workloads for `solo`) TS_SCALE (hosts, `inputs` only, default 100),
-# TS_TSBS_COMMIT (`inputs` only: the pinned commit of tsbs_generate_data, required when the real binary is on PATH; TS_STANDIN=1 writes the stand-in instead).
+# TS_TSBS_COMMIT (`inputs` only: the pinned commit of tsbs_generate_data, required when the real binary is on PATH or the data is adopted; TS_STANDIN=1 writes the stand-in instead),
+# TS_ADOPT and TS_ADOPT_RECORD (`inputs` only: a data kit folder made by the real generator and its tsbs_result.json; the commit, command and SHA-256 must match, nothing is generated).
 # `inputs`, `check`, `load`, `qualify` are untimed. The timed claims are `solo` and `parallel`, on the solo lane's cpus.
 # Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; without it such a cell stays solo only.
 set -euo pipefail
@@ -22,7 +23,7 @@ COMMON=(--data-root "$TS_DATA" --work "$TS_WORK" --mem-gb "${TS_MEM_GB:-24}" --c
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TS_RUN")
 mkdir -p "$TS_WORK"
 case "$OUT" in
-  inputs)  cli generate --data-root "$TS_DATA" --scale "${TS_SCALE:-100}" ${TS_TSBS_COMMIT:+--tsbs-commit "$TS_TSBS_COMMIT"} ${TS_STANDIN:+--standin} ;;
+  inputs)  cli generate --data-root "$TS_DATA" --scale "${TS_SCALE:-100}" ${TS_TSBS_COMMIT:+--tsbs-commit "$TS_TSBS_COMMIT"} ${TS_STANDIN:+--standin} ${TS_ADOPT:+--adopt "$TS_ADOPT" --adopt-record "${TS_ADOPT_RECORD:?TS_ADOPT_RECORD is the tsbs_result.json of the data kit}"} ;;
   check)   cli check-data "${COMMON[@]}" --deep; cli prepare "${COMMON[@]}"; cli print-queries --work "$TS_WORK" --out "$TS_WORK/queries_sql.md" ;;
   load)    for b in ${REAL//,/ }; do cli load "${COMMON[@]}" --backend "$b"; done ;;
   qualify) for b in ${REAL//,/ }; do cli qualify "${COMMON[@]}" --backend "$b"; done ;;

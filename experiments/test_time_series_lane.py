@@ -453,11 +453,12 @@ def test_schedule_and_verdicts_over_time_series_cells(lanes):
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
     rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
-    assert len(rounds) == len(cells) and all(len(r) == 5 for r in rounds.values())      # n=5 per side for every cell, loads included
+    assert len(rounds) == len(cells) + 1 and all(len(r) == 5 for r in rounds.values())      # n=5 per side for every cell, loads included
     assert not any(core.is_oltp(core.cell_id(c)) for c in cells) and all(core.runs_per_side(core.cell_id(c)) == core.N_RUNS for c in cells)
-    v = analyze.verdicts(_fake_rows(cells), sched["classes"])
-    assert set(v["aa"]["anchors"]) == {"all", tc.LANE_QUERY, tc.LANE_INGEST}       # the A/A control gate: pooled, over the queries and over the loads
-    assert len(v["cells"]) == len(cells) and all(c["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE") for c in v["cells"].values())
+    fake = _fake_rows(cells)
+    v = analyze.verdicts(fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"])      # the A/A copy is the control cell run again
+    assert v["aa"] is not None and v["aa"]["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE") and v["aa"]["copy"].endswith(core.AA_SUFFIX)
+    assert len(v["cells"]) == len(cells) and all(c["n_valid"] >= 1 and "index_mean" in c for c in v["cells"].values())
     assert "time_series_load" in analyze.table(v)
 
 
@@ -540,7 +541,7 @@ def test_the_check_cell_is_solo_only_with_three_repetitions(root, tmp_path, lane
     with open(tmp_path / "w" / "rows.jsonl", "w") as fh:
         fh.write("".join(json.dumps(r) + "\n" for r in rows))
     monkeypatch.setattr(time_series_cli.analyze, "solo_stats", lambda rs: got.setdefault("plan", {r["durability_class"] for r in rs}) and [])
-    monkeypatch.setattr(time_series_cli.core, "build_schedule", lambda st: {"units": [], "cells": {}})
+    monkeypatch.setattr(time_series_cli.core, "build_schedule", lambda st: {"needed": {}, "cells": {}})
     monkeypatch.setattr(time_series_cli.core, "schedule_check", lambda sched: [])
     time_series_cli.cmd_plan(argparse.Namespace(work=str(tmp_path / "w"), allow_problems=True))
     assert "strict" not in got["plan"] and "bounded" in got["plan"]
@@ -655,3 +656,25 @@ def test_questdb_class_uses_its_own_sql_and_commit_mode_as_the_class():
 def test_questdb_image_is_the_pin_of_comparators():
     comp = open(os.path.join(HERE, "COMPARATORS.md")).read()
     assert te.QUESTDB_IMAGE.split("@")[-1][:19] in comp
+
+
+def test_adopt_takes_the_data_kit_output_and_refuses_a_wrong_commit_command_or_file(tmp_path):
+    kit = tmp_path / "kit"
+    root = tmp_path / "root"
+    data.write_gz_lines(str(kit / "load" / "devops_s8.lp.gz"), data.standin_lines(8, 123, data.START, "2026-01-01T01:00:00Z", "3600s", "devops"))
+    gz = str(kit / "load" / "devops_s8.lp.gz")
+    cmd = " ".join(data.tsbs_command("tsbs_generate_data", 8, 123, data.START, "2026-01-01T01:00:00Z", "3600s", "devops")) + " | gzip -n -6"
+    rec = {"build": {"tsbs_commit": "c" * 40}, "data": {"command": cmd, "file": "devops_s8.lp.gz", "gz_sha256": data.sha256_file(gz)}}
+    rp = tmp_path / "tsbs_result.json"
+    json.dump(rec, open(rp, "w"))
+    args = (str(root), 8, str(kit), str(rp), "c" * 40, 123, data.START, "2026-01-01T01:00:00Z", "3600s")
+    man = data.adopt(*args)
+    g = man["generator"]
+    assert g["kind"] == "tsbs" and g["commit"] == "c" * 40 and g["command"] == cmd and os.path.islink(root / "load" / "devops_s8.lp.gz") and man["tables"]
+    for bad in ((str(root), 8, str(kit), str(rp), "d" * 40), (str(root), 8, str(kit), str(rp), None), (str(root), 8, str(kit), str(rp), "c" * 40, 124)):
+        with pytest.raises(SystemExit):
+            data.adopt(*bad, *args[len(bad):])
+    rec["data"]["gz_sha256"] = "0" * 64
+    json.dump(rec, open(rp, "w"))
+    with pytest.raises(SystemExit):
+        data.adopt(*args)

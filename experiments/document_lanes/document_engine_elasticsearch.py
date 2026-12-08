@@ -178,7 +178,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         cname = f"tl-es-{uuid.uuid4().hex[:10]}"
         heap = self.heap()
         args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
-                "--memory", f"{self.mem_gb}g", "--memory-swap", f"{self.mem_gb}g", "-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
+                "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
                 "-e", "ingest.geoip.downloader.enabled=false", "-e", f"ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}", "-v", f"{volume}:{DATA_PATH}", "-p", "127.0.0.1::9200", ES_IMAGE]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:

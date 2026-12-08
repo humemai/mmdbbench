@@ -143,7 +143,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     def _start(self, volume):
         cname = f"dl-mongo-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", MONGO_IMAGE, "mongod", *self.server_flags()]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:

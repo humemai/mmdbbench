@@ -87,6 +87,10 @@ def check(a, deep=False):
 
 
 def cmd_generate(a):
+    if a.adopt:
+        man = data.adopt(a.data_root, a.scale, a.adopt, a.adopt_record, a.tsbs_commit, a.seed, a.timestamp_start, a.timestamp_end, a.log_interval, a.use_case)
+        print(f"{a.data_root}: adopted the data of {a.adopt}, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements")
+        return 0
     man = data.generate(a.data_root, a.scale, a.seed, a.timestamp_start, a.timestamp_end, a.log_interval, a.use_case, a.tsbs_commit, a.standin)
     g = man["generator"]
     print(f"{a.data_root}: {g['kind']} generator, {sum(t['rows'] for t in man['tables'].values())} points in {len(man['tables'])} measurements, {len(man['files'])} file")
@@ -313,7 +317,7 @@ def cmd_plan(a):
     sched = core.build_schedule(core.plan_stats(analyze.solo_stats(rows), lambda: [core.cell_id(c) for c, _ in study_cells(a)], getattr(a, "peak_fallback_gb", None)))
     probs = core.schedule_check(sched)
     json.dump(sched, open(p(a.work, "schedule.json"), "w"), indent=1)
-    print(f"schedule: {len(sched['units'])} units, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
+    print(f"schedule: {len(sched['needed'])} queued cells, {len(sched['cells'])} cells, {len(probs)} problems; schedule sha256 {core.sha256_file(p(a.work, 'schedule.json'))[:16]}")
     for x in probs[:10]:
         print("  " + x)
     return 1 if probs and not a.allow_problems else 0
@@ -441,6 +445,8 @@ def parser():
     s.add_argument("--seed", type=int, default=data.GEN_SEED); s.add_argument("--use-case", default=data.USE_CASE, choices=sorted(data.USE_CASES))
     s.add_argument("--timestamp-start", default=data.START); s.add_argument("--timestamp-end", default=data.END); s.add_argument("--log-interval", default=data.INTERVAL)
     s.add_argument("--tsbs-commit", default=None, help="the pinned commit of tsbs_generate_data (required when the real binary runs)")
+    s.add_argument("--adopt", default=None, help="a data kit folder (with load/) made by the real generator: use its data without the binary; needs --adopt-record and --tsbs-commit")
+    s.add_argument("--adopt-record", default=None, help="the kit's tsbs_result.json: its commit, command and SHA-256 must match")
     s.add_argument("--standin", action="store_true", help="write the stand-in even when the real binary is on PATH (tests and smoke only)"); s.set_defaults(f=cmd_generate)
     s = sub.add_parser("shape-check"); s.add_argument("--file", required=True, help="a .lp.gz file"); s.set_defaults(f=cmd_shape_check)
     s = sub.add_parser("check-data"); common(s); s.add_argument("--deep", action="store_true", help="also re-read the data and compare the row hashes"); s.set_defaults(f=cmd_check_data)

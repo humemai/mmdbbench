@@ -658,20 +658,21 @@ def test_schedule_and_verdicts_over_key_value_cells(lanes):
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
     rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
-    assert all(len(rounds[core.cell_id(c)]) == core.N_RUNS_OLTP for c in cells)
-    v = analyze.verdicts(_fake_rows(cells), sched["classes"])
-    assert set(v["aa"]["anchors"]) == {"all", kc.LANE} and len(v["cells"]) == len(cells)
+    assert all(len(rounds[core.cell_id(c)]) == core.N_RUNS for c in cells)
+    fake = _fake_rows(cells)
+    v = analyze.verdicts(fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"])      # the A/A copy is the control cell run again
+    assert v["aa"] is not None and v["aa"]["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE") and v["aa"]["copy"].endswith(core.AA_SUFFIX) and len(v["cells"]) == len(cells)
     assert "/key_value/" in analyze.table(v)
 
 
 def test_table_lanes_are_unchanged_without_setup():
     assert core.LANES == ["table_olap", "table_oltp"] and not core.is_oltp("x/key_value/s/A.1clients@strict")
-    assert core.runs_per_side("x/table_oltp/s/insert@strict") == core.N_RUNS_OLTP
+    assert core.runs_per_side("x/table_oltp/s/insert@strict") == core.N_RUNS
 
 
 def test_setup_names_the_lane_and_the_driver(lanes):
     assert core.HARNESS == "key_value_lane/1" and core.LANES == [kc.LANE] and core.is_oltp("x/key_value/s/A.1clients@strict")
-    assert driver.CLI.endswith("key_value_cli.py") and core.runs_per_side("x/key_value/s/A.1clients@strict") == core.N_RUNS_OLTP
+    assert driver.CLI.endswith("key_value_cli.py") and core.runs_per_side("x/key_value/s/A.1clients@strict") == core.N_RUNS
 
 
 # ---------------------------------------------------------------- the registration and the code agree
@@ -799,7 +800,7 @@ def test_the_check_cell_is_solo_n3_and_not_in_the_parallel_pass(tmp_path, lanes,
     assert n_main == 20 and n_check == 3 and not any(kc.is_check(c) for c, _ in main) and [core.cell_id(c) for c, _ in check] == ["sqlite/key_value/ycsb_small/A.1clients@strict"]
     seen = []
     monkeypatch.setattr(driver, "parallel_pass", lambda ctx, sched, cs: seen.extend(cs))
-    json.dump({"units": []}, open(tmp_path / "schedule.json", "w"))
+    json.dump({"needed": {}}, open(tmp_path / "schedule.json", "w"))
     key_value_cli.cmd_parallel(a)
     assert seen and not any(kc.is_check(c) for c in seen)
 

@@ -205,6 +205,36 @@ def generate(root, scale, seed=GEN_SEED, start=START, end=END, interval=INTERVAL
     return write_manifest(root, gen)
 
 
+def adopt(root, scale, src_dir, record_path, tsbs_commit, seed=GEN_SEED, start=START, end=END, interval=INTERVAL, use_case=USE_CASE):
+    """Take the output of the real generator that a data kit already made (`tsbs_result.json` of the kit and its `load/` folder) as this lane's data root,
+    without the binary. Refused (SystemExit) unless the record's pinned commit equals `tsbs_commit`, its command equals the one `generate` would run for these
+    arguments, and the SHA-256 of the file equals the record's. The file is linked, not copied, and the manifest is written from it as for a generated one."""
+    if not tsbs_commit:
+        raise SystemExit("adopting the data of the real generator needs --tsbs-commit (the pinned commit): the record's commit must equal it")
+    rec = json.load(open(record_path))
+    got = (rec.get("build") or {}).get("tsbs_commit")
+    if got != tsbs_commit:
+        raise SystemExit(f"the record {record_path} was made with tsbs commit {got}, not {tsbs_commit}")
+    d = rec["data"]
+    want = " ".join(tsbs_command(TSBS_BINARY, scale, seed, start, end, interval, use_case))
+    if not d["command"].startswith(want + " |"):
+        raise SystemExit(f"the record's command differs from this run's:\n  record {d['command']}\n  wanted {want}")
+    name = f"{use_case}_s{scale}.lp.gz"
+    if d["file"] != name:
+        raise SystemExit(f"the record's file is {d['file']}, this run reads {name}")
+    src = os.path.join(src_dir, "load", d["file"])
+    if sha256_file(src) != d["gz_sha256"]:
+        raise SystemExit(f"{src} differs from the record's SHA-256")
+    dest = os.path.join(root, "load", name)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    if os.path.lexists(dest):
+        os.remove(dest)
+    os.symlink(os.path.abspath(src), dest)
+    gen = {"kind": "tsbs", "name": TSBS_BINARY, "commit": tsbs_commit, "command": d["command"], "adopted_from": os.path.abspath(src_dir),
+           "record_sha256": sha256_file(record_path), "seed": seed, "scale": scale, "timestamp_start": start, "timestamp_end": end, "log_interval": interval, "use_case": use_case}
+    return write_manifest(root, gen)
+
+
 # ---------------------------------------------------------------- line protocol
 
 def _unesc_check(line):

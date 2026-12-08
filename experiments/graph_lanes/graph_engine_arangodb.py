@@ -95,7 +95,7 @@ class GraphArangoDB(graph_base.GraphBase, tl.Engine):
         self.cname = cname
         env = ["-e", f"ARANGO_ROOT_PASSWORD={PASSWORD}", "-e", f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024 ** 3}",
                "-e", f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}"]
-        _sh("docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g", *env,
+        _sh("docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb), *env,
             "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529", ARANGO_IMAGE, "arangod", "--server.options-api", "admin")
         port = int(_sh("docker", "port", cname, "8529/tcp").stdout.split(":")[-1].strip())
         from arango import ArangoClient

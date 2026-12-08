@@ -393,6 +393,22 @@ class ServedLife(LifeEngine):
         host, _, port = os.environ[ENDPOINT_ENV].rpartition(":")
         return host, int(port)
 
+    def server_state(self):
+        """The status of the container on the published port and the end of its log, or None when no one container is found."""
+        import subprocess
+        port = self.endpoint()[1]
+        r = subprocess.run(["docker", "ps", "-a", "--filter", f"publish={port}", "--format", "{{.ID}} {{.Status}}"], capture_output=True, text=True)
+        rows = r.stdout.strip().splitlines()
+        if len(rows) != 1:
+            return None
+        lg = subprocess.run(["docker", "logs", "--tail", "60", rows[0].split()[0]], capture_output=True, text=True)
+        return (rows[0] + "; " + " | ".join((lg.stdout + lg.stderr).strip().splitlines()[-30:]))[:2600]
+
+    def server_failed(self):
+        """The text that says why the container is gone (its status and the end of its log), or None while it runs: a wait for a server that has exited ends at once."""
+        st = self.server_state()
+        return st if st and st.split(" ", 2)[1].startswith("Exited") else None
+
     def wait_connect(self, connect):
         """`connect()` until it returns a connection or the wait is over; the last error is in the message."""
         deadline, err = time.monotonic() + self.CONNECT_WAIT_S, None
@@ -401,8 +417,11 @@ class ServedLife(LifeEngine):
                 return connect()
             except Exception as e:      # a server that is starting or recovering refuses or resets: that is the wait
                 err = e
+                gone = self.server_failed()
+                if gone:
+                    raise RuntimeError(f"{self.name} container is not running: {gone}") from e
                 time.sleep(0.3)
-        raise RuntimeError(f"{self.name} did not accept a connection in {self.CONNECT_WAIT_S} s: {type(err).__name__}: {str(err)[:200]}")
+        raise RuntimeError(f"{self.name} did not accept a connection in {self.CONNECT_WAIT_S} s: {type(err).__name__}: {str(err)[:200]}; container: {self.server_state()}")
 
 
 # the image of the table lanes (experiments/COMPARATORS.md pins it by digest; `LIFELANE_PG_IMAGE` overrides it for a test)
@@ -1420,6 +1439,193 @@ class MemgraphLife(_BoltOps, ServedLife):
         return self.scan_integrity(f"no native check: {self.FORMS.get('integrity')}")
 
 
+# ---------------------------------------------------------------- ArangoDB
+
+ARANGO_IMAGE = os.environ.get("LIFELANE_ARANGODB_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899")     # 3.12.14, the pin of COMPARATORS.md
+ARANGO_DOCS = "https://docs.arangodb.com/3.12/"
+ARANGO_PASSWORD = ""      # the image's own `ARANGO_NO_AUTH=1`: its root-password initialisation does not finish under the harness user (the container sat in "Initializing root user"), and the port is bound to 127.0.0.1
+
+
+class ArangoLife(ServedLife):
+    """ArangoDB 3.12.14 in a container (the digest of COMPARATORS.md, RocksDB storage) on the bind-mounted `/var/lib/arangodb3`, the client python-arango over HTTP. The class is the `waitForSync`
+    property of the two collections: `false` at `bounded` (the server's default, set explicitly when the collection is created, with `rocksdb.sync-interval` at its default of 100 ms, the window
+    of 6.6) and `true` at `strict`; both are read back from the collection properties and from `/_admin/options`. One write transaction is one stream transaction over the two collections
+    (`begin_transaction`, one AQL statement of the operation, the two ledger moves, `commit_transaction`). A case is a document `cases/<id>` with persistent indexes on the court and the date;
+    the ledger is `ledger/a` and `ledger/b`. The setup (the indexes and the ledger, written with `sync`) is made durable with a flush of the log, so that a `bounded` kill cannot lose it."""
+    name = "arangodb"
+    key = "arangodb"
+    IMAGE = ARANGO_IMAGE
+    DB = "lifelane"
+    ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
+    SYNC = {"bounded": False, "strict": True}
+    INTERVAL_MS = 100
+    CONNECT_WAIT_S = 150
+    CLASS_SETTINGS = {"bounded": {"waitForSync": False, "rocksdb.sync-interval": INTERVAL_MS}, "strict": {"waitForSync": True, "rocksdb.sync-interval": INTERVAL_MS}}
+    FORMS = {"update": "UPDATE of the key with the version and the attributes, in a stream transaction", "expire": "FOR d IN cases FILTER d.date_filed < @cutoff REMOVE d (uses the date index), in a stream transaction"}
+    COLS = "[d.id, d.ver, d.court_full_name, d.court_jurisdiction, d.court_type, d.date_filed]"
+    sysdb = db = cases = ledger_c = None
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        require_class(durability)
+        env = {"ARANGO_NO_AUTH": "1"}
+        if mem_gb:
+            env["ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY"] = str(int(mem_gb) * 1024 ** 3)
+        return {"image": cls.IMAGE, "port": 8529, "mount": "/var/lib/arangodb3", "env": env, "world_writable": True,      # the image runs as its own user: the entrypoint did not finish its database initialisation under the harness user
+                
+                "args": ["arangod", "--server.options-api", "admin"]}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return dict(cls.CLASS_SETTINGS[require_class(durability)])
+
+    def server_state(self):
+        """The base text, and the log of the image's initialisation server (`/tmp/init-log`), which the entrypoint writes while it starts a temporary `arangod` before the real one."""
+        import subprocess
+        base = super().server_state()
+        r = subprocess.run(["docker", "ps", "-q", "--filter", f"publish={self.endpoint()[1]}"], capture_output=True, text=True)
+        ids = r.stdout.split()
+        if len(ids) != 1:
+            return base
+        e = subprocess.run(["docker", "exec", ids[0], "sh", "-c", "tail -n 25 /tmp/init-log 2>&1; ls -ld /var/lib/arangodb3 /var/lib/arangodb3-apps /tmp 2>&1; id 2>&1"], capture_output=True, text=True)
+        return "init-log (end): " + " | ".join(ln[:240] for ln in (e.stdout + e.stderr).strip().splitlines()[-14:])[-2000:] + "; container: " + (base or "")[:700]
+
+    def _connect(self):
+        from arango import ArangoClient
+        host, port = self.endpoint()
+        cl = ArangoClient(hosts=f"http://{host}:{port}", request_timeout=120)
+        sysdb = cl.db("_system", username="root", password=ARANGO_PASSWORD, verify=True)
+        sysdb.version()
+        return cl, sysdb
+
+    def _req(self, method, path, **params):
+        import requests
+        host, port = self.endpoint()
+        r = requests.request(method, f"http://{host}:{port}{path}", params=params, auth=("root", ARANGO_PASSWORD), timeout=300)
+        r.raise_for_status()
+        return r.json()
+
+    def _probe(self, key, fn, ok_text):
+        try:
+            fn()
+            self.FORMS[key], self.formok[key] = ok_text, True
+        except Exception as e:      # the engine's refusal is the finding
+            self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:160]} ({ARANGO_DOCS}); the operation is not run", False
+        print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
+
+    def open(self, create=False):
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        self.client, self.sysdb = self.wait_connect(self._connect)
+        sync = self.SYNC[self.durability]
+        if create:
+            self.sysdb.create_database(self.DB)
+        self.db = self.client.db(self.DB, username="root", password=ARANGO_PASSWORD, verify=True)
+        if create:
+            self.cases = self.db.create_collection("cases", sync=sync)
+            self.ledger_c = self.db.create_collection("ledger", sync=sync)
+            self.cases.add_persistent_index(fields=["court_full_name"], name="ix_court")
+            self.cases.add_persistent_index(fields=["date_filed"], name="ix_date")
+            self.ledger_c.insert({"_key": "a", "v": data.LEDGER_BASE}, sync=True)
+            self.ledger_c.insert({"_key": "b", "v": data.LEDGER_TOTAL - data.LEDGER_BASE}, sync=True)
+        else:
+            self.cases, self.ledger_c = self.db.collection("cases"), self.db.collection("ledger")
+            self.cases.count()          # the first answer needs the log replayed
+        self._probe("checkpoint", lambda: self._req("PUT", "/_admin/wal/flush", waitForSync="true", waitForCollector="true"), "PUT /_admin/wal/flush (the write-ahead log synced and flushed)")
+        self._probe("maintain", lambda: self.cases.compact(), "compact of the collection (PUT /_api/collection/cases/compact: a RocksDB range compaction)")
+        self._probe_integrity()
+        return {"version": "arangodb " + self.sysdb.version() + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
+
+    def _probe_integrity(self):
+        """The check would be an HTTP endpoint or an AQL function of the pinned server: the collection checksum is asked for, and what it answers is a checksum of the data, not a check of the
+        indexes against the records, so the check stays the scan."""
+        try:
+            got = self.cases.checksum()
+            self.FORMS["integrity"] = f"scan: the checksum endpoint answers a data checksum only ({str(got)[:40]}), no check of the indexes against the records ({ARANGO_DOCS})"
+        except Exception as e:
+            self.FORMS["integrity"] = f"scan: cannot express a native check, the checksum endpoint answered {type(e).__name__}: {' '.join(str(e).split())[:120]} ({ARANGO_DOCS})"
+        self.formok["integrity"] = False
+        print(f"[probe] {self.key} integrity: {self.FORMS['integrity']}", file=sys.stderr, flush=True)
+
+    def settings(self):
+        o = self._req("GET", "/_admin/options")
+        o = o.get("options", o)
+        interval = o.get("rocksdb.sync-interval", (o.get("rocksdb") or {}).get("sync-interval") if isinstance(o.get("rocksdb"), dict) else None)
+        return {"waitForSync": bool(self.cases.properties().get("sync")), "rocksdb.sync-interval": interval}
+
+    def _aql(self, db, text, **bind):
+        return list(db.aql.execute(text, bind_vars=bind, batch_size=5000))
+
+    def apply(self, op, payload):
+        k = op["k"]
+        if k == "maintain":
+            if self.formok.get("maintain"):
+                self.cases.compact()
+            return
+        if k == "checkpoint":
+            if self.formok.get("checkpoint"):
+                self._req("PUT", "/_admin/wal/flush", waitForSync="true", waitForCollector="true")
+            return
+        if k == "insert":
+            text, bind = ("FOR r IN @rows INSERT {_key: TO_STRING(r[0]), id: r[0], ver: r[1], court_full_name: r[2], court_jurisdiction: r[3], court_type: r[4], date_filed: r[5]} INTO cases",
+                          {"rows": [list(r[:6]) for r in payload]})
+        elif k == "update":
+            text, bind = ("LET r = @r UPDATE TO_STRING(r[0]) WITH {ver: r[1], court_full_name: r[2], court_jurisdiction: r[3], court_type: r[4], date_filed: r[5]} IN cases", {"r": list(payload[:6])})
+        elif k == "delete":
+            text, bind = "REMOVE @key IN cases", {"key": str(op["id"])}
+        else:
+            text, bind = "FOR d IN cases FILTER d.date_filed < @cutoff REMOVE d IN cases", {"cutoff": op["cutoff"]}
+        txn = self.db.begin_transaction(write=["cases", "ledger"], sync=self.SYNC[self.durability])
+        try:
+            self._aql(txn, text, **bind)
+            self._aql(txn, 'LET cur = DOCUMENT("ledger", "a") UPDATE "a" WITH {v: cur.v + 1} IN ledger')
+            self._aql(txn, 'LET cur = DOCUMENT("ledger", "b") UPDATE "b" WITH {v: cur.v - 1} IN ledger')
+            txn.commit_transaction()
+        except BaseException:
+            try:
+                txn.abort_transaction()
+            except Exception:
+                pass
+            raise
+
+    def rows(self):
+        for r in self.db.aql.execute(f"FOR d IN cases SORT d.id RETURN {self.COLS}", batch_size=5000):
+            yield (*r, None)
+
+    def count(self):
+        return int(self._aql(self.db, "FOR d IN cases COLLECT WITH COUNT INTO c RETURN c")[0])
+
+    def ledger(self):
+        d = dict(self._aql(self.db, "FOR d IN ledger RETURN [d._key, d.v]"))
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self._aql(self.db, f"FOR d IN cases FILTER d._key == @k RETURN {self.COLS}", k=str(i))
+        return (*r[0], None) if r else None
+
+    def count_by_court(self, name):
+        return int(self._aql(self.db, "FOR d IN cases FILTER d.court_full_name == @n COLLECT WITH COUNT INTO c RETURN c", n=name)[0])
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the ArangoDB class of this lane has no vector part yet")
+
+    def integrity(self):
+        """The scan: the number of documents against the distinct ids and against the documents found through each persistent index (an index hint that the server must honour)."""
+        n = self.count()
+        ids = int(self._aql(self.db, "RETURN COUNT_DISTINCT((FOR d IN cases RETURN d.id))")[0])
+        through = {ix: int(self._aql(self.db, f"FOR d IN cases OPTIONS {{indexHint: '{ix}', forceIndexHint: true}} FILTER d.{col} >= '' COLLECT WITH COUNT INTO c RETURN c")[0])
+                   for ix, col in (("ix_court", "court_full_name"), ("ix_date", "date_filed"))}
+        ok = ids == n and all(v == n for v in through.values())
+        return {"status": "ok" if ok else "fail", "form": f"scan: the document count against the distinct ids and the count through each index ({self.FORMS.get('integrity')})",
+                "detail": None if ok else {"rows": n, "ids": ids, "through": through}}
+
+    def close(self):
+        if getattr(self, "client", None) is not None:
+            try:
+                self.client.close()
+            finally:
+                self.client = None
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -1438,10 +1644,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arangodb", "arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "qdrant")}
+STUBS = {k: STUB_REASON for k in ("arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "qdrant")}
 
 
 def engine_class(name):

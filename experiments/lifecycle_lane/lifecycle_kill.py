@@ -219,6 +219,8 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             row["reopen_s"] = info.get("open_s")
             st = w.call({"cmd": "state"}, 600)
             native = w.call({"cmd": "integrity"}, 600)
+            if not native.get("ok"):
+                raise RuntimeError(f"the integrity check failed after the kill: {native.get('error')}")
             ages = {j: (t_kill - t) * 1000.0 for j, t in ack_t.items()}
             inv = oracle.check_invariants(model, state_of(st), st["bad"], st["ledger"], acked, issued, durability, opened, native=native, window=window, ack_ages_ms=ages)
             if expect is not None:

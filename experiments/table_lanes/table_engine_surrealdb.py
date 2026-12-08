@@ -270,3 +270,162 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
 
     def commit(self):
         pass
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# SurrealDB embedded: the in-process arm of the roster (design 6.1 and 6.6)
+
+def _core2_queries():
+    """The 22 queries of the served class for core 2.3.10 (the core of the SDK 2.0.0 embedded). Three differences, each found by running the query against the DuckDB answer on the stand-in data:
+    `type::record(table, key)` is `type::thing(table, key)` in 2.3.10; a `GROUP BY ... ORDER BY aggregate LIMIT` in one SELECT returns the groups in key order (Q3, Q10: the grouping is a
+    subquery and the ORDER BY and LIMIT are the outer SELECT); an `IN` on the leading column of the compound index `partsupp (ps_partkey, ps_suppkey)` returns no row (Q20: the range on the
+    second column is added, see `SurrealEmbeddedEngine.LEAD`)."""
+    out = {n: q.replace("type::record(", "type::thing(") for n, q in sq.SURREALQL.items()}
+
+    def sub(n, old, new):
+        assert out[n].count(old) == 1, (n, old)
+        out[n] = out[n].replace(old, new)
+
+    sub(3, "RETURN (SELECT l_orderkey, math::sum(rev) AS revenue, o_orderdate, o_shippriority FROM (SELECT * FROM $j WHERE o_orderdate < '1995-03-15' AND seg = 'BUILDING')\n  GROUP BY l_orderkey, o_orderdate, o_shippriority ORDER BY revenue DESC, o_orderdate LIMIT 10);",
+           "RETURN (SELECT * FROM (SELECT l_orderkey, math::sum(rev) AS revenue, o_orderdate, o_shippriority FROM (SELECT * FROM $j WHERE o_orderdate < '1995-03-15' AND seg = 'BUILDING')\n  GROUP BY l_orderkey, o_orderdate, o_shippriority) ORDER BY revenue DESC, o_orderdate LIMIT 10);")
+    sub(10, "LET $k = (SELECT c_custkey, math::sum(rev) AS revenue FROM $j GROUP BY c_custkey ORDER BY revenue DESC LIMIT 20);",
+        "LET $k = (SELECT * FROM (SELECT c_custkey, math::sum(rev) AS revenue FROM $j GROUP BY c_custkey) ORDER BY revenue DESC LIMIT 20);")
+    sub(20, "FROM partsupp WHERE ps_partkey IN $pk)", "FROM partsupp WHERE ps_partkey IN $pk AND ps_suppkey >= 0)")
+    return out
+
+
+CORE2_QUERIES = _core2_queries()
+
+
+class SurrealEmbeddedEngine(SurrealEngine):
+    """SurrealDB embedded (humemai/mmdbbench#328): the vendor's Python SDK `surrealdb` 2.0.0 opens the SurrealKV disk store in the process (`surrealkv://<dir>`), the SDK carries core 2.3.10.
+    The same tables, record ids, indexes, bulk statement and 22 SurrealQL queries as the served class, with the one difference of the pinned core: `type::record(table, key)` of the 3.x pages
+    takes other arguments in 2.3.10 (a record id from a table and a key is `type::thing(table, key)`, https://surrealdb.com/docs/surrealdb/surrealql/functions/database/type#typething), so
+    the query text is the served one with that function name (outcome `rewrite`, as in the served class). The queries run in the process, so the memory budget of the cell is the budget of the
+    process (the driver's cgroup) and `--cpus` is not applied by this class.
+
+    durability  class `bounded`: `SURREAL_SYNC_DATA` unset (design 6.6, no sync at commit, loss window not verified, no flag); the check cell at `strict`: `SURREAL_SYNC_DATA=true` (a sync at every
+                commit, 1.000 per commit in the audit). The core reads the variable when the datastore opens, so the class sets it before `Surreal(...)` (`surreal_common.apply_durability`) and the
+                read-back is the environment of the process, which is all the engine offers (no SurrealQL read-back; design 6.6 says so).
+    """
+    name = "surrealdb_embedded"
+    klass = "in-process"
+    OWN_JOB = True
+    DESIGN_ROW = "surrealdb_embedded"
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"SURREAL_SYNC_DATA": "unset"}, tl.CLASS_STRICT: {"SURREAL_SYNC_DATA": "true"}}
+    DIRNAME = "surrealkv"
+    run_stats_cgroup = None
+
+    def _open_store(self, path):
+        import surreal_common
+        surreal_common.apply_durability(self.durability)
+        from surrealdb import Surreal
+        self.cx = self.db = Surreal("surrealkv://" + path)
+        self.cx.use(NS, DBNAME)
+
+    def load(self, data_dir, store):
+        import shutil
+        os.makedirs(store, exist_ok=True)
+        path = os.path.join(store, self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        t0 = time.time()
+        counts = {}
+        self._open_store(path)
+        self.retries = 0
+        version = self.version()
+        for t in tpch.LOAD_ORDER:
+            names = [c for c, _ in tpch.TABLES[t]]
+            batch, n = [], 0
+            for row in tpch.read_table(os.path.join(data_dir, f"{t}.tbl"), t, as_decimal=False):
+                d = dict(zip(names, row))
+                d["id"] = record_key(t, d)
+                batch.append(d)
+                n += 1
+                if len(batch) >= BATCH:
+                    self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
+                    batch = []
+            if batch:
+                self._retry(f"INSERT INTO {t} $docs RETURN NONE", {"docs": batch})
+            counts[t] = n
+            got = self._retry(f"SELECT count() AS n FROM {t} GROUP ALL")
+            stored = int(got[0]["n"]) if got else 0
+            want = sum(1 for _ in open(os.path.join(data_dir, f"{t}.tbl"), "rb"))
+            if stored != want:
+                raise SystemExit(f"{t}: stored {stored} of {want} rows, the load lost records")
+        t_ix = time.time()
+        for t, cols, uniq in tpch.INDEXES:
+            self._define_index(tpch.index_name(t, cols, uniq), t, cols, uniq)
+        index_s = time.time() - t_ix
+        self.close()
+        size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
+        return {"build_s": time.time() - t0, "index_s": index_s, "rows": counts, "store_bytes": size, "indexes": self.index_plan(), "server_version": version,
+                "load_conflict_retries": self.retries,
+                "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement through the in-process SDK on the SurrealKV store, record id = primary key; indexes after the load "
+                               f"(`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`); `SURREAL_SYNC_DATA` {self.CLASS_SETTINGS[self.durability]['SURREAL_SYNC_DATA']} (class `{self.durability}`)"}
+
+    def open(self, store, run_dir, writable):
+        import shutil
+        os.makedirs(run_dir, exist_ok=True)
+        dst = os.path.join(run_dir, self.DIRNAME)
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(os.path.join(store, self.DIRNAME), dst)      # every run works on a copy of the loaded store (a SurrealKV store is locked by the process that opens it)
+        self._open_store(dst)
+
+    def probe_open(self, run_dir):
+        import shutil
+        os.makedirs(run_dir, exist_ok=True)
+        path = os.path.join(run_dir, "probe_" + self.DIRNAME)
+        shutil.rmtree(path, ignore_errors=True)
+        self._open_store(path)
+
+    def probe_commit(self, i):
+        self.cx.query("CREATE probe SET v = 'x'")
+
+    def close(self):
+        if self.cx:
+            try:
+                self.cx.close()
+            except Exception:
+                pass
+        self.cx = self.db = None
+
+    def run_stats(self):
+        return {}
+
+    def version(self):
+        import surreal_common
+        return surreal_common.engine_stamp(self.cx)
+
+    def settings(self):
+        """The environment of the process the core read when the store opened: the one place the engine has this setting (design 6.6)."""
+        return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA", "unset")}
+
+    def run_query(self, n, stmts):
+        nat.check_params(n, stmts, mq.QUERIES[n][4])
+        _, _, cols, scalar, _ = mq.QUERIES[n]
+        res = self.cx.query(CORE2_QUERIES[n])
+        return nat.to_rows(res or [], cols, scalar)
+
+    # the leading column of a compound index: an equality on it alone returns no row in core 2.3.10 (measured: `WHERE l_orderkey = 1` on `lineitem` answers [], the plan names the
+    # index `ux_lineitem_orderkey_linenumber` with the operator `=` on the one value, while `WHERE l_orderkey = 1 AND l_linenumber >= 0` answers the six rows through the index prefix).
+    # The statements of the class add the range on the second column (every value of it is positive), which is the documented prefix-plus-range form and reaches the same rows.
+    LEAD = {("partsupp", "ps_partkey"): "ps_suppkey >= 0", ("lineitem", "l_orderkey"): "l_linenumber >= 0"}
+
+    def _lead(self, table, col):
+        extra = self.LEAD.get((table, col))
+        return f" AND {extra}" if extra else ""
+
+    def op_get(self, table, keycol, key, col):
+        names = [c for c, _ in tpch.TABLES[table]]
+        rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k{self._lead(table, keycol)}", {"k": key})
+        return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
+
+    def op_inc(self, table, col, delta, keycol, key):
+        self.cx.query(f"UPDATE {table} SET {col} = {col} + $d WHERE {keycol} = $k{self._lead(table, keycol)} RETURN NONE", {"d": delta, "k": key})
+
+    def op_delete(self, table, keycol, key):
+        self.cx.query(f"DELETE {table} WHERE {keycol} = $k{self._lead(table, keycol)} RETURN NONE", {"k": key})
+
+    def op_count_in(self, table, col, keys):
+        r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys{self._lead(table, col)} GROUP ALL", {"keys": keys})
+        return int(r[0]["n"]) if r else 0

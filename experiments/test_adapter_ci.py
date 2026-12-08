@@ -64,7 +64,7 @@ def test_the_expected_red_list_marks_jobs_and_a_typo_fails(monkeypatch, capsys):
 
 def test_workflow_lists_nothing_that_does_not_exist_and_pins_actions_by_sha():
     text = open(os.path.join(HERE, "..", ".github", "workflows", "adapter-smoke.yml")).read()
-    assert "max-parallel: 6" in text
+    assert "max-parallel: 20" in text
     assert ":latest" not in text
     for line in text.splitlines():
         if "uses:" in line and not line.lstrip().startswith("#"):
@@ -101,7 +101,7 @@ def test_the_key_value_arcadedb_server_image_is_pulled_by_digest():
 
 def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_engines():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "table"]
-    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "arangodb", "surrealdb", "reference"}
+    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "arangodb", "surrealdb", "surrealdb_embedded", "reference"}
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
     # the table lane's own files bring it into a pull request's matrix
     assert "table" in {j["lane"] for j in ci.build_matrix(["experiments/table_lanes/table_standin.py"])[0]}
@@ -205,4 +205,9 @@ def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
         assert ci.engine_deps("time_series", ["fake"]).count("duckdb==2.0.1") == 1
     finally:
         ci.registry = real
-    assert all(j["java"] == ("21" if j["name"] == "arcadedb_embedded" else "") for j in ci.build_matrix()[0] if j["lane"] != "vector")
+
+
+def test_the_document_lane_arcadedb_embedded_has_a_job_with_its_wheel_and_java():
+    job = next(j for j in ci.build_matrix()[0] if j["lane"] == "document" and j["name"] == "arcadedb_embedded")
+    assert job["java"] == "21" and job["backends"] == "arcadedb_embedded"
+    assert "arcadedb-jvm==26.11.1" in ci.engine_deps("document", ["arcadedb_embedded"])

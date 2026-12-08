@@ -552,7 +552,7 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j", "surrealdb"):
+    for name in ("arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j"):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
     a = argparse.Namespace(work=str(tmp_path), backends="arcadedb,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
@@ -814,7 +814,7 @@ def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
 
 
 def test_an_engine_without_a_row_in_the_design_says_so():
-    assert te.STUBS["surrealdb"].DESIGN_ROW is None and te.STUBS["surrealdb"]().class_flag() is None and bc.has_check_cell(None)
+    assert te.STUBS["arcadedb"].DESIGN_ROW == "arcadedb" and bc.has_check_cell(None)
     f = bc.not_in_design("surrealdb")
     assert f["durability_setting"] == "no row in design 6.6" and f["loss_window"] == "not verified"
 
@@ -836,7 +836,7 @@ def test_the_durability_step_counts_syncs_at_both_classes(study, tmp_path):
 
 
 def test_the_registration_has_the_generated_durability_table_and_no_strict_only_note():
-    keys = sorted(["sqlite", "duckdb", "elasticsearch", "arcadedb", "arangodb", "mongodb", "neo4j", "cratedb", "postgresql"], key=lambda k: bc.ROWS[k]["label"])
+    keys = sorted(["sqlite", "duckdb", "elasticsearch", "arcadedb", "arangodb", "mongodb", "neo4j", "cratedb", "surrealdb_served", "postgresql"], key=lambda k: bc.ROWS[k]["label"])
     assert bc.generated_block(keys) in PREREG
     assert "until the kit follows" not in PREREG and "still name the `strict`" not in PREREG
     assert "the write cells run at `bounded`" in PREREG and "`T09.aligned@strict`" in PREREG
@@ -967,3 +967,17 @@ def test_cratedb_is_a_served_class_and_builds_its_match_predicates():
     assert "TOKEN_FILTERS" not in e._ddl() and "'aligned'" in e._ddl() and "'english'" in v._ddl() and "SHARDS" in e._ddl()
     with pytest.raises(NotImplementedError):
         e.cap_bm25_params()
+
+
+def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
+    assert "surrealdb" in te.ENGINES and "surrealdb" not in te.STUBS and te.TextSurreal.klass == "served" and te.TextSurreal.DESIGN_ROW == "surrealdb_served"
+    assert te.ts.SURREAL_IMAGE.startswith("surrealdb/surrealdb@sha256:") and te.data.ENGINE_DESIGN_ROW["surrealdb"] == "surrealdb_served"
+    e = te.TextSurreal(config="aligned")
+    assert e._where({"op": "or", "terms": ["a", "b"]}) == ("contents @0,OR@ $q", {"q": "a b"})
+    assert e._where({"op": "and", "terms": ["a", "b"], "filter": {"share_lt": 5}}) == ("contents @0,AND@ $q AND share < $s", {"q": "a b", "s": 5})
+    assert "blank, punct FILTERS lowercase" in e.ANALYZER_DDL["aligned"] and "snowball(english)" in e.ANALYZER_DDL["vendor"] and "BM25(1.2, 0.75)" in e.cap_bm25_params()
+    assert e.prepare_rows([("d1", 7, "T", "x")], "")[0] == {"id": "d1", "docid": "d1", "share": 7, "contents": "T\nx"}
+    assert te.TextSurreal(config="vendor").prepare_rows([("d1", 7, "T", "x")], "")[0]["title"] == "T"
+    for form in ("q_phrase", "q_prefix"):
+        with pytest.raises(NotImplementedError, match="v3.2.6"):
+            getattr(e, form)({"op": "phrase", "terms": ["a", "b"], "k": 10})

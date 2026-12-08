@@ -5,9 +5,9 @@
 # Pull request (a change to the manifest, the pin or the tool, under a minute): every URL answers with the pinned size (a one-byte Range request, so the
 # 107 GB and 45 GB files are not read), the host MD5 and the 8-byte header of every vector file, the files up to 100 MB hashed in full (322 MB), and the
 # Hugging Face dataset humemai/mmdbbench-openalex against datasets/hf-openalex.json (SHA256SUMS, the Hub's own hash of every file, the id lists).
-# Weekly and by hand (a dispatch takes `jobs`, a comma-separated list such as `snb,lsqb`, to run only those; Monday 05:17 UTC; about 3 minutes in the measured run, the jobs run in parallel): the files from 100 MB up hashed in full (2.2 GB, and the two vector prefixes, 9.2 GB, by byte range), every file of the Hugging Face dataset downloaded and
+# Daily and by hand (a dispatch takes `jobs`, a comma-separated list such as `snb,lsqb`, to run only those; 05:17 UTC; about 3 minutes in the measured run, the jobs run in parallel): the files from 100 MB up hashed in full (2.2 GB, and the two vector prefixes, 9.2 GB, by byte range), every file of the Hugging Face dataset downloaded and
 # hashed (7.7 GB) with the works counted, and the TSBS data file and 42 query files regenerated with the pinned commit and hashed, at 100 hosts (10 GB) and at 1,000 hosts (the large size, about 100 GB streamed and never stored).
-# Also weekly and by hand: the published OpenAlex files are measured (experiments/tools/check_openalex_published.py): works, JSON bytes and bytes per work against the pin, the values per
+# Also daily and by hand: the published OpenAlex files are measured (experiments/tools/check_openalex_published.py): works, JSON bytes and bytes per work against the pin, the values per
 # binding that reach 20 works, and the harness's own draw (draw_params) on the small and the large size, which stops when a drawn binding matches fewer than 20 works (humemai/mmdbbench#337).
 # Not covered: TPC-H. Its tool is behind a registration form with a single-use link and may not be re-hosted, so a runner cannot fetch it.
 # No key and no token: every source is public. Nothing is uploaded and no dataset is changed. Run by hand: see experiments/tools/CHECKS.md.
@@ -15,7 +15,7 @@ name: Verify Datasets
 
 on:
   schedule:
-    - cron: '17 5 * * 1'
+    - cron: '17 5 * * *'
   pull_request:
     paths:
       - 'datasets/**'
@@ -376,7 +376,7 @@ jobs:
           path: ${{ runner.temp }}/join-out/join.json
           retention-days: 30
 
-  # By hand only (not in the weekly run): BM25 over a whole BEIR corpus in the Elasticsearch image of the text lane, scored against the Pyserini anchors of docs/next-design.md 3.7 (humemai/mmdbbench#338).
+  # By hand only (not in the daily run): BM25 over a whole BEIR corpus in the Elasticsearch image of the text lane, scored against the Pyserini anchors of docs/next-design.md 3.7 (humemai/mmdbbench#338).
   # k1 0.9, b 0.4, the `english` analyzer, one shard. The anchors are context, not a threshold: the job fails only when nDCG@10 is more than 0.05 from the flat anchor.
   bm25:
     name: BM25 on BEIR ${{ matrix.dataset }} against the Pyserini anchor

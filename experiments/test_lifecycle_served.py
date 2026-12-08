@@ -447,3 +447,55 @@ def test_cratedb_a_rejected_row_of_an_insert_is_an_error_not_a_silent_loss():
     eng.cur = type("C", (), {"execute": lambda s, *a: None, "description": None, "executemany": lambda s, text, rows: [{"rowcount": 1}, {"rowcount": -2}]})()
     with pytest.raises(RuntimeError, match="1 of 2 rows of the insert were rejected"):
         eng.apply({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None), (2, 0, "a", "b", "c", "d", None)])
+
+
+# ---------------------------------------------------------------- the ArcadeDB class
+
+def test_arcadedb_is_a_served_class_at_the_pin_of_the_other_served_lanes_and_is_no_stub():
+    cls = le.ENGINES["arcadedb"]
+    kv = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py"), encoding="utf-8").read()
+    assert cls.served and not cls.NO_TXN and "arcadedb" not in le.STUBS and cls.IMAGE == le.ARCADE_IMAGE and le.ARCADE_IMAGE.split("@")[-1] in kv and "latest" not in le.ARCADE_IMAGE
+    assert le.classes_of("arcadedb") == ("bounded", "strict") and le.WINDOWS["arcadedb"] == ("unbounded", None) and not cls.has_vector and cls.vector_note.startswith("does not apply")
+
+
+@pytest.mark.parametrize("klass,flush", [("bounded", 0), ("strict", 1)])
+def test_arcadedb_class_is_tx_wal_flush_in_java_opts_and_is_read_back(klass, flush):
+    cls = le.ENGINES["arcadedb"]
+    spec = cls.container(klass, 4)
+    assert spec["mount"].endswith("/arcadedb/databases") and spec["port"] == 2480 and spec["world_writable"]
+    assert spec["env"]["JAVA_OPTS"].count("-Darcadedb.txWalFlush=") == 1 and f"-Darcadedb.txWalFlush={flush} " in spec["env"]["JAVA_OPTS"] + " " and "-Xmx3g" in spec["env"]["JAVA_OPTS"]
+    assert cls.expected_settings(klass) == {"txWalFlush": flush}
+    assert le.BOUNDED_BY_KEY["arcadedb"]["setting"].startswith("arcadedb.txWalFlush=0, set explicitly at process start")
+
+    eng = cls.__new__(cls)
+    eng.sql = lambda text, **kw: [{"settings": [{"key": "arcadedb.server.mode", "value": "development"}, {"key": "arcadedb.txWalFlush", "value": flush}]}]
+    assert eng.settings() == cls.expected_settings(klass)
+
+
+def test_arcadedb_one_write_transaction_is_one_http_session_of_the_statement_and_the_two_ledger_moves():
+    calls = []
+    eng = le.ENGINES["arcadedb"].__new__(le.ENGINES["arcadedb"])
+    eng.formok = {}
+
+    def http(path, body=None, method=None, session=None, timeout=300):
+        calls.append(("http", path.split("/")[3], session))
+        return None, {"arcadedb-session-id": "S1"}
+    eng._http = http
+    eng.sql = lambda text, session=None, lang="sql", **p: calls.append(("sql", text.split()[0], session, sorted(p)))
+    eng.apply({"k": "delete", "id": 7}, None)
+    assert calls == [("http", "begin", None), ("sql", "DELETE", "S1", ["id"]), ("sql", "UPDATE", "S1", []), ("sql", "UPDATE", "S1", []), ("http", "commit", "S1")]
+    calls.clear()
+    eng.sql = lambda text, session=None, lang="sql", **p: (_ for _ in ()).throw(RuntimeError("HTTP 500")) if text.startswith("DELETE") else None
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        eng.apply({"k": "expire", "cutoff": "2020-01-01"}, None)
+    assert calls == [("http", "begin", None), ("http", "rollback", "S1")]
+
+
+def test_arcadedb_the_checkpoint_the_server_refuses_is_cannot_express_with_the_engine_text():
+    eng = le.ENGINES["arcadedb"].__new__(le.ENGINES["arcadedb"])
+    eng.FORMS, eng.formok = dict(le.ENGINES["arcadedb"].FORMS), {}
+
+    def refuse():
+        raise RuntimeError("HTTP 400: CommandSQLParsingException: no viable alternative at input 'CHECKPOINT'")
+    eng._probe("checkpoint", refuse, "CHECKPOINT")
+    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith("cannot express: RuntimeError: HTTP 400: CommandSQLParsingException: no viable alternative at input 'CHECKPOINT' (https://docs.arcadedb.com/)")

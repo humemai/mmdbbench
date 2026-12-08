@@ -349,3 +349,63 @@ def test_memgraph_indexes_and_the_forms_that_the_server_refuses():
     eng.FORMS, eng.formok = dict(le.ENGINES["memgraph"].FORMS), {}
     eng._no_such("integrity", lambda: [("mg.procedures",), ("mg.load_all",)], ("integrity", "consistency"), le.MEMGRAPH_DOCS)
     assert eng.FORMS["integrity"].startswith("cannot express: no procedure name on the pinned server contains integrity/consistency (https://memgraph.com/docs)")
+
+
+# ---------------------------------------------------------------- the ArangoDB class
+
+def test_arangodb_is_a_served_class_at_the_pin_of_the_document_lanes():
+    cls = le.ENGINES["arangodb"]
+    doc = open(os.path.join(HERE, "document_lanes", "document_engine_arangodb.py"), encoding="utf-8").read()
+    assert cls.served and "arangodb" not in le.STUBS and cls.IMAGE == le.ARANGO_IMAGE and le.ARANGO_IMAGE.split("@")[-1] in doc and "latest" not in le.ARANGO_IMAGE
+    assert le.classes_of("arangodb") == ("bounded", "strict") and le.WINDOWS["arangodb"] == ("time", 100)
+
+
+@pytest.mark.parametrize("klass,sync", [("bounded", False), ("strict", True)])
+def test_arangodb_class_is_wait_for_sync_of_the_collections_with_the_default_interval_and_is_read_back(klass, sync):
+    cls = le.ENGINES["arangodb"]
+    spec = cls.container(klass, 3)
+    assert spec["mount"] == "/var/lib/arangodb3" and spec["args"][0] == "arangod" and "--rocksdb.sync-interval" not in " ".join(spec["args"])
+    assert cls.expected_settings(klass) == {"waitForSync": sync, "rocksdb.sync-interval": 100} and cls.SYNC[klass] is sync
+    assert le.BOUNDED_BY_KEY["arangodb"]["setting"].startswith("waitForSync=false (collection), rocksdb.sync-interval at its default")
+
+
+def test_arangodb_one_write_transaction_is_the_statement_and_the_two_ledger_moves():
+    calls = []
+
+    class Txn:
+        def __init__(self):
+            self.aql = type("A", (), {"execute": lambda s, text, bind_vars=None, batch_size=None: calls.append((text.split()[0], sorted(bind_vars))) or iter(())})()
+
+        def commit_transaction(self):
+            calls.append("commit")
+
+    seen = {}
+    eng = le.ENGINES["arangodb"].__new__(le.ENGINES["arangodb"])
+    eng.durability, eng.formok = "strict", {}
+    eng.db = type("D", (), {"begin_transaction": lambda s, write, sync: seen.update(write=write, sync=sync) or Txn()})()
+    eng.apply({"k": "delete", "id": 7}, None)
+    assert seen == {"write": ["cases", "ledger"], "sync": True}
+    assert calls == [("REMOVE", ["key"]), ("LET", []), ("LET", []), "commit"]
+
+
+def test_arangodb_a_form_that_the_server_refuses_is_cannot_express_with_the_engine_text():
+    eng = le.ENGINES["arangodb"].__new__(le.ENGINES["arangodb"])
+    eng.FORMS, eng.formok = dict(le.ENGINES["arangodb"].FORMS), {}
+
+    def refuse():
+        raise RuntimeError("HTTP 501 not implemented")
+    eng._probe("checkpoint", refuse, "ok")
+    assert eng.formok["checkpoint"] is False and eng.FORMS["checkpoint"].startswith("cannot express: RuntimeError: HTTP 501 not implemented (https://docs.arangodb.com/3.12/)")
+
+
+def test_a_wait_for_a_server_whose_container_has_exited_ends_at_once_with_the_log(monkeypatch):
+    cls = le.ENGINES["arangodb"]
+    eng = cls.__new__(cls)
+    eng.name = "arangodb"
+    monkeypatch.setenv(le.ENDPOINT_ENV, "127.0.0.1:9")
+    monkeypatch.setattr(cls, "server_failed", lambda self: "abc Exited (1) 2 seconds ago; arangod: cannot write the lock file")
+
+    def refuse():
+        raise ConnectionError("refused")
+    with pytest.raises(RuntimeError, match="container is not running: abc Exited .*cannot write the lock file"):
+        eng.wait_connect(refuse)

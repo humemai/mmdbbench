@@ -552,11 +552,11 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("arcadedb", "arangodb", "mongodb_search", "mongodb_text", "neo4j"):
+    for name in ("arangodb", "mongodb_search", "mongodb_text", "neo4j"):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
-    a = argparse.Namespace(work=str(tmp_path), backends="arcadedb,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
+    a = argparse.Namespace(work=str(tmp_path), backends="arangodb,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
-    assert cells["arcadedb/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["arcadedb/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
+    assert cells["arangodb/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["arangodb/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
     assert cells["sqlite/text_search_load/beir_nq_small/bulk-load.aligned@-"]["form"] == "ingest"
     monkeypatch.setattr(te.TextDuckDB, "unavailable_reason", classmethod(lambda cls: "the duckdb package is not installed in this environment"))
     a2 = argparse.Namespace(work=str(tmp_path), backends="duckdb", only="T02", datasets="nq", configs="aligned,vendor")
@@ -706,7 +706,7 @@ def test_prereg_has_no_results_and_neutral_wording():
 # ---------------------------------------------------------------- the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
-    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and te.STUBS["arcadedb"]().durability == "bounded"
+    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and te.STUBS["arangodb"]().durability == "bounded"
     assert te.TextSQLite(durability="strict").durability == "strict"
     for bad in ("loose", "none", ""):
         with pytest.raises(ValueError, match="bounded"):
@@ -814,7 +814,7 @@ def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
 
 
 def test_an_engine_without_a_row_in_the_design_says_so():
-    assert te.STUBS["arcadedb"].DESIGN_ROW == "arcadedb" and bc.has_check_cell(None)
+    assert te.STUBS["arangodb"].DESIGN_ROW == "arangodb" and bc.has_check_cell(None)
     f = bc.not_in_design("surrealdb")
     assert f["durability_setting"] == "no row in design 6.6" and f["loss_window"] == "not verified"
 
@@ -981,3 +981,22 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
     for form in ("q_phrase", "q_prefix"):
         with pytest.raises(NotImplementedError, match="v3.2.6"):
             getattr(e, form)({"op": "phrase", "terms": ["a", "b"], "k": 10})
+
+
+def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():
+    assert "arcadedb" in te.ENGINES and "arcadedb" not in te.STUBS
+    c = te.ENGINES["arcadedb"]
+    assert c.OWN_JOB and c.JAVA == "21" and c.EXTRA_DEPS == ["arcadedb-jvm==26.11.1"] and c.klass == "in-process"
+
+
+def test_arcadedb_text_class_statements_and_phrase_form():
+    e = te.TextArcadeDB(cpus="0", mem_gb=1, config="aligned", dataset="nq")
+    assert e.CLASS_SETTINGS[e.durability] == {"txWalFlush": 0} and te.TextArcadeDB(durability="strict").CLASS_SETTINGS["strict"] == {"txWalFlush": 1}
+    assert e._lucene({"op": "and", "terms": ["a", "b"]}) == "+a +b" and e._lucene({"op": "or", "terms": ["a", "b"]}) == "a b" and e._lucene({"op": "prefix", "terms": ["ab"]}) == "ab*"
+    assert "WhitespaceAnalyzer" in e._meta() and '"bm25_k1": 1.2' in e._meta() and '"bm25_b": 0.75' in e._meta()
+    assert e._where({"op": "or", "terms": ["a"], "filter": {"share_lt": 10}})[0] == "SEARCH_INDEX('docs[tokens]', ?) = true AND share < ?"
+    v = te.TextArcadeDB(cpus="0", mem_gb=1, config="vendor", dataset="nq")
+    assert "EnglishAnalyzer" in v._meta() and v._where({"op": "or", "terms": ["a"]})[0].startswith("SEARCH_FIELDS(['title', 'text']")
+    with pytest.raises(NotImplementedError, match="26.12.1"):
+        e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
+    assert e._doc_row({"id": "1", "share": 3, "title": "Foo_bar", "text": "it's"}) == ("1", 3, "Foo_bar\nit's", "foo bar it s")

@@ -18,8 +18,8 @@ def write_concern(strict):
     return "{w: 1, j: %s}" % ("true" if strict else "false")
 
 
-def import_files(cname, db, files, cpus, strict):
-    """`files` is {collection: path of an NDJSON file}. One `mongoimport` process per collection runs at once; raises with the tail of the tool's output when one fails."""
+def import_files(cname, db, files, cpus, strict, auth=()):
+    """`files` is {collection: path of an NDJSON file}. One `mongoimport` process per collection runs at once; raises with the tail of the tool's output when one fails. `auth` is extra arguments of the tool (the user, password and `--authenticationDatabase` of a server with access control)."""
     procs = {}
     handles = []
     try:
@@ -27,7 +27,7 @@ def import_files(cname, db, files, cpus, strict):
             fh = open(path, "rb")
             handles.append(fh)
             procs[coll] = subprocess.Popen(["docker", "exec", "-i", cname, "mongoimport", "--db", db, "--collection", coll, "--numInsertionWorkers", str(import_workers(cpus)),
-                                            "--writeConcern", write_concern(strict)], stdin=fh, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                                            "--writeConcern", write_concern(strict), *auth], stdin=fh, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         for coll, p in procs.items():
             out = p.communicate()[0]
             if p.returncode:

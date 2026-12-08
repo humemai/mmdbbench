@@ -94,7 +94,7 @@ The shared queue of the table lanes (humemai/mmdbbench#378): two cells at once o
 | hop (CM03, CM04) | the neighbour set computed by the harness from the ids the engine returned as seeds | the seeds | the harness holds the adjacency and recomputes the expected rows for the returned seeds |
 | record fetch, filter, order | exact values (all integers and text here) | none | the rows compared after the canonical order of the operation |
 | transactions (CM06 to CM09) | the post-state: every touched record changed once, nothing else changed | none | state of the touched ids (record, out-edges, in-edges, vector present) and the totals of the three tables against the oracle's copy with the same operations applied |
-| delete visibility (CM09) | after commit no read model returns the id | the lag of an index that applies a committed write later (the MongoDB vector index does) | the check reads at once; a polling deadline for an engine with a lagging index is added with that engine's class |
+| delete visibility (CM09) | after commit no read model returns the id | the lag of an index that applies a committed write later (the MongoDB vector index does) | the check reads at once; MongoDB's CM08 polls the vector search for the new paper after the commit (60 s deadline, an error past it), and a deleted paper is never returned because the server reads each hit's document by id |
 
 A wrong answer is `wrong`, not a fast time.
 

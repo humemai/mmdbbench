@@ -64,7 +64,7 @@ LANES = {
     # the data is the stand-in of cross_model_data.py (the Caselaw and CourtListener join is not built; the data root says `standin` and no row of a figure comes from it)
     "cross_model": {
         "dir": "cross_model_lane", "cli": "cross_model_cli.py", "registry": "cross_model_engines",
-        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "neo4j==6.4.1", "python-arango==8.3.8", "surrealdb==2.0.0"],
+        "deps": ["duckdb==2.0.1", "psycopg[binary]==3.3.9", "neo4j==6.4.1", "python-arango==8.3.8", "surrealdb==2.0.0", "pymongo==4.20.2"],
     },
     "vector": {"dir": "vector_lane", "cli": None, "registry": None, "deps": None},
     "graph": {
@@ -163,7 +163,13 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                 pull = next((VECTOR_ARMS[a]["image"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a]["image"]), "")
             else:
                 pull = getattr(registry(lane).get(name), "IMAGE", "") if name != "reference" else ""
-            build = next((VECTOR_ARMS[a]["build"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("build")), ("", "")) if lane == "vector" else ("", "")
+            if lane == "vector":
+                build = next((VECTOR_ARMS[a]["build"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("build")), ("", ""))
+            else:
+                # an engine class of a table-kind lane names the image of this repository that its adapter starts (`BUILD = (tag, Dockerfile)`): the job builds it, and pulls nothing
+                build = getattr(registry(lane).get(name), "BUILD", ("", "")) if name != "reference" else ("", "")
+                if build[0]:
+                    pull = ""
             jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0), "pull_image": pull,
                          "build_image": build[0], "build_file": build[1],
                          "java": next((VECTOR_ARMS[a]["java"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("java")), "") if lane == "vector" else getattr(registry(lane).get(name), "JAVA", ""),

@@ -551,9 +551,14 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
+def a_stub(name="mongodb_search"):
+    """No engine of the roster is a stub any more; the machinery that turns one into `not run` rows is still the lane's, so the tests make one."""
+    return te._stub(name, "served", "a class that is not written")
+
+
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("mongodb_search",):
-        assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
+    monkeypatch.setitem(text_search_cli.ENGINES, "mongodb_search", a_stub())
+    assert not te.STUBS and a_stub().STUB and a_stub().unavailable_reason()
     a = argparse.Namespace(work=str(tmp_path), backends="mongodb_search,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
     assert cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
@@ -706,7 +711,7 @@ def test_prereg_has_no_results_and_neutral_wording():
 # ---------------------------------------------------------------- the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
 
 def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
-    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and te.STUBS["mongodb_search"]().durability == "bounded"
+    assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and a_stub()().durability == "bounded"
     assert te.TextSQLite(durability="strict").durability == "strict"
     for bad in ("loose", "none", ""):
         with pytest.raises(ValueError, match="bounded"):
@@ -814,7 +819,7 @@ def test_a_stricter_engine_is_flagged_on_the_row_and_has_the_one_cell():
 
 
 def test_an_engine_without_a_row_in_the_design_says_so():
-    assert te.STUBS["mongodb_search"].DESIGN_ROW == "mongodb" and bc.has_check_cell(None)
+    assert a_stub().DESIGN_ROW == "mongodb" and bc.has_check_cell(None)
     f = bc.not_in_design("surrealdb")
     assert f["durability_setting"] == "no row in design 6.6" and f["loss_window"] == "not verified"
 
@@ -1061,3 +1066,20 @@ def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
     assert e._search_text({"op": "phrase", "terms": ["a", "b"]}) == '"a b"' and e._search_text({"op": "or", "terms": ["a", "b"]}) == "a b"
     with pytest.raises(NotImplementedError):
         e.cap_bm25_params()
+
+
+def test_mongodb_search_is_a_real_class_that_builds_the_operators_of_the_search_pages():
+    cls = te.ENGINES["mongodb_search"]
+    assert "mongodb_search" not in te.STUBS and cls.klass == "served" and cls.DESIGN_ROW == "mongodb" and cls.BUILD == ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")
+    e = cls()
+    e.config = "aligned"
+    assert e._clauses({"op": "phrase", "terms": ["a", "b"]}) == [{"phrase": {"query": "a b", "path": "contents"}}]
+    assert e._clauses({"op": "and", "terms": ["a", "b"]}) == [{"text": {"query": "a", "path": "contents"}}, {"text": {"query": "b", "path": "contents"}}]
+    assert e._clauses({"op": "prefix", "terms": ["abc"]}) == [{"wildcard": {"query": "abc*", "path": "contents", "allowAnalyzedField": True}}]
+    assert e._operator({"op": "or", "terms": ["a", "b"]}) == {"text": {"query": ["a", "b"], "path": "contents"}}
+    assert e._operator({"op": "filtered", "terms": ["a"], "filter": {"share_lt": 7}}) == {"compound": {"must": [{"text": {"query": "a", "path": "contents"}}],
+                                                                                                  "filter": [{"range": {"path": "share", "lt": 7}}]}}
+    d = e._definition()
+    assert d["analyzers"][0]["tokenizer"]["type"] == "regexCaptureGroup" and d["mappings"]["fields"]["contents"]["analyzer"] == "aligned" and d["mappings"]["fields"]["share"] == {"type": "number"}
+    e.config = "vendor"
+    assert e._clauses({"op": "or", "terms": ["a"]}) == [{"text": {"query": "a", "path": ["title", "text"]}}] and "analyzers" not in e._definition()

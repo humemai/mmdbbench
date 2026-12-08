@@ -1541,3 +1541,6 @@ ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurre
 STUBS = {n: _stub(n, k, None) for n, k in (
     ("mongodb", "served"), ("ladybugdb", "in-process"),
     ("composed_qdrant_neo4j_sqlite", "composed"), ("composed_sqlite_lance_ladybug", "composed"))}
+
+# the engine classes in their own files (they take their base classes from this module, so they are imported here, after it exists)
+import cross_model_engine_mongodb  # noqa: E402,F401

@@ -213,7 +213,7 @@ def cmd_capabilities(a):
     shutil.rmtree(run_dir, ignore_errors=True)
     json.dump(caps, open(p(a.work, f"capabilities_{a.backend}.{a.config}.json"), "w"), indent=1)
     for k, v in caps.items():
-        print(a.backend, a.config, k, v["status"], (v.get("statement") or v.get("error") or "")[:90])
+        print(a.backend, a.config, k, v["status"], (v.get("statement") or v.get("error") or "")[:300])
     return 0
 
 

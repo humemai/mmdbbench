@@ -206,4 +206,4 @@ def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
         assert ci.engine_deps("time_series", ["fake"]).count("duckdb==2.0.1") == 1
     finally:
         ci.registry = real
-    assert all(j["java"] == "" for j in ci.build_matrix()[0] if j["lane"] not in ("vector", "table"))
+    assert all(j["java"] == "" for j in ci.build_matrix()[0] if j["lane"] not in ("vector", "table", "document"))      # the document class derives from the table one and inherits its job

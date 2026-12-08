@@ -109,7 +109,7 @@ class DocArango(tl.Engine):
 
     def _start(self, volume, flags=()):
         cname = f"tl-arango-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 *self._env(), "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529", ARANGO_IMAGE, "arangod", "--server.options-api", "admin", *flags]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:

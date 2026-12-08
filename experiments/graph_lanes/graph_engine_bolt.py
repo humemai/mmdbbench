@@ -111,7 +111,7 @@ class GraphBolt(graph_base.GraphBase, tl.Engine):
     def _start(self, volume):
         cname = f"gl-{self.name}-{uuid.uuid4().hex[:10]}"
         self.cname = cname
-        args = ["run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 *self.container_args(), "-v", f"{volume}:{self.DATA_DIR}", "-p", f"127.0.0.1::{self.BOLT_PORT}", self.IMAGE, *self.server_flags()]
         with tl.term_deferred():
             _docker(*args)

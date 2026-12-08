@@ -206,7 +206,7 @@ class DocCrateDB(de.DocBase, tl.Engine):
     def _start(self, volume):
         cname = f"dl-crate-{uuid.uuid4().hex[:10]}"
         args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
-                "--memory", f"{self.mem_gb}g", "--memory-swap", f"{self.mem_gb}g", "-e", f"CRATE_HEAP_SIZE={self.heap()}", "-v", f"{volume}:{DATA_PATH}",
+                "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"CRATE_HEAP_SIZE={self.heap()}", "-v", f"{volume}:{DATA_PATH}",
                 "-p", "127.0.0.1::4200", CRATE_IMAGE, "-Cdiscovery.type=single-node", f"-Cprocessors={cpu_count(self.cpus)}"]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:

@@ -110,7 +110,7 @@ class DocSurreal(de.DocBase, tl.Engine):
         """Start the server on `volume` (mounted at /store, outside the image's own volumes so that the chown of the volume stays) and connect."""
         cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
         path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
         r = tl.subprocess.run(args, capture_output=True, text=True)
         if r.returncode:

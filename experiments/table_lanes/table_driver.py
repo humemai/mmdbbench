@@ -4,6 +4,7 @@ The driver never imports an engine. It starts children, reads the one row each p
 appends the row and tops up an invalid run at most twice. A run it cannot read is a row with `valid: false`, never a silent gap.
 """
 import json
+import math
 import os
 import random
 import shutil
@@ -104,6 +105,8 @@ class Run:
         cmd += [sys.executable, CLI, "run-one", "--cell-json", json.dumps(cell), "--work", ctx["work"], "--data-root", ctx["data_root"],
                 "--cpus", cpus, "--claim-cpus", claim, "--mem-gb", str(ctx["mem_gb"]), "--run-dir", os.path.join(ctx["work"], "run", self.run_id)]
         env = dict(os.environ, TABLELANES_RUN_ID=self.run_id)
+        if self.extra.get("need_mb"):       # a served engine's container gets the run's need as its `--memory` (table_engines.docker_memory), never above the cap
+            env["TABLELANES_MEM_LIMIT_MB"] = str(int(self.extra["need_mb"]))
         self.foreign0 = foreign_containers() if not ctx.get("allow_foreign") else []
         self.t0 = time.time()
         self.p = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=open(self.err, "w"), env=env)
@@ -248,7 +251,7 @@ def have_valid(ctx, cells):
     return out
 
 
-def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print):
+def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=False, peaks=None):
     """The shared queue (`shared_queue.run_queue`) over `Run`s. Every parallel row carries its worker, its overlaps (the runs that overlapped it and
     for how long), `busy_fraction` (the share of the run in which all workers were busy) and the memory need it was admitted with."""
     cgroup = bool(shutil.which("systemd-run")) and not ctx.get("no_cgroup")
@@ -256,12 +259,13 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print):
         log("no systemd-run (or --no-cgroup): the runs get no cgroup limit; rows say cgroup_limit_mb null")
     claim = ctx["claim_cpus"]
     classes = schedule["classes"]
-    peaks = schedule["peaks_mb"]
+    peaks = peaks or schedule["peaks_mb"]
+    role = mode = "calibration" if calibration else None
 
     def start(job, cpus, need):
         sweep_ended()
         c = cells_by_id[job["cell"]]
-        return _Proc(Run(c, cpus, claim, ctx, "data", "parallel",
+        return _Proc(Run(c, cpus, claim, ctx, role or "data", mode or "parallel",
                          {"queue_job": job["job"], "queue_rep": job["rep"], "queue_block": job["block"], "queue_filler": bool(job.get("filler")), "need_mb": need, "cgroup": cgroup,
                           "peak_mb": peaks[job["cell"]], "cell_class": classes.get(job["cell"]), "aa_copy": job["cell"].endswith(core.AA_SUFFIX)}))
 
@@ -273,11 +277,70 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print):
             ov, busy = rec["window"](row["exec_t0"], row["exec_t1"])
         row.update({"worker": rec["worker"], "extra_run": rec["extra"], "overlaps": ov, "busy_fraction": round(busy, 4),
                     "n_workers": cfg.n, "cgroup_limit_mb": proc.run.limit_mb})
-        reason = judge(row, ctx) or sq.busy_reason(busy, cfg.n)
+        reason = judge(row, ctx) if calibration else (judge(row, ctx) or sq.busy_reason(busy, cfg.n))      # a calibration run is never data: no busy rule
+        if calibration:
+            row["calibration_peak_mib"] = run_peak_mib(row)
         record(ctx, row, reason)
         return reason
 
-    return sq.run_queue(cfg, queue, peaks, start, finish, clock=time.time, sleep=time.sleep, poll_s=QUEUE_POLL_S, log=log, have=have_valid(ctx, set(queue["needed"])))
+    have = {} if calibration else have_valid(ctx, set(queue["needed"]))      # the jobs are read from the logged records, never the first queue: top-up jobs (`t1-000`) are not in it
+    return sq.run_queue(cfg, queue, peaks, start, finish, clock=time.time, sleep=time.sleep, poll_s=QUEUE_POLL_S, log=log, have=have)
+
+
+PEAK_FACTOR = 1.2       # the need of a cell in the timed queue is 1.2 times its learned peak, never above the cap (PREREG-vector-lane.md section 12)
+
+
+def run_peak_mib(row):
+    """The peak memory of one run: the client's largest resident size plus the server's own peak (a served engine's container, read before it stopped)."""
+    return (row.get("maxrss_mib") or 0.0) + (row.get("server_mem_peak_mib") or 0.0)
+
+
+def read_peaks(ctx):
+    path = os.path.join(ctx["work"], "peaks.json")
+    return json.load(open(path)) if os.path.exists(path) else {}
+
+
+def timed_needs(schedule, peaks):
+    """{cell: need in MiB before the margin} of the timed queue: a cell with a learned peak needs ceil(1.2 x peak), never above its cap (the cap is its figure in the
+    schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original."""
+    out = dict(schedule["peaks_mb"])
+    for c, src in schedule["peak_source"].items():
+        orig = c[:-len(core.AA_SUFFIX)] if c.endswith(core.AA_SUFFIX) else c
+        if src == "cap" and orig in peaks:
+            out[c] = min(schedule["peaks_mb"][c], math.ceil(PEAK_FACTOR * peaks[orig]))
+    return out
+
+
+def calibrate(ctx, cfg, schedule, cbid, log=print):
+    """The calibration block: every queued cell whose peak is only the lane's cap runs once at the cap, never as data (rows of mode `calibration`), and its
+    real peak is written to peaks.json. A cell that is not in peaks.json is calibrated; a restart skips the ones that are. Returns the peaks."""
+    peaks = read_peaks(ctx)
+    todo = sorted(c for c, src in schedule["peak_source"].items()
+                  if src == "cap" and c in schedule["needed"] and c in cbid and not c.endswith(core.AA_SUFFIX) and c not in peaks and schedule["peaks_mb"][c] > 0)
+    if not todo:
+        log("calibration: every cell has a peak, nothing to calibrate")
+        return peaks
+    n_order = max(1, min(cfg.n, len(todo)))
+    q = sq.build_queue(todo, n_order, needed=1, seed=schedule["seed"], spares=0)
+    for j in q["jobs"]:
+        j["job"] = "c" + j["job"][1:]
+    path = os.path.join(ctx["work"], "queue_calibration.json")
+    with open(path, "w") as fh:
+        json.dump(dict(q, config=cfg.as_dict(), calibration=True, peak_factor=PEAK_FACTOR), fh, indent=1)
+    log(f"calibration block (never data): {len(q['jobs'])} runs of {len(todo)} cells at the cap on {cfg.n} workers")
+    res = queue_pass(dict(ctx, claim_cpus=",".join(cfg.workers)), cfg, q, schedule, cbid, log, calibration=True, peaks={c: schedule["peaks_mb"][c] for c in todo})
+    learned = {}
+    for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
+        if r.get("mode") == "calibration" and r.get("valid") and r.get("run") == ctx.get("run_name") and r.get("calibration_peak_mib"):
+            learned[core.row_key(r)] = max(learned.get(core.row_key(r), 0.0), r["calibration_peak_mib"])
+    peaks = dict(peaks, **{c: round(v, 1) for c, v in learned.items()})
+    tmp = os.path.join(ctx["work"], "peaks.json.new")
+    with open(tmp, "w") as fh:
+        json.dump(peaks, fh, indent=1, sort_keys=True)
+    os.replace(tmp, os.path.join(ctx["work"], "peaks.json"))
+    lost = sorted(c for c in todo if c not in peaks)
+    log(f"calibration done: peaks of {len(learned)} cells written to peaks.json; none read for {lost or 'none'} (these cells keep the cap); broken {sorted(res.get('broken', {}))}")
+    return peaks
 
 
 def parallel_pass(ctx, schedule, cells, log=print):
@@ -289,7 +352,8 @@ def parallel_pass(ctx, schedule, cells, log=print):
     cbid = {core.cell_id(c): c for c in cells}
     if schedule.get("aa") and schedule["aa"]["cell"] in cbid:
         cbid[schedule["aa"]["copy"]] = cbid[schedule["aa"]["cell"]]
-    queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], schedule["peaks_mb"], cfg)
+    peaks = timed_needs(schedule, calibrate(ctx, cfg, schedule, cbid, log))
+    queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], peaks, cfg)
     solo_only = dict(schedule.get("solo_only", {}), **solo_only)
     wall = {c: v["wall"] for c, v in schedule["cells"].items()}
     queue = sq.build_queue(queued, cfg.n, needed={c: schedule["needed"][c] for c in queued}, seed=schedule["seed"], durations=wall,
@@ -303,7 +367,7 @@ def parallel_pass(ctx, schedule, cells, log=print):
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     ctx = dict(ctx, claim_cpus=",".join(cfg.workers))
-    res = queue_pass(ctx, cfg, queue, schedule, cbid, log)
+    res = queue_pass(ctx, cfg, queue, schedule, cbid, log, peaks=peaks)
     log(f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, broken {sorted(res.get('broken', {}))}, stopped {sorted(res.get('stopped', {}))}, "
         f"never started {len(res['dropped'])}, top-up runs {len(res.get('topups', []))}")
     with open(os.path.join(ctx["work"], "queue_result.json"), "w") as fh:

@@ -91,7 +91,7 @@ class CrateEngine(tl.Engine):
     def _start(self, volume, data_dir=None):
         cname = f"tl-crate-{uuid.uuid4().hex[:10]}"
         args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
-                "--memory", f"{self.mem_gb}g", "--memory-swap", f"{self.mem_gb}g", "-e", f"CRATE_HEAP_SIZE={self.heap()}", "-v", f"{volume}:/data",
+                "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"CRATE_HEAP_SIZE={self.heap()}", "-v", f"{volume}:/data",
                 "-p", "127.0.0.1::4200"]
         if data_dir:
             args += ["-v", f"{data_dir}:{IMPORT_PATH}:ro"]

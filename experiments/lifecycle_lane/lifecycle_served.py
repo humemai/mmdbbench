@@ -10,8 +10,15 @@ The harness kills only the container it started, by its own name, and never uses
 import os
 import socket
 import subprocess
+import sys
 import time
 import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TL = os.path.join(os.path.dirname(HERE), "table_lanes")
+if TL not in sys.path:
+    sys.path.insert(0, TL)
+import table_engines as tl  # noqa: E402
 
 LABEL = "mmdb.lifecycle=1"
 RUN_LABEL_KEY = "mmdb.lifecycle.run"
@@ -62,7 +69,7 @@ class ServedContainer:
         if self.cpus:
             args += ["--cpuset-cpus", str(self.cpus)]
         if self.mem_gb:
-            args += ["--memory", f"{self.mem_gb}g"]
+            args += ["--memory", tl.docker_memory(self.mem_gb)]
         if sp.get("host_user"):
             args += ["--user", f"{os.getuid()}:{os.getgid()}", "-v", "/etc/passwd:/etc/passwd:ro"]
         args += list(sp.get("extra", ()))

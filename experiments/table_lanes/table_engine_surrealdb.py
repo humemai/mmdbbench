@@ -83,7 +83,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def _start(self, volume):
         cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
         path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", SURREAL_IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
         self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():

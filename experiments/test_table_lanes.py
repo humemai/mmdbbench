@@ -661,6 +661,43 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
     assert {r["mode"] for r in rows} == {"parallel"} and any(r.get("aa_copy") for r in par) and not any(r.get("aa_copy") for r in par if core.cell_id(r) != sched["aa"]["cell"])
 
 
+def test_cells_with_only_the_cap_are_calibrated_first_and_then_queued_at_1_2_times_their_peak(tmp_path, monkeypatch):
+    clock = _FakeClock()
+    ctx, _, cs = _queue_study(tmp_path)
+    ids = [core.cell_id(c) for c in cs]
+    st = [{"id": i, "rss": 0.0 if k % 2 else 200.0, "io_rate": float(k), "cores": 1.0, "heat": 1.0, "wall": 1.0 + k} for k, i in enumerate(ids)]
+    sched = core.build_schedule(core.plan_stats(st, ids, 24))
+    capped = sorted(c for c, v in sched["peak_source"].items() if v == "cap" and not c.endswith(core.AA_SUFFIX))
+    assert len(capped) == 4 and all(sched["peaks_mb"][c] == 24 * 1024 for c in capped)
+    _fake_children(monkeypatch, clock, {c["query"]: 0.4 + 0.1 * i for i, c in enumerate(cs)})
+    monkeypatch.setattr(driver, "run_peak_mib", lambda row: 1000.0 + int(row["workload"][1:]))
+    ctx = dict(ctx, queue={"workers": "0-1/2-3/4-5", "budget_gb": 56, "margin_mb": 100})
+    res = driver.parallel_pass(ctx, sched, cs, log=lambda *_: None)
+    rows = core.read_rows(str(tmp_path / "rows.jsonl"))
+    cal = [r for r in rows if r["mode"] == "calibration"]
+    assert sorted(core.cell_id(r) for r in cal) == capped and all(r["role"] == "calibration" for r in cal)      # once each, never data
+    peaks = json.load(open(tmp_path / "peaks.json"))
+    assert peaks == {c: 1000.0 + int(c.split("/")[-1][1:3]) for c in capped}
+    q = json.load(open(tmp_path / "queue.json"))
+    assert not [j for j in q["jobs"] if j["job"].startswith("c")] and q["config"]["budget_mb"] == 56 * 1024
+    needs = {r["cell"] if "cell" in r else core.row_key(r): r["need_mb"] for r in rows if r["mode"] == "parallel"}
+    for c in capped:
+        assert needs[c] == math.ceil(1.2 * peaks[c]) + 100 and needs[c] < 24 * 1024
+    assert needs[ids[0]] == 200 + 100       # a measured cell keeps its own peak
+    assert not res["short"] and not res.get("broken")
+    # a restart does not calibrate again
+    n = len([r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"])
+    assert driver.calibrate(ctx, driver.queue_config(ctx), sched, {core.cell_id(c): c for c in cs}, log=lambda *_: None) == peaks
+    assert len([r for r in core.read_rows(str(tmp_path / "rows.jsonl")) if r["mode"] == "calibration"]) == n
+
+
+def test_a_served_engine_gets_the_runs_need_as_its_docker_memory_never_above_the_cap():
+    import table_engines
+    assert table_engines.docker_memory(24, {}) == "24g"
+    assert table_engines.docker_memory(24, {"TABLELANES_MEM_LIMIT_MB": "1300"}) == "1300m"
+    assert table_engines.docker_memory(24, {"TABLELANES_MEM_LIMIT_MB": "99999"}) == f"{24 * 1024}m"
+
+
 def test_the_second_registration_links_the_first_and_keeps_its_constants():
     v2 = open(os.path.join(TL, "PREREG-pass-2.md"), encoding="utf-8").read()
     assert "`PREREG-pass-1.md`" in v2 and "evidence-pass-2.md" in v2 and "#280" in v2 and "#281" in v2

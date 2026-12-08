@@ -63,7 +63,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     # ------------------------------------------------------------ the container
     def _start(self, volume):
         cname = f"tl-mongo-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", f"{self.mem_gb}g",
+        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", MONGO_IMAGE, "mongod", "--bind_ip_all", "--nounixsocket",
                 "--wiredTigerCacheSizeGB", str(cache_gb(self.mem_gb)), "--journalCommitInterval", str(JOURNAL_INTERVAL_MS)]
         self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends

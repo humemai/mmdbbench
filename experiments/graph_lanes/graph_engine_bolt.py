@@ -17,7 +17,7 @@ cap of the cell (the `neo4j-admin server memory-recommendation` values of the pi
 25 percent for the page cache, and the values are read back from the server onto the row. Memgraph takes `--memory-limit` at 90 percent of the cap (its own limit
 ignores the cgroup, `l2_graph.py`). Durability: reads only in this first cut, so no class applies; the strict and bounded settings of 6.6 are the write cells' (next step).
 
-Analytics option (#272): neither registered row has an option arm yet (`graph_options.py`: `UNVERIFIED`); the row says `default`.
+Analytics option (#272): `graph_options.py` (`neo4j` row: the GDS projection is a plugin the kit does not load; Memgraph has no analytics structure); neither engine has an option arm, the row says `default`.
 
 Forms: `cypher` is the one text; G03 first tries the engine's own shortest-path form (`shortestPath` for Neo4j, the `*BFS` expansion for Memgraph), then the
 plain bounded variable-length pattern as a rewrite.

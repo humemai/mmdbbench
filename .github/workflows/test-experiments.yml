@@ -68,10 +68,10 @@ jobs:
 
       # Latest releases of the seven libraries the harness imports (no pins: the tests hold no number from them; pymongo is the client of the MongoDB document-lane
       # class, whose tests use its WriteConcern and need no server). The suite took about 75 s in its previous repository; nothing in it needs the wheel or a JVM.
-      # `python -m pytest`, so a missing package fails instead of skipping.
+      # `python -m pytest`, so a missing package fails instead of skipping. pytest-xdist, 4 workers (the 4 cores of the runner): the serial run took 8 minutes.
       - name: Run the harness tests
         working-directory: experiments
-        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo python -m pytest -q -rs -p no:cacheprovider .
+        run: uv run --no-project --with pytest --with numpy --with pandas --with pyarrow --with requests --with matplotlib --with pymongo --with pytest-xdist python -m pytest -q -rs -p no:cacheprovider -n 4 .
 
   # A failed run on main or on the schedule opens one issue per workflow (or comments on the open one), so a failure nobody was watching
   # for is seen. It posts nothing else and uses no key: the token of the run, issues: write on this job only.

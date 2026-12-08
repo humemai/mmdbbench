@@ -572,7 +572,7 @@ def test_lancedb_is_an_embedded_class_with_a_vector_part_and_only_the_bounded_ce
     assert "lancedb" not in le.STUBS and cls.NO_TXN and cls.has_vector and not cls.served and cls.OWN_JOB
     assert le.classes_of("lancedb") == ("bounded",) and le.class_flag("lancedb", "strict") == "class unreachable" and le.WINDOWS["lancedb"] == ("unverified", None)
     assert cls.expected_settings("bounded") == cls.expected_settings("strict") and "not configurable" in cls.expected_settings()["sync_at_commit"]
-    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "lancedb"))
+    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb"))
 
 
 def test_lancedb_one_write_operation_is_the_record_write_then_the_ledger_write():

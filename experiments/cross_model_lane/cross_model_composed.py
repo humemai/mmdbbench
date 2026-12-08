@@ -598,6 +598,8 @@ class CmComposedServed(CmComposed):
     def volume_bytes(self, volume):
         """Bytes in one docker volume (`du -sb` in a throwaway container of the stack's image), or None when it cannot be read."""
         from graph_engine_bolt import _docker
+        if _docker("volume", "inspect", volume, check=False).returncode:      # a volume that is gone would be created empty by `docker run -v`, and its size read as a number
+            return None
         r = _docker("run", "--rm", "--user", "0", "--entrypoint", "du", "-v", f"{volume}:/v:ro", self.LOCAL_IMAGE, "-sb", "/v", check=False)
         try:
             return int(r.stdout.split()[0]) if r.returncode == 0 else None

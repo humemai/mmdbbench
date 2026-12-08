@@ -1456,6 +1456,39 @@ class CmNeo4j(CmBoltMixin, gb.GraphNeo4j):
         return out
 
 
+class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
+    """Memgraph 3.14.0, served, IN_MEMORY_TRANSACTIONAL. Vector step: the documented vector index `CREATE VECTOR INDEX name ON :Paper(embedding) WITH CONFIG {"dimension", "capacity",
+    "metric": "cos"}` (fp32; the index takes no graph parameters, so they stay at the engine's defaults) searched with `CALL vector_search.search(index, k, vector)`; the capacity is the
+    node count plus 1,024 for the inserts of CM08. CM02 sorts by `vector_search.cosine_similarity`. CM04 runs as one statement, CM07 runs the procedure inside the transaction (both
+    tested in the smoke job). The class `bounded`: the WAL on and `--storage-wal-file-flush-every-n-tx=100000` set explicitly and read back from `SHOW CONFIG` (design 6.6); the check
+    cell at `strict`: the flush every transaction (`1`)."""
+    TOP = "CALL vector_search.search('paper_emb', 10, $q) YIELD node, distance"
+    RANK = "distance ASC"
+    CLASS_SETTINGS = {bc.BOUNDED: {"storage_wal_enabled": "true", "storage_wal_file_flush_every_n_tx": "100000"}, bc.STRICT: {"storage_wal_enabled": "true", "storage_wal_file_flush_every_n_tx": "1"}}
+    BULK_PATH = ("`UNWIND $rows` batches of 1,000 over Bolt (the engine's client bulk path) after the unique constraint on `id` and the indexes on `id` and `year`; the vector index is "
+                 "created after the load")
+    INDEXES = ["Paper: unique constraint on id and an index on id, an index on year (the CM02 filter and the CM04 filter)", "CITES: the engine's own edge lists (out and in)",
+               "Paper.embedding: vector index (HNSW), cosine, fp32, the engine's defaults for the graph parameters, built after the load"]
+
+    def server_flags(self):
+        flags = super().server_flags()
+        return flags + [f"--storage-wal-file-flush-every-n-tx={self.CLASS_SETTINGS[self.durability]['storage_wal_file_flush_every_n_tx']}"]
+
+    def schema_ddl(self):
+        return ["CREATE INDEX ON :Paper(id)", "CREATE CONSTRAINT ON (p:Paper) ASSERT p.id IS UNIQUE", "CREATE INDEX ON :Paper(year)"]
+
+    def make_vector_index(self, s, n):
+        s.run(f'CREATE VECTOR INDEX {self.VEC_INDEX} ON :Paper(embedding) WITH CONFIG {{"dimension": {self.dim}, "capacity": {n + 1024}, "metric": "cos"}}').consume()
+        info = [dict(r) for r in s.run("SHOW VECTOR INDEX INFO")]
+        mine = next((r for r in info if r.get("index_name") == self.VEC_INDEX), {})
+        if int(mine.get("size") or 0) != n:
+            raise RuntimeError(f"memgraph: the vector index holds {mine.get('size')} of {n} nodes after its build: {mine}")
+        self.index_config = mine
+
+    def cosine(self):
+        return "vector_search.cosine_similarity(p.embedding, $q)"
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -1476,7 +1509,7 @@ def _stub(name, klass, design_row):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "DESIGN_ROW": design_row})
 
 
-ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal, CmSurrealEmbedded, CmArcadeEmbedded, CmArcadeServer, CmNeo4j)}
+ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal, CmSurrealEmbedded, CmArcadeEmbedded, CmArcadeServer, CmNeo4j, CmMemgraph)}
 STUBS = {n: _stub(n, k, None) for n, k in (
-    ("mongodb", "served"), ("memgraph", "served"), ("ladybugdb", "in-process"),
+    ("mongodb", "served"), ("ladybugdb", "in-process"),
     ("composed_qdrant_neo4j_sqlite", "composed"), ("composed_sqlite_lance_ladybug", "composed"))}

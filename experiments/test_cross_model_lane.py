@@ -268,7 +268,7 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 def test_the_lane_is_registered_in_the_adapter_smoke():
     assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("reference", "sqlite,duckdb")]
+    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("memgraph", "memgraph"), ("reference", "sqlite,duckdb")]
     assert all("@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3])  # the embedded job has no image
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}
@@ -330,3 +330,12 @@ def test_the_neo4j_class_keeps_papers_and_citations_and_is_flagged_stricter():
     assert "db.index.vector.queryNodes" in neo.TOP and bc.flag_of(neo.DESIGN_ROW) == "stricter" and not bc.has_check_cell(neo.DESIGN_ROW)
     for m_ in ("cm01", "cm02", "cm03", "cm04", "cm06", "cm07", "cm08", "cm09", "state_of", "totals", "state_digests", "trial_atomicity", "load", "open"):
         assert callable(getattr(neo, m_)), m_
+
+
+def test_the_memgraph_class_sets_the_wal_flush_in_both_classes_and_reads_it_back():
+    mem = ce.ENGINES["memgraph"]
+    assert mem.klass == "served" and "@sha256:" in mem.IMAGE and "vector_search.search" in mem.TOP and bc.flag_of(mem.DESIGN_ROW) is None
+    assert mem.CLASS_SETTINGS[bc.BOUNDED]["storage_wal_file_flush_every_n_tx"] == "100000" and mem.CLASS_SETTINGS[bc.STRICT]["storage_wal_file_flush_every_n_tx"] == "1"
+    assert "--storage-wal-file-flush-every-n-tx=100000" in mem(cpus="0", mem_gb=1, durability=bc.BOUNDED).server_flags()
+    assert "--storage-wal-file-flush-every-n-tx=1" in mem(cpus="0", mem_gb=1, durability=bc.STRICT).server_flags()
+    assert mem(cpus="0", mem_gb=1, durability=bc.BOUNDED).expected_settings()["storage_wal_enabled"] == "true"

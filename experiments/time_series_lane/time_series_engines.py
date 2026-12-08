@@ -36,6 +36,7 @@ for p_ in (HERE, TL):
 
 import time_series_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
+import table_engine_cratedb as tc  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -738,6 +739,155 @@ class TsQuestDB(TsPostgres):
         return [tuple(_epoch(v) for v in r) for r in self.cx.execute(text).fetchall()]
 
 
+# ---------------------------------------------------------------- CrateDB (a served engine; the table lanes' container, client and class settings)
+
+# Design 3.8: the generator cannot produce three query types for CrateDB (it exits with an error), so for that engine they are `cannot`, and the cell says so.
+CRATE_CANNOT = {q: "the TSBS query generator exits with an error for this query type on CrateDB (design 3.8)" for q in ("cpu-max-all-1", "cpu-max-all-8", "high-cpu-all")}
+
+
+class TsCrateDB(TsBase, tc.CrateEngine):
+    """CrateDB in a container (`tc.CRATE_IMAGE`, pinned by digest), through the vendor's `crate` client over HTTP. One table per measurement in the layout of the other engines (tags as `TEXT`,
+    `time` as epoch seconds in a `BIGINT`, the readings as `BIGINT` or `DOUBLE PRECISION`), the shards follow the cpuset and there is no replica, as in the table lanes. The SQL is the
+    lane's common text (`sql_text`): CrateDB runs it as written. CrateDB has no `CREATE INDEX` (every column carries its inverted index and doc values), so the lane's two indexes have no equivalent
+    and the load has no index step. Bulk path: the client's bulk insert (`INSERT ... VALUES (?, ...)` with a list of argument rows, CrateDB's documented bulk operation over HTTP), then `REFRESH TABLE`
+    of every measurement inside the clock: a row is searchable only after a refresh. The class is the table's translog (`ASYNC` with a 1 s sync interval for `bounded`, `REQUEST` for `strict`,
+    design 6.6), set in `CREATE TABLE` and, on a clone of a loaded store, with `ALTER TABLE`, and read back from `information_schema.tables`. Three query types are `cannot express` (design 3.8)."""
+    name = "cratedb"
+    klass = "served"
+    DESIGN_ROW = "cratedb"
+    IMAGE = tc.CRATE_IMAGE
+    TYPES = {"i": "BIGINT", "f": "DOUBLE PRECISION"}
+    CANNOT = CRATE_CANNOT
+    TABLES_REFRESHED = ()
+    INSERT_CHUNK = 10_000
+    PROBE = "readback_probe"
+    BULK_PATH = "the client's bulk insert (`INSERT ... VALUES (?, ...)` with argument rows, 10,000 per request), then `REFRESH TABLE` of every measurement; CrateDB has no index to build"
+
+    def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
+        super().__init__(cpus, mem_gb, durability, **kw)
+        self.cname = self.run_vol = None
+
+    @classmethod
+    def unavailable_reason(cls):
+        import importlib.util
+        import subprocess
+        if importlib.util.find_spec("crate") is None:
+            return "the `crate` client is not installed in this environment"
+        if not shutil.which("docker"):
+            return "docker is not available"
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def index_plan(self):
+        return ["no index step: CrateDB has no CREATE INDEX, every column carries its inverted index and doc values, so (hostname, time) and (time) have no equivalent"]
+
+    def create_indexes(self, schema):
+        pass
+
+    def _with(self):
+        want = self.CLASS_SETTINGS[self.durability]
+        sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+        return f"number_of_replicas = 0, \"translog.durability\" = '{want['translog.durability']}'{sync}"
+
+    def ddl(self, schema):
+        out = []
+        for m, (tags, fields) in schema.m.items():
+            cols = [f"{_q(t)} TEXT" for t in tags] + ['"time" BIGINT'] + [f"{_q(f)} {self.TYPES[k]}" for f, k in fields]
+            out.append(f"CREATE TABLE {_q(m)} ({', '.join(cols)}) CLUSTERED INTO {tc.cpu_count(self.cpus)} SHARDS WITH ({self._with()})")
+        return out
+
+    def create_schema(self, schema, with_indexes):
+        self.cur.execute(f"DROP TABLE IF EXISTS {self.PROBE}")
+        TsBase.create_schema(self, schema, with_indexes)
+        self._wait_green()
+
+    def insert_sql(self, m):
+        return f"INSERT INTO {m} VALUES ({', '.join(['?'] * len(self.schema.columns(m)))})"
+
+    def refresh(self):
+        for m in self.schema.m:
+            self.cur.execute(f"REFRESH TABLE {m}")
+
+    def ingest_bulk(self, schema, batches, run_dir):
+        for batch in batches:
+            for m, rows in batch.items():
+                for i in range(0, len(rows), self.INSERT_CHUNK):
+                    self.many(self.insert_sql(m), rows[i:i + self.INSERT_CHUNK])
+        self.refresh()
+        return {"path": self.BULK_PATH, "batches": len(batches), "index_build_s": 0.0}
+
+    def load(self, data_dir, store):
+        import json
+        import uuid
+        os.makedirs(store, exist_ok=True)
+        prep = data.prepare_batches(data.files_of(data_dir), 10_000)
+        vol = f"ts_crate_golden_{uuid.uuid4().hex[:8]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
+        t0 = time.time()
+        ok = False
+        try:
+            self._start(vol)
+            self.create_schema(prep[0], with_indexes=False)
+            info = self.ingest(prep)
+            counts = self.counts()
+            self.cur.execute("ANALYZE")
+            build = time.time() - t0
+            self.cx.close()
+            self.cx = self.cur = None
+            self._stop_container()
+            ok = True
+        finally:       # a failed load must not leave its container or its volume behind
+            if not ok:
+                self.cx = self.cur = None
+                tl._sh("docker", "rm", "-f", "-v", self.cname or "none", check=False)
+                tl._sh("docker", "volume", "rm", "-f", vol, check=False)
+        with open(os.path.join(store, "store.json"), "w") as fh:
+            json.dump({"volume": vol, "image": self.IMAGE}, fh)
+        return {"build_s": build, "rows": counts, "volume": vol, "bulk_path": info["path"], "indexes": self.index_plan()}
+
+    def open(self, store, run_dir, writable):
+        import json
+        import subprocess
+        import uuid
+        self.run_vol = f"ts_crate_run_{uuid.uuid4().hex[:10]}"
+        tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
+        if self.fresh:
+            self._start(self.run_vol)
+            # the class lives in the tables, so an empty database has nothing to read back: a probe table with the class settings stands in until `create_schema` drops it
+            self.cur.execute(f"CREATE TABLE {self.PROBE} (x INTEGER) CLUSTERED INTO 1 SHARDS WITH ({self._with()})")
+            self._wait_green()
+            return
+        vol = json.load(open(os.path.join(store, "store.json")))["volume"]
+        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
+        self._start(self.run_vol)
+        self._wait_green()
+        self.cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'doc' AND table_type = 'BASE TABLE' ORDER BY table_name")
+        want = self.CLASS_SETTINGS[self.durability]
+        sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
+        for (t,) in self.cur.fetchall():      # the class, set explicitly on the clone and read back by `settings()`
+            self.cur.execute(f"ALTER TABLE {_q(t)} SET (\"translog.durability\" = '{want['translog.durability']}'{sync})")
+        self._wait_green()
+
+    def expected_settings(self):
+        return dict(self.CLASS_SETTINGS[self.durability], replicas=["0"])
+
+    def settings(self):
+        s = tc.CrateEngine.settings(self)
+        return {"translog.durability": s["translog.durability"], "translog.sync_interval_ms": s["translog.sync_interval_ms"], "replicas": s["replicas"]}
+
+    def durability_readback(self):
+        s = self.settings()
+        return {k: s[k] for k in ("translog.durability", "translog.sync_interval_ms")} | {"class_flag": self.class_flag()}
+
+    run_stats_cgroup = tl.PostgresEngine.run_stats
+
+    def run_stats(self):
+        return {**TsBase.run_stats(self), **self.run_stats_cgroup()}
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -768,12 +918,9 @@ def _stub(name, klass, reason=None, cannot=None):
     return type("Stub_" + name, (StubEngine,), attrs)
 
 
-# Design 3.8: the generator cannot produce three query types for CrateDB (it exits with an error), so for that engine they are `cannot`, and the cell says so.
-CRATE_CANNOT = {q: "the TSBS query generator exits with an error for this query type on CrateDB (design 3.8)" for q in ("cpu-max-all-1", "cpu-max-all-8", "high-cpu-all")}
-
-ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB)}
+ENGINES = {c.name: c for c in (TsSQLite, TsDuckDB, TsPostgres, TsTimescale, TsQuestDB, TsCrateDB)}
 STUBS = {
-    **{n: _stub(n, k, cannot=CRATE_CANNOT if n == "cratedb" else None) for n, k in (
-        ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("cratedb", "served"), ("mongodb", "served"),
+    **{n: _stub(n, k) for n, k in (
+        ("arangodb", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("mongodb", "served"),
         ("redis", "served"), ("surrealdb_embedded", "in-process"), ("surrealdb_server", "served"))},
 }

@@ -98,6 +98,9 @@ def handle(eng, msg):
         return {"ok": True, **answer(eng, msg["ids"])}
     if cmd == "probe":
         return {"ok": True, **probe(eng, msg)}
+    if cmd == "set_ledger":
+        eng.set_ledger(msg["a"], msg["b"])
+        return {"ok": True}
     if cmd == "integrity":
         return {"ok": True, **eng.integrity()}
     if cmd == "mem":

@@ -76,7 +76,7 @@ LANES = {
     # `docker kill --signal KILL` of its container and started again, and the recovery is checked against the oracle
     "lifecycle": {
         "dir": "lifecycle_lane", "cli": "lifecycle_cli.py", "registry": "lifecycle_engines",
-        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0", "neo4j==6.4.1", "python-arango==8.3.8"],
+        "deps": ["numpy", "duckdb==2.0.1", "psycopg[binary]==3.3.9", "redis==8.2.0", "pymongo==4.20.2", "surrealdb==2.0.0", "neo4j==6.4.1", "python-arango==8.3.8", "crate==2.4.0"],
     },
 }
 # The vector lane has no registry of the table-lane kind: its kit (experiments/vector_lane) is a package that needs numpy, which this file does not import, so the arms
@@ -438,6 +438,10 @@ def judge_lifecycle(rows, backends, classes_of):
             if r.get("outcome") == DECLARED:
                 declared.append((cell, (r.get("error") or "")[:160]))
                 continue
+            if r.get("transaction") and r.get("outcome") == "wrong" and r.get("failures") == ["INV3"] and not r.get("completed") and r.get("settings_ok") is True:
+                # an engine with no multi-statement transaction (#336, option A): a kill inside a multi-row insert left part of the batch, which ends the life. A finding about the engine, not a fault of the harness.
+                declared.append((cell, "finding: " + (r.get("summary") or "")[:150]))
+                continue
             if r.get("outcome") != "answered":
                 problems.append(f"{cell}: {r.get('outcome')}: {(r.get('error') or r.get('summary') or '')[:3000]}")
                 continue
@@ -474,7 +478,7 @@ def run_lifecycle_job(backends, work, expected, cpus, mem_gb):
         first.setdefault((r["backend"], r["workload"], r["durability_class"]), r)
     lines = [f"| {b} | {w} | {k} | {r.get('outcome')} | {(r.get('summary') or '')[:120]} |" for (b, w, k), r in sorted(first.items())]
     text = [f"### lifecycle / {','.join(backends)}: {'red' if problems else 'green'} ({time.time() - t0:.0f} s)", "", "| engine | cell | class | outcome | what the kills showed |", "|---|---|---|---|---|", *lines, ""]
-    text += [f"- `{c}` cannot express: {why}" for c, why in declared] + [f"- PROBLEM {x}" for x in problems]
+    text += [f"- `{c}` {why}" if why.startswith("finding: ") else f"- `{c}` cannot express: {why}" for c, why in declared] + [f"- PROBLEM {x}" for x in problems]
     text += ["", "Forms of each engine (probed on the pinned version when its class opens):"] + [f"- `{b}` `{f}`: {' '.join(str(w).split())[:300]}" for b in backends
                                                                                               for f, w in sorted(((first.get((b, "growth", "bounded")) or {}).get("forms") or {}).items())]
     summary.append("\n".join(text) + "\n")

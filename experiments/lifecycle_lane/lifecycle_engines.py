@@ -21,6 +21,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+EXPERIMENTS = os.path.dirname(HERE)
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
@@ -152,6 +153,7 @@ class LifeEngine:
     klass = "in-process"        # `served`: the engine runs in a container that the harness kills (ServedLife); the worker holds the client only
     served = False
     double = False
+    NO_TXN = False             # True: the engine has no multi-statement transaction; a write is two statements and a tear is a counted finding (INV4 is a `result`)
     has_vector = False
     vector_note = "does not apply"
     FILE = "cases.db"
@@ -1626,6 +1628,182 @@ class ArangoLife(ServedLife):
                 self.client = None
 
 
+# ---------------------------------------------------------------- CrateDB (served, no multi-statement transaction: option A of humemai/mmdbbench#336)
+
+CRATE_IMAGE = os.environ.get("LIFELANE_CRATEDB_IMAGE", "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8")      # 6.4.7, the pin of COMPARATORS.md
+CRATE_DOCS = "https://cratedb.com/docs/crate/reference/en/6.4/"
+NO_TXN_NOTE = "no multi-statement transaction"
+
+
+class CrateLife(ServedLife):
+    """CrateDB 6.4.7 in a container (the digest of COMPARATORS.md) on the bind-mounted `/data`, the vendor's `crate` client over HTTP. The class is the translog of the two tables:
+    `ASYNC` with `sync_interval` 1 s at `bounded` (the window of 6.6) and `REQUEST` at `strict`, set when the tables are created and read back from `information_schema.tables`.
+    CrateDB has no multi-statement transaction (`BEGIN` is accepted and does nothing, there is no `ROLLBACK`; probes: `cratedb_probes.py`, job `CrateDB Probes`), so one write operation is TWO statements
+    with nothing around them (option A of #336, the rule the composed stacks follow): the record statement, then one statement that moves one unit between the ledger rows `a` and `b`. A kill between
+    the two, or inside a multi-row insert, leaves a torn state. That is a measured count (`torn`, INV4 as a `result`, reported with the row and its words `no multi-statement transaction`), not a harness fault;
+    the harness restores the ledger to the model after it has counted the tear (`set_ledger`), so that the next kill is judged on its own. An insert batch that is torn ends the life (INV3), also a finding.
+    The tables have one shard (see `SHARDS`). CrateDB has no `CREATE INDEX`: every column carries its own index, so the two secondary indexes of the lane have no separate step. Reads that are not by primary key run `REFRESH TABLE` first."""
+    name = "cratedb"
+    key = "cratedb"
+    IMAGE = CRATE_IMAGE
+    NO_TXN = True
+    SHARDS = 1      # one shard: with several, each shard syncs its translog on its own clock and a `bounded` kill loses a set that is not a prefix of the issued order (the first smoke with 4 shards: 55 rows missing and 2 stale after one kill, INV3), so a kill study with more shards is a labelled arm of its own
+    SYNC_INTERVAL_MS = 1000
+    CONNECT_WAIT_S = 240
+    ATTRS = ("court_full_name", "court_jurisdiction", "court_type", "date_filed")
+    COLS = "id, ver, court_full_name, court_jurisdiction, court_type, date_filed"
+    CLASS_SETTINGS = {"bounded": {"translog.durability": "ASYNC", "translog.sync_interval_ms": SYNC_INTERVAL_MS}, "strict": {"translog.durability": "REQUEST"}}
+    FORMS = {"update": "native UPDATE of the row by primary key (one statement), then the ledger statement", "expire": "REFRESH TABLE cases, then DELETE FROM cases WHERE date_filed < ? (one statement), then the ledger statement",
+             "maintain": "OPTIMIZE TABLE cases WITH (max_num_segments = 1) (a force merge)", "checkpoint": "OPTIMIZE TABLE cases, ledger WITH (flush = true) (a flush of the translog)",
+             "insert": "the client's bulk INSERT (one request of argument rows), then the ledger statement"}
+    cur = None
+
+    @classmethod
+    def container(cls, durability, mem_gb):
+        require_class(durability)
+        if EXPERIMENTS not in sys.path:
+            sys.path.insert(0, EXPERIMENTS)
+        import vendor_memory
+        heap = vendor_memory.cratedb_heap(f"{int(mem_gb)}g") if mem_gb else "1g"
+        return {"image": cls.IMAGE, "port": 4200, "mount": "/data", "env": {"CRATE_HEAP_SIZE": heap}, "world_writable": True,      # the image runs as its own user
+                "args": ["-Cdiscovery.type=single-node"]}
+
+    @classmethod
+    def expected_settings(cls, durability=DEFAULT_CLASS):
+        return dict(cls.CLASS_SETTINGS[require_class(durability)])
+
+    def _connect(self):
+        from crate import client
+        host, port = self.endpoint()
+        cx = client.connect(f"http://{host}:{port}", timeout=600)
+        c = cx.cursor()
+        c.execute("SELECT 1")
+        return cx
+
+    def _q(self, text, args=None):
+        self.cur.execute(text, args) if args is not None else self.cur.execute(text)
+        return self.cur.fetchall() if self.cur.description else []
+
+    def _wait_green(self, wait_s=180):
+        end = time.monotonic() + wait_s
+        while time.monotonic() < end:
+            if self._q("SELECT count(*) FROM sys.health WHERE health <> 'GREEN'")[0][0] == 0:
+                return
+            time.sleep(0.3)
+        raise RuntimeError(f"cratedb tables did not become green in {wait_s} s")
+
+    def _probe(self, key, text):
+        try:
+            self._q(text)
+            self.formok[key] = True
+        except Exception as e:      # the engine's refusal is the finding
+            self.FORMS[key], self.formok[key] = f"cannot express: {type(e).__name__}: {' '.join(str(e).split())[:160]} ({CRATE_DOCS}); the operation is not run", False
+        print(f"[probe] {self.key} {key}: {self.FORMS[key]}", file=sys.stderr, flush=True)
+
+    def open(self, create=False):
+        self.FORMS, self.formok = dict(type(self).FORMS), {}
+        importlib.import_module("crate.client")      # a missing client fails at once, not after the wait for the server
+        self.cx = self.wait_connect(self._connect)
+        self.cur = self.cx.cursor()
+        want = self.CLASS_SETTINGS[self.durability]
+        with_ = f"\"translog.durability\" = '{want['translog.durability']}'" + (f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else "")
+        if create:
+            cols = ", ".join(("id BIGINT PRIMARY KEY", "ver BIGINT NOT NULL", *(f"{a} TEXT" for a in self.ATTRS)))
+            self._q(f"CREATE TABLE cases ({cols}) CLUSTERED INTO {self.SHARDS} SHARDS WITH (number_of_replicas = 0, {with_})")
+            self._q(f"CREATE TABLE ledger (k TEXT PRIMARY KEY, v BIGINT NOT NULL) CLUSTERED INTO 1 SHARDS WITH (number_of_replicas = 0, {with_})")
+            self._q("INSERT INTO ledger (k, v) VALUES ('a', ?), ('b', ?)", (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE))
+            self._q("OPTIMIZE TABLE cases, ledger WITH (flush = true)")      # the schema is the setup of the life, not an operation of it: at `bounded` a kill within the interval would lose it
+        self._wait_green()
+        self._q("REFRESH TABLE cases, ledger")
+        self._probe("checkpoint", "OPTIMIZE TABLE cases, ledger WITH (flush = true)")
+        self._probe("maintain", "OPTIMIZE TABLE cases WITH (max_num_segments = 1)")
+        self.FORMS["integrity"] = f"scan: the row count against the distinct ids and the count through the index of each secondary column; CrateDB has no native check ({CRATE_DOCS})"
+        self.formok["integrity"] = False
+        return {"version": "cratedb " + self._q("SELECT version['number'] FROM sys.nodes")[0][0] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings(),
+                "transaction": NO_TXN_NOTE}
+
+    def settings(self):
+        rows = self._q("SELECT settings['translog']['durability'], settings['translog']['sync_interval'] FROM information_schema.tables WHERE table_schema = 'doc' AND table_name IN ('cases', 'ledger')")
+        dur = {str(r[0]).upper() for r in rows}
+        sync = {int(r[1]) for r in rows if r[1] is not None}
+        return {"translog.durability": dur.pop() if len(dur) == 1 else "mixed", "translog.sync_interval_ms": sync.pop() if len(sync) == 1 else "mixed"}
+
+    def apply(self, op, payload):
+        k = op["k"]
+        if k == "maintain":
+            if self.formok.get("maintain"):
+                self._q("OPTIMIZE TABLE cases WITH (max_num_segments = 1)")
+            return
+        if k == "checkpoint":
+            if self.formok.get("checkpoint"):
+                self._q("OPTIMIZE TABLE cases, ledger WITH (flush = true)")
+            return
+        # statement 1: the record write
+        if k == "insert":
+            res = self.cur.executemany("INSERT INTO cases (id, ver, court_full_name, court_jurisdiction, court_type, date_filed) VALUES (?, ?, ?, ?, ?, ?)", [list(r[:6]) for r in payload])
+            bad = [r for r in (res or []) if r.get("rowcount", 0) < 0]
+            if bad:
+                raise RuntimeError(f"{len(bad)} of {len(payload)} rows of the insert were rejected: {bad[0]}")
+        elif k == "update":
+            r = payload
+            self._q("UPDATE cases SET ver = ?, court_full_name = ?, court_jurisdiction = ?, court_type = ?, date_filed = ? WHERE id = ?", (*r[1:6], r[0]))
+        elif k == "delete":
+            self._q("DELETE FROM cases WHERE id = ?", (op["id"],))
+        else:
+            self._q("REFRESH TABLE cases")      # a delete by predicate runs on a searcher snapshot: rows written within the refresh interval (1 s) are not seen without it
+            self._q("DELETE FROM cases WHERE date_filed < ?", (op["cutoff"],))
+        # statement 2: the ledger move, no transaction around the two (the kill between them is the finding)
+        self._q("UPDATE ledger SET v = v + CASE WHEN k = 'a' THEN 1 ELSE -1 END")
+
+    def set_ledger(self, a, b):
+        """Restore the two ledger rows to the model after a tear has been counted (the harness calls it; it is not an operation of the churn)."""
+        self._q("UPDATE ledger SET v = ? WHERE k = 'a'", (a,))
+        self._q("UPDATE ledger SET v = ? WHERE k = 'b'", (b,))
+        self._q("OPTIMIZE TABLE ledger WITH (flush = true)")
+        self._q("REFRESH TABLE ledger")
+
+    def rows(self):
+        self._q("REFRESH TABLE cases")
+        for r in self._q(f"SELECT {self.COLS} FROM cases ORDER BY id"):
+            yield (*r, None)
+
+    def count(self):
+        self._q("REFRESH TABLE cases")
+        return int(self._q("SELECT count(*) FROM cases")[0][0])
+
+    def ledger(self):
+        self._q("REFRESH TABLE ledger")
+        d = dict(self._q("SELECT k, v FROM ledger"))
+        return d["a"], d["b"]
+
+    def point_get(self, i):
+        r = self._q(f"SELECT {self.COLS} FROM cases WHERE id = ?", (i,))
+        return (*r[0], None) if r else None
+
+    def count_by_court(self, name):
+        self._q("REFRESH TABLE cases")
+        return int(self._q("SELECT count(*) FROM cases WHERE court_full_name = ?", (name,))[0][0])
+
+    def vector_search(self, q, k, court_type):
+        raise NotImplementedError("the CrateDB class of this lane has no vector part")
+
+    def integrity(self):
+        """The scan: the row count against the distinct ids and against the count through the index of each secondary column."""
+        n = self.count()
+        ids = int(self._q("SELECT count(DISTINCT id) FROM cases")[0][0])
+        through = {col: int(self._q(f"SELECT count(*) FROM cases WHERE {col} >= ''")[0][0]) for col in ("court_full_name", "date_filed")}
+        ok = ids == n and all(v == n for v in through.values())
+        return {"status": "ok" if ok else "fail", "form": f"scan: the row count against the distinct ids and the count through each secondary column ({self.FORMS.get('integrity')})",
+                "detail": None if ok else {"rows": n, "ids": ids, "through": through}}
+
+    def close(self):
+        if self.cx is not None:
+            try:
+                self.cx.close()
+            finally:
+                self.cx = self.cur = None
+
+
 class ServedDouble(SQLiteLife):
     """TEST DOUBLE of a served engine: it declares a container, so that the harness takes the served path (start, `docker kill --signal KILL`, `docker start`, reconnect),
     and holds SQLite in the worker on the data directory that the container would have mounted. The tests put a fake `docker` first on the PATH; no image is pulled."""
@@ -1644,10 +1822,10 @@ class ServedDouble(SQLiteLife):
         return None
 
 
-ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife)}
+ENGINES = {c.key: c for c in (SQLiteLife, DuckDBLife, PostgresLife, RedisLife, MongoLife, SurrealEmbeddedLife, SurrealServedLife, Neo4jLife, MemgraphLife, ArangoLife, CrateLife)}
 DOUBLES = {c.key: c for c in (BufferedDouble, GapDouble, ResurrectDouble, TornDouble, ServedDouble)}
 STUB_REASON = "the engine class is a stub: not implemented in this harness"
-STUBS = {k: STUB_REASON for k in ("arcadedb", "chroma", "cratedb", "ladybugdb", "lancedb", "qdrant")}
+STUBS = {k: STUB_REASON for k in ("arcadedb", "chroma", "ladybugdb", "lancedb", "qdrant")}
 
 
 def engine_class(name):

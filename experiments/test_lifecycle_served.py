@@ -409,3 +409,41 @@ def test_a_wait_for_a_server_whose_container_has_exited_ends_at_once_with_the_lo
         raise ConnectionError("refused")
     with pytest.raises(RuntimeError, match="container is not running: abc Exited .*cannot write the lock file"):
         eng.wait_connect(refuse)
+
+
+# ---------------------------------------------------------------- the CrateDB class (no multi-statement transaction, #336 option A)
+
+def test_cratedb_is_a_served_class_at_the_pin_of_the_table_lanes_and_is_no_stub():
+    cls = le.ENGINES["cratedb"]
+    tbl = open(os.path.join(HERE, "table_lanes", "table_engine_cratedb.py"), encoding="utf-8").read()
+    assert cls.served and cls.NO_TXN and "cratedb" not in le.STUBS and cls.IMAGE == le.CRATE_IMAGE and le.CRATE_IMAGE.split("@")[-1] in tbl and "latest" not in le.CRATE_IMAGE
+    assert le.classes_of("cratedb") == ("bounded", "strict") and le.WINDOWS["cratedb"] == ("time", 1000)
+    assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k != "cratedb")
+
+
+@pytest.mark.parametrize("klass,want", [("bounded", {"translog.durability": "ASYNC", "translog.sync_interval_ms": 1000}), ("strict", {"translog.durability": "REQUEST"})])
+def test_cratedb_class_is_the_translog_of_the_two_tables_and_is_read_back(klass, want):
+    cls = le.ENGINES["cratedb"]
+    spec = cls.container(klass, 4)
+    assert cls.expected_settings(klass) == want and spec["mount"] == "/data" and spec["port"] == 4200 and spec["env"]["CRATE_HEAP_SIZE"] == "1g"
+    assert le.BOUNDED_BY_KEY["cratedb"]["setting"] == "translog.durability='ASYNC', translog.sync_interval='1s'"
+
+
+def test_cratedb_one_write_operation_is_two_statements_with_no_transaction_around_them():
+    calls = []
+    eng = le.ENGINES["cratedb"].__new__(le.ENGINES["cratedb"])
+    eng.formok = {}
+    eng.cur = type("C", (), {"execute": lambda s, text, args=None: calls.append(text.split()[0]), "description": None,
+                             "executemany": lambda s, text, rows: calls.append(text.split()[0]) or [{"rowcount": 1}] * len(rows)})()
+    for op, payload in (({"k": "delete", "id": 7}, None), ({"k": "expire", "cutoff": "2000-01-01"}, None), ({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None)])):
+        calls.clear()
+        eng.apply(op, payload)
+        assert calls in (["DELETE", "UPDATE"], ["REFRESH", "DELETE", "UPDATE"], ["INSERT", "UPDATE"]) and "BEGIN" not in calls and "COMMIT" not in calls
+
+
+def test_cratedb_a_rejected_row_of_an_insert_is_an_error_not_a_silent_loss():
+    eng = le.ENGINES["cratedb"].__new__(le.ENGINES["cratedb"])
+    eng.formok = {}
+    eng.cur = type("C", (), {"execute": lambda s, *a: None, "description": None, "executemany": lambda s, text, rows: [{"rowcount": 1}, {"rowcount": -2}]})()
+    with pytest.raises(RuntimeError, match="1 of 2 rows of the insert were rejected"):
+        eng.apply({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None), (2, 0, "a", "b", "c", "d", None)])

@@ -1,0 +1,48 @@
+# The three probes behind the CrateDB lifecycle class (humemai/mmdbbench#336, option A: two statements, no transaction, a reported torn count), against the pinned 6.4.7 image.
+# A pin that changes an answer fails the job, so the class is looked at again before a timed run. Nothing is timed and no row is written.
+# By hand:  uv run --no-project --with crate==2.4.0 python -I experiments/lifecycle_lane/cratedb_probes.py   (needs docker)
+name: CrateDB Probes
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'experiments/lifecycle_lane/cratedb_probes.py'
+      - 'experiments/lifecycle_lane/lifecycle_engines.py'
+      - '.github/workflows/cratedb-probes.yml'
+  pull_request:
+    paths:
+      - 'experiments/lifecycle_lane/cratedb_probes.py'
+      - 'experiments/lifecycle_lane/lifecycle_engines.py'
+      - '.github/workflows/cratedb-probes.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  probes:
+    name: probes on the pinned image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.12.0/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run the probes
+        run: |
+          set -euo pipefail
+          uv run --no-project --with crate==2.4.0 python -I experiments/lifecycle_lane/cratedb_probes.py | tee "$RUNNER_TEMP/probes.txt"
+          { echo '### CrateDB probes (pinned image)'; echo; cat "$RUNNER_TEMP/probes.txt"; } >> "$GITHUB_STEP_SUMMARY"

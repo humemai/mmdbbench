@@ -222,12 +222,20 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             if not native.get("ok"):
                 raise RuntimeError(f"the integrity check failed after the kill: {native.get('error')}")
             ages = {j: (t_kill - t) * 1000.0 for j, t in ack_t.items()}
-            inv = oracle.check_invariants(model, state_of(st), st["bad"], st["ledger"], acked, issued, durability, opened, native=native, window=window, ack_ages_ms=ages)
+            inv = oracle.check_invariants(model, state_of(st), st["bad"], st["ledger"], acked, issued, durability, opened, native=native, window=window, ack_ages_ms=ages, no_txn=cls.NO_TXN)
             if expect is not None:
                 row["settings_ok"] = all(str(info.get("settings", {}).get(k)) == str(v) for k, v in expect.items())
             row.update({"invariants": inv["invariants"], "diagnosis": inv["diagnosis"], "failures": oracle.failures(inv), "first_answer_count": first.get("count")})
             p = inv["diagnosis"]["prefix"]
             row["continued"] = p is not None
+            if cls.NO_TXN:
+                # the tear is counted (INV4 `torn`); the ledger is then restored to the model, so that the next kill is judged on its own and the final state can equal the model
+                row["torn"] = inv["invariants"]["INV4"]["torn"]
+                if p is not None and not inv["invariants"]["INV4"]["ledger_ok"]:
+                    a_p = model.ledger_a(p)
+                    rep = w.call({"cmd": "set_ledger", "a": a_p, "b": data.LEDGER_TOTAL - a_p}, 300)
+                    if not rep.get("ok"):
+                        raise RuntimeError(f"the ledger could not be restored after the tear: {rep.get('error')}")
             out.append(row)
             log(f"kill {row['kill']} {kp.window} op {nxt} {landed}: prefix {p} lost {inv['invariants']['INV2']['lost_writes']} failures {row['failures']}")
             if p is None:
@@ -254,12 +262,19 @@ def check_failed_open(opened):
     return {"INV1": {"status": "fail", "open_s": opened.get("s"), "note": "needs manual step: " + str(opened.get("error", ""))[:200]}}
 
 
-def summary(kill_rows, klass=None):
+def summary(kill_rows, klass=None, no_txn=False):
     """The sentence the page may print: what the kills showed, never `durable` (a process kill cannot show the fsync difference, design 3.11). At `bounded` the count lost is
     printed even when it fits the window, so that a window that was used is never written as 'no loss'."""
     n = len(kill_rows)
     lost = sum((k["invariants"].get("INV2", {}).get("lost_writes") or 0) for k in kill_rows if "INV2" in k["invariants"])
     fails = sorted({f for k in kill_rows for f in k.get("failures", [])} | {"INV1" for k in kill_rows if k["invariants"].get("INV1", {}).get("status") == "fail"})
+    if no_txn:
+        torn = sum(k.get("torn") or 0 for k in kill_rows)
+        tail = f"; torn in {sum(1 for k in kill_rows if k.get('torn'))} of {n} kills ({torn} torn parts): no multi-statement transaction"
+        if fails:
+            return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}{tail}"
+        return (f"{lost} acknowledged writes lost in {n} kills, each loss the last operations before its kill and within the disclosed window where the harness can check it{tail}" if klass == "bounded" and lost
+                else f"no loss in {n} kills{tail}")
     if fails:
         return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}"
     if klass == "bounded" and lost:

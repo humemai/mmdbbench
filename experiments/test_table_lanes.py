@@ -1143,7 +1143,7 @@ def test_arangodb_class_is_registered_served_reads_the_class_back_and_has_an_aql
     import table_engine_arangodb as ta
     import table_mongo_queries as mq
     c = engines.ENGINES["arangodb"]
-    assert c.klass == "served" and not c.has_txn and c.has_check_cell() and c.FORM == "aql"
+    assert c.klass == "served" and c.has_txn and c.TXN_CHECK and c.has_check_cell() and c.FORM == "aql"
     assert c.CLASS_SETTINGS[engines.CLASS_STRICT]["waitForSync"] is True and c.CLASS_SETTINGS[engines.CLASS_BOUNDED]["waitForSync"] is False
     e = c(cpus="0-3", mem_gb=3, durability=engines.CLASS_STRICT)
     assert e.forms() == ["aql"] and e.expected_settings() == {"waitForSync": True, "rocksdb.sync-interval": 100, "collections": 8}

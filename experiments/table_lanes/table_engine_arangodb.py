@@ -13,8 +13,11 @@ or document calls through the seven operations of `table_native.py`. Every query
   load        `POST /_api/import` through `import_bulk` (the endpoint `arangoimport` uses), 5,000 documents per call, `waitForSync=false`, row counts checked against the files.
   durability  class `bounded`: `waitForSync=false` on every collection and `rocksdb.sync-interval` at its default of 100 ms; the check cell at `strict`: `waitForSync=true`, which makes the server
               sync the write-ahead log before it acknowledges a write (design 6.6). The property is read back from every collection (`properties()`), the interval from `/_admin/options`.
-  transactions each statement is atomic on its own (a single-server AQL write is); the statements of `read_modify_write` run one by one, as in the CrateDB and MongoDB classes, so `has_txn`
-              is False and `begin` and `commit` do nothing. A stream transaction needs every collection declared up front (the vendor's documentation, "Stream Transactions").
+  transactions the statements of a transactional cell (`read_modify_write`, `tpch_rf1`, `tpch_rf2`) run in one stream transaction (`has_txn` is True, humemai/mmdbbench#547): `begin` opens it
+              with `db.begin_transaction` over HTTP (`POST /_api/transaction/begin`), every AQL statement and document call of the cell goes through it, `commit` is `PUT /_api/transaction/<id>`
+              and a failure inside the cell is `rollback`, `DELETE /_api/transaction/<id>` (the vendor's documentation, "Stream Transactions"). A stream transaction needs every collection
+              declared up front: the class declares the eight tables for read and write. Outside `begin` and `commit` (the single-statement cells) a statement is atomic on its own, as a
+              single-server AQL write is. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second write fails and check that the first one is gone.
 """
 import json
 import os
@@ -47,7 +50,8 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     SERVER_FLAGS = ()       # arguments of `arangod` after `--server.options-api admin` (the text search lane adds `--vector-index true`, the opt-in of the vector index in 3.12)
     name = "arangodb"
     klass = "served"
-    has_txn = False
+    has_txn = True
+    TXN_CHECK = True
     FORM = "aql"
     DESIGN_ROW = "arangodb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"waitForSync": False, "rocksdb.sync-interval": 100}, tl.CLASS_STRICT: {"waitForSync": True, "rocksdb.sync-interval": 100}}
@@ -56,6 +60,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.client = self.db = None
+        self.txn = None         # the open stream transaction between `begin` and `commit` or `rollback`
 
     def index_plan(self):
         return [f"persistent {t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in tpch.INDEXES]
@@ -204,7 +209,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
 
     # ------------------------------------------------------------ the 22 queries
     def aql(self, query, **bind):
-        return list(self.db.aql.execute(query, bind_vars=bind, batch_size=10000))
+        return list((self.txn or self.db).aql.execute(query, bind_vars=bind, batch_size=10000))
 
     def run_query(self, n, stmts):
         nat.check_params(n, stmts, mq.QUERIES[n][4])
@@ -212,7 +217,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
 
     # ------------------------------------------------------------ the OLTP statements
     def op_insert(self, table, docs):
-        col = self.db.collection(table)
+        col = (self.txn or self.db).collection(table)
         if len(docs) == 1:
             col.insert(dict(docs[0]), silent=True)
         else:
@@ -240,7 +245,14 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         return list(self.aql(f"FOR d IN {table} COLLECT AGGREGATE {agg} RETURN [{', '.join(f'a{i}' for i in range(len(cols)))}]")[0])
 
     def begin(self):
-        pass        # no multi-statement transaction (see the module text)
+        tables = list(tpch.LOAD_ORDER)
+        self.txn = self.db.begin_transaction(read=tables, write=tables)
 
     def commit(self):
-        pass
+        txn, self.txn = self.txn, None
+        txn.commit_transaction()
+
+    def rollback(self):
+        txn, self.txn = self.txn, None
+        if txn is not None:
+            txn.abort_transaction()

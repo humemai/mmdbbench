@@ -552,7 +552,7 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
 def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatch):
-    for name in ("mongodb_search", "mongodb_text"):
+    for name in ("mongodb_search",):
         assert name in te.STUBS and te.STUBS[name].STUB and te.STUBS[name].unavailable_reason()
     a = argparse.Namespace(work=str(tmp_path), backends="mongodb_search,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
@@ -1051,3 +1051,13 @@ def test_arangosearch_queries_are_one_aql_statement_per_class_with_k1_and_b_give
     v.q_and({"op": "and", "terms": ["a"], "k": 5})
     assert '(d.title == @t0 OR d.text == @t0)' in calls[-1][0] and '"text_en"' in calls[-1][0]
     assert b.q_or({"op": "or", "terms": [], "k": 5}) == {"ids": [], "total": None}
+
+
+def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
+    assert "mongodb_text" in te.ENGINES and "mongodb_text" not in te.STUBS and te.ENGINES["mongodb_text"].klass == "served" and te.ENGINES["mongodb_text"].DESIGN_ROW == "mongodb"
+    e = te.ENGINES["mongodb_text"]()
+    f = e._filter({"op": "and", "terms": ["a", "b"], "k": 5, "filter": {"share_lt": 7}})
+    assert f["$text"]["$search"] == '"a" "b"' and f["$text"]["$diacriticSensitive"] is True and f["share"] == {"$lt": 7}
+    assert e._search_text({"op": "phrase", "terms": ["a", "b"]}) == '"a b"' and e._search_text({"op": "or", "terms": ["a", "b"]}) == "a b"
+    with pytest.raises(NotImplementedError):
+        e.cap_bm25_params()

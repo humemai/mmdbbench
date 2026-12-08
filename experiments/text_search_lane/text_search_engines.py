@@ -2221,4 +2221,7 @@ def _stub(name, klass, note=""):
 
 ENGINES = {c.name: c for c in (TextSQLite, TextDuckDB, TextPostgres, TextElasticsearch, TextCrateDB, TextSurreal, TextArcadeDB, TextNeo4j, TextArango)}
 STUBS = {n: _stub(n, k, note) for n, k, note in (
-    ("mongodb_search", "served", "Search through `mongot`"), ("mongodb_text", "served", "`$text`, shown as `not BM25`"))}
+    ("mongodb_search", "served", "Search through `mongot`"),)}
+
+# the engines whose classes are in their own files (they take `TextMixin` from this module, so they are imported here, after it exists)
+import text_search_engine_mongodb_text  # noqa: E402,F401

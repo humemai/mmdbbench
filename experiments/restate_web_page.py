@@ -300,7 +300,8 @@ def restate(payload, generated_on=None, status_only=False):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--site", help="humem.ai checkout: copy the payload to src/data/dbbench-benchmarks.json and check the copy")
+    ap.add_argument("--site", help="humem.ai checkout: rebuild the run's page.json from the restated payload and copy it to src/data/dbbench/<run>.json, checking the copy")
+    ap.add_argument("--run", help="the run whose page is rebuilt (default: the newest)")
     ap.add_argument("--status-only", action="store_true", help="refresh the status block and the stamp only")
     ap.add_argument("--date", help="the generation date (default: today)")
     args = ap.parse_args()
@@ -318,7 +319,7 @@ def main() -> int:
     import refresh_web_page as RW
     RW._rewrite_page_spec_inventory(path)
     if args.site:
-        RW.sync_payload(path, Path(args.site).resolve() / RW.PAGE_DATA)
+        RW.publish_page(args.run or RW.page_build.latest_run(), path, Path(args.site).resolve())
     return 0
 
 

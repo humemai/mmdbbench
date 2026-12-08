@@ -95,7 +95,7 @@ BENCH_MP_ARMS=fp32,arcsrv,arango,duckvss,ladybug,mongo,pgvector,qdrant,redis,sql
 .venv/bin/python experiments/refresh_web_page.py --site ~/repos/humemai/humem.ai
 ```
 
-Then a branch and pull request in mmdbbench (payload, freeze, generated tables, PAGE-SPEC.md, page_status.json) and one in humem.ai. The humem.ai merge deploys: owner's word.
+Then a branch and pull request in mmdbbench (payload, `runs/26.12/page.json`, freeze, generated tables, PAGE-SPEC.md, page_status.json) and one in humem.ai (`src/data/dbbench/26.12.json`). The humem.ai merge deploys: owner's word.
 
 ## Fourth rehearsal, 2026-11-30: all real comparator rows, two worktrees, comparator dense second pass (read before landing day)
 
@@ -170,11 +170,11 @@ BENCH_MP_ARMS=fp32,arcsrv,arango,duckvss,ladybug,mongo,pgvector,qdrant,redis,sql
 - `crate` has no dense arm: nothing to exclude for it. `sqlitevec` stays from `old`.
 - The dry run writes the overlay directories. Delete `results/dense_mp5_small_P` before a run whose sources changed.
 - The full landing takes no `--only-lanes` (#207 to #209 fixed by PR #213).
-- Without `--apply` the gates run and the site payload is restored. To read the payload, run `refresh_web_page.py --no-build --site <scratch site>` with the same variables plus `BENCH_ENGINE_COMMIT=P BENCH_LARGE_ENGINE_COMMIT=a3a5d1245`.
+- Without `--apply` the gates run and the site's page file (`src/data/dbbench/26.12.json`) is restored. The 26.12.1 rows land into run 26.12 (`--run` defaults to the newest run folder). To read the page, run `refresh_web_page.py --no-build --site <scratch site>` with the same variables plus `BENCH_ENGINE_COMMIT=P BENCH_LARGE_ENGINE_COMMIT=a3a5d1245`; it builds `experiments/runs/26.12/page.json`, runs `page_model_check.py` and copies the page to the scratch site.
 - A re-run after a refusal: the merge is idempotent.
 
 8. Same mmdbbench pull request: `.venv/bin/python experiments/gen_engines_doc.py docs/engines.md` (out of date after the rehearsal), the cost table of `docs/reproduce.md` from `.venv/bin/python experiments/tools/small_cell_cost.py` (CI fails otherwise), then `publish_results_asset.py` after the merge.
-9. Read before merging the site pull request: `payload_diff.py` of the live payload against the new one; large rows unchanged; ArcadeDB small rows on P; version lists per size. Then humem.ai#175, then #47, #124, and #133 can close.
+9. Read before merging the site pull request: `payload_diff.py` of the live page file against the new one (`git show origin/main:src/data/dbbench/26.12.json` in the site, against the file the landing wrote; it reads the `dataset` of a page model); large rows unchanged; ArcadeDB small rows on P; version lists per size. Then humem.ai#175, then #47, #124, and #133 can close.
 
 ## What the page will say that may surprise (decide or accept)
 

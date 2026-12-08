@@ -41,7 +41,7 @@ File names carry lane codes too. 23 files under `experiments/` (outside `results
 
 ## Table ids
 
-A table id is the `id` of a table in the page payload. The site names each table by this id (`tableId` in `src/lib/dbbench/lanes.ts` of the humem.ai checkout, see PUBLISHING.md), and `page_check.py` keys its column lists by it. "rows from" is the lane and workload the exporter reads for the table (`export_web._TABLE_LANE`).
+A table id is the `id` of a table in the page payload. A run names each table by this id (`lane_tables` in `experiments/runs/<run>/run.json`, see PUBLISHING.md), and `page_check.py` keys its column lists by it. "rows from" is the lane and workload the exporter reads for the table (`export_web._TABLE_LANE`).
 
 | table id | page title | rows from | proposed | suggestion | payload | written in |
 |---|---|---|---|---|---|---|
@@ -235,7 +235,7 @@ The issue does not cover the workload ids (the `workload` field of a row): `deco
 ## What changes together
 
 - **A lane id**: `runner.LANES` and `LANE_CORPUS`, every `lane ==` test in the exporter and the gates, the stage list (`STATIC_STAGES` in `make_post1_rerun_stages.py`, `make_2611_stages.py`), the checksums of the generated stages (`stage_drafts_2611.sha256`), the `lane` field of the frozen rows, and the file names above.
-- **A table id**: the exporter's table specs, `_TABLE_LANE`, `SOURCES` and the prose registries keyed by table, `page_check.py`, the generated block at the end of PAGE-SPEC.md, and `tableId` in the site's `lanes.ts`. The exporter and the site change in the same publish, or the page names a table the payload does not carry.
+- **A table id**: the exporter's table specs, `_TABLE_LANE`, `SOURCES` and the prose registries keyed by table, `page_check.py`, the generated block at the end of PAGE-SPEC.md, and `lane_tables` in the run's `run.json`. The exporter and the run change in the same publish, or the page names a table the payload does not carry.
 - **A size id**: the three per-size tables and `LARGE_SCALES` in `runner.py`, `SCALE_LABELS` and `SCALE_ORDER` in `export_web.py`, the stage list, the `scale` field of the frozen rows, and the names of the overlay directories the dense table reads (`dense_mp5_small_<pin>`, see PAGE-SPEC.md).
 - **A backend id**: `runner.BACKENDS`, each lane's roster in `runner.LANES`, the per-lane adapter tables (for example `BACKENDS` in `e2_hybrid.py`), `DISPLAY_NAMES`, the roster file `roster_2611.json`, the `backend` field of the frozen rows, and `backend_key` and `comparator_versions` in the payload.
 - **Outside this repository** (from the issue): the site, arcadedb-python, the Humem Ops queue files and stage names, and the old `humem.ai/research/mmdbbench/<lane>` links in upstream posts, which get redirects.

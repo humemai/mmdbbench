@@ -140,8 +140,8 @@ def test_an_engine_that_lost_its_rows_is_caught_unless_the_table_says_so(at, tmp
     tid = next(x["id"] for x in payload["tables"] if any(_engine_of(e) == lost for e in x["entries"]) and len({_engine_of(e) for e in x["entries"]}) >= 3)
     t = _table(payload, tid)
     live = {"tables": [{"id": tid, "entries": [dict(e) for e in t["entries"]]}]}
-    path = tmp_path / "dbbench-benchmarks.json"
-    path.write_text(json.dumps(live))
+    path = tmp_path / "26.12.json"
+    path.write_text(json.dumps({"dataset": live}))   # the site serves a page model; its "dataset" is the payload
     monkeypatch.setattr(PC, "LIVE_JSON", path)
     t["entries"] = [e for e in t["entries"] if _engine_of(e) != lost]
     t["declared_absences"] = []
@@ -158,8 +158,8 @@ def test_an_engine_that_lost_its_rows_is_caught_unless_the_table_says_so(at, tmp
 def test_a_table_the_site_serves_and_the_export_dropped_is_caught_for_any_engine(at, tmp_path, monkeypatch, capsys):
     _results, payload = at
     live = {"tables": [{"id": "l2", "entries": [{"backend": "SomeEngine (embedded)"}]}]}
-    path = tmp_path / "dbbench-benchmarks.json"
-    path.write_text(json.dumps(live))
+    path = tmp_path / "26.12.json"
+    path.write_text(json.dumps({"dataset": live}))   # the site serves a page model; its "dataset" is the payload
     monkeypatch.setattr(PC, "LIVE_JSON", path)
     payload["tables"] = [t for t in payload["tables"] if t["id"] != "l2"]
     assert PC._check_no_engine_row_lost(payload)[1] == 1

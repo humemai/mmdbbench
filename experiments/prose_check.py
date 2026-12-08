@@ -32,7 +32,10 @@ recomputing: the check must not be able to invent an answer.
 
     python3 page_prose_check.py                 # check, exit 1 on an unpinned result
     python3 page_prose_check.py --list          # every number found, with its status
-    BENCH_PAGE_PROSE=/path/to/lanes.ts python3 page_prose_check.py
+    BENCH_ARXIV_TEX=/path/to/paper.tex python3 page_prose_check.py
+
+The results page is not a target any more: it is built from a run's files (page_build.py) and types no number (PAGE-SPEC-v2.md), so
+there is no hand-written page prose to check. The `ts` kind below stays for a TypeScript page that someone writes prose in again.
 """
 import argparse
 import os
@@ -53,8 +56,6 @@ import sys
 # silently counted as clean: "no numbers found" and "no file" are different
 # facts, and only one of them is good news.
 TARGETS = [
-    {"name": "page",  "env": "BENCH_PAGE_PROSE", "kind": "ts",  "gates": True,
-     "default": "~/repos/humemai/humem.ai/src/lib/dbbench/lanes.ts"},
     {"name": "arxiv", "env": "BENCH_ARXIV_TEX",  "kind": "tex", "gates": False,
      "default": "~/repos/humemai/arcadedb-paper/paper.tex"},
 ]

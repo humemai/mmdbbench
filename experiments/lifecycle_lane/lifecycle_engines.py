@@ -1907,8 +1907,8 @@ class ArcadeLife(ServedLife):
         else:
             self.sql("SELECT count(*) AS n FROM cases")      # the first answer needs the log replayed
         self._probe("checkpoint", lambda: self.sql("CHECKPOINT"), "CHECKPOINT")
-        self._probe("maintain", lambda: self.sql("REBUILD INDEX `ledger[k]`"), "REBUILD INDEX * (writes every index of the database again: the engine has no statement that compacts storage; the probe at open runs it on the index of the two-row ledger only, so that a reopen after a kill does not rebuild the big indexes inside the recovery time)")
-        self.FORMS["integrity"], self.formok["integrity"] = "CHECK DATABASE (records, links and indexes of the whole database), then a scan of the document count against the distinct ids and the count through each index", True      # the native check is the first half
+        self._probe("maintain", lambda: self.sql("COMPACT INDEX `ledger[k]`"), "COMPACT INDEX * (the engine's own index compaction; the probe at open runs it on the index of the two-row ledger only, so that a reopen after a kill does not compact the big indexes inside the recovery time)")
+        self.FORMS["integrity"], self.formok["integrity"] = "CHECK DATABASE (records, links and indexes of the whole database), then a scan of the document count against the distinct ids and the entries of each index", True      # the native check is the first half
         ver = self.sql("SELECT version() AS v")[0]["v"]
         return {"version": "arcadedb " + str(ver).split(" (")[0] + " image " + self.IMAGE.split("@")[-1][:19], "settings": self.settings()}
 
@@ -1922,7 +1922,7 @@ class ArcadeLife(ServedLife):
         k = op["k"]
         if k == "maintain":
             if self.formok.get("maintain"):
-                self.sql("REBUILD INDEX *")
+                self.sql("COMPACT INDEX *")
             return
         if k == "checkpoint":
             if self.formok.get("checkpoint"):
@@ -1986,12 +1986,12 @@ class ArcadeLife(ServedLife):
 
     def integrity(self):
         """The engine's own `CHECK DATABASE` (records, links, indexes; it only reads), then a scan: the count of documents against the distinct ids, against the active documents the check
-        counted (the ledger holds two) and against the count through each index (a range filter on the indexed column, which the planner serves from the index)."""
+        counted (the ledger holds two) and against the entries of each index (read from the index itself, `FROM index:`cases[col]``, so the planner cannot fall back to a table scan)."""
         chk = self.sql("CHECK DATABASE")[0]
         bad = {k: chk.get(k) for k in ("totalErrors", "totalCorruptedRecords", "totalUndecodableRecords", "invalidLinks", "corruptedIndexes", "incompleteIndexes", "constraintViolatingRecords") if chk.get(k)}
         n = self.count()
         ids = int(self.sql("SELECT count(distinct(id)) AS n FROM cases")[0]["n"])
-        through = {col: int(self.sql(f"SELECT count(*) AS n FROM cases WHERE {col} >= {lo}")[0]["n"]) for col, lo in (("id", "0"), ("court_full_name", "''"), ("date_filed", "''"))}
+        through = {col: int(self.sql(f"SELECT count(*) AS n FROM index:`cases[{col}]`")[0]["n"]) for col in ("id", "court_full_name", "date_filed")}
         active = chk.get("totalActiveDocuments")
         ok = not bad and ids == n and all(v == n for v in through.values()) and active == n + 2
         return {"status": "ok" if ok else "fail", "form": self.FORMS.get("integrity"),

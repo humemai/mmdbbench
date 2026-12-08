@@ -1476,6 +1476,13 @@ class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
 
     FORMS = {"CM09": ["cm09", "cm09_remove_vector_first", "cm09_edges_then_node"]}
 
+    def cm09(self, b):
+        try:
+            return super().cm09(b)
+        except Exception as e:      # noqa: BLE001
+            print(f"memgraph CM09 probe: the plain DETACH DELETE failed: {type(e).__name__}: {e}"[:500], flush=True)
+            raise
+
     def cm09_remove_vector_first(self, b):
         """A rewrite, named: the property of the vector index is removed before the node is deleted, in the same transaction (the plain `DETACH DELETE` of the pinned version fails
         on a node that is in the vector index: `Trying to get properties from a deleted object`)."""
@@ -1483,6 +1490,7 @@ class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
             tx.run("MATCH (p:Paper {id: $id}) REMOVE p.embedding", id=b["id"]).consume()
             tx.run("MATCH (p:Paper {id: $id}) DETACH DELETE p", id=b["id"]).consume()
         self._txn(body)
+        print("memgraph CM09 probe: remove the vector property first, then DETACH DELETE: accepted", flush=True)
         return {}
 
     def cm09_edges_then_node(self, b):
@@ -1491,6 +1499,7 @@ class CmMemgraph(CmBoltMixin, gb.GraphMemgraph):
             tx.run("MATCH (:Paper {id: $id})-[r:CITES]-(:Paper) DELETE r", id=b["id"]).consume()
             tx.run("MATCH (p:Paper {id: $id}) DELETE p", id=b["id"]).consume()
         self._txn(body)
+        print("memgraph CM09 probe: delete the relationships, then the node: accepted", flush=True)
         return {}
 
     def schema_ddl(self):

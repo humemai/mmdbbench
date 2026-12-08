@@ -5,7 +5,7 @@
 # LL_MEM_GB (memory cap of one cell, default 24), LL_PROFILE (small by default; `inputs` only), LL_BACKENDS, LL_REAL (engines that run), LL_KILLS (kills per life, default 10),
 # LL_SETTLE_S (the wait before size is read: a PLACEHOLDER until measured).
 # `inputs`, `check`, `growth`, `kill` and `series` are the lane's own runs; the timed passes are `solo` and `parallel`. Nothing here is started by hand on the mini.
-# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771).
+# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; without it such a cell stays solo only.
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: inputs, check, growth, kill, series, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -29,9 +29,9 @@ case "$OUT" in
   kill)    for b in ${REAL//,/ }; do for k in $(cli kill-classes --backend "$b"); do cell "$b" kill "$k"; done; done ;;
   series)  cli series --work "$LL_WORK" ;;
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ;;
-  plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ;;
+  plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ;;
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
-  par)     cli plan "${COMMON[@]}" "${STUDY[@]}"; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
+  par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}" ;;
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

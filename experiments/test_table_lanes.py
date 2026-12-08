@@ -235,6 +235,29 @@ def test_a_cell_without_a_measured_peak_stays_solo():
     assert core.schedule_check(s) == []
 
 
+def test_a_fallback_cap_queues_cells_without_a_peak_and_says_so():
+    st = _stats(6)
+    st[2]["rss"] = 0.0
+    ids = [x["id"] for x in st] + ["x/lane/s/w@bounded", "y/lane/s/w@strict"]
+    plain = core.plan_stats(st, ids, None)
+    assert {x["id"] for x in plain} == {x["id"] for x in st} and all(x["peak_source"] == "solo" for x in plain)
+    s0 = core.build_schedule(plain, 7)
+    assert list(s0["solo_only"]) == [st[2]["id"]]
+    capped = core.plan_stats(st, ids, 24)
+    s = core.build_schedule(capped, 7)
+    assert s["solo_only"] == {} and s["peaks_mb"][st[2]["id"]] == 24 * 1024 and s["peaks_mb"]["x/lane/s/w@bounded"] == 24 * 1024
+    assert "y/lane/s/w@strict" not in s["needed"]
+    assert s["peak_source"][st[2]["id"]] == "cap" and s["peak_source"]["x/lane/s/w@bounded"] == "cap" and s["peak_source"][st[0]["id"]] == "solo"
+    assert not [u for u in s["units"] if u["kind"] == "anchor" and u["cell"] == "x/lane/s/w@bounded"]       # no solo wall time: no anchors
+    assert core.schedule_check(s) == []
+
+
+def test_solo_stats_peak_is_the_largest_run_not_the_median():
+    rows = [{"mode": "solo", "role": "data", "valid": True, "backend": "b", "lane": "table_olap", "scale": "s", "workload": "w", "durability_class": None,
+             "outcome": "answered", "metrics": {"median_ms": 1.0}, "wall_s": 1.0, "maxrss_mib": m, "server_mem_peak_mib": sv, "cpu_s": 1.0} for m, sv in ((100.0, 50.0), (110.0, 40.0), (90.0, 300.0))]
+    assert analyze.solo_stats(rows)[0]["rss"] == 390.0
+
+
 def test_classes_take_the_top_fifth_in_the_registered_order():
     st = [{"id": f"c{i}", "rss": 100 - i, "io_rate": i, "cores": 0.0, "heat": 0.0, "wall": 1.0} for i in range(10)]
     cls = core.assign_classes(st)

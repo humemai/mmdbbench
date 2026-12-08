@@ -7,7 +7,7 @@
 # HUMEM_HOST_CPUS (the solo lane's cpus, default 0-11), TL_MEM_GB (memory cap of one cell, default 24: two caps fit in 48 GB),
 # TL_KEEP_RUN_COPIES=1 keeps the per-run database copies under $TL_WORK/run after the last phase (by default `analyze` and `par` remove the files of 10 MB or more there with `humemops worker cleanup-out`; the stores, rows and verdicts stay, humem-ops#743).
 # TL_ONLY (comma list of workloads for `solo`, e.g. q17), TL_SOLO_ROWS and TL_SOLO_SHA256 (reuse), TABLELANES_PG_IMAGE (default: the digest pinned in table_engines.py; `docker pull` it first).
-# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771).
+# Parallel pass (shared queue, humemai/mmdbbench#378): QUEUE_WORKERS (equal pinned cpusets separated by '/', e.g. 0-3/4-7), QUEUE_BUDGET_GB, QUEUE_MARGIN_MB. No defaults: the pass refuses to start without them (set after humem-ops#771). QUEUE_PEAK_FALLBACK_GB (optional, `plan` only): the memory cap in GiB that a cell with no measured solo peak is queued at; without it such a cell stays solo only.
 set -euo pipefail
 OUT=${OUT:?OUT is the phase: check, load, qualify, solo, plan, parallel, analyze or par}
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -35,9 +35,9 @@ case "$OUT" in
   solo)    cli solo "${COMMON[@]}" "${STUDY[@]}" ${TL_ONLY:+--only "$TL_ONLY"} ;;
   reuse)   cli import-solo "${COMMON[@]}" --source "${TL_SOLO_ROWS:?TL_SOLO_ROWS is the rows file of the first pass}" --source-sha256 "${TL_SOLO_SHA256:?TL_SOLO_SHA256}"
            cli solo "${COMMON[@]}" "${STUDY[@]}" --only "${TL_ONLY:?TL_ONLY names the new cells}" ;;
-  plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ;;
+  plan)    cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"} ;;
   parallel) cli parallel "${COMMON[@]}" "${STUDY[@]}" ;;
   analyze) cli analyze "${COMMON[@]}" "${STUDY[@]}"; cleanup ;;
-  par)     cli plan "${COMMON[@]}" "${STUDY[@]}"; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}"; cleanup ;;
+  par)     cli plan "${COMMON[@]}" "${STUDY[@]}" ${QUEUE_PEAK_FALLBACK_GB:+--peak-fallback-gb "$QUEUE_PEAK_FALLBACK_GB"}; cli parallel "${COMMON[@]}" "${STUDY[@]}"; cli analyze "${COMMON[@]}" "${STUDY[@]}"; cleanup ;;
   *) echo "unknown OUT=$OUT" >&2; exit 2 ;;
 esac

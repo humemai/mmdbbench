@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 import shared_queue as sq
 from vector_lane import queue_run, schedule
 
@@ -66,13 +68,6 @@ def test_the_declared_cap_is_the_need_unless_a_figure_is_given():
     assert need == {"a": 24 * 1024, "b": 3000} and too_big == {}
     _, too_big = queue_run.split_by_need(["a"], 70 * 1024, {}, c)
     assert "a" in too_big
-
-
-def test_the_driver_refuses_workers_that_the_budget_cannot_keep_busy():
-    c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
-    assert c.workers == ["0-1", "2-3", "4-5", "6-7", "8-9", "10-11"]
-    assert queue_run.check_fill(c, {"a": 24 * 1024}) and "at most 2 for this need" in queue_run.check_fill(c, {"a": 24 * 1024})[0]
-    assert queue_run.check_fill(c, {"a": 8 * 1024, "b": 1024}) == [] and queue_run.check_fill(c, {"a": 9200})
 
 
 def test_the_memory_of_the_runs_in_flight_never_exceeds_the_budget():
@@ -141,24 +136,91 @@ def test_the_permutation_is_seeded_and_differs_by_seed():
     assert a == queue_of(s, cfg()) and a["jobs"] != sq.build_queue(schedule.queue_cells(s), 3, needed=5, seed=1, spares=1)["jobs"]
 
 
-def test_dry_run_prints_ten_starts_and_starts_no_engine(tmp_path):
-    here = os.path.dirname(os.path.abspath(__file__))
-    sched = tmp_path / "schedule.json"
-    env = dict(os.environ, PYTHONPATH=here)
-    assert subprocess.run([sys.executable, "-m", "vector_lane", "plan", "--out", str(sched)], cwd=here, env=env, capture_output=True).returncode == 0
-    r = subprocess.run([sys.executable, "-m", "vector_lane", "run-plan", "--schedule", str(sched), "--out-dir", str(tmp_path / "run"), "--data-root", "/nonexistent",
-                        "--phase", "queue", "--dry-run", "--workers", "0-5/6-11", "--budget-gb", "56", "--margin-mb", "512"], cwd=here, env=env, capture_output=True, text=True)
-    assert r.returncode == 0, r.stderr
-    starts = [x for x in r.stdout.splitlines() if x.startswith("  t=")]
-    assert len(starts) == 10 and "cpus 0-5" in starts[0] and "cpus 6-11" in starts[1] and not (tmp_path / "run" / "rows.jsonl").exists()
-    assert json.load(open(tmp_path / "run" / "queue.json"))["needs_mb"]["pgvector/wiki768"] == 24 * 1024
+def _args(**kw):
+    import argparse
+    return argparse.Namespace(**dict({"mem_gib": 24}, **kw))
 
 
-def test_the_driver_refuses_to_start_without_workers_budget_and_margin(tmp_path):
+def test_the_timed_need_is_1_2_times_the_learned_peak_never_above_the_cap_and_the_copy_takes_its_originals_figure():
+    from vector_lane import __main__ as cli
+    c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
+    cells = ["a/x", "b/y", "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa", "c/z"]
+    peaks = {"a/x": 1000.0, "b/y": 23000.0, "duckdb_vss/sift1m": 500.5}
+    need = cli.block_needs(_args(), cells, peaks, c, calibration=False)
+    assert need == {"a/x": 1200, "b/y": 24 * 1024, "duckdb_vss/sift1m": 601, "duckdb_vss/sift1m@aa": 601, "c/z": 24 * 1024}
+    assert set(cli.block_needs(_args(), cells, peaks, c, calibration=True).values()) == {24 * 1024}
+
+
+def test_mixed_needs_are_not_refused_only_one_need_above_the_budget_is():
+    from vector_lane import __main__ as cli
+    c = cfg("0,1/2,3/4,5/6,7/8,9/10,11", budget_gb=56)
+    cli.block_needs(_args(), ["a/x", "b/y"], {"a/x": 100.0}, c, calibration=False)      # six workers on 56 GiB with a 24 GiB cell in the mix: first-fit handles it
+    with pytest.raises(SystemExit):
+        cli.block_needs(_args(mem_gib=100), ["a/x"], {}, c, calibration=False)
+
+
+def test_learned_peak_is_the_cgroup_peak_plus_the_container_peak_highest_over_valid_runs():
+    log = [{"job": "c1", "cell": "a/x", "memory_peak_mib": 700.0}, {"job": "c2", "cell": "a/x", "memory_peak_mib": 900.0},
+           {"job": "c3", "cell": "b/y", "memory_peak_mib": 300.0, "timeout": True}, {"job": "c4", "cell": "d/z", "memory_peak_mib": None}]
+    rows = [{"job": "c1", "outcome": "reached", "container_peak_mib": 2000.0}, {"job": "c2", "outcome": "reached", "container_peak_mib": None},
+            {"job": "c3", "outcome": "reached"}, {"job": "c4", "outcome": "reached"}]
+    assert queue_run.learn_peaks(log, rows) == {"a/x": 2700.0}
+
+
+def test_a_served_engines_container_gets_the_runs_limit_never_above_the_cap():
+    from vector_lane.engines import Config
+    assert Config(8, "l2", 2).container_memory() == "24g"
+    assert Config(8, "l2", 2, mem_limit_mb=9000).container_memory() == "9000m"
+    assert Config(8, "l2", 2, mem_limit_mb=25088).container_memory() == "24576m"
+
+
+def test_container_peak_is_read_from_its_own_cgroup(tmp_path):
+    from vector_lane import containers
+    scope = tmp_path / "docker-abc123.scope"
+    scope.mkdir()
+    (scope / "memory.peak").write_text(str(3 * 1048576) + "\n")
+    ok = lambda args, **kw: subprocess.CompletedProcess(args, 0, "abc123\n", "")
+    assert containers.peak_mib("c", run=ok, root=str(tmp_path)) == 3.0
+    assert containers.peak_mib("c", run=ok, root=str(tmp_path / "none")) is None
+    containers.PEAKS_MIB.clear()
+    containers.PEAKS_MIB["c"] = 3.0
+    assert containers.recorded_peak_mib() == 3.0
+    containers.PEAKS_MIB.clear()
+    assert containers.recorded_peak_mib() is None
+
+
+def _run_plan(tmp_path, *extra):
     here = os.path.dirname(os.path.abspath(__file__))
     sched = tmp_path / "schedule.json"
     env = dict(os.environ, PYTHONPATH=here)
     subprocess.run([sys.executable, "-m", "vector_lane", "plan", "--out", str(sched)], cwd=here, env=env, check=True, capture_output=True)
-    r = subprocess.run([sys.executable, "-m", "vector_lane", "run-plan", "--schedule", str(sched), "--out-dir", str(tmp_path / "run"), "--data-root", "/nonexistent",
-                        "--phase", "queue", "--dry-run"], cwd=here, env=env, capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-m", "vector_lane", "run-plan", "--schedule", str(sched), "--out-dir", str(tmp_path / "run"), "--data-root", "/nonexistent",
+                           "--phase", *extra], cwd=here, env=env, capture_output=True, text=True)
+
+
+def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine(tmp_path):
+    r = _run_plan(tmp_path, "queue", "--dry-run", "--workers", "0,1/2,3/4,5/6,7/8,9/10,11", "--budget-gb", "56", "--margin-mb", "512")
+    assert r.returncode == 0, r.stderr
+    starts = [x for x in r.stdout.splitlines() if x.startswith("  t=")]
+    assert len(starts) == 20 and "calibration block" in r.stdout and "dry run, queue" in r.stdout
+    cal = starts[:10]
+    assert all("need  25088 MiB" in x for x in cal) and "cpus 0-1 " in cal[0] and "cpus 2-3 " in cal[1] and "declared in use  50176" in cal[1]
+    assert not (tmp_path / "run" / "rows.jsonl").exists() and not (tmp_path / "run" / "rows_CALIBRATION.jsonl").exists()
+    cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
+    assert cj["calibration"] is True and len(cj["jobs"]) == 2 * 28 and all(j["job"].startswith("c") for j in cj["jobs"])
+    assert json.load(open(tmp_path / "run" / "queue.json"))["needs_mb"]["pgvector/wiki768"] == 24 * 1024
+
+
+def test_a_cell_with_a_learned_peak_is_not_calibrated_again(tmp_path):
+    (tmp_path / "run").mkdir()
+    cells = {c: 1000.0 for c in ("pgvector/wiki768", "pgvector/sift1m")}
+    (tmp_path / "run" / "peaks.json").write_text(json.dumps(cells))
+    r = _run_plan(tmp_path, "calibrate", "--dry-run", "--workers", "0,1/2,3", "--budget-gb", "56", "--margin-mb", "512")
+    assert r.returncode == 0, r.stderr
+    cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
+    assert len(cj["jobs"]) == 2 * 26 and not any(j["cell"] in cells for j in cj["jobs"])
+
+
+def test_the_driver_refuses_to_start_without_workers_budget_and_margin(tmp_path):
+    r = _run_plan(tmp_path, "queue", "--dry-run")
     assert r.returncode != 0 and "QUEUE_CONFIG" in r.stderr

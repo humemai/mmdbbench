@@ -78,16 +78,20 @@ def split_by_need(cells, declared_mb, measured_mb, cfg):
     return need, too_big
 
 
-def check_fill(cfg, need):
-    """Problems that would leave a worker idle for memory (empty list = fine). A run counts only when all workers are busy for 90 percent of it, so the
-    budget must hold one run of the largest cell on every worker: `n * (largest need + margin) <= budget`. Otherwise the driver refuses to start."""
-    top = max(need.values())
-    if cfg.n * sq.need_mb(cfg, top) > cfg.budget_mb:
-        worst = max(need, key=need.get)
-        return [f"{cfg.n} workers need {cfg.n * sq.need_mb(cfg, top)} MiB at once for {worst} (need {top} MiB plus the margin {cfg.margin_mb} MiB each), above the budget "
-                f"{cfg.budget_mb} MiB: workers would stand idle and no run would be data; declare a smaller need per cell (--peaks), use fewer workers "
-                f"(at most {cfg.budget_mb // sq.need_mb(cfg, top)} for this need) or a larger budget"]
-    return []
+def learn_peaks(qlog, rows):
+    """{cell: peak in MiB} from the valid runs of a calibration block: the run's cgroup peak (the client and an in-process engine) plus the container's own
+    peak for a served engine (`container_peak_mib` of the row, read before the container stopped), the highest over the cell's runs. A run with neither
+    reading gives no figure, and a cell with no figure is not in the result."""
+    row_of = {r.get("job"): r for r in rows}
+    out = {}
+    for rec in qlog:
+        row = row_of.get(rec["job"])
+        if row is None or rec.get("timeout") or row.get("error") or row.get("outcome") in ("error", None):
+            continue
+        parts = [x for x in (rec.get("memory_peak_mib"), row.get("container_peak_mib")) if x is not None]
+        if parts:
+            out[rec["cell"]] = max(out.get(rec["cell"], 0.0), sum(parts))
+    return {c: round(v, 1) for c, v in out.items()}
 
 
 def read_log(path):
@@ -98,7 +102,7 @@ def read_log(path):
 
 
 def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covariates.temperature_gate, taskset=True, cgroup=False, poll_s=0.5, cap_s=None,
-                    throttle_ms=covariates.throttle_ms, temp_now=covariates.package_temp_c,
+                    throttle_ms=covariates.throttle_ms, temp_now=covariates.package_temp_c, busy_required=True,
                     read_stat=lambda: covariates._read("/proc/stat"), stop_wait_s=STOP_WAIT_S, have=None, log=print, clock=None, sleep=None):
     """Run the queue. `argv_for(job)` is the command of a run; `rows()` returns the rows written so far (each has the `job` the child got in
     VECLANE_JOB). Returns what `shared_queue.run_queue` returns."""
@@ -109,7 +113,7 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
     kw = {k: v for k, v in (("clock", clock), ("sleep", sleep)) if v is not None}
 
     def start(job, cpus, need):
-        env = dict(os.environ, VECLANE_JOB=job["job"], VECLANE_WORKER=str(cfg.workers.index(cpus)), VECLANE_CPUS=cpus, VECLANE_ROLE="data")
+        env = dict(os.environ, VECLANE_MEM_LIMIT_MB=str(int(need)), VECLANE_JOB=job["job"], VECLANE_WORKER=str(cfg.workers.index(cpus)), VECLANE_CPUS=cpus, VECLANE_ROLE="data")
         argv = argv_for(job)
         if taskset:
             argv = ["taskset", "-c", cpus] + argv
@@ -121,8 +125,8 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
     def finish(job, child, rec):
         stat1 = covariates.parse_cpu_busy(read_stat() or "")
         foreign = covariates.busy_cores(child.stat0, stat1, [c for c in stat1 if c not in used])
-        record = {"job": job["job"], "cell": job["cell"], "rep": job["rep"], "block": job["block"], "worker": rec["worker"], "cpus": rec["cpus"],
-                  "need_mb": rec["need_mb"], "extra": rec["extra"], "start": rec["t0"], "end": rec["t1"], "rc": child.p.returncode,
+        record = {"job": job["job"], "cell": job["cell"], "rep": job["rep"], "worker": rec["worker"], "cpus": rec["cpus"],
+                  "need_mb": rec["need_mb"], "extra": rec["extra"], "filler": bool(job.get("filler")), "block": job["block"], "start": rec["t0"], "end": rec["t1"], "rc": child.p.returncode,
                   "overlaps": rec["overlaps"], "busy_fraction": round(rec["busy_fraction"], 4), "n_workers": cfg.n, "foreign_busy_cores": foreign,
                   "gate_passed": passed, "gate_temp_c": temp, "host_co_runners": sorted({o["cell"] for o in rec["overlaps"]}), "cores_used": rec["cpus"],
                   "memory_peak_mib": None if child.peak_mib is None else round(child.peak_mib, 1), "pkg_temp_start_c": child.temp0,
@@ -136,7 +140,7 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
         mine = [r for r in rows() if r.get("job") == job["job"]]
         if not mine:
             return "no row"
-        ok, why = verdict.run_valid(mine[-1], record, foreign)
+        ok, why = verdict.run_valid(mine[-1], record if busy_required else None, foreign)
         return None if ok else why
 
     return sq.run_queue(cfg, queue, peaks_mb, start, finish, poll_s=poll_s, log=log, have=have, **kw)

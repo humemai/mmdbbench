@@ -99,6 +99,25 @@ def test_verdict_command_reads_rows_by_queue_cell_and_skips_stand_in_rows_and_ru
     assert cell["n"] == 5 and cell["attempts"] == 6 and out["cells"][copy]["n"] == 5 and out["aa_control"]["verdict"] == "PASS"
 
 
+def test_verdict_reads_top_up_jobs_from_the_logged_records_and_skips_fillers(tmp_path, capsys):
+    from vector_lane import __main__ as cli
+    ctl, copy = "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa"
+
+    def row(job, cell="pgvector/wiki768", f=1.0):
+        arm, ds = cell.split("/")
+        return {"backend": arm, "dataset": ds, "mode": "parallel", "rep": 1, "role": "data", "job": job, "outcome": "reached", "p50_ms": 2.0 * f, "qps": 500.0 / f,
+                "ingest_s": 10.0, "index_s": 20.0, "cpus_ok": True, "error": None}
+    ids = ["q1", "q2", "q3", "q4", "t1-000", "t1-001"]            # the fifth valid run is a top-up job that the first queue never had; t1-001 is a filler
+    plog = [{"job": j, "cell": "pgvector/wiki768", "busy_fraction": 1.0, "foreign_busy_cores": 0.0, "start": float(i), "filler": j == "t1-001"} for i, j in enumerate(ids)]
+    (tmp_path / "rows.jsonl").write_text("".join(json.dumps(row(j)) + "\n" for j in ids))
+    (tmp_path / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in plog))
+    (tmp_path / "queue.json").write_text(json.dumps({"jobs": [{"job": "q1", "cell": "pgvector/wiki768"}], "control": {"cell": ctl, "copy": copy}}))
+    (tmp_path / "result.json").write_text(json.dumps({"short": {}, "broken": {"x/y": ["a", "b", "c"]}, "stopped": {}}))
+    assert cli.main(["verdict", "--out-dir", str(tmp_path)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["cells"]["pgvector/wiki768"]["n"] == 5 and out["pass"]["broken"] == {"x/y": ["a", "b", "c"]}
+
+
 def test_the_record_of_a_run_has_the_covariates_of_the_study(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "import time; time.sleep(0.2)"])
@@ -121,7 +140,7 @@ def test_study_script_parses_and_names_every_phase():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vector_lane", "study", "run_ab.sh")
     assert subprocess.run(["bash", "-n", path]).returncode == 0
     text = open(path, encoding="utf-8").read()
-    for phase in ("plan)", "smoke)", "queue|dryrun)", "verdict)"):
+    for phase in ("plan)", "smoke)", "queue|calibrate|dryrun)", "verdict)"):
         assert phase in text
     import shutil
     import tempfile

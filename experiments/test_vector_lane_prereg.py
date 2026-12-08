@@ -56,7 +56,7 @@ def test_the_durability_table_matches_the_engines_of_the_first_cut():
 
 def test_section_12_registers_the_whole_host_parallel_study_and_the_code_agrees():
     assert "## 12. One whole-host parallel study replaces the solo and anchor passes" in TEXT
-    for needle in ("2026-12-08", "7,200 s", "duckdb_vss/sift1m@aa", "fails on its own 3 times", "`MemoryMax`", "declared cap, 24 GiB", "cpus 18 and 19", "`host_co_runners`", "`throttle_ms`",
+    for needle in ("2026-12-08", "7,200 s", "duckdb_vss/sift1m@aa", "fails on its own 3 times", "`MemoryMax`", "peaks are learned first", "`rows_CALIBRATION.jsonl`", "`ceil(1.2 x its peak)`", "`container_peak_mib`", "cpus 18 and 19", "`host_co_runners`", "`throttle_ms`",
                    "`memory_peak_mib`", "`did not finish`", "seed 20261203", "300 seeded shuffles"):
         assert needle in TEXT, needle
     assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (7200, 5, "duckdb_vss/sift1m")

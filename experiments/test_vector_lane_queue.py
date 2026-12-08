@@ -121,7 +121,7 @@ def test_study_script_parses_and_names_every_phase():
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vector_lane", "study", "run_ab.sh")
     assert subprocess.run(["bash", "-n", path]).returncode == 0
     text = open(path, encoding="utf-8").read()
-    for phase in ("plan)", "smoke)", "queue|dryrun)", "verdict)"):
+    for phase in ("plan)", "smoke)", "queue|calibrate|dryrun)", "verdict)"):
         assert phase in text
     import shutil
     import tempfile

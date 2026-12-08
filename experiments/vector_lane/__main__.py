@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 
@@ -11,6 +12,7 @@ from . import containers, datasets, engines, queue_run, schedule, verdict
 import bench_common  # noqa: E402  (engines puts experiments/ on sys.path)
 import shared_queue as sq  # noqa: E402
 
+PEAK_FACTOR = 1.2       # PREREG section 12: the need of a cell in the timed queue is 1.2 times its learned peak, never above the cap
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPERIMENTS = os.path.dirname(HERE)
 ARM_DEPS = {
@@ -138,9 +140,18 @@ def cmd_run_plan(a):
 def run_plan(a):
     s = json.load(open(a.schedule, encoding="utf-8"))
     os.makedirs(a.out_dir, exist_ok=True)
-    base = common_cell_args(a, a.out_dir)
     spec = f"=={a.arcadedb}" if a.arcadedb else ""
-    run_queue(a, s, base, spec)
+    cfg = queue_config(a)
+    peaks_path = a.peaks or os.path.join(a.out_dir, "peaks.json")
+    peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
+    missing = [c for c in s["cells"] if c not in peaks]
+    if a.phase == "calibrate":
+        run_block(a, s, cfg, spec, missing, peaks, peaks_path, calibration=True)
+        return 0
+    if missing:             # the learned peaks come first: a cell absent from peaks.json is calibrated, once, never as data (PREREG section 12)
+        run_block(a, s, cfg, spec, missing, peaks, peaks_path, calibration=True)
+        peaks = json.load(open(peaks_path, encoding="utf-8")) if os.path.exists(peaks_path) else {}
+    run_block(a, s, cfg, spec, schedule.queue_cells(s), peaks, peaks_path, calibration=False)
     return 0
 
 
@@ -152,53 +163,75 @@ def queue_config(a):
         sys.exit(f"QUEUE_CONFIG: {e}")
 
 
-def queue_needs(a, s, cfg):
-    """The memory need of every queue cell in MiB, before the margin: the declared cap of the cell (`--mem-gib`, 24 GiB in the registration) unless
-    `--peaks` gives a smaller measured figure for it. Every cell is queued; a cell whose need is above the budget stops the start."""
-    measured = json.load(open(a.peaks, encoding="utf-8")) if a.peaks else {}
-    need, too_big = queue_run.split_by_need(schedule.queue_cells(s), a.mem_gib * 1024, measured, cfg)
+def block_needs(a, cells, peaks, cfg, calibration):
+    """The memory need of every cell of a block in MiB, before the margin. Calibration block: the lane cap (`--mem-gib`, 24 GiB), because nothing is known yet.
+    Timed block: ceil(1.2 x the cell's learned peak), never above the cap; a cell with no learned peak needs the cap. The copy of the control cell takes the
+    figure of its original. A cell whose need plus margin is above the whole budget stops the start (that is the only refusal)."""
+    cap = a.mem_gib * 1024
+    measured = {} if calibration else {c: min(cap, int(math.ceil(PEAK_FACTOR * peaks[schedule.real_cell(c)]))) for c in cells if schedule.real_cell(c) in peaks}
+    need, too_big = queue_run.split_by_need(cells, cap, measured, cfg)
     if too_big:
         sys.exit("QUEUE_CONFIG: " + "; ".join(f"{c}: {why}" for c, why in sorted(too_big.items())))
-    problems = queue_run.check_fill(cfg, need)
-    if problems:
-        sys.exit("QUEUE_CONFIG: " + "; ".join(problems))
     return need
 
 
-def run_queue(a, s, base, spec):
-    cfg = queue_config(a)
-    peaks = queue_needs(a, s, cfg)
-    cells = schedule.queue_cells(s)
-    q = sq.build_queue(cells, cfg.n, needed=s["needed"], seed=s["seed"])
+def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
+    """One block of the queue: the calibration block (each missing cell once, never data) or the timed queue (every cell until 5 valid runs)."""
+    tag = "_CALIBRATION" if calibration else ""
+    if not cells:
+        print("calibration: every cell has a learned peak, nothing to calibrate", flush=True)
+        return
+    needs = block_needs(a, cells, peaks, cfg, calibration)
+    n_order = max(1, min(cfg.n, len(cells)))
+    q = sq.build_queue(cells, n_order, needed=1 if calibration else s["needed"], seed=s["seed"])
+    if calibration:
+        for j in q["jobs"]:
+            j["job"] = "c" + j["job"][1:]
     probs = sq.check_queue(q)
-    qpath = os.path.join(a.out_dir, "queue.json")
-    with open(qpath, "w", encoding="utf-8") as f:
-        json.dump(dict(q, config=cfg.as_dict(), needs_mb=peaks, control=s["control"], run_cap_s=s["run_cap_s"], problems=probs), f, indent=1)
-    print(f"queue: {len(q['jobs'])} runs of {len(cells)} cells on {cfg.n} workers {cfg.workers}, memory budget {cfg.budget_mb} MiB, score {q['score']}", flush=True)
+    with open(os.path.join(a.out_dir, f"queue{tag}.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(q, config=cfg.as_dict(), needs_mb=needs, control=s["control"], run_cap_s=s["run_cap_s"], problems=probs, calibration=calibration,
+                       peak_factor=PEAK_FACTOR, peaks_file=peaks_path), f, indent=1)
+    what = "calibration block (never data)" if calibration else "queue"
+    print(f"{what}: {len(q['jobs'])} runs of {len(cells)} cells on {cfg.n} workers {cfg.workers}, memory budget {cfg.budget_mb} MiB, score {q['score']}", flush=True)
     if probs:
         sys.exit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     if a.dry_run:
-        return dry_run(a, cfg, q, peaks, s)
-    rows_path = os.path.join(a.out_dir, "rows.jsonl")
+        dry_run(a, cfg, q, needs, s, title=what)
+        return
+    base = common_cell_args(a, a.out_dir)
+    rows_path = os.path.join(a.out_dir, f"rows{tag}.jsonl")
+    if calibration:
+        base = base[:base.index("--out")] + ["--out", rows_path]
+    log_path = os.path.join(a.out_dir, f"queue{tag}.jsonl")
     jobs = {j["job"]: j for j in q["jobs"]}
 
     def argv_for(job):
         arm, ds = schedule.split_cell(job["cell"])
-        return cell_argv(arm, ds, base + ["--rep", str(job["rep"]), "--mode", "parallel", "--calibrate-if-missing"] + store_args(a, arm), spec)
+        mode = ["--mode", "calibration", "--calibrate"] if calibration else ["--mode", "parallel", "--calibrate-if-missing"]
+        return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + store_args(a, arm), spec)
 
     have = {}
-    qlog = queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl"))
+    qlog = queue_run.read_log(log_path)
     for r in read_rows(rows_path):
-        if r.get("mode") == "parallel" and r.get("job") in jobs:
-            ok, _ = verdict.run_valid(r, next((x for x in qlog if x["job"] == r["job"]), None))
+        if r.get("mode") == ("calibration" if calibration else "parallel") and r.get("job") in jobs:
+            ok, _ = verdict.run_valid(r, None if calibration else next((x for x in qlog if x["job"] == r["job"]), None))
             if ok:
                 have[jobs[r["job"]]["cell"]] = have.get(jobs[r["job"]]["cell"], 0) + 1
-    res = queue_run.run_queue_phase(cfg, q, peaks, argv_for, lambda: read_rows(rows_path), os.path.join(a.out_dir, "queue.jsonl"),
-                                    cgroup=not a.no_cgroup, have=have, cap_s=s["run_cap_s"])
-    print(f"queue done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, never started {len(res['dropped'])}")
+    res = queue_run.run_queue_phase(cfg, q, needs, argv_for, lambda: read_rows(rows_path), log_path, cgroup=not a.no_cgroup, have=have, cap_s=s["run_cap_s"],
+                                    busy_required=not calibration)
+    print(f"{what} done: valid runs {sum(res['valid'].values())}, cells short {res['short']}, never started {len(res['dropped'])}")
+    if calibration:
+        learned = queue_run.learn_peaks(qlog=queue_run.read_log(log_path), rows=read_rows(rows_path))
+        peaks = dict(peaks, **learned)
+        tmp = peaks_path + ".new"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(peaks, f, indent=1, sort_keys=True)
+        os.replace(tmp, peaks_path)
+        lost = sorted(c for c in cells if c not in learned)
+        print(f"learned peaks of {len(learned)} cells written to {peaks_path}; no peak read for {lost or 'none'} (these cells need the cap)")
 
 
-def dry_run(a, cfg, q, peaks, s, show=10):
+def dry_run(a, cfg, q, peaks, s, show=10, title="queue"):
     """Print the first `show` starts the queue would make, with their cores and memory, without starting any engine: the real admission code runs
     over fake runs that last a made-up time (60 to 600 s from the cell name), so the first starts are the real ones and later ones are only an example."""
     import hashlib
@@ -227,7 +260,7 @@ def dry_run(a, cfg, q, peaks, s, show=10):
         now[0] += dt
 
     sq.run_queue(cfg, q, peaks, start, lambda job, proc, rec: None, clock=lambda: now[0], sleep=sleep, poll_s=5.0, log=lambda *_: None)
-    print(f"dry run: first {show} of {len(starts)} starts with made-up run times of 60 to 600 s; nothing was started")
+    print(f"dry run, {title}: first {show} of {len(starts)} starts with made-up run times of 60 to 600 s; nothing was started")
     for job, cpus, need, t, used in starts[:show]:
         print(f"  t={t:5.0f} s  {job['job']}  {job['cell']:<28} rep {job['rep']}  cpus {cpus:<6} need {need:>6} MiB  declared in use {used:>6} of {cfg.budget_mb} MiB")
     return 0
@@ -345,12 +378,12 @@ def main(argv=None):
     s.set_defaults(f=cmd_build)
     s = sub.add_parser("run-plan"); cellopts(s)
     s.add_argument("--schedule", required=True); s.add_argument("--out-dir", required=True)
-    s.add_argument("--phase", choices=("queue",), required=True)
+    s.add_argument("--phase", choices=("calibrate", "queue"), required=True)
     s.add_argument("--dry-run", action="store_true", help="queue: print the first 10 starts with their cores and memory and stop; no engine runs")
     s.add_argument("--workers", default=None, help="queue: the equal pinned cpusets of the shared queue, separated by '/', for example 0-5/6-11 (no default)")
     s.add_argument("--budget-gb", type=float, default=None, help="queue: the memory budget of the host in GiB, no default")
     s.add_argument("--margin-mb", type=int, default=None, help="queue: MiB added to the memory need of a cell (its declared cap or its figure of --peaks), no default")
-    s.add_argument("--peaks", default=None, help="queue: JSON {cell: peak in MiB} that replaces the declared cap (--mem-gib) as the memory need of a cell; a cell without a figure needs its declared cap")
+    s.add_argument("--peaks", default=None, help="queue: JSON {cell: learned peak in MiB}, read and written by the calibration block (default: <out-dir>/peaks.json); a cell in it is not calibrated again")
     s.add_argument("--no-cgroup", action="store_true", help="queue: no cgroup memory limit per run (smoke only)")
     s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels, for example 26.12.1")
     s.add_argument("--store-root", help="measure every cell that has a store copy on a copy of its built store (`build`); a cell with no copy runs as one claim")

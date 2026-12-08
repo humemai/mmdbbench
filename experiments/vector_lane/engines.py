@@ -46,12 +46,20 @@ class CannotExpress(Exception):
 
 
 class Config:
-    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir=bench_common.workdir_path("vector_lane"), heap="16g", run_id=None, durability=bc.DEFAULT_CLASS, path=None):
+    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir=bench_common.workdir_path("vector_lane"), heap="16g", run_id=None, durability=bc.DEFAULT_CLASS, path=None, mem_limit_mb=None):
+        self.mem_limit_mb = mem_limit_mb    # the hard memory limit of a served engine's container when the queue gives one (never above the cap); the engine's memory settings follow mem_gib
         self.durability = bc.check_class(durability)
         self.path = path        # the file or directory of an in-process engine's store; None: a fresh name under `workdir` (a monolithic run)
         self.dim, self.metric, self.n_cpus, self.mem_gib = dim, metric, n_cpus, mem_gib
         self.cpuset, self.workdir, self.heap = cpuset, workdir, heap
         self.run_id = run_id or uuid.uuid4().hex[:8]
+
+    def container_memory(self):
+        """The `docker run --memory` of a served engine: the queue's limit for this run (the learned peak times 1.2 plus the margin, or the cap plus the margin
+        in the calibration block) but never above the cell's cap; without one, the cap. The user systemd scope of the run does not contain dockerd's containers,
+        so this is what makes the per-run limit real for them."""
+        cap = int(self.mem_gib * 1024)
+        return f"{min(self.mem_limit_mb, cap)}m" if self.mem_limit_mb else f"{self.mem_gib}g"
 
 
 class Engine:
@@ -378,7 +386,7 @@ class PgVector(Engine):
         # /dev/shm of a container is 64 MB by default, and the parallel HNSW build of pgvector asks the server for a shared memory segment of
         # maintenance_work_mem (12 GiB at the 24 GiB cap): "DiskFull: could not resize shared memory segment". The segment lives in the container's
         # memory cap, so /dev/shm gets maintenance_work_mem plus 1 GiB. Resource fitting of the documented memory setting, not a tuning knob.
-        a = ["docker", "run", "-d", "--rm", "--name", f"vector_lane-{self.cfg.run_id}", "--memory", f"{gib}g", "--shm-size", f"{gib // 2 + 1}g",
+        a = ["docker", "run", "-d", "--rm", "--name", f"vector_lane-{self.cfg.run_id}", "--memory", self.cfg.container_memory(), "--shm-size", f"{gib // 2 + 1}g",
              "-e", "POSTGRES_PASSWORD=vector_lane", "-p", "127.0.0.1::5432"]
         if self.cfg.cpuset:
             a += ["--cpuset-cpus", self.cfg.cpuset]
@@ -466,7 +474,7 @@ def start_container(cfg, image, ports, args=(), command=()):
     """`docker run` for a served engine of this lane, labelled so that `containers.sweep_dead_owners` removes it when its owner is gone. Returns the container
     name and {container port: host port} (published on 127.0.0.1 only). The memory cap and the cpuset are the cell's, the one resource-fitting rule of the lane."""
     name = f"vector_lane-{cfg.run_id}"
-    a = ["docker", "run", "-d", "--rm", "--name", name, "--memory", f"{cfg.mem_gib}g"]
+    a = ["docker", "run", "-d", "--rm", "--name", name, "--memory", cfg.container_memory()]
     if cfg.cpuset:
         a += ["--cpuset-cpus", cfg.cpuset]
     for p in ports:

@@ -79,8 +79,32 @@ def sweep_dead_owners(run=subprocess.run, alive=owner_alive):
         return []
 
 
+PEAKS_MIB = {}          # container name -> its peak memory in MiB, read just before it is stopped (see peak_mib)
+
+
+def peak_mib(name, run=subprocess.run, root="/sys/fs/cgroup/system.slice"):
+    """Peak memory of a running container in MiB, from `memory.peak` of its cgroup (Docker with the systemd driver and cgroup v2: `docker-<id>.scope` under
+    `system.slice`). The user scope of a run does not contain dockerd's containers, so the container's own peak is read here. None when it cannot be read."""
+    rc, out, _ = _docker(run, "inspect", "-f", "{{.Id}}", name)
+    cid = out.strip()
+    if rc or not cid:
+        return None
+    try:
+        with open(f"{root}/docker-{cid}.scope/memory.peak", encoding="utf-8") as f:
+            return int(f.read().strip()) / 1048576.0
+    except (OSError, ValueError):
+        return None
+
+
+def recorded_peak_mib():
+    """The highest peak among the containers this process has removed (None when none was read)."""
+    vals = [v for v in PEAKS_MIB.values() if v is not None]
+    return max(vals) if vals else None
+
+
 def remove(name, run=subprocess.run):
     """Stop and remove one container by name, the way the cell that made it ends it. Errors are ignored: it may be gone already."""
+    PEAKS_MIB[name] = peak_mib(name, run)
     _docker(run, "stop", "-t", "5", name)
     _docker(run, "rm", "-f", name)
 

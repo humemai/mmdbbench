@@ -5,10 +5,12 @@
 #   build       (a `bulk` claim, untimed, needs VECLANE_STORES) load and index every cell whose engine has a store copy, once, into $VECLANE_STORES; `store.json` of each
 #               carries the SHA-256 of the logical state and of the stored bytes (humemai/mmdbbench#326, vector_lane/store.py). The timed claims below then measure on a copy.
 #   smoke       every arm on a 10,000-vector prefix with brute-force answers (minutes, no result)
-#   queue       the whole-host parallel study (PREREG section 12): one shared queue on N equal pinned workers, every cell 5 valid runs in at most 6 attempts, one A/A control
-#               in the same permutation (humemai/mmdbbench#378, #331). Needs QUEUE_WORKERS, QUEUE_BUDGET_GB and QUEUE_MARGIN_MB (no defaults); QUEUE_PEAKS (JSON of peaks in MiB
-#               per cell) is optional, without it every cell needs its declared 24 GiB
-#   dryrun      the same command with --dry-run: prints the first 10 scheduled starts with their cores and memory, starts no engine (seconds)
+#   calibrate   the calibration block (PREREG section 12): each cell absent from run/peaks.json runs once at the lane cap (24 GiB plus the margin), never data (rows in
+#               run/rows_CALIBRATION.jsonl), and its peak (cgroup memory.peak of the run plus the container's own peak) is written to run/peaks.json (seconds of setup, hours of runs)
+#   queue       the whole-host parallel study: first the calibration block for the cells that have no learned peak, then one shared queue on N equal pinned workers, every cell
+#               5 valid runs, need = 1.2 x learned peak (never above the cap), one A/A control in the same permutation (humemai/mmdbbench#378, #331). Needs QUEUE_WORKERS,
+#               QUEUE_BUDGET_GB and QUEUE_MARGIN_MB (no defaults); QUEUE_PEAKS (a peaks file, default run/peaks.json) is optional
+#   dryrun      the same command with --dry-run: prints the first 10 scheduled starts with their cores and memory for the calibration block and the queue, starts no engine
 #   verdict     the mixed-load figure per cell and the A/A verdict, from ./run/rows.jsonl and ./run/queue.jsonl (seconds)
 # Needed in the environment: MMDB_DATA (the directory of the data files; see docs/reproduce-vector.md). Optional: ARCADEDB_VERSION (default 26.12.1),
 # VECLANE_WORKDIR (engine files, default ./work), VECLANE_STORES (the folder of built stores: set, every timed claim below measures on a copy of the store of its cell and
@@ -29,7 +31,7 @@ SA=()
 if [ -n "${VECLANE_STORES:-}" ]; then mkdir -p "$VECLANE_STORES"; SA=(--store-root "$VECLANE_STORES"); fi
 
 # The MongoDB arm runs in an image built from pinned digests (Dockerfile.mongosearch); build it once when the host has not got it (any phase that runs a cell).
-case "$OUT" in build|smoke|queue)
+case "$OUT" in build|smoke|calibrate|queue)
   if ! docker image inspect dbbench:mongo-search >/dev/null 2>&1; then
     docker build -t dbbench:mongo-search -f "$HERE/../../Dockerfile.mongosearch" "$HERE/../.."
   fi ;;
@@ -63,9 +65,10 @@ case "$OUT" in
       uv run --no-project "${deps[@]}" python -m vector_lane smoke --data-root "$DATA" --workdir "$WORK" \
         --out-dir "$HERE/$OUT" --arms "$arm" --heap 4g --mem-gib 6
     done ;;
-  queue|dryrun)
+  queue|calibrate|dryrun)
+    PH=queue; if [ "$OUT" = calibrate ]; then PH=calibrate; fi
     vl run-plan --schedule "$HERE/schedule.json" --out-dir "$HERE/run" --data-root "$DATA" --workdir "$WORK" \
-      --phase queue --arcadedb "$AVER" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} \
+      --phase "$PH" --arcadedb "$AVER" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} \
       ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} ${QUEUE_PEAKS:+--peaks "$QUEUE_PEAKS"} ${DRY:+--dry-run} "${SA[@]}" ;;
   verdict)
     vl verdict --out-dir "$HERE/run" | tee "$HERE/$OUT/verdict.json" ;;

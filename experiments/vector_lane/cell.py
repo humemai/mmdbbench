@@ -147,7 +147,9 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
             ds = dataclasses.replace(ds, queries=ds.queries[idx], gt_ids=ds.gt_ids[idx], gt_scores=ds.gt_scores[idx])
         row.update({"n": ds.n_base, "n_queries": len(ds.queries), "gt_source": ds.gt_source, "files": ds.files})
         cfg = Config(spec.dim, spec.engine_metric, len(cpus) if cpus else (os.cpu_count() or 1), mem_gib=mem_gib,
-                     cpuset=",".join(map(str, sorted(cpus))) if cpus else None, workdir=workdir, heap=heap, durability=durability, run_id=run_id)
+                     cpuset=",".join(map(str, sorted(cpus))) if cpus else None, workdir=workdir, heap=heap, durability=durability, run_id=run_id,
+                     mem_limit_mb=int(os.environ["VECLANE_MEM_LIMIT_MB"]) if os.environ.get("VECLANE_MEM_LIMIT_MB") else None)
+        row["container_memory_limit"] = cfg.container_memory() if os.environ.get("VECLANE_MEM_LIMIT_MB") else None
         if store_root is None:
             row["store_phase"] = "single"            # load and build inside this claim
             engine = eng_cls(cfg)
@@ -225,6 +227,7 @@ def run_cell(arm, ds_id, rep, mode, data_root, workdir, cpus, mem_gib=24, heap="
             shutil.rmtree(os.path.join(workdir, f"measure-{run_id}"), ignore_errors=True)       # the copy of the store is this run's own
         containers.sweep_dead_owners()      # also what this cell's own close missed, once its process is the only owner left to judge
         row["ended_at"] = time.time()
+        row["container_peak_mib"] = containers.recorded_peak_mib()      # a served engine's own peak, read before its container was stopped; None for an in-process engine
         row.update(sampler.stop())
     return row
 

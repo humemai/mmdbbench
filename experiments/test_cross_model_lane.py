@@ -315,3 +315,10 @@ def test_the_arangodb_class_keeps_the_record_and_its_vector_in_one_document_and_
     assert ce.CmArango.IMAGE.split("@")[-1] in open(os.path.join(HERE, "COMPARATORS.md")).read()
     for m in ("cm01", "cm02", "cm03", "cm04", "cm06", "cm07", "cm07_update_only", "cm08", "cm09", "state_of", "totals", "state_digests", "trial_atomicity", "load", "open"):
         assert callable(getattr(ce.CmArango, m)), m
+
+
+def test_the_arcadedb_classes_keep_the_corpus_as_papers_and_citations_and_print_cm04_as_glue():
+    emb, srv = ce.ENGINES["arcadedb_embedded"], ce.ENGINES["arcadedb_server"]
+    assert emb.KIND_OF == {"cm04": "glue"} and emb.MODELS["record"] == "node properties" and srv.klass == "served" and "@sha256:" in srv.IMAGE
+    assert emb.EXTRA_DEPS[0].startswith("arcadedb-jvm==") and emb.JAVA == "21" and "numpy" in emb.EXTRA_DEPS
+    assert "LSM_VECTOR" in open(os.path.join(CM, "cross_model_engines.py")).read()

@@ -33,7 +33,8 @@ import uuid
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
 DL = os.path.join(os.path.dirname(HERE), "document_lanes")
-for p_ in (HERE, TL, DL, os.path.dirname(HERE)):
+GL = os.path.join(os.path.dirname(HERE), "graph_lanes")
+for p_ in (HERE, TL, DL, GL, os.path.dirname(HERE)):
     if p_ not in sys.path:
         sys.path.insert(0, p_)
 
@@ -41,6 +42,7 @@ import cross_model_data as data  # noqa: E402
 import table_engines as tl  # noqa: E402
 from document_engine_arangodb import ARANGO_IMAGE, LOAD_BATCH, PASSWORD, SYNTAX_ERRORS, DocArango  # noqa: E402
 from document_engine_surrealdb import IMAGE as SURREAL_IMAGE, DocSurreal  # noqa: E402
+import graph_engine_arcadedb as ga  # noqa: E402
 
 EXP = os.path.dirname(HERE)
 if EXP not in sys.path:
@@ -958,6 +960,164 @@ COMMIT;""", {"q": [float(x) for x in b["q"]]})
         return torn
 
 
+# ---------------------------------------------------------------- ArcadeDB (embedded and served)
+
+class CmArcadeMixin:
+    """ArcadeDB in the cross-model lane, on the classes of the graph lanes (`graph_engine_arcadedb`: the package or the pinned container, the bulk graph loader, `txWalFlush`).
+    The corpus in the engine's own graph model: a vertex type `Paper` (the case id as `id`, the attributes and the vector as the property `embedding`, so the record and its vector
+    are one write) and the edge type `CITES`. The vector step is the documented index form: `CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {dimensions, similarity:
+    COSINE, quantization: NONE}` (fp32, the engine's other settings at their defaults), built after the bulk load inside the clock, searched with `vectorNeighbors('Paper[embedding]',
+    q, 10)`; cosine and the inner product rank unit vectors alike. The filtered cell is the exact form (a `WHERE`, then a sort by `vectorCosineSimilarity`). The hop is the
+    graph function `out('CITES')` and the two-hop reach a `TRAVERSE` of depth 2, in the engine's SQL (the engine has no ad hoc JOIN, design 6.2). The two statements of CM04 (the
+    seeds and the reach) have no shared snapshot, so the form is `glue`. A write is one `sqlscript` with `BEGIN ... COMMIT`; CM07 runs the vector search inside the transaction.
+    CM10 injects the failure as a second write that the engine rejects (a duplicate key) in the same transaction."""
+    MODELS = {"vector": "built in", "graph": "built in", "record": "node properties"}
+    KIND = {**READ_KIND, **TXN_KIND}
+    KIND_OF = {"cm04": "glue"}
+    FORMS = {}
+    FIELDS = "id, title, year, court, cites"
+    TOP = "(SELECT expand(vectorNeighbors('Paper[embedding]', :q, 10)))"
+    SEEDS = f"Paper WHERE id IN (SELECT id FROM {TOP})"
+    dim = 0
+    BULK_PATH = ""
+    INDEXES = ["Paper: UNIQUE on id, NOTUNIQUE on year (the CM02 filter and the CM04 filter)", "CITES: the engine's own edge lists (out and in)",
+               "Paper.embedding: LSM_VECTOR (HNSW), cosine, fp32, the engine's defaults for the graph parameters, built after the load"]
+
+    def plan(self, data_dir):
+        rec, edges, vec = CmBase.load_rows(self, data_dir)
+        self.dim = len(vec[0][1])
+        self.loaded = {"records": len(rec), "edges": len(edges), "vectors": len(vec)}
+        vmap = {i: v for i, v in vec}
+        rows = [{"id": r[0], "title": r[1], "year": r[2], "court": r[3], "cites": r[4], "views": r[5], "valid": r[6], "embedding": [float(x) for x in vmap[r[0]]]} for r in rec]
+        return {"schema": ["CREATE VERTEX TYPE Paper", "CREATE PROPERTY Paper.id LONG", "CREATE PROPERTY Paper.title STRING", "CREATE PROPERTY Paper.year INTEGER",
+                           "CREATE PROPERTY Paper.court STRING", "CREATE PROPERTY Paper.cites INTEGER", "CREATE PROPERTY Paper.views INTEGER", "CREATE PROPERTY Paper.valid INTEGER",
+                           "CREATE PROPERTY Paper.embedding ARRAY_OF_FLOATS", "CREATE EDGE TYPE CITES", "CREATE INDEX ON Paper (id) UNIQUE", "CREATE INDEX ON Paper (year) NOTUNIQUE"],
+                "vertices": [("Paper", "p", rows)], "edges": [("CITES", [(f"p{a}", f"p{b}") for a, b in edges], None)]}
+
+    def after_load(self, plan):
+        self.command("sql", f'CREATE INDEX ON Paper (embedding) LSM_VECTOR METADATA {{"dimensions": {self.dim}, "similarity": "COSINE", "quantization": "NONE"}}')
+
+    def verify_load(self):
+        got = self.counts()
+        if got != self.loaded:
+            raise SystemExit(f"the load lost records: stored {got}, files {self.loaded}")
+        return got
+
+    def _q(self, b):
+        return {"q": [float(x) for x in b["q"]]}
+
+    def _rows(self, res):
+        return [[r["id"], r["title"], r["year"], r["court"], r["cites"]] for r in res]
+
+    def cm01(self, b):
+        rows = self._rows(self.run("sql", f"SELECT {self.FIELDS}, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", self._q(b)))
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm02(self, b):
+        rows = self._rows(self.run("sql", f"SELECT {self.FIELDS} FROM Paper WHERE year >= :y0 AND year <= :y1 ORDER BY vectorCosineSimilarity(embedding, :q) DESC, id ASC LIMIT {K}",
+                                   {**self._q(b), "y0": b["year"][0], "y1": b["year"][1]}))
+        return {"seeds": [r[0] for r in rows], "rows": rows}
+
+    def cm03(self, b):
+        res = self.run("sql", "SELECT id AS seed, out('CITES').id AS i, out('CITES').title AS t, out('CITES').year AS y, out('CITES').court AS c, out('CITES').cites AS k "
+                              f"FROM {self.SEEDS}", self._q(b))
+        rows = [[r["seed"], *h] for r in res for h in zip(*[r[k] or [] for k in ("i", "t", "y", "c", "k")])]
+        return {"seeds": sorted(r["seed"] for r in res), "rows": sorted(rows, key=lambda x: (x[0], x[1]))}
+
+    def cm04(self, b):
+        q = self._q(b)
+        seeds = [r["id"] for r in self.run("sql", f"SELECT id, distance FROM {self.TOP} ORDER BY distance ASC, id ASC", q)]
+        rows = self.run("sql", f"SELECT {self.FIELDS} FROM (TRAVERSE out('CITES') FROM (SELECT FROM {self.SEEDS}) WHILE $depth <= 2) "
+                               f"WHERE $depth >= 1 AND year >= :ym AND id NOT IN (SELECT id FROM {self.TOP}) ORDER BY cites DESC, id ASC LIMIT {K}", {**q, "ym": b["year_min"]})
+        return {"seeds": seeds, "rows": self._rows(rows)}
+
+    # -- transactions (one sqlscript each)
+    def cm06(self, b):
+        r = self.sqlscript("BEGIN;\nLET $p = SELECT id, title, year, court, cites, views, valid, out('CITES').id AS refs FROM Paper WHERE id = :id;\n"
+                        "UPDATE Paper SET views = views + 1, valid = 1 WHERE id = :id;\nCOMMIT;\nSELECT expand($p);", {"id": b["id"]})[0]
+        return {"paper": [r[k] for k in ("id", "title", "year", "court", "cites", "views", "valid")], "refs": sorted(r["refs"] or [])}
+
+    def cm07(self, b):
+        r = self.sqlscript("BEGIN;\nLET $top = SELECT expand(vectorNeighbors('Paper[embedding]', :q, 10));\n"
+                        "UPDATE Paper SET views = views + 1 WHERE id IN (SELECT id FROM $top) OR id IN (SELECT id FROM (SELECT expand(out('CITES')) FROM Paper WHERE id IN (SELECT id FROM $top)));\n"
+                        "COMMIT;\nSELECT id FROM $top;", self._q(b))
+        return {"seeds": sorted(x["id"] for x in r)}
+
+    def cm08(self, b):
+        doc = dict(zip(("id", "title", "year", "court", "cites", "views", "valid"), [b["id"], *b["record"]]))
+        doc["embedding"] = [float(x) for x in b["vector"]]
+        edge = "CREATE EDGE CITES FROM (SELECT FROM Paper WHERE id = :id) TO (SELECT FROM Paper WHERE id IN :refs);\n" if b["refs"] else ""
+        self.sqlscript(f"BEGIN;\nCREATE VERTEX Paper CONTENT :doc;\n{edge}COMMIT;", {"id": b["id"], "doc": doc, "refs": list(b["refs"])})
+        return {}
+
+    def cm09(self, b):
+        self.sqlscript("BEGIN;\nDELETE VERTEX FROM Paper WHERE id = :id;\nCOMMIT;", {"id": b["id"]})
+        return {}
+
+    # -- state
+    def state_of(self, ids):
+        out = {}
+        for i in ids:
+            d = self.run("sql", "SELECT title, year, court, cites, views, valid, out('CITES').id AS o, in('CITES').id AS n FROM Paper WHERE id = :i", {"i": i})
+            d = d[0] if d else None
+            has_vec = bool(d) and int(self.run("sql", "SELECT count(*) AS n FROM Paper WHERE id = :i AND embedding IS NOT NULL", {"i": i})[0]["n"]) > 0
+            out[str(i)] = {"rec": [d[k] for k in ("title", "year", "court", "cites", "views", "valid")] if d else None, "out": sorted((d or {}).get("o") or []),
+                           "in": sorted((d or {}).get("n") or []), "vec": has_vec}
+        return out
+
+    def totals(self):
+        r = self.run("sql", "SELECT count(*) AS n, sum(views) AS v, sum(valid) AS a FROM Paper")[0]
+        return {"records": int(r["n"]), "edges": int(self.run("sql", "SELECT count(*) AS n FROM CITES")[0]["n"]), "vectors": int(self.run("sql", "SELECT count(*) AS n FROM Paper WHERE embedding IS NOT NULL")[0]["n"]),
+                "views_sum": int(r["v"] or 0), "valid_sum": int(r["a"] or 0)}
+
+    def counts(self):
+        t = self.totals()
+        return {"records": t["records"], "edges": t["edges"], "vectors": t["vectors"]}
+
+    def state_digests(self):
+        out = {}
+        for m, q, cols in (("records", "SELECT id, title, year, court, cites, views, valid FROM Paper", ("id", "title", "year", "court", "cites", "views", "valid")),
+                           ("edges", "SELECT out.id AS a, in.id AS b FROM CITES", ("a", "b")), ("vectors", "SELECT id FROM Paper WHERE embedding IS NOT NULL", ("id",))):
+            d = data.Digest()
+            for r in self.run("sql", q):
+                d.add(r["id"] if m == "vectors" else [r[c] for c in cols])
+            out[m] = d.to_json()
+        return out
+
+    def _trial_doc(self, i, title):
+        return {"id": i, "title": title, "year": 2000, "court": "scotus", "cites": 0, "views": 0, "valid": 1, "embedding": [0.0] * self.dim}
+
+    def trial_atomicity(self, n, id0, dim):
+        """CM10. Each trial is one transaction that writes the record (with its vector, one write) and then a second write the engine rejects (the same key again); the
+        failure rolls the transaction back and the state is read after. A control commits one whole write, so that a zero is not an engine that wrote nothing."""
+        self.dim = dim
+        torn = 0
+        for t_ in range(n):
+            i = id0 + t_
+            try:
+                self.sqlscript("BEGIN;\nCREATE VERTEX Paper CONTENT :doc;\nCREATE VERTEX Paper CONTENT :doc;\nCOMMIT;", {"doc": self._trial_doc(i, "trial")})
+            except Exception as e:      # noqa: BLE001
+                if "uplicat" not in str(e):
+                    raise
+            torn += 1 if self.state_of([i])[str(i)]["rec"] is not None else 0
+        c = id0 + n
+        self.sqlscript("BEGIN;\nCREATE VERTEX Paper CONTENT :doc;\nCOMMIT;", {"doc": self._trial_doc(c, "control")})
+        st = self.state_of([c])[str(c)]
+        if st["rec"] is None or not st["vec"]:
+            raise RuntimeError("the control write of the atomicity trial is not visible: the trial proves nothing")
+        return torn
+
+
+class CmArcadeEmbedded(CmArcadeMixin, ga.GraphArcadeEmbedded):
+    BULK_PATH = "`GraphBatch` (`db.graph_batch`, the engine's bulk graph loader) with the write-ahead log on and the edge count given; the vector index is created after the load"
+    FORMS = {}
+
+
+class CmArcadeServer(CmArcadeMixin, ga.GraphArcadeServer):
+    BULK_PATH = "`POST /api/v1/batch/<db>` (JSONL, the server's `GraphBatch` loader, `wal=true`, the edge count given); the vector index is created after the load"
+    FORMS = {}
+
+
 # ---------------------------------------------------------------- the roster's other engines
 
 class StubEngine(tl.Engine):
@@ -978,8 +1138,8 @@ def _stub(name, klass, design_row):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass, "DESIGN_ROW": design_row})
 
 
-ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal)}
+ENGINES = {c.name: c for c in (CmSQLite, CmDuckDB, CmPostgres, CmArango, CmSurreal, CmArcadeEmbedded, CmArcadeServer)}
 STUBS = {n: _stub(n, k, None) for n, k in (
     ("surrealdb_embedded", "in-process"), ("mongodb", "served"), ("neo4j", "served"),
-    ("memgraph", "served"), ("arcadedb_embedded", "in-process"), ("arcadedb_server", "served"), ("ladybugdb", "in-process"),
+    ("memgraph", "served"), ("ladybugdb", "in-process"),
     ("composed_qdrant_neo4j_sqlite", "composed"), ("composed_sqlite_lance_ladybug", "composed"))}

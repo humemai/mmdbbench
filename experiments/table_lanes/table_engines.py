@@ -54,6 +54,7 @@ RULES = {
     "postgresql": ["interval-precision"],
     "sqlite": ["interval-precision", "fold-date-arith", "extract-substring", "fold-literal-arith"],
     "arcadedb_embedded": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
+    "arcadedb_server": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
     "cratedb": ["interval-precision", "fold-date-arith", "fold-literal-arith"],
 }
 
@@ -567,6 +568,9 @@ class PostgresEngine(Engine):
 
 class ArcadeEngine(Engine):
     name = "arcadedb_embedded"
+    OWN_JOB = True                      # an adapter smoke job of its own (adapter_ci.served_engines)
+    EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]      # the Java engine through JPype, the wheel of the lane's other commands (table_cli.py)
+    JAVA = "21"
     TYPES = {"int": "LONG", "dec": "DOUBLE", "text": "STRING", "date": "STRING"}
     # `txWalFlush` is set as a JVM argument at process start (a cell is one process), so the setting is read from the opened database and not from an
     # `ALTER DATABASE` that reads back at once and takes effect only after a reopen (design 6.6).
@@ -691,5 +695,6 @@ from table_engine_cratedb import CrateEngine  # noqa: E402  (after the base clas
 from table_engine_mongodb import MongoEngine  # noqa: E402
 from table_engine_arangodb import ArangoEngine  # noqa: E402
 from table_engine_surrealdb import SurrealEngine  # noqa: E402
+from table_engine_arcadedb_server import ArcadeServerEngine  # noqa: E402
 
-ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine, MongoEngine, ArangoEngine, SurrealEngine)}
+ENGINES = {c.name: c for c in (SQLiteEngine, DuckDBEngine, PostgresEngine, ArcadeEngine, CrateEngine, MongoEngine, ArangoEngine, SurrealEngine, ArcadeServerEngine)}

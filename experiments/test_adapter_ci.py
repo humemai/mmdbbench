@@ -101,8 +101,9 @@ def test_the_key_value_arcadedb_server_image_is_pulled_by_digest():
 
 def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_engines():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "table"]
-    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "arangodb", "surrealdb", "reference"}
+    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "arangodb", "surrealdb", "arcadedb_embedded", "arcadedb_server", "reference"}
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
+    assert {j["name"]: j["java"] for j in jobs if j["java"]} == {"arcadedb_embedded": "21"} and "@sha256:" in next(j for j in jobs if j["name"] == "arcadedb_server")["pull_image"]
     # the table lane's own files bring it into a pull request's matrix
     assert "table" in {j["lane"] for j in ci.build_matrix(["experiments/table_lanes/table_standin.py"])[0]}
 
@@ -205,4 +206,4 @@ def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
         assert ci.engine_deps("time_series", ["fake"]).count("duckdb==2.0.1") == 1
     finally:
         ci.registry = real
-    assert all(j["java"] == "" for j in ci.build_matrix()[0] if j["lane"] != "vector")
+    assert all(j["java"] == "" for j in ci.build_matrix()[0] if j["lane"] not in ("vector", "table"))

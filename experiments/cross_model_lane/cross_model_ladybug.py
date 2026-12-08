@@ -115,10 +115,9 @@ class CmLadybug(tl.Engine):
                          "valid": pa.array(cols[6], type=pa.int64()), "embedding": pa.FixedSizeListArray.from_arrays(flat, self.dim)})
         self.cx.execute("COPY Doc FROM docs")      # the engine finds the Arrow table by this variable name
         del docs
-        if edges:
-            rels = pa.table({"src": pa.array([a for a, _ in edges], type=pa.int64()), "dst": pa.array([b for _, b in edges], type=pa.int64())})
-            self.cx.execute("COPY CITES FROM rels")
-            del rels
+        rels = pa.table({"src": pa.array([a for a, _ in edges], type=pa.int64()), "dst": pa.array([b for _, b in edges], type=pa.int64())})
+        self.cx.execute("COPY CITES FROM rels")
+        del rels
         t_load = time.time() - t0
         t1 = time.time()
         self.cx.execute("CALL CREATE_VECTOR_INDEX('Doc', 'ix', 'embedding', metric := 'cosine')")

@@ -221,6 +221,9 @@ def cmd_qualify(a):
         for t_ in forms[op].get("tried", [])[:-1] if forms[op]["outcome"] == "rewrite" else []:      # the forms that were tried first and not accepted, with what the engine answered
             print("   tried", t_.get("form"), t_.get("status"), (t_.get("error") or t_.get("note") or "")[:300])
     state = eng.state_digests()
+    if hasattr(eng, "clock") and hasattr(eng.clock, "inside"):      # the composed stacks: the time in our glue against the time in the three engines (design 3.10), over the qualify calls
+        gs = eng.run_stats()
+        print(f"{a.backend} glue share {gs['glue_share']:.3f} (glue {gs['glue_s']:.2f} s of {gs['op_s']:.2f} s in the operations, qualify calls on the smoke profile)" if gs["glue_share"] is not None else f"{a.backend} glue share not measured")
     eng.close()
     shutil.rmtree(run_dir, ignore_errors=True)
     if cc.TRIAL not in forms:

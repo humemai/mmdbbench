@@ -1200,6 +1200,9 @@ def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transac
         def query(self, sql, vars=None):
             sent.append((sql, vars))
             return []
+        def query_raw(self, sql, vars=None):
+            sent.append((sql, vars))
+            return {"id": "x", "result": [{"result": None, "status": "OK"}]}
     e = ts.SurrealEngine(cpus="0-3", mem_gb=3)
     e.cx = Cx()
     e.op_inc("orders", "o_totalprice", 1, "o_orderkey", 5)         # outside a transaction: sent at once
@@ -1229,6 +1232,37 @@ def test_surrealdb_class_sends_the_writes_of_a_transactional_cell_as_one_transac
     sql, vars = sent[2]
     assert "LET $r0 = (SELECT VALUE o_custkey FROM orders WHERE o_orderkey = $k0)[0];" in sql and "c_custkey = $r0" in sql and "$k1" not in sql
     assert vars == {"k0": 7, "d1": -1}
+
+
+def test_surrealdb_class_checks_every_statement_result_of_a_block():
+    """#547 review: SDK 2.0.0 `query()` looks at the first statement only; a block the server cancelled must raise, and only the injected THROW counts as proof of a rollback."""
+    import table_engine_surrealdb as ts
+    ok = {"id": "x", "result": [{"result": None, "status": "OK"}, {"result": [], "status": "OK"}]}
+    thrown = {"id": "x", "result": [{"result": None, "status": "OK"},
+                                    {"details": {"kind": "NotExecuted"}, "kind": "Query", "result": "not executed", "status": "ERR"},
+                                    {"kind": "Thrown", "result": "An error occurred: injected failure", "status": "ERR"},
+                                    {"details": {"kind": "NotExecuted"}, "kind": "Query", "result": "Cannot COMMIT", "status": "ERR"}]}
+    class Cx:
+        def __init__(self, resp): self.resp = resp
+        def query_raw(self, sql, vars=None):
+            if isinstance(self.resp, Exception): raise self.resp
+            return self.resp
+        def query(self, sql, vars=None): return [{"o_totalprice": 1}]
+    assert ts._block_errors(ok) == [] and ts._block_errors(thrown) == [("Thrown", "An error occurred: injected failure")]
+    assert ts._block_errors({"error": {"message": "boom"}}) == [("Error", "boom")] and ts._block_errors({"id": "x", "result": []})
+    e = ts.SurrealEngine(cpus="0-3", mem_gb=3)
+    e.cx = Cx(thrown)
+    e.begin(); e.op_delete("orders", "o_orderkey", 9)
+    with pytest.raises(RuntimeError, match="injected failure"):
+        e.commit()
+    assert e.server_failure_check(1)["status"] == "ok"
+    e.cx = Cx(ok)
+    assert e.server_failure_check(1)["status"] == "error"          # the block did not fail: nothing was proven
+    e.cx = Cx({"error": {"message": "connection lost"}})
+    assert e.server_failure_check(1)["status"] == "error"          # an unrelated failure is not a rollback
+    e.cx = Cx(ConnectionError("down"))
+    with pytest.raises(ConnectionError):
+        e.server_failure_check(1)
 
 
 def test_a_calibration_peak_is_the_cgroup_peak_plus_the_server_peak_not_maxrss():

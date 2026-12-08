@@ -63,6 +63,27 @@ def is_transient_conflict(exc):
     return all(m in t for m in CONFLICT_MARKS)
 
 
+def _block_errors(resp):
+    """The (kind, text) of every statement of a raw `query_raw` response that is not OK, and of a response-level error. A response with no statement results is an error too. The `NotExecuted` and `Cancelled`
+    statements that follow a failed one are left out, so the first entry is the statement that failed."""
+    if not isinstance(resp, dict):
+        return [("Response", repr(resp)[:200])]
+    if resp.get("error"):
+        e = resp["error"]
+        return [("Error", str(e.get("message", e) if isinstance(e, dict) else e))]
+    results = resp.get("result")
+    if not isinstance(results, list) or not results:
+        return [("Response", "no statement results")]
+    out = []
+    for r in results:
+        if not isinstance(r, dict) or r.get("status") != "OK":
+            d = r.get("details") if isinstance(r, dict) else None
+            if isinstance(d, dict) and d.get("kind") in ("NotExecuted", "Cancelled"):
+                continue
+            out.append((str(r.get("kind", "Error")) if isinstance(r, dict) else "Response", str(r.get("result", r) if isinstance(r, dict) else r)))
+    return out
+
+
 class SurrealEngine(nat.NativeMixin, tl.Engine):
     name = "surrealdb"
     klass = "served"
@@ -302,7 +323,16 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def commit(self):
         buf, self._buf = self._buf, None
         if buf:
-            self.cx.query("BEGIN TRANSACTION;\n" + "\n".join(sql.rstrip().rstrip(";") + ";" for sql, _ in buf) + "\nCOMMIT TRANSACTION;", {k: v for _, vs in buf for k, v in vs.items()})
+            self._block("BEGIN TRANSACTION;\n" + "\n".join(sql.rstrip().rstrip(";") + ";" for sql, _ in buf) + "\nCOMMIT TRANSACTION;", {k: v for _, vs in buf for k, v in vs.items()})
+
+    def _block(self, sql, vars):
+        """Send one BEGIN .. COMMIT block and check EVERY statement result: `query()` of SDK 2.0.0 looks only at the first one, so a block the server cancelled can come back as None. Raises when any
+        statement failed."""
+        resp = self.cx.query_raw(sql, vars)
+        errs = _block_errors(resp)
+        if errs:
+            raise RuntimeError("SurrealDB transaction block failed: " + "; ".join(f"{k}: {t}" for k, t in errs)[:400])
+        return resp
 
     def rollback(self):
         self._buf = None
@@ -311,14 +341,12 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         """A block whose second statement fails on the server: the first statement (a write to the order of `key`) must not stay (the part of `cells.rollback_check` that a client-side failure cannot reach, because `commit` sends the block in one request)."""
         sel = "SELECT o_totalprice FROM orders WHERE o_orderkey = $k"
         before = self.cx.query(sel, {"k": key})
-        raised = True
-        try:
-            self.cx.query("BEGIN TRANSACTION;\nUPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = $k RETURN NONE;\nTHROW 'injected failure';\nCOMMIT TRANSACTION;", {"k": key})
-            raised = False      # the SDK 2.0.0 returns None for a block that the server cancelled: the state below is the check, not an exception
-        except Exception:
-            pass
+        resp = self.cx.query_raw("BEGIN TRANSACTION;\nUPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = $k RETURN NONE;\nTHROW 'injected failure';\nCOMMIT TRANSACTION;", {"k": key})
+        errs = _block_errors(resp)
+        if not any(k == "Thrown" and "injected failure" in t for k, t in errs):     # a transport or other failure is not proof of a rollback: only the injected THROW is
+            return {"status": "error", "error": "the injected failure did not come back from the server: " + (repr(errs)[:300] if errs else repr(resp)[:300]), "client_saw_error": False}
         after = self.cx.query(sel, {"k": key})
-        return {"status": "ok" if after == before else "error", "error": "" if after == before else f"the first write stayed: {before} became {after}", "client_saw_error": raised}
+        return {"status": "ok" if after == before else "error", "error": "" if after == before else f"the first write stayed: {before} became {after}", "client_saw_error": True}
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------

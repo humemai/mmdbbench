@@ -1,7 +1,7 @@
 """MongoDB `$text` in the text-search lane: the engine class `TextMongoText` (backend `mongodb_text`; registered by `text_search_engines.py`, which imports this file at its end).
 
 What runs
-  mongod 9.0.8 from the table lanes' pinned image (`table_engine_mongodb.MONGO_IMAGE`, standalone), one container per run on a copy of the loaded volume, `--cpuset-cpus` and `--memory` of the
+  mongod 9.0.8 from the table lanes' pinned image (`table_engine_mongodb.MONGO_IMAGE`, a single-node replica set since #547), one container per run on a copy of the loaded volume, `--cpuset-cpus` and `--memory` of the
   cell, client `pymongo`. One collection `docs` in the database `text`: `id`, `share` and the indexed text. The `$text` operator ranks by its own `textScore`, which is not BM25 (the design shows this
   arm as `not BM25`, never in a comparison of equal settings); the lane never compares scores or order, only the sets and counts, and those are checked.
 
@@ -46,6 +46,8 @@ class TextMongoText(te.TextMixin, tl.Engine):
     DESIGN_ROW = "mongodb"
     IMAGE = tm.MONGO_IMAGE
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
+    REPLSET = tm.MongoEngine.REPLSET            # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    _initiate = tm.MongoEngine._initiate
     ANALYZER = {
         "aligned": {"analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into `tokens`, joined by spaces, indexed with `default_language: none` (no stop words, no stemming), "
                                 "`$diacriticSensitive` true",

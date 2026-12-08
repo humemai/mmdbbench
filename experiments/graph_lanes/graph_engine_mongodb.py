@@ -1,4 +1,4 @@
-"""MongoDB in the graph lanes: a served engine (the table lanes' pinned mongod 9.0.8 image, standalone), aggregation pipelines through `pymongo`, bulk load by `mongoimport` (humemai/mmdbbench#330).
+"""MongoDB in the graph lanes: a served engine (the table lanes' pinned mongod 9.0.8 image, a single-node replica set since #547), aggregation pipelines through `pymongo`, bulk load by `mongoimport` (humemai/mmdbbench#330).
 
 Graph model: MongoDB has no graph type. The five tables of the lane are five collections in the database `graph`: `person` (`id`, `first_name`, `city`), `message` (`id`, `creator`), `tag` (`id`),
 `knows` (`src`, `dst`, `since`, once per DIRECTION, as the file holds it) and `has_tag` (`message`, `tag`). An edge is a document of its own, which is what `$graphLookup` walks
@@ -103,6 +103,8 @@ class GraphMongoDB(graph_base.GraphBase, tl.Engine):
     BULK_PATH = ("`mongoimport` of the pinned image, one process per collection fed with NDJSON written before the clock, one insertion worker per core (at most 8), "
                  "write concern {w: 1, j: false}; the indexes after the load")
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
+    REPLSET = tm.MongoEngine.REPLSET            # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    _initiate = tm.MongoEngine._initiate
     INDEXES = [("person", [("id", 1)], {"unique": True, "name": "ix_person_id"}), ("knows", [("src", 1), ("dst", 1)], {"name": "ix_knows"}),
                ("message", [("creator", 1)], {"name": "ix_creator"}), ("has_tag", [("message", 1)], {"name": "ix_hastag"})]
 

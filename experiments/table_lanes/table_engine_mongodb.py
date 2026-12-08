@@ -5,8 +5,8 @@ The engine does not take SQL: the 22 queries are aggregation pipelines (`table_m
 the same answer) and the OLTP statements are the driver's own calls (`find_one`, `insert_one` and `insert_many`, `update_one` with `$inc`, `delete_many`, `count_documents`, `$group`). The
 design says document engines run the TPC tables as collections with `$lookup` (docs/next-design.md, section 2). Every query has a form, so no query of this class is `cannot express`.
 
-  image       the pinned `mongo@sha256:e5964383...` (9.0.8, the pin of the document lanes and of the durability audit), `mongod` standalone (no replica set: the lane's statements need no
-              multi-document transaction, see below), `--wiredTigerCacheSizeGB` the vendor's own default proportion of the cap (50 percent of the memory minus 1 GB, at least 0.25 GB), `--memory`
+  image       the pinned `mongo@sha256:e5964383...` (9.0.8, the pin of the document lanes and of the durability audit), `mongod` as a single-node replica set (`--replSet rs0`, one member
+              `127.0.0.1:27017`, initiated at the first start; a multi-document transaction needs a replica set, see below), `--wiredTigerCacheSizeGB` the vendor's own default proportion of the cap (50 percent of the memory minus 1 GB, at least 0.25 GB), `--memory`
               = the cap, the cell's cpuset. The container's port is published on 127.0.0.1 only; no access control (as in every other lane).
   collections one per TPC-H table in the database `tpch`, one document per row with the table's column names as fields, no `_id` of our own (the server adds an ObjectId). `date` columns are ISO
               text, as in SQLite, ArcadeDB and CrateDB (the registered rules fold the date arithmetic the same way, `date_plus`); decimals are doubles.
@@ -16,8 +16,12 @@ design says document engines run the TPC tables as collections with `$lookup` (d
               with `table_tpch.read_table`), row counts checked against the files, then the indexes, then a clean stop of the server so that every run starts from a copy of a checkpointed store.
   durability  class `bounded`: write concern `{w: 1, j: false}` on every collection handle and `--journalCommitInterval 100`; the check cell at `strict`: `{w: 1, j: true}` (design 6.6). The write
               concern is read back from the collection handle the writes use, the journal interval from the running server (`getParameter`).
-  transactions the statements of `read_modify_write` and of the refresh functions run one by one, each atomic on its own document. A multi-document transaction needs a replica set (the vendor's
-              documentation, "Transactions"); this class runs standalone, as CrateDB does, so `has_txn` is False and `begin` and `commit` do nothing.
+  transactions the statements of a transactional cell (`read_modify_write`, `tpch_rf1`, `tpch_rf2`) run in one transaction (`has_txn` is True, humemai/mmdbbench#547): a multi-document
+              transaction needs a replica set (the vendor's documentation, "Transactions"), so the server runs as a single-node one, and `begin` starts a driver session with
+              `start_transaction`, every call of the cell carries that session, `commit` is `commit_transaction` and a failure inside the cell is `abort_transaction`. The write concern of the
+              class (`w=1`, `j` false at `bounded` and true at `strict`) is the write concern of the transaction's commit. Every write of every cell now also goes to the oplog, which a standalone
+              server does not keep: that is a cost of the replica set and it is in every row of this class. Outside `begin` and `commit` a call is atomic on its own document. `TXN_CHECK` makes the
+              adapter job run a `read_modify_write` whose second write fails and check that the first one is gone.
 """
 import json
 import os
@@ -45,7 +49,9 @@ def cache_gb(mem_gb):
 class MongoEngine(nat.NativeMixin, tl.Engine):
     name = "mongodb"
     klass = "served"
-    has_txn = False
+    has_txn = True
+    TXN_CHECK = True
+    REPLSET = "rs0"
     FORM = "mql"
     DESIGN_ROW = "mongodb"
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": JOURNAL_INTERVAL_MS},
@@ -56,6 +62,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         super().__init__(*a, **kw)
         self.cl = self.db = None
         self.handles = {}
+        self.sess = None        # the driver session of the open transaction, between `begin` and `commit` or `rollback`
 
     def index_plan(self):
         return [f"{t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in tpch.INDEXES]
@@ -64,7 +71,7 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     def _start(self, volume):
         cname = f"tl-mongo-{uuid.uuid4().hex[:10]}"
         args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", MONGO_IMAGE, "mongod", "--bind_ip_all", "--nounixsocket",
+                "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", MONGO_IMAGE, "mongod", "--bind_ip_all", "--nounixsocket", "--replSet", self.REPLSET,
                 "--wiredTigerCacheSizeGB", str(cache_gb(self.mem_gb)), "--journalCommitInterval", str(JOURNAL_INTERVAL_MS)]
         self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
@@ -83,8 +90,23 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
                 if time.time() > deadline:
                     raise RuntimeError("mongod did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
                 time.sleep(0.5)
+        self._initiate(cl, cname)
         self.cl = cl
         self.db = cl[DBNAME]
+
+    def _initiate(self, cl, cname):
+        """A one-member replica set (the vendor's documentation, "Deploy a Replica Set": `rs.initiate()` on the first start; a store that was loaded this way already has its configuration)."""
+        import pymongo
+        try:
+            cl.admin.command("replSetInitiate", {"_id": self.REPLSET, "members": [{"_id": 0, "host": "127.0.0.1:27017"}]})
+        except pymongo.errors.OperationFailure as e:
+            if e.code != 23:        # AlreadyInitialized: the store carries the configuration
+                raise
+        deadline = time.time() + 120
+        while not cl.admin.command("hello").get("isWritablePrimary"):
+            if time.time() > deadline:
+                raise RuntimeError("the replica set has no primary: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+            time.sleep(0.2)
 
     def _stop(self):
         if getattr(self, "cname", None):
@@ -180,10 +202,10 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         return {"write_concern_w": wc.get("w"), "write_concern_j": wc.get("j"),
                 "journalCommitInterval": adm.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
                 "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2 ** 30, 3), "storage_engine": ss["storageEngine"]["name"],
-                "collections": len(self.handles)}
+                "collections": len(self.handles), "replica_set_members": len(adm.command("replSetGetStatus")["members"])}
 
     def expected_settings(self):
-        return {**self.CLASS_SETTINGS[self.durability], "wiredTigerCacheSizeGB": cache_gb(self.mem_gb), "collections": len(tpch.LOAD_ORDER)}
+        return {**self.CLASS_SETTINGS[self.durability], "wiredTigerCacheSizeGB": cache_gb(self.mem_gb), "collections": len(tpch.LOAD_ORDER), "replica_set_members": 1}
 
     # ------------------------------------------------------------ the 22 queries
     def run_query(self, n, stmts):
@@ -194,22 +216,22 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
     # ------------------------------------------------------------ the OLTP statements
     def op_insert(self, table, docs):
         if len(docs) == 1:
-            self.handles[table].insert_one(dict(docs[0]))
+            self.handles[table].insert_one(dict(docs[0]), session=self.sess)
         else:
-            self.handles[table].insert_many([dict(d) for d in docs], ordered=False)
+            self.handles[table].insert_many([dict(d) for d in docs], ordered=False, session=self.sess)
 
     def op_get(self, table, keycol, key, col):
         names = [c for c, _ in tpch.TABLES[table]]
-        d = self.handles[table].find_one({keycol: key}, {"_id": 0})
+        d = self.handles[table].find_one({keycol: key}, {"_id": 0}, session=self.sess)
         if d is None:
             return []
         return [(d[col],)] if col else [tuple(d[c] for c in names)]
 
     def op_inc(self, table, col, delta, keycol, key):
-        self.handles[table].update_one({keycol: key}, {"$inc": {col: delta}})
+        self.handles[table].update_one({keycol: key}, {"$inc": {col: delta}}, session=self.sess)
 
     def op_delete(self, table, keycol, key):
-        self.handles[table].delete_many({keycol: key})
+        self.handles[table].delete_many({keycol: key}, session=self.sess)
 
     def op_count_in(self, table, col, keys):
         return self.handles[table].count_documents({col: {"$in": keys}})
@@ -222,7 +244,21 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         return [d.get(f"a{i}", 0) for i in range(len(cols))]
 
     def begin(self):
-        pass        # no multi-document transaction (see the module text)
+        from pymongo import WriteConcern
+        self.sess = self.cl.start_session()
+        self.sess.start_transaction(write_concern=WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT)))
 
     def commit(self):
-        pass
+        sess, self.sess = self.sess, None
+        try:
+            sess.commit_transaction()
+        finally:
+            sess.end_session()
+
+    def rollback(self):
+        sess, self.sess = self.sess, None
+        if sess is not None:
+            try:
+                sess.abort_transaction()
+            finally:
+                sess.end_session()

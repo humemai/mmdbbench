@@ -27,7 +27,14 @@ def jobs_of(cells, per=1):
 
 def run(tmp_path, queue, argv_for, rows=None, **kw):
     log = str(tmp_path / "queue.jsonl")
-    out = queue_run.run_queue_phase(cfg(), queue, {c: 100 for c in queue["needed"]}, argv_for, rows or (lambda: [{"job": j["job"], "outcome": "reached"} for j in queue["jobs"]]),
+
+    def logged_rows():
+        """a row for every run in the queue log (the top-up runs have jobs of their own)"""
+        try:
+            return [{"job": json.loads(x)["job"], "outcome": "reached"} for x in open(log) if x.strip()]
+        except FileNotFoundError:
+            return []
+    out = queue_run.run_queue_phase(cfg(), queue, {c: 100 for c in queue["needed"]}, argv_for, rows or logged_rows,
                                     log, gate=lambda: (True, 50.0), taskset=False, poll_s=0.02, read_stat=lambda: "cpu0 1 0 0 1\n", log=lambda *_: None, **kw)
     return out, [json.loads(x) for x in open(log)]
 
@@ -40,18 +47,22 @@ def test_every_run_is_logged_with_its_worker_overlaps_and_busy_share(tmp_path):
         return [sys.executable, "-c", f"import time; time.sleep({secs})"]
 
     out, recs = run(tmp_path, q, argv_for)
-    assert len(recs) == 4 and {r["worker"] for r in recs} == {0, 1} and {r["cpus"] for r in recs} == {"0-1", "2-3"}
+    assert len(recs) >= 4 and {r["worker"] for r in recs} == {0, 1} and {r["cpus"] for r in recs} == {"0-1", "2-3"}
     assert {"job", "cell", "cpus", "start", "end", "rc", "overlaps", "busy_fraction", "foreign_busy_cores", "gate_passed", "need_mb"} <= set(recs[0])
-    by = {r["cell"]: r for r in recs}
+    by = {}
+    for r in recs:
+        by.setdefault(r["cell"], r)         # the first run of each cell, before any top-up
     assert by["x/d1"]["busy_fraction"] > 0.9 and {o["cell"] for o in by["x/d1"]["overlaps"]} == {"y/d2"}
-    # the last run has no neighbour for most of its time: it is not data
-    assert min(r["busy_fraction"] for r in recs) < 0.9 and len(out["short"]) == 1
+    # the last run has no neighbour for most of its time: it is not data, and the pass goes on with filler runs until every cell has its run
+    assert out["short"] == {} and out["topups"] and all(r["extra"] for r in recs if r["job"].startswith("t") and r["cell"] not in ("x/d1", "y/d2", "z/d3", "w/d4"))
 
 
 def test_no_row_makes_a_run_invalid(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     out, _ = run(tmp_path, q, lambda job: [sys.executable, "-c", "pass"], rows=lambda: [])
     assert out["short"] == {"x/d1": 1, "y/d2": 1} and all(r["invalid_reason"] == "no row" for r in out["records"])
+    # three runs invalid for their own reason: no more runs of that cell; the other cell then has no neighbour to run beside, so the pass gives up on it
+    assert out["broken"] and all(v == ["no row"] * 3 for v in out["broken"].values()) and set(out["broken"]) | set(out["stopped"]) == {"x/d1", "y/d2"}
 
 
 def test_each_cell_gets_its_worker_environment_and_cpus(tmp_path):
@@ -60,7 +71,7 @@ def test_each_cell_gets_its_worker_environment_and_cpus(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     run(tmp_path, q, lambda job: [sys.executable, "-c", code])
     lines = sorted(set(out_file.read_text().split("\n")) - {""})
-    assert lines == ["q0 0 0-1 data", "q1 1 2-3 data"]
+    assert {"q0 0 0-1 data", "q1 1 2-3 data"} <= set(lines)         # a run that lost its neighbour is topped up, so there can be more lines
 
 
 def test_verdict_command_reads_rows_by_queue_cell_and_skips_stand_in_rows_and_runs_with_idle_workers(tmp_path, capsys):
@@ -99,7 +110,8 @@ def test_the_record_of_a_run_has_the_covariates_of_the_study(tmp_path):
 def test_a_run_over_the_cap_is_stopped_and_logged_as_did_not_finish(tmp_path):
     q = jobs_of(["x/d1", "y/d2"])
     out, recs = run(tmp_path, q, lambda job: [sys.executable, "-c", "import time; time.sleep(30)"], cap_s=0.3)
-    assert len(recs) == 2 and all(r["timeout"] and r["outcome"] == "did not finish" for r in recs)
+    # a run that hits the cap is invalid for its own reason, so each cell is tried 3 times and then broken
+    assert len(recs) >= 4 and all(r["timeout"] and r["outcome"] == "did not finish" for r in recs) and out["broken"] and set(out["broken"]) | set(out["stopped"]) == {"x/d1", "y/d2"}
     assert all(not r["valid"] and r["invalid_reason"].startswith("did not finish") for r in out["records"])
 
 

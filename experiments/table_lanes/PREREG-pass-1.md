@@ -20,6 +20,7 @@ For each cell of the two table lanes (table OLTP and table OLAP) on TPC-H at sca
 |---|---|---|---|
 | SQLite | the stock `sqlite3` of the Python build | in-process | WAL; `synchronous=NORMAL` (class `bounded`, set explicitly; `FULL` at the check cell) |
 | DuckDB | 2.0.1 | in-process | `memory_limit` 80 percent of the cell's budget (the vendor's default proportion); fsync at commit, not configurable (`stricter` by construction) |
+| HumemDB | `humemdb==0.2.0` from PyPI | in-process | `humemdb.connect(path, durability=...)`: `relaxed` (WAL, `synchronous=NORMAL`) for class `bounded`, `strict` (WAL, `synchronous=FULL`) for `strict`, set explicitly (the library default changed after 0.2.0) and read back with `PRAGMA journal_mode` and `PRAGMA synchronous`; the SQL is the SQLite class's; no memory setting, as shipped |
 | PostgreSQL | 18, container, image pinned by digest | served | `shared_buffers` 25 percent and `effective_cache_size` 75 percent of the cell's budget (the vendor's recommended proportions), the rest as shipped; `synchronous_commit=off` and `fsync=on` (class `bounded`, set explicitly; `synchronous_commit=on` at the check cell), `wal_writer_delay` at 200 ms read back; one container per run on the slot's cpus |
 | ArcadeDB embedded | the pinned `arcadedb-jvm` release | in-process | heap from the cell's memory cap, `txWalFlush=0` (class `bounded`; `1` at the check cell) set as a JVM argument at process start and read from the opened database |
 

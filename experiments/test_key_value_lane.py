@@ -557,6 +557,12 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     assert not ke.KVDuckDB.unavailable_reason() or "duckdb" in ke.KVDuckDB.unavailable_reason()
 
 
+def test_integrity_skips_an_engine_that_load_skipped(tmp_path, lanes, monkeypatch, capsys):
+    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # nothing listens there: load skips, so no store exists and integrity must not open one
+    a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
+    assert key_value_cli.cmd_integrity(a) == 0 and "redis: skipped" in capsys.readouterr().out
+
+
 def test_redis_adapter_settings_follow_the_class():
     assert ke.KVRedis(durability="bounded").expected_settings() == {"appendonly": "yes", "appendfsync": "everysec"}
     s = ke.KVRedis(durability="strict")

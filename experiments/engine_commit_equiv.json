@@ -9,5 +9,16 @@
     "non_version_lines": 0,
     "evidence": "ENGINE-COMMIT-EQUIV-26.11.1.md (notes: mini-ab-prep/fourarm-2611)",
     "scope": "the native server image only; release pair only"
+  },
+  "26.12.1": {
+    "pin": "c55540759ba455cde88f8232567779a6142e9984",
+    "equivalent": [
+      "137eb41366479e84b2d7233b9114d0989ff39125"
+    ],
+    "files_changed": 33,
+    "version_string_lines": 70,
+    "non_version_lines": 0,
+    "evidence": "experiments/engine-commit-equiv/ENGINE-COMMIT-EQUIV-26.12.1.md",
+    "scope": "the native server image only; release pair only"
   }
 }

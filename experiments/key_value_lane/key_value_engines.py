@@ -377,11 +377,27 @@ class KVDuckDBThreads(KVDuckDB):
     CLIENT_MODE = "threads"
 
 
-# ---------------------------------------------------------------- Redis (an adapter; skipped when no server answers)
+def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=()):
+    """Start one server container of this run: the harness labels, the run's cpuset and memory, a private loopback port. Returns `(name, host_port)`."""
+    import uuid
+    cname = f"{prefix}-{uuid.uuid4().hex[:10]}"
+    args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", cpus, "--memory", tl.docker_memory(mem_gb),
+            *run_args, "-p", f"127.0.0.1::{container_port}", image]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
+    try:
+        return cname, int(tl._sh("docker", "port", cname, f"{container_port}/tcp").stdout.split()[0].split(":")[-1])
+    except BaseException:
+        tl._sh("docker", "rm", "-f", "-v", cname, check=False)
+        raise
+
+
+# ---------------------------------------------------------------- Redis (an adapter: one container per run, or the server at KV_REDIS_URL)
 
 class RedisSession:
     """One client of Redis: a hash per record (`usertable:<key>`) and one sorted set `usertable:idx` whose members all have score 0, so that ZRANGEBYLEX is the
-    ordered range read. Not exercised by CI (no server there)."""
+    ordered range read."""
     IDX = f"{data.TABLE}:idx"
 
     def __init__(self, r):
@@ -426,24 +442,23 @@ class RedisSession:
 
 
 class KVRedis(tl.Engine):
-    """Redis as the one key-value engine of the roster. The server is a separate process: `KV_REDIS_URL` (default `redis://127.0.0.1:6379/0`) names it, and
-    every `open` empties it and loads the records again (untimed, inside `open`), since a server cannot be cloned the way a store file is. The class is set explicitly with
+    """Redis as the one key-value engine of the roster. The server is the pinned image (`KV_REDIS_IMAGE`, by digest) in a container of its own, one per run, started at `load`
+    and at `open` and removed at close, with the run's cpuset and memory and a private port, so two runs side by side never share a server. `KV_REDIS_URL` overrides this: it names
+    a server someone started by hand, and then no container starts. Every `open` empties its server and loads the records again (untimed, inside `open`), since a server
+    cannot be cloned the way a store file is. The class is set explicitly with
     CONFIG SET and read back: `bounded` is `appendonly yes` with `appendfsync everysec`, `strict` is `appendfsync always` (design 6.6; the default, `appendonly no` with RDB
     snapshots, is not timed)."""
     name = "redis"
     klass = "served"
     FORMS, SCAN_CELLS, STUB = {}, set(), False
     URL_ENV = "KV_REDIS_URL"
+    IMAGE = os.environ.get("KV_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5")        # 8.12.0, the pin of COMPARATORS.md
 
     INGEST_PATH = "a pipeline of HSET and ZADD commands, 1,000 records per execute, into a flushed server"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
-        self.client, self.spec = None, None
-
-    @classmethod
-    def url(cls):
-        return os.environ.get(cls.URL_ENV, "redis://127.0.0.1:6379/0")
+        self.client, self.spec, self.cname, self.url_ = None, None, None, None
 
     @classmethod
     def unavailable_reason(cls):
@@ -451,11 +466,41 @@ class KVRedis(tl.Engine):
             import redis
         except ImportError:
             return "the redis package is not installed in this environment"
-        try:
-            redis.Redis.from_url(cls.url(), socket_connect_timeout=1).ping()
-        except Exception as e:
-            return f"no Redis server answers at {cls.url()} ({type(e).__name__})"
-        return None
+        override = os.environ.get(cls.URL_ENV)
+        if override:
+            try:
+                redis.Redis.from_url(override, socket_connect_timeout=1).ping()
+            except Exception as e:
+                return f"no Redis server answers at {override} ({type(e).__name__})"
+            return None
+        r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True) if shutil.which("docker") else None
+        if r is None:
+            return "docker is not available"
+        return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
+
+    def _start(self):
+        override = os.environ.get(self.URL_ENV)
+        if override:
+            self.url_ = override
+            return
+        self.cname, port = docker_start("kv-redis", self.IMAGE, self.cpus, self.mem_gb, 6379)
+        self.url_ = f"redis://127.0.0.1:{port}/0"
+        import redis
+        deadline = time.time() + 60
+        while True:
+            try:
+                redis.Redis.from_url(self.url_, socket_connect_timeout=1).ping()
+                return
+            except Exception:
+                if time.time() > deadline:
+                    raise RuntimeError("the Redis server did not start: " + tl._sh("docker", "logs", "--tail", "5", self.cname, check=False).stderr[-300:])
+                time.sleep(0.2)
+
+    def _stop(self):
+        if self.cname:
+            tl._sh("docker", "rm", "-f", "-v", self.cname, check=False)
+            self.cname = None
+        self.url_ = None
 
     def class_flag(self):
         return kd.class_flag(self.name)
@@ -468,7 +513,7 @@ class KVRedis(tl.Engine):
 
     def _connect(self):
         import redis
-        return redis.Redis.from_url(self.url())
+        return redis.Redis.from_url(self.url_)
 
     def load(self, data_dir, store):
         spec = read_spec(data_dir)
@@ -476,8 +521,12 @@ class KVRedis(tl.Engine):
         with open(os.path.join(store, "redis_spec.json"), "w") as fh:
             json.dump({"recordcount": spec["recordcount"]}, fh)
         t0 = time.time()
-        self._fill(self._connect(), spec["recordcount"])
-        dig = self.digest()
+        try:
+            self._start()
+            self._fill(self._connect(), spec["recordcount"])
+            dig = self.digest()
+        finally:
+            self._stop()
         return {"build_s": time.time() - t0, "rows": {data.TABLE: dig["rows"]}, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
                 "load_durability": {"requested": self.durability, "appendonly": "set to yes with the appendfsync of the class at `open`, read back in `settings`"}, "digest": dig["digest"], "digest_rows": dig["rows"]}
 
@@ -494,15 +543,21 @@ class KVRedis(tl.Engine):
     def open(self, store, run_dir, writable):
         with open(os.path.join(store, "redis_spec.json")) as fh:
             self.spec = json.load(fh)
-        self.client = self._connect()
-        self._fill(self.client, self.spec["recordcount"])      # a server is not cloned: every run, reads included, starts from a freshly loaded server
-        want = kd.expectation(self.name, self.durability)
-        self.client.config_set("appendonly", want["appendonly"])
-        self.client.config_set("appendfsync", want["appendfsync"])
+        try:
+            self._start()
+            self.client = self._connect()
+            self._fill(self.client, self.spec["recordcount"])  # a server is not cloned: every run, reads included, starts from a freshly loaded server
+            want = kd.expectation(self.name, self.durability)
+            self.client.config_set("appendonly", want["appendonly"])
+            self.client.config_set("appendfsync", want["appendfsync"])
+        except BaseException:
+            self._stop()                                        # a failed start leaves no container behind (a server at KV_REDIS_URL is not ours: nothing is removed)
+            raise
         self.cx = self.client
 
     def close(self):
         self.client = self.cx = None
+        self._stop()
 
     def version(self):
         return f"redis {self.client.info('server')['redis_version']}"
@@ -522,7 +577,7 @@ class KVRedis(tl.Engine):
         pass
 
     def client_spec(self):
-        return redis_session, {"url": self.url()}
+        return redis_session, {"url": self.url_}
 
     def session(self):
         return RedisSession(self._connect())
@@ -942,16 +997,9 @@ class KVArcadeServer(KVMixin, tl.Engine):
                 f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}")
 
     def _start(self, volume):
-        import uuid
-        cname = f"kv-adb-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-e", f"JAVA_OPTS={self.java_opts()}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE]
-        r = subprocess.run(args, capture_output=True, text=True)
-        if r.returncode:
-            raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.cname = cname
-        port = tl._sh("docker", "port", cname, "2480/tcp").stdout.split(":")[-1].strip()
-        self.url_ = f"http://127.0.0.1:{int(port)}"
+        self.cname, port = docker_start("kv-adb", self.IMAGE, self.cpus, self.mem_gb, 2480, ["-e", f"JAVA_OPTS={self.java_opts()}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:/home/arcadedb/databases"])
+        cname = self.cname
+        self.url_ = f"http://127.0.0.1:{port}"
         import requests
         deadline = time.time() + 180
         while True:

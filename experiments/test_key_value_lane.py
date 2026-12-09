@@ -598,6 +598,59 @@ def test_redis_adapter_settings_follow_the_class():
     assert s.klass == "served" and "ZRANGEBYLEX" in " ".join(s.index_plan()) and "pipeline" in s.INGEST_PATH
 
 
+def test_redis_starts_one_pinned_container_per_run_and_removes_it(monkeypatch):
+    monkeypatch.delenv("KV_REDIS_URL", raising=False)
+    calls = []
+
+    def run(args, **kw):
+        calls.append(args)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def sh(*args, **kw):
+        calls.append(list(args))
+        return types.SimpleNamespace(stdout="127.0.0.1:49152\n", stderr="")
+    monkeypatch.setattr(ke.subprocess, "run", run)
+    monkeypatch.setattr(ke.tl, "_sh", sh)
+    monkeypatch.setattr(ke.shutil, "which", lambda x: "/usr/bin/docker")
+    assert ke.KVRedis.unavailable_reason() is None
+    ready = []
+    monkeypatch.setattr("redis.Redis.from_url", lambda url, **kw: types.SimpleNamespace(ping=lambda: ready.append(url)))
+    e = ke.KVRedis(cpus="0-3", mem_gb=4)
+    e._start()
+    args = next(c for c in calls if c[:3] == ["docker", "run", "-d"])
+    assert args[-1] == ke.KVRedis.IMAGE and "@sha256:" in args[-1]
+    assert args[args.index("--cpuset-cpus") + 1] == "0-3" and args[args.index("--memory") + 1] == ke.tl.docker_memory(4)
+    assert ke.tl.LABEL in args and ke.tl.RUN_LABEL in args and args[args.index("-p") + 1] == "127.0.0.1::6379"
+    assert e.url_ == "redis://127.0.0.1:49152/0" and ready == [e.url_]
+    name = e.cname
+    e._stop()
+    assert ["docker", "rm", "-f", "-v", name] in calls and e.cname is None and e.url_ is None
+    other = ke.KVRedis()
+    other._start()
+    assert other.cname != name                                  # a name of its own per run
+    monkeypatch.setattr(ke.shutil, "which", lambda x: None)
+    assert ke.KVRedis.unavailable_reason() == "docker is not available"
+
+
+def test_redis_open_that_fails_removes_its_container(monkeypatch, tmp_path):
+    monkeypatch.delenv("KV_REDIS_URL", raising=False)
+    (tmp_path / "redis_spec.json").write_text('{"recordcount": 3}')
+    removed = []
+    e = ke.KVRedis()
+
+    def start():
+        e.cname, e.url_ = "kv-redis-test", "redis://127.0.0.1:1/0"
+
+    def connect():
+        raise ConnectionError("refused")
+    monkeypatch.setattr(e, "_start", start)
+    monkeypatch.setattr(e, "_connect", connect)
+    monkeypatch.setattr(ke.tl, "_sh", lambda *a, **kw: removed.append(list(a)))
+    with pytest.raises(ConnectionError):
+        e.open(str(tmp_path), str(tmp_path), False)
+    assert removed == [["docker", "rm", "-f", "-v", "kv-redis-test"]] and e.cname is None
+
+
 def test_duckdb_is_flagged_stricter():
     assert ke.KVDuckDB(durability="strict").class_flag() == "stricter"
     assert ke.KVSQLite(durability="strict").class_flag() is None
@@ -1043,6 +1096,7 @@ def test_redis_sets_the_appendfsync_of_its_class(tmp_path, monkeypatch):
             return {k: dict(sets)[k]}
     (tmp_path / "s").mkdir()
     (tmp_path / "s" / "redis_spec.json").write_text('{"recordcount": 1}')
+    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # a server of its own: no container starts
     monkeypatch.setattr(ke.KVRedis, "_connect", lambda self: Client())
     monkeypatch.setattr(ke.KVRedis, "_fill", lambda self, r, n: None)
     for klass, fsync in (("bounded", "everysec"), ("strict", "always")):

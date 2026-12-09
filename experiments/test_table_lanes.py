@@ -1043,7 +1043,7 @@ def test_the_arcadedb_flag_follows_the_class_and_the_setting_is_read_from_the_op
 
 def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6():
     """The rows are never typed: the shared module regenerates them from the design and the PREREG must hold exactly that block."""
-    keys = ["arcadedb", "duckdb", "postgresql", "sqlite"]
+    keys = ["arcadedb", "duckdb", "humemdb", "postgresql", "sqlite"]
     assert bc.generated_block(keys) in PREREG and bc.splice(PREREG, keys) == PREREG
 
 

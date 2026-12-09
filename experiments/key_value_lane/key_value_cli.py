@@ -136,6 +136,10 @@ def cmd_load(a):
 
 def cmd_integrity(a):
     """Every record of the loaded store against the template of YCSB's `dataintegrity=true`, and the digest against the oracle's."""
+    why = ENGINES[a.backend].unavailable_reason()
+    if why:
+        print(f"{a.backend}: skipped, {why}")
+        return 0
     params = read_json(p(a.work, "params.json"))
     eng = make_engine(a.backend, a)
     eng.open(p(a.work, "store", a.backend), p(a.work, "run", "integrity-" + a.backend), False)

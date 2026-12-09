@@ -358,6 +358,20 @@ def test_make_smoke_data_writes_the_parts_that_smoke_reads(tmp_path):
     assert ds.gt_source == "bruteforce-smoke" and ds.base.shape == (10_000, 768) and ds.queries.shape == (100, 768)
 
 
+def test_redis_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
+    """The build wait must not end a run before the registered run cap does (#574: a 600 s cap made 768 and 1,536 dim cells error)."""
+    import types
+    from vector_lane.schedule import RUN_CAP_S
+    pytest.importorskip("redis")
+    waits = []
+    monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
+    e = engines.Redis.__new__(engines.Redis)
+    e.cfg = types.SimpleNamespace(dim=8, metric="cosine")
+    e.cl = types.SimpleNamespace(ft=lambda name: types.SimpleNamespace(create_index=lambda *a, **k: None))
+    e.build_index()
+    assert [w for w in waits if "index build" in w[0]] and all(sec >= RUN_CAP_S for _, sec in waits)
+
+
 def test_redis_is_the_pinned_digest_and_passes_the_class_on_the_command_line_and_reads_it_back():
     with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
         assert engines.REDIS_IMAGE.split("sha256:")[1][:8] in f.read()

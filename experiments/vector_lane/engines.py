@@ -646,7 +646,7 @@ class Redis(ServedEngine):
         t0 = time.perf_counter()
         self.cl.ft(self.INDEX).create_index([VectorField("vec", "HNSW", {"TYPE": "FLOAT32", "DIM": self.cfg.dim, "DISTANCE_METRIC": self.DISTANCE[self.cfg.metric]})],
                                             definition=IndexDefinition(prefix=["d:"], index_type=IndexType.HASH))
-        wait_until(self._indexed, "redis index build", seconds=600)
+        wait_until(self._indexed, "redis index build", seconds=float("inf"))   # no cap of its own: the registered run cap ends a build that does not finish
         self.index_s = time.perf_counter() - t0
 
     def _indexed(self):

@@ -122,6 +122,9 @@ def cmd_load(a):
     eng = make_engine(a.backend, a)
     why = ENGINES[a.backend].unavailable_reason()
     if why:
+        stale = p(a.work, "store", a.backend, "load.json")
+        if os.path.exists(stale):      # an earlier load's record is not this load's outcome: integrity must see "not loaded"
+            os.remove(stale)
         print(f"{a.backend}: skipped, {why}")
         return 0
     # the state the runs use is the bulk load, checked against the digest the generator gives

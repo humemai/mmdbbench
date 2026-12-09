@@ -164,6 +164,8 @@ jobs:
           LANE: ${{ matrix.lane }}
           BACKENDS: ${{ matrix.backends }}
           RED: ${{ matrix.expected_red && '--expected-red' || '' }}
+          # only a job that started the service gets the URL; empty for every other job, so the adapter starts its own container there
+          KV_REDIS_URL: ${{ matrix.service_image != '' && format('redis://127.0.0.1:{0}/0', matrix.service_port) || '' }}
         run: |
           set -euo pipefail
           uv run --no-project python -I experiments/adapter_ci.py run --lane "$LANE" --backend "$BACKENDS" --work "$RUNNER_TEMP/adapter-ci" $RED

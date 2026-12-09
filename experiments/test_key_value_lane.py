@@ -632,6 +632,25 @@ def test_redis_starts_one_pinned_container_per_run_and_removes_it(monkeypatch):
     assert ke.KVRedis.unavailable_reason() == "docker is not available"
 
 
+def test_redis_open_that_fails_removes_its_container(monkeypatch, tmp_path):
+    monkeypatch.delenv("KV_REDIS_URL", raising=False)
+    (tmp_path / "redis_spec.json").write_text('{"recordcount": 3}')
+    removed = []
+    e = ke.KVRedis()
+
+    def start():
+        e.cname, e.url_ = "kv-redis-test", "redis://127.0.0.1:1/0"
+
+    def connect():
+        raise ConnectionError("refused")
+    monkeypatch.setattr(e, "_start", start)
+    monkeypatch.setattr(e, "_connect", connect)
+    monkeypatch.setattr(ke.tl, "_sh", lambda *a, **kw: removed.append(list(a)))
+    with pytest.raises(ConnectionError):
+        e.open(str(tmp_path), str(tmp_path), False)
+    assert removed == [["docker", "rm", "-f", "-v", "kv-redis-test"]] and e.cname is None
+
+
 def test_duckdb_is_flagged_stricter():
     assert ke.KVDuckDB(durability="strict").class_flag() == "stricter"
     assert ke.KVSQLite(durability="strict").class_flag() is None

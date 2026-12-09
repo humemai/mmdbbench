@@ -543,12 +543,16 @@ class KVRedis(tl.Engine):
     def open(self, store, run_dir, writable):
         with open(os.path.join(store, "redis_spec.json")) as fh:
             self.spec = json.load(fh)
-        self._start()
-        self.client = self._connect()
-        self._fill(self.client, self.spec["recordcount"])      # a server is not cloned: every run, reads included, starts from a freshly loaded server
-        want = kd.expectation(self.name, self.durability)
-        self.client.config_set("appendonly", want["appendonly"])
-        self.client.config_set("appendfsync", want["appendfsync"])
+        try:
+            self._start()
+            self.client = self._connect()
+            self._fill(self.client, self.spec["recordcount"])  # a server is not cloned: every run, reads included, starts from a freshly loaded server
+            want = kd.expectation(self.name, self.durability)
+            self.client.config_set("appendonly", want["appendonly"])
+            self.client.config_set("appendfsync", want["appendfsync"])
+        except BaseException:
+            self._stop()                                        # a failed start leaves no container behind (a server at KV_REDIS_URL is not ours: nothing is removed)
+            raise
         self.cx = self.client
 
     def close(self):

@@ -143,7 +143,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         """One statement of the load. A conflict the server marks as retryable rolled the whole statement back, so sending it again cannot store a row twice."""
         for attempt in range(1, CONFLICT_TRIES + 1):
             try:
-                return self.cx.query(sql, vars)
+                return self.cx.query(sql, vars).execute()[-1]
             except Exception as e:  # noqa: BLE001
                 if not is_transient_conflict(e) or attempt == CONFLICT_TRIES:
                     raise
@@ -270,7 +270,8 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def run_query(self, n, stmts):
         nat.check_params(n, stmts, mq.QUERIES[n][4])
         _, _, cols, scalar, _ = mq.QUERIES[n]
-        res = self.cx.query(sq.SURREALQL[n])
+        import surreal_common
+        res = surreal_common.unnull(self.cx.query(sq.SURREALQL[n]).execute()[-1])
         return nat.to_rows(res or [], cols, scalar)
 
     # ------------------------------------------------------------ the OLTP statements
@@ -284,7 +285,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             self._buf.append((f"LET $r{n} = (SELECT VALUE {col} FROM {table} WHERE {keycol} = $k{n})[0]", {f"k{n}": key}))
             return [(Ref(f"$r{n}"),)]
         names = [c for c, _ in tpch.TABLES[table]]
-        rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k", {"k": key})
+        rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k", {"k": key}).execute()[-1]
         return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
 
     def op_inc(self, table, col, delta, keycol, key):
@@ -294,12 +295,12 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         self._write(f"DELETE {table} WHERE {keycol} = $k RETURN NONE", {"k": key})
 
     def op_count_in(self, table, col, keys):
-        r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys GROUP ALL", {"keys": keys})
+        r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys GROUP ALL", {"keys": keys}).execute()[-1]
         return int(r[0]["n"]) if r else 0
 
     def op_aggregates(self, table, cols):
         agg = ", ".join(f"{'count()' if c == '*' else f'math::sum({c})'} AS a{i}" for i, c in enumerate(cols))
-        r = self.cx.query(f"SELECT {agg} FROM {table} GROUP ALL")
+        r = self.cx.query(f"SELECT {agg} FROM {table} GROUP ALL").execute()[-1]
         d = r[0] if r else {}
         return [d.get(f"a{i}") or 0 for i in range(len(cols))]
 
@@ -307,7 +308,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def _write(self, sql, vars):
         """A write statement: sent at once outside a transaction, collected for `commit` inside one."""
         if self._buf is None:
-            return self.cx.query(sql, vars)
+            return self.cx.query(sql, vars).execute()
         n = len(self._buf)
         refs = {k: v.name for k, v in vars.items() if isinstance(v, Ref)}      # a value read inside this block: the variable itself
         names = set(vars) - set(refs)
@@ -326,8 +327,8 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             self._block("BEGIN TRANSACTION;\n" + "\n".join(sql.rstrip().rstrip(";") + ";" for sql, _ in buf) + "\nCOMMIT TRANSACTION;", {k: v for _, vs in buf for k, v in vs.items()})
 
     def _block(self, sql, vars):
-        """Send one BEGIN .. COMMIT block and check EVERY statement result: `query()` of SDK 2.0.0 looks only at the first one, so a block the server cancelled can come back as None. Raises when any
-        statement failed."""
+        """Send one BEGIN .. COMMIT block and check EVERY statement result: `query_raw` returns the result of each statement (served and embedded alike), so a block the server or the core cancelled is seen
+        and not taken for an answer. Raises when any statement failed."""
         resp = self.cx.query_raw(sql, vars)
         errs = _block_errors(resp)
         if errs:
@@ -340,72 +341,45 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def server_failure_check(self, key):
         """A block whose second statement fails on the server: the first statement (a write to the order of `key`) must not stay (the part of `cells.rollback_check` that a client-side failure cannot reach, because `commit` sends the block in one request)."""
         sel = "SELECT o_totalprice FROM orders WHERE o_orderkey = $k"
-        before = self.cx.query(sel, {"k": key})
+        before = self.cx.query(sel, {"k": key}).execute()[-1]
         resp = self.cx.query_raw("BEGIN TRANSACTION;\nUPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = $k RETURN NONE;\nTHROW 'injected failure';\nCOMMIT TRANSACTION;", {"k": key})
         errs = _block_errors(resp)
         if not any(k == "Thrown" and "injected failure" in t for k, t in errs):     # a transport or other failure is not proof of a rollback: only the injected THROW is
             return {"status": "error", "error": "the injected failure did not come back from the server: " + (repr(errs)[:300] if errs else repr(resp)[:300]), "client_saw_error": False}
-        after = self.cx.query(sel, {"k": key})
+        after = self.cx.query(sel, {"k": key}).execute()[-1]
         return {"status": "ok" if after == before else "error", "error": "" if after == before else f"the first write stayed: {before} became {after}", "client_saw_error": True}
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 # SurrealDB embedded: the in-process arm of the roster (design 6.1 and 6.6)
 
-def _core2_queries():
-    """The 22 queries of the served class for core 2.3.10 (the core of the SDK 2.0.0 embedded). Three differences, each found by running the query against the DuckDB answer on the stand-in data:
-    `type::record(table, key)` is `type::thing(table, key)` in 2.3.10; a `GROUP BY ... ORDER BY aggregate LIMIT` in one SELECT returns the groups in key order (Q3, Q10: the grouping is a
-    subquery and the ORDER BY and LIMIT are the outer SELECT); an `IN` on the leading column of the compound index `partsupp (ps_partkey, ps_suppkey)` returns no row (Q20: the range on the
-    second column is added, see `SurrealEmbeddedEngine.LEAD`)."""
-    out = {n: q.replace("type::record(", "type::thing(") for n, q in sq.SURREALQL.items()}
-
-    def sub(n, old, new):
-        assert out[n].count(old) == 1, (n, old)
-        out[n] = out[n].replace(old, new)
-
-    sub(3, "RETURN (SELECT l_orderkey, math::sum(rev) AS revenue, o_orderdate, o_shippriority FROM (SELECT * FROM $j WHERE o_orderdate < '1995-03-15' AND seg = 'BUILDING')\n  GROUP BY l_orderkey, o_orderdate, o_shippriority ORDER BY revenue DESC, o_orderdate LIMIT 10);",
-           "RETURN (SELECT * FROM (SELECT l_orderkey, math::sum(rev) AS revenue, o_orderdate, o_shippriority FROM (SELECT * FROM $j WHERE o_orderdate < '1995-03-15' AND seg = 'BUILDING')\n  GROUP BY l_orderkey, o_orderdate, o_shippriority) ORDER BY revenue DESC, o_orderdate LIMIT 10);")
-    sub(10, "LET $k = (SELECT c_custkey, math::sum(rev) AS revenue FROM $j GROUP BY c_custkey ORDER BY revenue DESC LIMIT 20);",
-        "LET $k = (SELECT * FROM (SELECT c_custkey, math::sum(rev) AS revenue FROM $j GROUP BY c_custkey) ORDER BY revenue DESC LIMIT 20);")
-    sub(20, "FROM partsupp WHERE ps_partkey IN $pk)", "FROM partsupp WHERE ps_partkey IN $pk AND ps_suppkey >= 0)")
-    return out
-
-
-CORE2_QUERIES = _core2_queries()
-
-
 class SurrealEmbeddedEngine(SurrealEngine):
-    """SurrealDB embedded (humemai/mmdbbench#328): the vendor's Python SDK `surrealdb` 2.0.0 opens the SurrealKV disk store in the process (`surrealkv://<dir>`), the SDK carries core 2.3.10.
-    The same tables, record ids, indexes, bulk statement and 22 SurrealQL queries as the served class, with the one difference of the pinned core: `type::record(table, key)` of the 3.x pages
-    takes other arguments in 2.3.10 (a record id from a table and a key is `type::thing(table, key)`, https://surrealdb.com/docs/surrealdb/surrealql/functions/database/type#typething), so
-    the query text is the served one with that function name (outcome `rewrite`, as in the served class). The queries run in the process, so the memory budget of the cell is the budget of the
+    """SurrealDB embedded (humemai/mmdbbench#328): the vendor's Python SDK `surrealdb[embedded]` 3.0.0 opens the SurrealKV disk store in the process (`surrealkv://<dir>`), the SDK carries core 4.0.0.
+    The same tables, record ids, indexes, bulk statement and 22 SurrealQL queries as the served class, word for word (the 2.3.10 core of the SDK 2.0.0 needed `type::thing`, a subquery around
+    `GROUP BY ... ORDER BY` and a range on the second column of a compound index; none of the three is needed on 4.0.0, measured in humemai/mmdbbench#501). The queries run in the process, so the memory budget of the cell is the budget of the
     process (the driver's cgroup) and `--cpus` is not applied by this class.
 
-    durability  class `bounded`: `SURREAL_SYNC_DATA` unset (design 6.6, no sync at commit, loss window not verified, no flag); the check cell at `strict`: `SURREAL_SYNC_DATA=true` (a sync at every
-                commit, 1.000 per commit in the audit). The core reads the variable when the datastore opens, so the class sets it before `Surreal(...)` (`surreal_common.apply_durability`) and the
-                read-back is the environment of the process, which is all the engine offers (no SurrealQL read-back; design 6.6 says so).
+    transactions as the served class (`has_txn` is True, `TXN_CHECK` is True): the writes of a transactional cell are collected between `begin` and `commit` and sent as one `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;`
+                block, `rollback` drops them, and the adapter job's check (a failing write, then a `THROW` inside a block) runs on the in-process core as well.
+
+    durability  class `bounded`: the store path option `sync=1s` (design 6.6, a background flush at the interval, the window not verified, no flag); the check cell at `strict`: `sync=every`
+                (a sync at every commit). The core reads the option when the datastore opens, so it is part of the path (`surreal_common.with_sync`) and the read-back is that path, which is all the
+                engine offers (no SurrealQL read-back; design 6.6 says so).
     """
     name = "surrealdb_embedded"
     klass = "in-process"
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"SURREAL_SYNC_DATA": "unset"}, tl.CLASS_STRICT: {"SURREAL_SYNC_DATA": "true"}}
+    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync": "1s"}, tl.CLASS_STRICT: {"sync": "every"}}
     DIRNAME = "surrealkv"
     run_stats_cgroup = None
-    has_txn = False         # the embedded classes keep running a transactional cell statement by statement until the SDK 3.x migration (humemai/mmdbbench#546) has landed; #547
-    TXN_CHECK = False
-
-    def begin(self):
-        pass
-
-    def commit(self):
-        pass
+    # has_txn and TXN_CHECK are the served class's True: the same `BEGIN TRANSACTION; ...; COMMIT TRANSACTION;` block, sent through `query_raw` of the in-process client (humemai/mmdbbench#547, #546)
 
     def _open_store(self, path):
         import surreal_common
-        surreal_common.apply_durability(self.durability)
         from surrealdb import Surreal
-        self.cx = self.db = Surreal("surrealkv://" + path)
+        self._opened_url = surreal_common.with_sync("surrealkv://" + path, self.durability)
+        self.cx = self.db = Surreal(self._opened_url)
         self.cx.use(NS, DBNAME)
 
     def load(self, data_dir, store):
@@ -446,7 +420,7 @@ class SurrealEmbeddedEngine(SurrealEngine):
         return {"build_s": time.time() - t0, "index_s": index_s, "rows": counts, "store_bytes": size, "indexes": self.index_plan(), "server_version": version,
                 "load_conflict_retries": self.retries,
                 "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement through the in-process SDK on the SurrealKV store, record id = primary key; indexes after the load "
-                               f"(`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`); `SURREAL_SYNC_DATA` {self.CLASS_SETTINGS[self.durability]['SURREAL_SYNC_DATA']} (class `{self.durability}`)"}
+                               f"(`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`); store path `sync={self.CLASS_SETTINGS[self.durability]['sync']}` (class `{self.durability}`)"}
 
     def open(self, store, run_dir, writable):
         import shutil
@@ -464,7 +438,7 @@ class SurrealEmbeddedEngine(SurrealEngine):
         self._open_store(path)
 
     def probe_commit(self, i):
-        self.cx.query("CREATE probe SET v = 'x'")
+        self.cx.query("CREATE probe SET v = 'x'").execute()
 
     def close(self):
         if self.cx:
@@ -483,34 +457,5 @@ class SurrealEmbeddedEngine(SurrealEngine):
 
     def settings(self):
         """The environment of the process the core read when the store opened: the one place the engine has this setting (design 6.6)."""
-        return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA", "unset")}
-
-    def run_query(self, n, stmts):
-        nat.check_params(n, stmts, mq.QUERIES[n][4])
-        _, _, cols, scalar, _ = mq.QUERIES[n]
-        res = self.cx.query(CORE2_QUERIES[n])
-        return nat.to_rows(res or [], cols, scalar)
-
-    # the leading column of a compound index: an equality on it alone returns no row in core 2.3.10 (measured: `WHERE l_orderkey = 1` on `lineitem` answers [], the plan names the
-    # index `ux_lineitem_orderkey_linenumber` with the operator `=` on the one value, while `WHERE l_orderkey = 1 AND l_linenumber >= 0` answers the six rows through the index prefix).
-    # The statements of the class add the range on the second column (every value of it is positive), which is the documented prefix-plus-range form and reaches the same rows.
-    LEAD = {("partsupp", "ps_partkey"): "ps_suppkey >= 0", ("lineitem", "l_orderkey"): "l_linenumber >= 0"}
-
-    def _lead(self, table, col):
-        extra = self.LEAD.get((table, col))
-        return f" AND {extra}" if extra else ""
-
-    def op_get(self, table, keycol, key, col):
-        names = [c for c, _ in tpch.TABLES[table]]
-        rows = self.cx.query(f"SELECT * FROM {table} WHERE {keycol} = $k{self._lead(table, keycol)}", {"k": key})
-        return [(r[col],) if col else tuple(r[c] for c in names) for r in rows]
-
-    def op_inc(self, table, col, delta, keycol, key):
-        self.cx.query(f"UPDATE {table} SET {col} = {col} + $d WHERE {keycol} = $k{self._lead(table, keycol)} RETURN NONE", {"d": delta, "k": key})
-
-    def op_delete(self, table, keycol, key):
-        self.cx.query(f"DELETE {table} WHERE {keycol} = $k{self._lead(table, keycol)} RETURN NONE", {"k": key})
-
-    def op_count_in(self, table, col, keys):
-        r = self.cx.query(f"SELECT count() AS n FROM {table} WHERE {col} IN $keys{self._lead(table, col)} GROUP ALL", {"keys": keys})
-        return int(r[0]["n"]) if r else 0
+        import surreal_common
+        return {"sync": surreal_common.sync_of(self._opened_url)}

@@ -50,10 +50,17 @@ class FakeClient:
         self.tag = tag
 
     def query(self, text):
-        self.calls += 1
-        if self.calls <= self.fail_first:
-            raise ConnectionResetError("no close frame received or sent")
-        return f"rows-from-{self.tag}"
+        """The 3.x client: a builder that sends nothing until `.execute()`."""
+        client = self
+
+        class Builder:
+            def execute(self):
+                client.calls += 1
+                if client.calls <= client.fail_first:
+                    raise ConnectionResetError("no close frame received or sent")
+                return [f"rows-from-{client.tag}"]
+
+        return Builder()
 
     def boom(self):
         raise ValueError("a real error, not a dropped socket")
@@ -96,7 +103,7 @@ def main():
     print("\n=== retry once, on a rebuilt connection ===")
     first, second = FakeClient(fail_first=1, tag=1), FakeClient(tag=2)
     c = surreal_common.ReconnectingClient(_client_factory([first, second]))
-    bad += check("the call returns the retry's answer", c.query("SELECT 1") == "rows-from-2")
+    bad += check("the call returns the retry's answer", c.query("SELECT 1").execute()[-1] == "rows-from-2")
     bad += check("one reconnect counted", c.reconnects == 1)
     bad += check("the epoch moved", c.reconnect_epoch == 1)
     bad += check("the dead connection was closed", first.closed)
@@ -105,7 +112,7 @@ def main():
     always = FakeClient(fail_first=99, tag=3)
     c2 = surreal_common.ReconnectingClient(_client_factory([always, always]))
     try:
-        c2.query("SELECT 1")
+        c2.query("SELECT 1").execute()
         bad += check("raises rather than retrying forever", False)
     except ConnectionResetError:
         bad += check("raises rather than retrying forever", True)
@@ -138,7 +145,7 @@ def main():
     ad.db = surreal_common.ReconnectingClient(_client_factory([a, b]))
     samples = []
     surreal_common.keep(ad, samples, 1.0)          # clean
-    ad.db.query("SELECT 1")                        # drops, reconnects
+    ad.db.query("SELECT 1").execute()                        # drops, reconnects
     surreal_common.keep(ad, samples, 999.0)        # the reconnect's cost
     surreal_common.keep(ad, samples, 2.0)          # clean again
     bad += check("the sample across the reconnect is dropped", samples == [1.0, 2.0])

@@ -125,13 +125,13 @@ def test_surrealql_mean_age_is_a_float_division():
 
 
 def test_surrealql_mean_age_on_the_real_engine_is_not_truncated():
-    surrealdb = pytest.importorskip("surrealdb", reason="add --with surrealdb==2.0.0 to run the SurrealDB case")
+    surrealdb = pytest.importorskip("surrealdb", reason="add --with 'surrealdb[embedded]==3.0.0' to run the SurrealDB case")
     db = surrealdb.Surreal("mem://")
     db.use("t", "t")
     for pid, age in ((1, 40), (2, 43), (3, 42)):
-        db.query(f"CREATE person:{pid} SET pid = {pid}, age = {age}, city = 'c'")
-    db.query("RELATE person:1->knows->person:2; RELATE person:1->knows->person:3")
-    rows = db.query(L.SurrealGraph.OLAP["friend_age_by_city"])
+        db.query(f"CREATE person:{pid} SET pid = {pid}, age = {age}, city = 'c'").execute()
+    db.query("RELATE person:1->knows->person:2; RELATE person:1->knows->person:3").execute()
+    rows = db.query(L.SurrealGraph.OLAP["friend_age_by_city"]).execute()[-1]
     # the friendships count for both of their people: the ages seen are 43 and 42 (person 1), 40 (person 2), 40 (person 3)
     assert len(rows) == 1 and rows[0]["n"] == 4
     assert rows[0]["a"] == pytest.approx(165 / 4)          # 41.25; the integer division gave 41
@@ -228,21 +228,21 @@ def test_surrealql_two_and_three_hop_reads_equal_the_distinct_edge_walks_for_eve
     """Found on the SF1 slice (26 of 96 present starts off): inside a SurrealQL closure a query parameter reads as NONE and an
     outer closure's variable is invisible to an inner one, so exclusions written there removed nothing. Every start of a
     small graph with triangles and a pendant person is compared with a brute-force enumeration of distinct-edge walks."""
-    surrealdb = pytest.importorskip("surrealdb", reason="add --with surrealdb==2.0.0 to run the SurrealDB case")
+    surrealdb = pytest.importorskip("surrealdb", reason="add --with 'surrealdb[embedded]==3.0.0' to run the SurrealDB case")
     ages = {1: 50, 2: 45, 3: 50, 4: 50, 5: 30, 6: 44, 7: 60, 8: 41}
     edges = [(1, 2), (2, 3), (3, 4), (2, 4), (4, 5), (5, 6), (6, 7), (7, 4), (1, 8), (6, 8), (3, 7)]
     db = surrealdb.Surreal("mem://")
     db.use("t", "t")
     for pid, age in ages.items():
-        db.query(f"CREATE person:{pid} SET pid = {pid}, age = {age}, city = 'c'")
+        db.query(f"CREATE person:{pid} SET pid = {pid}, age = {age}, city = 'c'").execute()
     for a, b in edges:
-        db.query(f"RELATE person:{a}->knows->person:{b} SET since = 2000")
+        db.query(f"RELATE person:{a}->knows->person:{b} SET since = 2000").execute()
     S = L.SurrealGraph
     for start in ages:
         rid = surrealdb.RecordID("person", start)
 
         def one(text):
-            out = db.query(text, {"p": rid})
+            out = db.query(text, {"p": rid}).execute()[-1]
             return out.get("n") if isinstance(out, dict) else None
         two, three = _walks(edges, start, 2), _walks(edges, start, 3)
         assert one(S.READS["hop2"]) == len(set(two)), start

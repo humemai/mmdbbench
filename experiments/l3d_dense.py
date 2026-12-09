@@ -1651,17 +1651,17 @@ class SurrealDense(Base):
         import shutil
         from surrealdb import Surreal
         shutil.rmtree(bench_common.workdir_path("l3d_surrealkv"), ignore_errors=True)
-        self.db = Surreal(self.URL)
+        self.db = Surreal(surreal_common.with_sync(self.URL))
         self.db.use("bench", "bench")
         self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
 
     def connect(self):
         self._open()
-        self.db.query("REMOVE TABLE IF EXISTS article")
+        self.db.query("REMOVE TABLE IF EXISTS article").execute()
 
     def build(self, vecs):
         self.db.query(f"DEFINE INDEX art_emb ON article FIELDS embedding HNSW DIMENSION {DIM} DIST EUCLIDEAN TYPE F32 "
-                      f"EFC {EF_CONSTRUCTION} M {COMPARATOR_M}")
+                      f"EFC {EF_CONSTRUCTION} M {COMPARATOR_M}").execute()[-1]
         from surrealdb import RecordID   # a string id would become a string key
         for i in range(0, len(vecs), 5_000):
             chunk = vecs[i:i + 5_000]
@@ -1681,7 +1681,7 @@ class SurrealDense(Base):
         # both are constant in a cell, so the text still repeats. Same top-10
         # as the pasted form (laptop, 2026-09-26).
         rows = self._rows(self.db.query(f"SELECT vid FROM article WHERE embedding <|{int(k)},{EF_SEARCH}|> $q",
-                                        {"q": np.asarray(qvec, dtype=np.float32).tolist()}))
+                                        {"q": np.asarray(qvec, dtype=np.float32).tolist()}).execute()[-1])
         return [int(r["vid"]) for r in rows]
 
     def insert_vectors(self, ids, vecs):
@@ -1696,7 +1696,7 @@ class SurrealDense(Base):
         # SurrealDB runs as 200 transactions, where ArcadeDB commits once per 200.
         from surrealdb import RecordID
         for lo in range(0, len(ids), 200):
-            self.db.query("DELETE $ids", {"ids": [RecordID("article", int(v)) for v in ids[lo:lo + 200]]})
+            self.db.query("DELETE $ids", {"ids": [RecordID("article", int(v)) for v in ids[lo:lo + 200]]}).execute()
 
     def close(self):
         try:

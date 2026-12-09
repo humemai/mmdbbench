@@ -17,7 +17,7 @@ DL_RUN=${DL_RUN:?DL_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${DL_BACKENDS:-sqlite,duckdb,postgresql,arcadedb_embedded,mongodb,surrealdb,arangodb,cratedb,couchbase,elasticsearch}
 REAL=${DL_REAL:-sqlite,duckdb,postgresql,arcadedb_embedded,arangodb,surrealdb,mongodb,elasticsearch,cratedb}
-cli() { uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' --with python-arango==8.3.8 --with surrealdb==2.0.0 --with pymongo==4.20.2 --with elasticsearch==9.5.1 --with crate==2.4.0 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.2 --with elasticsearch==9.5.1 --with crate==2.4.0 python -I "$CLI" "$@"; }
 COMMON=(--data-root "$DL_DATA" --work "$DL_WORK" --mem-gb "${DL_MEM_GB:-24}" --cpus "$CPUS" --profile "${DL_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$DL_RUN")
 mkdir -p "$DL_WORK"

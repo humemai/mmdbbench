@@ -61,6 +61,7 @@ for p_ in (HERE, os.path.join(os.path.dirname(HERE), "table_lanes")):
 import document_data as data  # noqa: E402
 import document_engines as de  # noqa: E402
 import table_engines as tl  # noqa: E402
+import surreal_common  # noqa: E402
 
 # surrealdb/surrealdb v3.2.6 by digest (the tag can move, the digest cannot): the pin of every served SurrealDB arm of the repository (`runner.BACKENDS`, COMPARATORS.md).
 IMAGE = os.environ.get("DOCLANES_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")
@@ -145,7 +146,7 @@ class DocSurreal(de.DocBase, tl.Engine):
         retries goes on the row. After LOAD_CONFLICT_TRIES attempts the last conflict is raised. Any other error is raised at once (a repeated record id fails the plain INSERT, never skipped)."""
         for attempt in range(1, LOAD_CONFLICT_TRIES + 1):
             try:
-                return self.cx.query(sql, vars)
+                return self.cx.query(sql, vars).execute()[-1]
             except Exception as e:  # noqa: BLE001
                 if not is_transient_conflict(e) or attempt == LOAD_CONFLICT_TRIES:
                     raise
@@ -154,7 +155,7 @@ class DocSurreal(de.DocBase, tl.Engine):
                 time.sleep(LOAD_CONFLICT_BACKOFF_S * attempt)
 
     def _load_statement(self, batch):
-        self._retry_conflict(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": batch})
+        self._retry_conflict(f"INSERT INTO {self.TABLE} $docs RETURN NONE", {"docs": surreal_common.with_null(batch)})
 
     def _define_index(self, name, fields):
         """Define one index on the filled table and wait until the server reports it `ready`.
@@ -275,99 +276,105 @@ class DocSurreal(de.DocBase, tl.Engine):
     # ------------------------------------------------------------ small helpers
     def _doc(self, r):
         """A stored work as the lane compares it: the record id of `id` turned into the key string."""
-        d = dict(r)
+        import surreal_common
+        d = surreal_common.unnull(dict(r))
         rid = d.get("id")
         if rid is not None and not isinstance(rid, str):
             d["id"] = getattr(rid, "id", None) if hasattr(rid, "id") else getattr(rid, "record_id")
         return d
 
     def count(self):
-        r = self.cx.query(f"SELECT count() AS n FROM {self.TABLE} GROUP ALL")
+        r = self.cx.query(f"SELECT count() AS n FROM {self.TABLE} GROUP ALL").execute()[-1]
         return int(r[0]["n"]) if r else 0
 
     def present_ids(self, ids):
         out = []
         for i in range(0, len(ids), de.IDS_CHUNK):
-            out += self.cx.query("SELECT VALUE record::id(id) FROM $r", {"r": [self._rid(k) for k in ids[i:i + de.IDS_CHUNK]]})
+            out += self.cx.query("SELECT VALUE record::id(id) FROM $r", {"r": [self._rid(k) for k in ids[i:i + de.IDS_CHUNK]]}).execute()[-1]
         return out
 
     # ------------------------------------------------------------ OLTP
     def d01(self, key):
-        r = self.cx.select(self._rid(key))
+        r = self.cx.select(self._rid(key)).execute()
         if isinstance(r, list):
             r = r[0] if r else None
         return self._doc(r) if r else None
 
     def d02(self, doc):
-        self.cx.query("INSERT INTO works $doc RETURN NONE", {"doc": doc})
+        self.cx.query("INSERT INTO works $doc RETURN NONE", {"doc": surreal_common.with_null(doc)}).execute()
 
     def d03(self, docs):
-        self.cx.query("INSERT INTO works $docs RETURN NONE", {"docs": docs})
+        self.cx.query("INSERT INTO works $docs RETURN NONE", {"docs": surreal_common.with_null(docs)}).execute()
 
     def d04a(self, key, status, cbc):
-        self.cx.query("UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE", {"rid": self._rid(key), "s": status, "c": cbc})
+        self.cx.query("UPDATE $rid SET open_access.oa_status = $s, cited_by_count = $c RETURN NONE", {"rid": self._rid(key), "s": status, "c": cbc}).execute()
 
     def d04b(self, key, i, value):
-        self.cx.query("UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE", {"rid": self._rid(key), "i": int(i), "v": value})
+        self.cx.query("UPDATE $rid SET authorships[$i].is_corresponding = $v RETURN NONE", {"rid": self._rid(key), "i": int(i), "v": value}).execute()
 
     def d05(self, key, keyword):
-        self.cx.query("UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE", {"rid": self._rid(key), "kw": keyword})
+        self.cx.query("UPDATE $rid SET keywords += $kw, cited_by_count = (cited_by_count ?? 0) + 1 RETURN NONE", {"rid": self._rid(key), "kw": keyword}).execute()
 
     def d06(self, key, cbc, t):
-        self.cx.query("UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", {"rid": self._rid(key), "c": cbc, "t": t})
+        self.cx.query("UPSERT $rid SET cited_by_count = $c, type = $t RETURN NONE", {"rid": self._rid(key), "c": cbc, "t": t}).execute()
 
     def d07a(self, y, t, c):
-        return len(self.cx.query("DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE", {"y": y, "t": t, "c": c}))
+        return len(self.cx.query("DELETE works WHERE publication_year = $y AND type = $t AND cited_by_count >= $c RETURN BEFORE", {"y": y, "t": t, "c": c}).execute()[-1])
 
     def d07b(self, key):
-        return len(self.cx.query("DELETE $rid RETURN BEFORE", {"rid": self._rid(key)}))
+        return len(self.cx.query("DELETE $rid RETURN BEFORE", {"rid": self._rid(key)}).execute()[-1])
 
     def replace_doc(self, key, doc):
-        self.cx.query(self.REPLACE_STMT + " RETURN NONE", {"rid": self._rid(key), "doc": doc})
+        self.cx.query(self.REPLACE_STMT + " RETURN NONE", {"rid": self._rid(key), "doc": surreal_common.with_null(doc)}).execute()
 
     # ------------------------------------------------------------ OLAP
     def d08(self, t, y):
         # the ordered field is in the select list (a rule of this server's parser)
         return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id, cited_by_count FROM works WHERE type = $t AND publication_year = $y "
-                                               "ORDER BY cited_by_count DESC, id LIMIT 20", {"t": t, "y": y})]
+                                               "ORDER BY cited_by_count DESC, id LIMIT 20", {"t": t, "y": y}).execute()[-1]]
 
     def d09(self, lo, hi):
-        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE cited_by_count >= $lo AND cited_by_count < $hi ORDER BY id LIMIT 100", {"lo": lo, "hi": hi})]
+        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE cited_by_count >= $lo AND cited_by_count < $hi ORDER BY id LIMIT 100", {"lo": lo, "hi": hi}).execute()[-1]]
 
     def d10(self, s, y):
-        return [{"id": r["id"], "oa_status": r.get("oa_status"), "cited_by_count": r.get("cited_by_count")} for r in self.cx.query(
+        return [{"id": r["id"], "oa_status": r.get("oa_status"), "cited_by_count": r.get("cited_by_count")} for r in surreal_common.unnull(self.cx.query(
             "SELECT record::id(id) AS id, open_access.oa_status AS oa_status, cited_by_count FROM works WHERE open_access.oa_status = $s AND publication_year >= $y "
-            "ORDER BY id LIMIT 100", {"s": s, "y": y})]
+            "ORDER BY id LIMIT 100", {"s": s, "y": y}).execute()[-1])]
 
     def d11(self, t):
-        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE topics.id CONTAINS $t ORDER BY id LIMIT 100", {"t": t})]
+        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE topics.id CONTAINS $t ORDER BY id LIMIT 100", {"t": t}).execute()[-1]]
 
     def d12(self):
         return [{"type": r["type"], "count": int(r["c"]), "sum": int(r["s"]), "avg": float(r["a"])} for r in self.cx.query(
-            "SELECT type, count() AS c, math::sum(cited_by_count) AS s, math::mean(cited_by_count) AS a FROM works GROUP BY type ORDER BY type")]
+            "SELECT type, count() AS c, math::sum(cited_by_count) AS s, math::mean(cited_by_count) AS a FROM works GROUP BY type ORDER BY type").execute()[-1]]
 
     def d13(self, prefix):
         # the anchored prefix as a half-open range: [prefix, prefix with its last character raised by one)
         hi = prefix[:-1] + chr(ord(prefix[-1]) + 1)
-        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100", {"lo": prefix, "hi": hi})]
+        return [r["id"] for r in self.cx.query("SELECT record::id(id) AS id FROM works WHERE ids.doi >= $lo AND ids.doi < $hi ORDER BY id LIMIT 100", {"lo": prefix, "hi": hi}).execute()[-1]]
 
     # ------------------------------------------------------------ capabilities
     def cap_txn_rollback(self, doc):
         n = self.count()
-        self.cx.query("BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;", {"rid": self._rid(doc["id"])})
+        try:
+            self.cx.query("BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION;", {"rid": self._rid(doc["id"])}).execute()
+        except Exception as e:  # noqa: BLE001
+            # the 3.x client raises for the statements of a cancelled transaction ("The query was not executed due to a cancelled transaction"): that is the rollback working
+            if "cancelled transaction" not in str(e):
+                raise
         if self.count() != n or self.d01(doc["id"]) is None:
             raise RuntimeError("the delete survived the cancelled transaction")
         return "BEGIN TRANSACTION; DELETE $rid; CANCEL TRANSACTION; the work is still there"
 
     def cap_nested_distinct(self, doc):
-        if not self.cx.query("SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status"):
+        if not self.cx.query("SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status").execute()[-1]:
             raise RuntimeError("no value")
         return "SELECT open_access.oa_status AS s FROM works GROUP BY open_access.oa_status"
 
     def cap_join_like(self, doc):
         # SurrealQL has no JOIN: a lookup of a related record is a record link followed by FETCH. The link here is the work's own record id.
         sql = "SELECT id, id AS linked FROM works LIMIT 1 FETCH linked"
-        rows = self.cx.query(sql)
+        rows = self.cx.query(sql).execute()[-1]
         if not rows or not isinstance(rows[0].get("linked"), dict):
             raise RuntimeError("the link was not followed")
         return sql
@@ -375,12 +382,12 @@ class DocSurreal(de.DocBase, tl.Engine):
     def cap_time_to_live(self, doc):
         sql = "DEFINE TABLE ttl_probe SCHEMALESS EXPIRE 60s"
         try:
-            self.cx.query(sql)
+            self.cx.query(sql).execute()
         except Exception as e:
             if self.is_syntax_error(e):
                 raise NotImplementedError(f"{sql}: {str(e).splitlines()[0][:200]} (run on the pinned server)")
             raise
-        self.cx.query("REMOVE TABLE ttl_probe")
+        self.cx.query("REMOVE TABLE ttl_probe").execute()
         raise RuntimeError(f"{sql} was accepted; expiry of records was not verified")
 
 

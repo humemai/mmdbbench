@@ -36,6 +36,39 @@ def core_version() -> str | None:
     return None
 
 
+def unnull(v):
+    """The value with every SurrealQL `NULL` the 3.x client reads as `Null` turned into Python `None`.
+
+    The 3.x client keeps NULL (the field is there, holding nothing) apart from NONE (no field): it reads NULL as the `Null` singleton, which is not equal to `None`. The lanes compare answers
+    under the rule that an absent field equals a null one (design, comparison rule), so an answer goes through this before it is compared.
+    """
+    if type(v).__name__ in ("Null", "NullType"):      # the client's singleton, matched by name so the tests of the lanes run without the client package
+        return None
+    if isinstance(v, dict):
+        return {k: unnull(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [unnull(x) for x in v]
+    return v
+
+
+def with_null(v):
+    """The value with every Python `None` turned into `Null`, so a document is stored with the null fields it was published with.
+
+    The 3.x client sends `None` as NONE, which removes the field; a published null is a field that holds null, and "no field dropped" (design 3.2) needs it kept.
+    """
+    try:
+        from surrealdb import Null
+    except ImportError:                 # no client package: nothing is sent, the tests of the lanes only look at the statement
+        return v
+    if v is None:
+        return Null
+    if isinstance(v, dict):
+        return {k: with_null(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [with_null(x) for x in v]
+    return v
+
+
 def sdk_version(db=None) -> str | None:
     if db is not None:
         try:
@@ -58,26 +91,24 @@ def engine_stamp(db=None) -> str:
     return f"surrealdb-embedded:{sdk or '?'}"
 
 
-def apply_durability(cls: str | None = None) -> str:
-    """Set SURREAL_SYNC_DATA before the embedded store is opened (DECISIONS #90).
+# The `sync` option of the SurrealKV store path (core 4.0.0, measured by `strace`: 200 single-row commits took 212 `fdatasync` calls with no option or `sync=every`, and 25 calls in all with `sync=1s`
+# or `sync=never`; the environment variable `SURREAL_SYNC_DATA` of the 2.3.10 core has no effect on 4.0.0). The same option and the same words as the served arm's RocksDB path.
+SYNC_OPTION = {"bounded": "1s", "strict": "every"}
 
-    The variable is read by the compiled core when the datastore opens, so it
-    has to be in the environment BEFORE the first Surreal(...) call rather than
-    passed to it. Verified by strace in #81's evidence block: unset gives 6
-    fsync calls at both 50 and 250 commits, "true" gives 56 and 256.
 
-    The served twin has no equivalent -- SurrealDB 3.2.4 exposes no sync
-    setting at all -- and is a declared no-setting engine instead of being
-    given a flag the server does not read.
-    """
-    import os
+def with_sync(url: str, cls: str | None = None) -> str:
+    """The store URL with the class's `sync` option, the one place the embedded class is set (it is part of the path, so it is fixed when the store opens)."""
     import bench_common
     cls = cls or bench_common.DURABILITY_CLASS
-    if cls == bench_common.CLASS_STRICT:
-        os.environ["SURREAL_SYNC_DATA"] = "true"
-    else:
-        os.environ.pop("SURREAL_SYNC_DATA", None)
-    return cls
+    cls = "bounded" if cls == "relaxed" else cls      # the default class of a run is `relaxed`; the embedded store has two settings, and the relaxed one is the `bounded` flush interval
+    return f"{url}{'&' if '?' in url else '?'}sync={SYNC_OPTION[cls]}"
+
+
+def sync_of(url: str) -> str | None:
+    """The `sync` option of a store URL (the read-back of the embedded class: the engine has no SurrealQL read-back for it)."""
+    import re
+    m = re.search(r"[?&]sync=([^&]+)", url or "")
+    return m.group(1) if m else None
 
 
 def _core_from_campaign_rows(sdk: str) -> str | None:
@@ -213,6 +244,25 @@ def is_dropped_connection(exc) -> bool:
     return any(m in text for m in _DROPPED_MARKS)
 
 
+class _RetryingBuilder:
+    """A query builder of the 3.x client whose `.execute()` rebuilds the call
+    on a fresh connection once when the socket is dropped (the drop surfaces at
+    `.execute()`, because the builder sends nothing before it)."""
+
+    def __init__(self, owner, name, args, kwargs):
+        self._owner, self._name, self._args, self._kwargs = owner, name, args, kwargs
+
+    def execute(self):
+        o = self._owner
+        try:
+            return getattr(o._c, self._name)(*self._args, **self._kwargs).execute()
+        except Exception as e:  # noqa: BLE001
+            if not is_dropped_connection(e):
+                raise
+            o.reconnect()
+            return getattr(o._c, self._name)(*self._args, **self._kwargs).execute()
+
+
 class ReconnectingClient:
     """A SurrealDB server connection that rebuilds itself when the socket dies.
 
@@ -233,6 +283,8 @@ class ReconnectingClient:
     # and it would count itself on the row. A close that fails because the
     # socket is already gone has done its job.
     NO_RETRY = {"close"}
+    # the SDK methods that return a builder; the others run when called
+    BUILDERS = {"query", "select", "delete"}
 
     def __getattr__(self, name):
         attr = getattr(self._c, name)
@@ -240,6 +292,11 @@ class ReconnectingClient:
             return attr
         if name in self.NO_RETRY:
             return attr
+
+        if name in self.BUILDERS:
+            # the 3.x client sends nothing until `.execute()`, so the socket
+            # can only be found dead there: the retry wraps the execute
+            return lambda *a, **kw: _RetryingBuilder(self, name, a, kw)
 
         def call(*a, **kw):
             try:
@@ -466,7 +523,7 @@ def await_hnsw_settled(db, table, field, dim, deadline_s=None, sleep=None, log=N
     lat = []
     while True:
         s = _time.perf_counter()
-        db.query(sql, {"q": vec})
+        db.query(sql, {"q": vec}).execute()
         ms = (_time.perf_counter() - s) * 1000.0
         lat.append(ms)
         if log:

@@ -34,7 +34,7 @@ def test_every_exception_line_has_version_reason_date_and_who_decided():
 
 def test_the_exceptions_that_name_a_pin_name_the_pin_the_code_carries():
     text = "\n".join((HERE / name).read_text(encoding="utf-8") for name in PIN_FILES)
-    named = {"PostgreSQL": "18.7", "SurrealDB server": "v3.2.6", "SurrealDB embedded": "surrealdb==2.0.0", "CrateDB": "6.4.7"}
+    named = {"PostgreSQL": "18.7", "SurrealDB server": "v3.2.6", "CrateDB": "6.4.7"}
     for prefix, token in named.items():
         rows = [r for r in DATA["exceptions"] if r["backend"].startswith(prefix)]
         assert rows, f"no exception line for {prefix}"

@@ -99,11 +99,11 @@ ROWS = {
     },
     'surrealdb_embedded': {
         'label': 'SurrealDB embedded',
-        'bounded': '`SURREAL_SYNC_DATA` unset (SurrealKV, SDK 2.0.0, core 2.3.10)',
-        'window': 'not verified (no interval is documented for this version)',
+        'bounded': '`sync=1s` on the store path (SurrealKV, SDK 3.0.0, core 4.0.0)',
+        'window': 'not verified (the `sync=<duration>` option of the 3.x and 4.x pages is a background flush at that interval; it was not counted for the embedded core)',
         'fits_1s': 'not verified',
         'flag': 'none',
-        'strict': '`SURREAL_SYNC_DATA=true`',
+        'strict': '`sync=every` on the store path',
     },
     'surrealdb_served': {
         'label': 'SurrealDB served',

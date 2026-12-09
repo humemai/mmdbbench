@@ -174,9 +174,6 @@
     "arcadedb-driver": {
       "exception": "arcadedb-driver on the client line"
     },
-    "surrealdb": {
-      "exception": "SurrealDB embedded (surrealdb_graph, _tpc, _e2)"
-    },
     "falkordb": {
       "exception": "falkordb (client of the FalkorDB arms)"
     },

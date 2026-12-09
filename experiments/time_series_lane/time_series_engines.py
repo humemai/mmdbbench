@@ -1023,15 +1023,15 @@ class SurrealTsMixin:
 
 
 class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
-    """SurrealDB embedded: the Python SDK (`surrealdb==2.0.0`, core 2.3.10, `COMPARATORS.md`) in the process on its SurrealKV store on disk. The indexes are defined before the load (the SDK's
-    SurrealKV store failed on one post-load `DEFINE INDEX` at 6.0M rows, BUGS F41), so the row says the index build is spread through the ingest. The class is `SURREAL_SYNC_DATA` in the
-    environment of the process before the store opens (unset at `bounded`, `true` at `strict`, design 6.6); the engine has no SurrealQL read-back, so the read-back is that environment."""
+    """SurrealDB embedded: the Python SDK (`surrealdb[embedded]==3.0.0`, core 4.0.0, `COMPARATORS.md`) in the process on its SurrealKV store on disk. The indexes are defined before the load (the SDK's
+    SurrealKV store failed on one post-load `DEFINE INDEX` at 6.0M rows, BUGS F41), so the row says the index build is spread through the ingest. The class is the `sync` option of the
+    store path (`sync=1s` at `bounded`, `sync=every` at `strict`, design 6.6); the engine has no SurrealQL read-back, so the read-back is that path."""
     name = "surrealdb_embedded"
     klass = "in-process"
     OWN_JOB = True
     DESIGN_ROW = "surrealdb_embedded"
     INDEX_BEFORE_LOAD = True
-    CLASS_SETTINGS = {bc.BOUNDED: {"SURREAL_SYNC_DATA": "unset"}, bc.STRICT: {"SURREAL_SYNC_DATA": "true"}}
+    CLASS_SETTINGS = {bc.BOUNDED: {"sync": "1s"}, bc.STRICT: {"sync": "every"}}
     BULK_PATH = "`INSERT INTO t $docs RETURN NONE` through the SDK, 1,000 documents per statement, record id = row number; the two indexes defined before the load"
     DIRNAME = "time_series_surrealkv"
 
@@ -1048,16 +1048,14 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
         return ["every measurement: DEFINE INDEX on (hostname, time) and on (time), defined before the load (BUGS F41: a post-load DEFINE INDEX failed on the SurrealKV store at 6.0M rows)"]
 
     def _connect(self, path):
-        if self.durability == bc.STRICT:      # read by the core when the store opens: set before `Surreal(...)`, read back by `settings`
-            os.environ["SURREAL_SYNC_DATA"] = "true"
-        else:
-            os.environ.pop("SURREAL_SYNC_DATA", None)
+        import surreal_common
         from surrealdb import Surreal
-        self.db = self.cx = Surreal("surrealkv://" + path)
+        self._opened_url = surreal_common.with_sync("surrealkv://" + path, self.durability)      # read by the core when the store opens, read back by `settings`
+        self.db = self.cx = Surreal(self._opened_url)
         self.db.use("bench", "timeseries")
 
     def q(self, sql, vars=None):
-        return self.db.query(sql, vars) if vars is not None else self.db.query(sql)
+        return self.db.query(sql, vars).execute()[-1] if vars is not None else self.db.query(sql).execute()[-1]
 
     def load(self, data_dir, store):
         os.makedirs(store, exist_ok=True)
@@ -1101,7 +1099,8 @@ class TsSurrealEmbedded(SurrealTsMixin, TsBase, tl.Engine):
         return surreal_common.engine_stamp(self.db)
 
     def settings(self):
-        return {"SURREAL_SYNC_DATA": os.environ.get("SURREAL_SYNC_DATA", "unset")}
+        import surreal_common
+        return {"sync": surreal_common.sync_of(self._opened_url)}
 
     def is_syntax_error(self, exc):
         t = f"{type(exc).__name__}: {exc}"

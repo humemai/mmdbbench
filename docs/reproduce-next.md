@@ -605,21 +605,21 @@ The harness of document OLTP and document OLAP (D01 to D13 of [The next design](
 Run the sampling kit's size step on the pool first: it reports the size of the records and the value space of every binding (the values per query that have at least 20 matching works, and the `(type, year)` pairs with a D07a predicate of 10 to 30 works) for the small and the large size, so you see that enough values exist before any engine loads the data. The data is the sampling kit's small size (the loaded works) and the next ranks of its pool (the insert set). Nothing is downloaded or re-hosted here. `make-inputs` links the small size, extracts the insert set and writes `inputs.json` with the SHA-256 of every file, and `check-data` stops on a difference.
 
 ```bash
-DL="uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with psycopg[binary]==3.3.9 --with python-arango==8.3.8 --with surrealdb==2.0.0 --with pymongo==4.20.2 --with elasticsearch==9.5.1 --with crate==2.4.0 python -I experiments/document_lanes/document_cli.py"
+DL=(uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]==3.3.9' --with python-arango==8.3.8 --with 'surrealdb[embedded]==3.0.0' --with pymongo==4.20.2 --with elasticsearch==9.5.1 --with crate==2.4.0 python -I experiments/document_lanes/document_cli.py)
 KIT=$HOME/bench-data/openalex-works ROOT=$HOME/bench-data/document_lanes-inputs W=$HOME/bench-data/document_lanes-study
-$DL make-inputs --data-root $ROOT --small $KIT/small --pool $KIT/pool --ids $KIT/pool_ids.tsv.gz --k 1000000 --n-insert 12000
-$DL check-data --data-root $ROOT --work $W
-$DL prepare --data-root $ROOT --work $W                  # seeded parameters, the oracle's answers, the records of the touched keys
+"${DL[@]}" make-inputs --data-root $ROOT --small $KIT/small --pool $KIT/pool --ids $KIT/pool_ids.tsv.gz --k 1000000 --n-insert 12000
+"${DL[@]}" check-data --data-root $ROOT --work $W
+"${DL[@]}" prepare --data-root $ROOT --work $W                  # seeded parameters, the oracle's answers, the records of the touched keys
 for b in sqlite duckdb postgresql arcadedb_embedded arangodb surrealdb mongodb elasticsearch cratedb; do
-  $DL load --data-root $ROOT --work $W --backend $b
-  $DL qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each cell, checked against the oracle
-  $DL capabilities --data-root $ROOT --work $W --backend $b     # untimed: works or cannot, with the statement
+  "${DL[@]}" load --data-root $ROOT --work $W --backend $b
+  "${DL[@]}" qualify --data-root $ROOT --work $W --backend $b          # untimed: the form of each cell, checked against the oracle
+  "${DL[@]}" capabilities --data-root $ROOT --work $W --backend $b     # untimed: works or cannot, with the statement
 done
-$DL solo --data-root $ROOT --work $W --run-name YY.MM
-$DL plan --data-root $ROOT --work $W --run-name YY.MM && $DL parallel --data-root $ROOT --work $W --run-name YY.MM && $DL analyze --data-root $ROOT --work $W --run-name YY.MM
+"${DL[@]}" solo --data-root $ROOT --work $W --run-name YY.MM
+"${DL[@]}" plan --data-root $ROOT --work $W --run-name YY.MM && "${DL[@]}" parallel --data-root $ROOT --work $W --run-name YY.MM && "${DL[@]}" analyze --data-root $ROOT --work $W --run-name YY.MM
 ```
 
-`prepare` draws a read binding only from values that match at least 20 works (a D07a predicate matches 10 to 30 works), counts the works every binding matches apart from the draw, writes the counts into `params.json` as `match_counts`, and stops when one is outside its rule; the smoke profiles scale the floor to their small pools. `experiments/document_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `$DL smoke --work $HOME/build-scratch/document_lanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root made from the kit's six-work smoke pool. `--parallel` also plans and runs the parallel pass.
+`prepare` draws a read binding only from values that match at least 20 works (a D07a predicate matches 10 to 30 works), counts the works every binding matches apart from the draw, writes the counts into `params.json` as `match_counts`, and stops when one is outside its rule; the smoke profiles scale the floor to their small pools. `experiments/document_lanes/run_ab.sh` runs the same steps as one claim per phase for a host's Worker. The smoke runs every step on a tiny data root and prints one line per cell and engine from the rows it wrote (it is never a result of the study): `"${DL[@]}" smoke --work $HOME/build-scratch/document_lanes-smoke` uses synthetic works, and `--pool DIR --profile micro` takes a data root made from the kit's six-work smoke pool. `--parallel` also plans and runs the parallel pass.
 
 ## Time-series lane: harness and smoke
 

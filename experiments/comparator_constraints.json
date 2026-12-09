@@ -189,14 +189,6 @@
       "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
     },
     {
-      "backend": "SurrealDB embedded (surrealdb_graph, _tpc, _e2)",
-      "pinned": "surrealdb==2.0.0 (core 2.3.10)",
-      "latest_release": "SDK 3.0.0 (2026-11-04)",
-      "reason": "a major SDK with an API change; its embedded engine runs SurrealDB 4.0, so the arm would need an adapter port and would change the engine under it. It is also the second-largest comparator cost (6.1 h), so a rerun without a reason is the most expensive one. The page says embedded core 2.3.10 and server 3.2.x are different majors",
-      "date": "2026-11-25",
-      "decided_by": "the owner, by \"I go with your recommendations\" on the proposal of humemai/mmdbbench#114"
-    },
-    {
       "backend": "SQLite (sqlite, composed_embedded; sqlite-vec loads into it)",
       "pinned": "3.46.1 (the library of python:3.12-slim, not a pin)",
       "latest_release": "3.54.1 (2026-10-16)",

@@ -251,7 +251,8 @@ UNVERIFIED_MARK = "not verified"
 # compares the two. A mismatch is a cell that asked for one setting and got
 # another, which is the failure mode a flag the server ignores produces.
 STRICT_MARKS = ("txWalFlush=2", "txWalFlush=1:", "synchronous=FULL", "j=true", "commit.mode=sync",
-                "SURREAL_SYNC_DATA=true", "waitForSync=true", "synchronous_commit=on",
+                "SURREAL_SYNC_DATA=true",  # the rows measured on SDK 2.0.0 (published before #501) carry this text
+                "waitForSync=true", "synchronous_commit=on",
                 # the colon keeps "=1:" from matching the relaxed "=100000"
                 "flush-every-n-tx=1:", "appendfsync=always", "sync=every",
                 "translog.durability=REQUEST")
@@ -300,9 +301,12 @@ def durability_class(text):
 #               value_source = default. RE-MEASURED at the October pin
 #               (laptop, 2026-09-19) because the pin moved 9.1.1 -> 10.0.1, a
 #               major; unchanged, and line.udp.commit.mode reads nosync too.
-#   SurrealDB   embedded (SDK 2.0.0, core 2.3.10) strace A/B: with
+#   SurrealDB   embedded (SDK 2.0.0, core 2.3.10; historical, see the audit) strace A/B: with
 #   embedded    SURREAL_SYNC_DATA unset, 6 fsync at both 50 and 250 commits;
-#               with it true, 56 and 256. The default is no sync at commit.
+#               with it true, 56 and 256. SDK 3.0.0 (core 4.0.0, humemai/mmdbbench#501):
+#               the default syncs at every commit (212 fdatasync for 200 commits), the
+#               variable has no effect, and the class is the store path option
+#               `sync=1s` (25 calls in all) or `sync=every`.
 #   SurrealDB   3.2.4 RocksDB: `sync=never|every|<interval>` on the storage
 #   served      path (rocksdb:/path?sync=never). Its startup log prints the
 #               mode at INFO; the default is "Sync mode: every transaction
@@ -362,7 +366,7 @@ DURABILITY_DUCKDB = "fsync at commit, not configurable (DuckDB WAL)"
 DURABILITY_LADYBUG = "fsync at commit, not configurable (LadybugDB WAL)"
 DURABILITY_MONGODB = "write concern w=1, j=false (journal flushed every 100 ms)"
 DURABILITY_QUESTDB = "cairo.commit.mode=nosync (default): no fsync at commit"
-DURABILITY_SURREAL_EMBEDDED = "SurrealKV, SURREAL_SYNC_DATA unset (the default): no sync at commit"
+DURABILITY_SURREAL_EMBEDDED = "SurrealKV, sync=1s on the store path: background flush, no sync at commit"
 DURABILITY_SURREAL_SERVER = "RocksDB, sync=never: no sync at commit (the OS flushes)"
 DURABILITY_NEO4J = ("fsync at commit, not configurable (no durability setting in "
                     "SHOW SETTINGS at 2026.08.1)")
@@ -418,7 +422,7 @@ DURABILITY_ARCADEDB_STRICT_FULL_SYNC = "txWalFlush=2: the WAL is flushed and syn
 DURABILITY_SQLITE_STRICT = "WAL, synchronous=FULL: synced at every commit"
 DURABILITY_MONGODB_STRICT = "write concern w=1, j=true (the journal is synced before the ack)"
 DURABILITY_QUESTDB_STRICT = "cairo.commit.mode=sync: fsync at commit"
-DURABILITY_SURREAL_EMBEDDED_STRICT = "SurrealKV, SURREAL_SYNC_DATA=true: sync at commit"
+DURABILITY_SURREAL_EMBEDDED_STRICT = "SurrealKV, sync=every on the store path: sync at commit"
 DURABILITY_SURREAL_SERVER_STRICT = "RocksDB, sync=every (the engine default): synced at every commit"
 DURABILITY_ARANGO_STRICT = "waitForSync=true: the commit waits for the WAL sync"
 DURABILITY_PG_ON = "synchronous_commit=on"

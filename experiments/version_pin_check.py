@@ -45,8 +45,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CODE_FILES = ["runner.py", "build_images.sh", "Dockerfile.pgage", "Dockerfile.mongosearch", "Dockerfile.composed"]
 DOC = "COMPARATORS.md"
 _DIGEST = re.compile(r"sha256:([0-9a-f]{8,64})")
-# `name==1.2.3` in a PKGS line or in the doc's prose
-_PKG = re.compile(r"([A-Za-z][A-Za-z0-9_.-]*)==([0-9][A-Za-z0-9_.+-]*)")
+# `name==1.2.3` or `name[extra]==1.2.3` in a PKGS line or in the doc's prose; the extras are not part of the name
+_PKG = re.compile(r"([A-Za-z][A-Za-z0-9_.-]*)(?:\[[A-Za-z0-9_,.-]*\])?==([0-9][A-Za-z0-9_.+-]*)")
 
 
 def _strip_history(doc):

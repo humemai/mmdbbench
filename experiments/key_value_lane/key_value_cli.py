@@ -138,6 +138,9 @@ def cmd_integrity(a):
     """Every record of the loaded store against the template of YCSB's `dataintegrity=true`, and the digest against the oracle's."""
     why = ENGINES[a.backend].unavailable_reason()
     if why:
+        if os.path.exists(p(a.work, "store", a.backend, "load.json")):   # loaded earlier, unreachable now: the check is owed, so this fails
+            print(f"{a.backend}: loaded, but unavailable now ({why}), integrity not run")
+            return 1
         print(f"{a.backend}: skipped, {why}")
         return 0
     params = read_json(p(a.work, "params.json"))

@@ -170,12 +170,14 @@ class LifeHandle(tl.Engine):
         return time.perf_counter() - t
 
     def close(self):
-        if self.worker is not None and self.worker.alive():
-            self.worker.stop()
-        self.worker = None
-        if self.box is not None:
-            self.box.remove()
-            self.box = None
+        try:
+            if self.worker is not None and self.worker.alive():
+                self.worker.stop()
+        finally:
+            self.worker = None
+            if self.box is not None:
+                self.box.remove()
+                self.box = None
 
     def version(self):
         return self.info["version"]

@@ -938,14 +938,14 @@ class KVArcadeServer(KVMixin, tl.Engine):
         return [f"{data.TABLE}({data.KEY_COLUMN}) UNIQUE (LSM tree)"]
 
     def java_opts(self):
-        return (f"-Xms512m -Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={self.PASSWORD} "
+        return (f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={self.PASSWORD} "
                 f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}")
 
     def _start(self, volume):
         import uuid
         cname = f"kv-adb-{uuid.uuid4().hex[:10]}"
         args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-e", f"JAVA_OPTS={self.java_opts()}", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE]
+                "-e", f"JAVA_OPTS={self.java_opts()}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])

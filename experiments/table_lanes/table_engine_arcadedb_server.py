@@ -108,10 +108,10 @@ class ArcadeServerEngine(tl.Engine):
     # ------------------------------------------------------------ the container
     def _start(self, volume):
         cname = f"tl-adb-{uuid.uuid4().hex[:10]}"
-        opts = (f"-Xms512m -Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} "
+        opts = (f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} "
                 f"-Darcadedb.txWalFlush={self.CLASS_SETTINGS[self.durability]['txWalFlush']}")
         args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"JAVA_OPTS={opts}", "-v", f"{volume}:{DATABASES}", "-p", "127.0.0.1::2480", IMAGE]
+                "--memory-swap", tl.docker_memory(self.mem_gb), "-e", f"JAVA_OPTS={opts}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:{DATABASES}", "-p", "127.0.0.1::2480", IMAGE]
         self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
             r = subprocess.run(args, capture_output=True, text=True)

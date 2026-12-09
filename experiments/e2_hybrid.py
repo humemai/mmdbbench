@@ -625,8 +625,12 @@ class SurrealE2:
             from importlib.metadata import version as _v
             self.version = "surrealdb-py:" + _v("surrealdb")
 
+    def _q(self, sql, vars=None):
+        """One statement text through the 3.x builder, which sends nothing until `.execute()`; the result of the last statement (an error of any statement raises)."""
+        return self.db.query(sql, vars).execute()[-1] if vars is not None else self.db.query(sql).execute()[-1]
+
     def build(self, vecs, edges):
-        q = self.db.query
+        q = self._q
         # A fresh cell gets a fresh server; a reused one (laptop smoke) must
         # not fail on "index already exists".
         q("REMOVE TABLE IF EXISTS related; REMOVE TABLE IF EXISTS product")
@@ -664,7 +668,7 @@ class SurrealE2:
     # takes only integer literals there; both are constants.
     def hybrid_op(self, qvec, crash=False, mirror=False):
         from surrealdb import RecordID
-        q = self.db.query
+        q = self._q
         res = q(f"SELECT pid FROM product WHERE embedding <|{K},{search_ef()}|> $q", {"q": [float(x) for x in qvec]})
         rows = _srows(res)
         pids = [r["pid"] for r in rows][:K]

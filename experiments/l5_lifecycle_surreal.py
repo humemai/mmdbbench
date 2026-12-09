@@ -159,7 +159,7 @@ def build(situation, n):
     _rm(DB)
     db = _open()
     stamp = surreal_common.engine_stamp(db)
-    q = db.query
+    q = lambda sql: db.query(sql).execute()      # the 3.x builder sends nothing until `.execute()`
     # The scratch table, defined up front in every situation: an undefined
     # table is created implicitly by its first CREATE, which would put a
     # schema change inside the timed write.
@@ -393,7 +393,7 @@ def _base_row(args, n, fs, build_s, stamp):
 def main(args):
     fs = L._assert_fs()
     n = L.SCALE_ROWS[args.scale]
-    surreal_common.apply_durability()      # before the first Surreal(...) call
+    # the class is the `sync` option of the store path, applied by `_open()` (surreal_common.with_sync)
 
     t0 = time.perf_counter()
     try:

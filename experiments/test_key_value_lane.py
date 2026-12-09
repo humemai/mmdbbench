@@ -557,6 +557,40 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     assert not ke.KVDuckDB.unavailable_reason() or "duckdb" in ke.KVDuckDB.unavailable_reason()
 
 
+def test_integrity_skips_an_engine_that_load_skipped(tmp_path, lanes, monkeypatch, capsys):
+    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # nothing listens there: load skips, so no store exists and integrity must not open one
+    a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
+    assert key_value_cli.cmd_integrity(a) == 0 and "redis: skipped" in capsys.readouterr().out
+
+
+def test_a_skipped_load_removes_an_earlier_loads_record(tmp_path, lanes, monkeypatch, capsys):
+    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # nothing listens: this load skips
+    monkeypatch.setattr(key_value_cli, "check", lambda a: (None, []))
+    monkeypatch.setattr(key_value_cli, "make_engine", lambda *args, **kw: None)
+    (tmp_path / "params.json").write_text("{}")
+    store = tmp_path / "store" / "redis"
+    store.mkdir(parents=True)
+    (store / "load.json").write_text("{}")                                # left by an earlier load in a reused work directory
+    a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
+    assert key_value_cli.cmd_load(a) == 0 and not (store / "load.json").exists()
+    assert key_value_cli.cmd_integrity(a) == 0 and "its load did not run" in capsys.readouterr().out
+
+
+def test_integrity_skips_an_engine_whose_load_skipped_even_if_it_answers_now(tmp_path, lanes, monkeypatch, capsys):
+    monkeypatch.setattr(ke.KVRedis, "unavailable_reason", classmethod(lambda cls: None))   # it answers now, but no load wrote a store
+    a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
+    assert key_value_cli.cmd_integrity(a) == 0 and "its load did not run" in capsys.readouterr().out
+
+
+def test_integrity_fails_an_engine_that_loaded_but_is_unavailable_now(tmp_path, lanes, monkeypatch, capsys):
+    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")
+    store = tmp_path / "store" / "redis"
+    store.mkdir(parents=True)
+    (store / "load.json").write_text("{}")                                # load wrote its store, so integrity may not skip it
+    a = argparse.Namespace(backend="redis", work=str(tmp_path), data_root=str(tmp_path))
+    assert key_value_cli.cmd_integrity(a) == 1 and "integrity not run" in capsys.readouterr().out
+
+
 def test_redis_adapter_settings_follow_the_class():
     assert ke.KVRedis(durability="bounded").expected_settings() == {"appendonly": "yes", "appendfsync": "everysec"}
     s = ke.KVRedis(durability="strict")

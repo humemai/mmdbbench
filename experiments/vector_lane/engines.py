@@ -564,7 +564,7 @@ class Qdrant(ServedEngine):
     def build_index(self):
         from qdrant_client import models as qm
         t0 = time.perf_counter()
-        wait_until(lambda: self._green(qm), "qdrant collection status green", seconds=3600)
+        wait_until(lambda: self._green(qm), "qdrant collection status green", seconds=float("inf"))   # no cap of its own: the registered run cap ends a build that does not finish
         self.index_s = time.perf_counter() - t0
 
     def _green(self, qm):
@@ -741,7 +741,7 @@ class MongoDB(ServedEngine):
         t0 = time.perf_counter()
         field = {"type": "vector", "path": "embedding", "numDimensions": self.cfg.dim, "similarity": self.SIMILARITY[self.cfg.metric]}
         self.coll.create_search_index(SearchIndexModel(definition={"fields": [field]}, name=self.INDEX, type="vectorSearch"))
-        wait_until(self._queryable, "mongot vector index", seconds=3600)
+        wait_until(self._queryable, "mongot vector index", seconds=float("inf"))   # no cap of its own: the registered run cap ends a build that does not finish
         self.index_s = time.perf_counter() - t0
 
     def _queryable(self):

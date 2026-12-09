@@ -372,6 +372,33 @@ def test_redis_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     assert [w for w in waits if "index build" in w[0]] and all(sec >= RUN_CAP_S for _, sec in waits)
 
 
+def test_qdrant_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
+    """The build wait must not end a run before the registered run cap does (#576)."""
+    import sys
+    import types
+    from vector_lane.schedule import RUN_CAP_S
+    monkeypatch.setitem(sys.modules, "qdrant_client", types.SimpleNamespace(models=types.SimpleNamespace()))
+    waits = []
+    monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
+    engines.Qdrant.__new__(engines.Qdrant).build_index()
+    assert [w for w in waits if "green" in w[0]] and all(sec >= RUN_CAP_S for _, sec in waits)
+
+
+def test_mongodb_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
+    """The build wait must not end a run before the registered run cap does (#576)."""
+    import types
+    from vector_lane.schedule import RUN_CAP_S
+    operations = pytest.importorskip("pymongo.operations")
+    monkeypatch.setattr(operations, "SearchIndexModel", lambda **k: None, raising=False)
+    waits = []
+    monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
+    e = engines.MongoDB.__new__(engines.MongoDB)
+    e.cfg = types.SimpleNamespace(dim=8, metric="cosine")
+    e.coll = types.SimpleNamespace(create_search_index=lambda *a, **k: None)
+    e.build_index()
+    assert [w for w in waits if "mongot" in w[0]] and all(sec >= RUN_CAP_S for _, sec in waits)
+
+
 def test_redis_is_the_pinned_digest_and_passes_the_class_on_the_command_line_and_reads_it_back():
     with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
         assert engines.REDIS_IMAGE.split("sha256:")[1][:8] in f.read()

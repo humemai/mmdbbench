@@ -149,6 +149,26 @@ def test_a_failed_docker_kill_is_an_error_and_the_container_is_still_removed(tmp
     assert fake_docker()[-1][:3] == ["rm", "-f", "-v"]
 
 
+def test_a_first_open_that_fails_still_removes_the_container(tmp_path, fake_docker, monkeypatch):
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    real = kill.WorkerProc.call
+    monkeypatch.setattr(kill.WorkerProc, "call", lambda self, msg, timeout=kill.OP_TIMEOUT_S: {"ok": False, "error": "boom"} if msg["cmd"] == "open" else real(self, msg, timeout))
+    r = life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    assert not r["completed"] and r["error"] == "boom"
+    calls = fake_docker()
+    run = [c for c in calls if c[0] == "run"][0]
+    name = run[run.index("--name") + 1]
+    assert calls[-1] == ["rm", "-f", "-v", name] and not (fake_docker.dir / (name + ".state")).exists()
+
+
+def test_a_failed_docker_run_still_removes_the_container(tmp_path, fake_docker, monkeypatch):
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    monkeypatch.setenv("FAKE_DOCKER_FAIL", "run")
+    with pytest.raises(served.DockerError, match="injected failure"):
+        life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    assert fake_docker()[-1][:3] == ["rm", "-f", "-v"]
+
+
 def test_an_engine_that_does_not_open_after_a_kill_fails_inv1_instead_of_crashing_the_harness(tmp_path, fake_docker, monkeypatch):
     s = data.generate(data.kill_life(data.params_of("smoke")))
     real = kill.WorkerProc.call

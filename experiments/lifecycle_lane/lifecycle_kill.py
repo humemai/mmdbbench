@@ -169,8 +169,18 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             return None, rep        # the engine did not open: INV1 fails with its error (the worker is gone, so nothing is sent to it)
         return w, rep
 
-    w, info = spawn(True)
+    w = None
+    try:
+        w, info = spawn(True)
+    except BaseException:
+        # `docker run` or the open raised: the container may exist already, and the `finally` below is not reached yet
+        if box is not None:
+            box.remove()
+        log_.close()
+        raise
     if w is None or not info.get("ok"):
+        if box is not None:
+            box.remove()        # the engine did not open on the first start: the container is still ours to remove
         log_.close()
         return {"kills": [], "completed": False, "error": info.get("error"), "info": info}
     by_op = {k.op_no: k for k in kills}
@@ -253,11 +263,13 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
                      "rows": len(st["pairs"])}
         return {"kills": out, "final": final, "completed": completed, "unplaced": sorted(by_op), "info": info}
     finally:
-        if w is not None:
-            w.kill9() if w.alive() and not completed else w.stop()
-        if box is not None:
-            box.remove()
-        log_.close()
+        try:
+            if w is not None:
+                w.kill9() if w.alive() and not completed else w.stop()
+        finally:
+            if box is not None:
+                box.remove()        # whatever the worker teardown did, the container goes
+            log_.close()
 
 
 def check_failed_open(opened):

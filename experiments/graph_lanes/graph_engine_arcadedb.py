@@ -287,7 +287,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         return r
 
     def java_opts(self):
-        return (f"-Xms512m -Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]}")
+        return (f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={PASSWORD} -Darcadedb.txWalFlush={TX_WAL_FLUSH[self.durability]}")
 
     def _start(self, volume):
         import requests
@@ -295,7 +295,7 @@ class GraphArcadeServer(ArcadeGraphBase):
         self.cname = cname
         with tl.term_deferred():
             self._docker("run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                         "-e", f"JAVA_OPTS={self.java_opts()}", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE)
+                         "-e", f"JAVA_OPTS={self.java_opts()}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE)
         self.url = f"http://127.0.0.1:{int(self._docker('port', cname, '2480/tcp').stdout.split(':')[-1].strip())}"
         deadline = time.time() + 180
         while True:

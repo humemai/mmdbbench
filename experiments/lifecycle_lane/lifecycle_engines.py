@@ -1837,8 +1837,8 @@ class ArcadeLife(ServedLife):
     def container(cls, durability, mem_gb):
         require_class(durability)
         heap = max(1, int(mem_gb * 0.75)) if mem_gb else 2
-        opts = f"-Xms256m -Xmx{heap}g -Darcadedb.server.rootPassword={ARCADE_PASSWORD} -Darcadedb.txWalFlush={cls.FLUSH[durability]}"
-        return {"image": cls.IMAGE, "port": 2480, "mount": ARCADE_DATABASES, "env": {"JAVA_OPTS": opts}, "world_writable": True}      # the image runs as its own user
+        opts = f"-Xmx{heap}g -Darcadedb.server.rootPassword={ARCADE_PASSWORD} -Darcadedb.txWalFlush={cls.FLUSH[durability]}"
+        return {"image": cls.IMAGE, "port": 2480, "mount": ARCADE_DATABASES, "env": {"JAVA_OPTS": opts, "ARCADEDB_OPTS_GC": ""}, "world_writable": True}      # the image runs as its own user
 
     @classmethod
     def expected_settings(cls, durability=DEFAULT_CLASS):

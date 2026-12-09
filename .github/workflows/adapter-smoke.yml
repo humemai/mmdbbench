@@ -4,7 +4,7 @@
 # before a timed run on a lane host.
 #
 # This workflow does run engines in Docker, and test-experiments.yml does not (it fakes docker): the two stay separate. The adapters start their own
-# containers from the image digests pinned in their files (no `latest`); only Redis is started here, because the key-value adapter reaches it over KV_REDIS_URL.
+# containers from the image digests pinned in their files (no `latest`); only Redis is started here, and the key-value adapter reaches it over KV_REDIS_URL (the override of its own container).
 #
 # Which jobs exist is decided by experiments/adapter_ci.py from the engine registries of the lane kits: a lane whose registry holds only stubs has no job, and an
 # adapter that lands gets its job without a change here. Pull request: only the lanes whose files changed (a change to the shared table-lane harness or to this
@@ -124,7 +124,7 @@ jobs:
           sh "$installer"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # The pinned digest, from adapter_ci.py (the pin of experiments/COMPARATORS.md): the adapter reaches Redis over KV_REDIS_URL, so the server is started here.
+      # The pinned digest, from adapter_ci.py (the pin of experiments/COMPARATORS.md): the adapter reaches Redis over KV_REDIS_URL (the override of its own container), so the server is started here.
       - name: Start the pinned service
         if: ${{ matrix.service_image != '' }}
         env:

@@ -171,7 +171,15 @@ def classify(eng):
     return lambda e: "syntax" if eng.is_syntax_error(e) else "error"
 
 
+def require_loaded(a, backend):
+    """A backend whose load skipped has no store: say so, not a FileNotFoundError from opening it."""
+    if not os.path.exists(p(a.work, "store", backend, "load.json")):
+        why = ENGINES[backend].unavailable_reason()
+        raise SystemExit(f"{backend}: its load did not run (`load` printed '{backend}: skipped, <reason>'), so there is no store to open" + (f"; now: {why}" if why else ""))
+
+
 def cmd_qualify(a):
+    require_loaded(a, a.backend)
     params = read_json(p(a.work, "params.json"))
     fpath = p(a.work, f"forms_{a.backend}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
@@ -195,6 +203,7 @@ def cmd_qualify(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
+    require_loaded(a, cell["backend"])
     eng = make_engine(cell["backend"], a, cell["durability_class"] if cell["durability_class"] in kd.CLASSES else kd.DEFAULT_CLASS)     # a read-only cell has no class: the default
     forms = read_json(p(a.work, f"forms_{cell['backend']}.json")) if os.path.exists(p(a.work, f"forms_{cell['backend']}.json")) else {}
     params = read_json(p(a.work, "params.json"))

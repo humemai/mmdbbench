@@ -403,6 +403,12 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
                 cx.close()
         return cls._fts_state or None
 
+    # strict_mode off: fields hold line breaks; a null string no field has, so '' stays ''.
+    # PARALLEL false: with quoted fields that hold line breaks the parallel CSV reader cannot find row starts at a chunk
+    # boundary and fails ("The Parallel CSV Reader currently does not support a full read on this file", duckdb 2.0.1, nq
+    # corpus of 1.39 GB); DuckDB's documented remedy is the single-threaded reader. The index build after the load stays parallel.
+    COPY_OPTIONS = "FORMAT csv, HEADER false, DELIMITER ',', QUOTE '\"', ESCAPE '\"', AUTO_DETECT false, STRICT_MODE false, NULLSTR '\\x01NULL', PARALLEL false"
+
     def _ddl(self):
         return ("CREATE TABLE docs (id VARCHAR, share INTEGER, contents VARCHAR)" if self.config == "aligned" else
                 "CREATE TABLE docs (id VARCHAR, share INTEGER, title VARCHAR, text VARCHAR)")
@@ -448,7 +454,7 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
     def ingest_rows(self, rows, run_dir):
         cx = self.cx
         t0 = time.perf_counter()
-        cx.execute(f"COPY docs FROM '{rows['csv']}' (FORMAT csv, HEADER false, DELIMITER ',', QUOTE '\"', ESCAPE '\"', AUTO_DETECT false, STRICT_MODE false, NULLSTR '\\x01NULL')")      # strict_mode off: fields hold line breaks; a null string no field has, so '' stays ''
+        cx.execute(f"COPY docs FROM '{rows['csv']}' ({self.COPY_OPTIONS})")
         t1 = time.perf_counter()
         self._index()
         t2 = time.perf_counter()

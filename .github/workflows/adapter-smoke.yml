@@ -4,7 +4,7 @@
 # before a timed run on a lane host.
 #
 # This workflow does run engines in Docker, and test-experiments.yml does not (it fakes docker): the two stay separate. The adapters start their own
-# containers from the image digests pinned in their files (no `latest`); only Redis is started here, and the key-value adapter reaches it over KV_REDIS_URL (the override of its own container).
+# containers from the image digests pinned in their files (no `latest`).
 #
 # Which jobs exist is decided by experiments/adapter_ci.py from the engine registries of the lane kits: a lane whose registry holds only stubs has no job, and an
 # adapter that lands gets its job without a change here. Pull request: only the lanes whose files changed (a change to the shared table-lane harness or to this
@@ -124,19 +124,7 @@ jobs:
           sh "$installer"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      # The pinned digest, from adapter_ci.py (the pin of experiments/COMPARATORS.md): the adapter reaches Redis over KV_REDIS_URL (the override of its own container), so the server is started here.
-      - name: Start the pinned service
-        if: ${{ matrix.service_image != '' }}
-        env:
-          IMAGE: ${{ matrix.service_image }}
-          PORT: ${{ matrix.service_port }}
-        run: |
-          set -euo pipefail
-          docker run -d --name adapter-service -p "127.0.0.1:${PORT}:${PORT}" "$IMAGE"
-          sleep 3
-          docker ps --filter name=adapter-service
-
-      # The key-value ArcadeDB server adapter reports the engine unavailable when its pinned image is not on the host; the job pulls the digest first.
+      # The key-value ArcadeDB server and Redis adapters report the engine unavailable when their pinned image is not on the host; the job pulls the digest first.
       - name: Pull the pinned image
         if: ${{ matrix.pull_image != '' }}
         env:
@@ -164,8 +152,6 @@ jobs:
           LANE: ${{ matrix.lane }}
           BACKENDS: ${{ matrix.backends }}
           RED: ${{ matrix.expected_red && '--expected-red' || '' }}
-          # only a job that started the service gets the URL; empty for every other job, so the adapter starts its own container there
-          KV_REDIS_URL: ${{ matrix.service_image != '' && format('redis://127.0.0.1:{0}/0', matrix.service_port) || '' }}
         run: |
           set -euo pipefail
           uv run --no-project python -I experiments/adapter_ci.py run --lane "$LANE" --backend "$BACKENDS" --work "$RUNNER_TEMP/adapter-ci" $RED

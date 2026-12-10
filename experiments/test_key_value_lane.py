@@ -591,6 +591,14 @@ def test_integrity_fails_an_engine_that_loaded_but_is_unavailable_now(tmp_path, 
     assert key_value_cli.cmd_integrity(a) == 1 and "integrity not run" in capsys.readouterr().out
 
 
+def test_qualify_and_run_one_on_a_skipped_load_name_the_skip(tmp_path, lanes, monkeypatch):
+    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # nothing listens there: no store, no load.json
+    a = argparse.Namespace(backend="redis", work=str(tmp_path), cell_json=json.dumps({"backend": "redis", "durability_class": "bounded"}))
+    for f in (key_value_cli.cmd_qualify, key_value_cli.cmd_run_one):
+        with pytest.raises(SystemExit, match="redis: its load did not run.*skipped.*no Redis server answers"):
+            f(a)
+
+
 def test_redis_adapter_settings_follow_the_class():
     assert ke.KVRedis(durability="bounded").expected_settings() == {"appendonly": "yes", "appendfsync": "everysec"}
     s = ke.KVRedis(durability="strict")

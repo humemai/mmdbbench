@@ -185,6 +185,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     n_order = max(1, min(cfg.n, len(cells)))
     q = sq.build_queue(cells, n_order, needed=1 if calibration else s["needed"], seed=s["seed"])
     if calibration:
+        q["calibration"] = True       # run_queue adds no filler runs to a calibration pass
         for j in q["jobs"]:
             j["job"] = "c" + j["job"][1:]
     probs = sq.check_queue(q)

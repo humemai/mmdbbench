@@ -27,6 +27,7 @@ if os.path.dirname(HERE) not in sys.path:
 import bench_common  # noqa: E402
 import bounded_class as bc  # noqa: E402
 from . import containers  # noqa: E402
+from .schedule import RUN_CAP_S  # noqa: E402
 
 PG_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"  # 0.8.7-pg18
 DUCKDB_VERSION = "2.0.1"
@@ -564,7 +565,7 @@ class Qdrant(ServedEngine):
     def build_index(self):
         from qdrant_client import models as qm
         t0 = time.perf_counter()
-        wait_until(lambda: self._green(qm), "qdrant collection status green", seconds=3600)
+        wait_until(lambda: self._green(qm), "qdrant collection status green", seconds=RUN_CAP_S)   # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
 
     def _green(self, qm):
@@ -646,7 +647,7 @@ class Redis(ServedEngine):
         t0 = time.perf_counter()
         self.cl.ft(self.INDEX).create_index([VectorField("vec", "HNSW", {"TYPE": "FLOAT32", "DIM": self.cfg.dim, "DISTANCE_METRIC": self.DISTANCE[self.cfg.metric]})],
                                             definition=IndexDefinition(prefix=["d:"], index_type=IndexType.HASH))
-        wait_until(self._indexed, "redis index build", seconds=float("inf"))   # no cap of its own: the registered run cap ends a build that does not finish
+        wait_until(self._indexed, "redis index build", seconds=RUN_CAP_S)   # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
 
     def _indexed(self):
@@ -741,7 +742,7 @@ class MongoDB(ServedEngine):
         t0 = time.perf_counter()
         field = {"type": "vector", "path": "embedding", "numDimensions": self.cfg.dim, "similarity": self.SIMILARITY[self.cfg.metric]}
         self.coll.create_search_index(SearchIndexModel(definition={"fields": [field]}, name=self.INDEX, type="vectorSearch"))
-        wait_until(self._queryable, "mongot vector index", seconds=3600)
+        wait_until(self._queryable, "mongot vector index", seconds=RUN_CAP_S)   # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
 
     def _queryable(self):

@@ -595,7 +595,7 @@ def test_qualify_and_run_one_on_a_skipped_load_name_the_skip(tmp_path, lanes, mo
     monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # nothing listens there: no store, no load.json
     a = argparse.Namespace(backend="redis", work=str(tmp_path), cell_json=json.dumps({"backend": "redis", "durability_class": "bounded"}))
     for f in (key_value_cli.cmd_qualify, key_value_cli.cmd_run_one):
-        with pytest.raises(SystemExit, match="redis: its load did not run.*skipped.*no Redis server answers"):
+        with pytest.raises(RuntimeError, match="redis: its load did not run.*skipped.*no Redis server answers"):
             f(a)
 
 

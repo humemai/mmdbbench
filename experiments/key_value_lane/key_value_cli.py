@@ -172,10 +172,10 @@ def classify(eng):
 
 
 def require_loaded(a, backend):
-    """A backend whose load skipped has no store: say so, not a FileNotFoundError from opening it."""
+    """A backend whose load skipped has no store: say so, not a FileNotFoundError from opening it. A RuntimeError, so that `smoke` reports it and goes on to the next backend."""
     if not os.path.exists(p(a.work, "store", backend, "load.json")):
         why = ENGINES[backend].unavailable_reason()
-        raise SystemExit(f"{backend}: its load did not run (`load` printed '{backend}: skipped, <reason>'), so there is no store to open" + (f"; now: {why}" if why else ""))
+        raise RuntimeError(f"{backend}: its load did not run (`load` printed '{backend}: skipped, <reason>'), so there is no store to open" + (f"; now: {why}" if why else ""))
 
 
 def cmd_qualify(a):

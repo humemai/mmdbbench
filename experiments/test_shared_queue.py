@@ -371,3 +371,22 @@ def test_workers_get_their_own_cpus():
     q = sq.build_queue(CELLS, 3, seed=2, tries=5)
     _, started = drive(c, q, {x: 10 for x in CELLS})
     assert {s[2] for s in started} == {"0-1", "2-3", "4-5"}
+
+
+def test_a_calibration_pass_adds_no_fillers_and_stops_a_failing_cell_after_max_own_invalid():
+    # a calibration run is never data: retries of the failing cell need no busy neighbours, so the top-up block is one run per short cell
+    cells = ["a", "b", "c", "d"]
+    q = {"seed": 1, "n_workers": 2, "calibration": True, "needed": {x: 1 for x in cells},
+         "jobs": [{"job": f"c{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
+    clk = Clock()
+    seen = []
+
+    def start(job, cpus, need):
+        seen.append(job["cell"])
+        return FakeProc(clk, 1.0)
+
+    out = sq.run_queue(cfg(2), q, {x: 10 for x in cells}, start, lambda job, proc, rec: "exit 1" if job["cell"] == "d" else None,
+                       clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None)
+    assert out["topups"] and not any(j["filler"] for j in out["topups"]) and {j["cell"] for j in out["topups"]} == {"d"}
+    assert seen.count("d") == sq.MAX_OWN_INVALID and sorted(set(seen)) == cells and len(seen) == 3 + sq.MAX_OWN_INVALID
+    assert out["broken"] == {"d": ["exit 1"] * sq.MAX_OWN_INVALID} and out["short"] == {"d": 1} and out["stopped"] == {}

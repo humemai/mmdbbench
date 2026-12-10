@@ -20,6 +20,7 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   appends a block: one run per short cell plus filler runs of complete cells (`extra: true`, never analysed), enough that every top-up run has all
   workers busy for the whole of it by the durations seen so far. The block is ordered by the same seeded shuffle and `neighbour_score` (seed from the
   base seed and the block number). Blocks repeat until every cell is complete.
+  A calibration pass (`queue["calibration"]` true) adds no filler runs: its top-up block is one run per short cell, and only `MAX_OWN_INVALID` ends a cell.
 * The only stop: a cell whose runs are invalid for their own reason (anything `finish` returns that is not the busy rule: crash, nonzero exit, cgroup
   OOM, wrong answer) `MAX_OWN_INVALID` (3) times is broken: no more runs of it, reported under `broken` with the reasons, and the pass goes on for
   the others. A run invalid by the busy rule never counts. The pass also stops, with the cells reported short and the reason under `stopped`, when
@@ -432,7 +433,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
 
         top = [new_job(c) for c in short_cells]
         fill = []
-        if cfg.n > 1:
+        if cfg.n > 1 and not queue.get("calibration"):       # a calibration run is never data, so its retries need no busy neighbours
             order = list(top)
             while not predict(order, protected) and len(fill) < FILLER_CAP:
                 recent = {c for c, _ in order[-(cfg.n - 2):]} if cfg.n > 2 else set()     # the fillers run on n-1 workers

@@ -122,6 +122,9 @@ def cmd_load(a):
     eng = make_engine(a.backend, a)
     why = ENGINES[a.backend].unavailable_reason()
     if why:
+        stale = p(a.work, "store", a.backend, "load.json")
+        if os.path.exists(stale):      # an earlier load's record is not this load's outcome: integrity must see "not loaded"
+            os.remove(stale)
         print(f"{a.backend}: skipped, {why}")
         return 0
     # the state the runs use is the bulk load, checked against the digest the generator gives
@@ -136,10 +139,15 @@ def cmd_load(a):
 
 def cmd_integrity(a):
     """Every record of the loaded store against the template of YCSB's `dataintegrity=true`, and the digest against the oracle's."""
+    # the load decides: no load.json means its load skipped, so there is nothing to check; a loaded engine
+    # that is unreachable now owes the check, so that fails
+    if not os.path.exists(p(a.work, "store", a.backend, "load.json")):
+        print(f"{a.backend}: skipped, its load did not run")
+        return 0
     why = ENGINES[a.backend].unavailable_reason()
     if why:
-        print(f"{a.backend}: skipped, {why}")
-        return 0
+        print(f"{a.backend}: loaded, but unavailable now ({why}), integrity not run")
+        return 1
     params = read_json(p(a.work, "params.json"))
     eng = make_engine(a.backend, a)
     eng.open(p(a.work, "store", a.backend), p(a.work, "run", "integrity-" + a.backend), False)
@@ -163,7 +171,15 @@ def classify(eng):
     return lambda e: "syntax" if eng.is_syntax_error(e) else "error"
 
 
+def require_loaded(a, backend):
+    """A backend whose load skipped has no store: say so, not a FileNotFoundError from opening it. A RuntimeError, so that `smoke` reports it and goes on to the next backend."""
+    if not os.path.exists(p(a.work, "store", backend, "load.json")):
+        why = ENGINES[backend].unavailable_reason()
+        raise RuntimeError(f"{backend}: its load did not run (`load` printed '{backend}: skipped, <reason>'), so there is no store to open" + (f"; now: {why}" if why else ""))
+
+
 def cmd_qualify(a):
+    require_loaded(a, a.backend)
     params = read_json(p(a.work, "params.json"))
     fpath = p(a.work, f"forms_{a.backend}.json")
     forms = read_json(fpath) if os.path.exists(fpath) else {}
@@ -187,6 +203,7 @@ def cmd_qualify(a):
 
 def cmd_run_one(a):
     cell = json.loads(a.cell_json)
+    require_loaded(a, cell["backend"])
     eng = make_engine(cell["backend"], a, cell["durability_class"] if cell["durability_class"] in kd.CLASSES else kd.DEFAULT_CLASS)     # a read-only cell has no class: the default
     forms = read_json(p(a.work, f"forms_{cell['backend']}.json")) if os.path.exists(p(a.work, f"forms_{cell['backend']}.json")) else {}
     params = read_json(p(a.work, "params.json"))

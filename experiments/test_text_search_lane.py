@@ -571,6 +571,31 @@ def duckdb_ready():
     return te.TextDuckDB.unavailable_reason() is None
 
 
+def test_duckdb_copy_loads_quoted_fields_with_line_breaks(tmp_path):
+    # a small buffer makes a 5 MB file span many parallel chunks, as the 1.39 GB nq corpus does at the default buffer
+    duckdb = pytest.importorskip("duckdb")
+    import csv
+    import random
+    rnd = random.Random(2)
+    words = ["alpha", "beta", "\n", "\n\n", '""', '"""', "a,b", ",", "\r\n", "gamma"]
+    path = str(tmp_path / "load.csv")
+    n = 5000
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh, quoting=csv.QUOTE_ALL)
+        for i in range(n):
+            w.writerow([str(i), i % 3, "".join(rnd.choice(words) for _ in range(rnd.randint(0, 20))), " ".join(rnd.choice(words) for _ in range(rnd.randint(0, 400)))])
+
+    def load(options):
+        cx = duckdb.connect(config={"threads": 8})
+        cx.execute("CREATE TABLE docs (id VARCHAR, share INTEGER, title VARCHAR, text VARCHAR)")
+        cx.execute(f"COPY docs FROM '{path}' ({options}, buffer_size 16384)")
+        return cx.execute("SELECT count(*) FROM docs").fetchone()[0]
+
+    with pytest.raises(duckdb.NotImplementedException, match="Parallel CSV Reader"):
+        load(te.TextDuckDB.COPY_OPTIONS.replace(", PARALLEL false", ""))
+    assert load(te.TextDuckDB.COPY_OPTIONS) == n
+
+
 @pytest.mark.skipif(not duckdb_ready(), reason="the duckdb package or its fts extension is not available here")
 @pytest.mark.parametrize("cfg", data.CONFIGS)
 def test_duckdb_runs_when_installed(study, tmp_path, lanes, cfg):

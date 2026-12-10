@@ -369,7 +369,7 @@ def test_redis_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     e.cfg = types.SimpleNamespace(dim=8, metric="cosine")
     e.cl = types.SimpleNamespace(ft=lambda name: types.SimpleNamespace(create_index=lambda *a, **k: None))
     e.build_index()
-    assert [w for w in waits if "index build" in w[0]] and all(sec >= RUN_CAP_S for _, sec in waits)
+    assert [w for w in waits if "index build" in w[0]] and all(sec == RUN_CAP_S for _, sec in waits)
 
 
 def test_qdrant_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
@@ -381,7 +381,7 @@ def test_qdrant_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     waits = []
     monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
     engines.Qdrant.__new__(engines.Qdrant).build_index()
-    assert [w for w in waits if "green" in w[0]] and all(sec >= RUN_CAP_S for _, sec in waits)
+    assert [w for w in waits if "green" in w[0]] and all(sec == RUN_CAP_S for _, sec in waits)
 
 
 def test_mongodb_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
@@ -396,7 +396,7 @@ def test_mongodb_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     e.cfg = types.SimpleNamespace(dim=8, metric="cosine")
     e.coll = types.SimpleNamespace(create_search_index=lambda *a, **k: None)
     e.build_index()
-    assert [w for w in waits if "mongot" in w[0]] and all(sec >= RUN_CAP_S for _, sec in waits)
+    assert [w for w in waits if "mongot" in w[0]] and all(sec == RUN_CAP_S for _, sec in waits)
 
 
 def test_redis_is_the_pinned_digest_and_passes_the_class_on_the_command_line_and_reads_it_back():

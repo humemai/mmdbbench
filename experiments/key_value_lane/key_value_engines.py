@@ -18,8 +18,8 @@ A session has the five operations of YCSB's core workloads and nothing else:
 session has no ordered range read raises NotImplementedError from `scan`, and workload E ends `cannot express` with what was tried.
 
 Engines that run here:   sqlite (the stock `sqlite3`), duckdb (when installed; `duckdb_threads` is its row set with thread clients), humemdb (0.2.0, `humemdb.connect`), all as one keyed
-                         table `usertable(ycsb_key, field0 ... field9)`, the layout of YCSB's JDBC binding (HumemDB's is `WITHOUT ROWID`); redis (an adapter that is skipped
-                         when no server answers); ArcadeDB in three forms, each a document type `usertable` with a UNIQUE index on `ycsb_key` reached through SQL (its Redis
+                         table `usertable(ycsb_key, field0 ... field9)`, the layout of YCSB's JDBC binding (HumemDB's is `WITHOUT ROWID`); redis (an adapter that starts the pinned image in a container of its own per run;
+                         skipped when docker or the image is missing); ArcadeDB in three forms, each a document type `usertable` with a UNIQUE index on `ycsb_key` reached through SQL (its Redis
                          `SET` and `GET` are memory only and cannot be the client path): `arcadedb` (the native build), `arcadedb_jvm` (arcadedb-jvm), both embedded, and
                          `arcadedb_server` (a container, SQL over HTTP).
 

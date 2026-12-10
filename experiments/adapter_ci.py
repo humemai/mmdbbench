@@ -7,7 +7,7 @@
            and fail when any cell is not `answered` or `rewrite` (`cannot express` is allowed: it is a declared outcome, listed in the summary)
 
 The engines run as the adapters start them: the pinned image digests are in the adapter files (nothing here says `latest`), and the adapter starts its own
-container with `docker run`. The one exception is Redis: the workflow starts the pinned image and the key-value adapter reaches it over `KV_REDIS_URL` (the override; without it the adapter starts its own container, like the others).
+container with `docker run`, Redis of the key-value lane included; the job only pulls the image when the adapter wants it present.
 
 `EXPECTED_RED` (an environment variable of the workflow, a comma list of `lane/engine`) names the jobs that are known to fail. A listed job that fails ends
 green with a warning; a listed job that passes ends red, so the entry is removed in the same change. The list can only shrink.
@@ -128,12 +128,6 @@ def served_engines(lane):
     return [k for k, v in engines.items() if getattr(v, "klass", None) == "served" or getattr(v, "OWN_JOB", False)], [k for k in REFERENCE if k in engines]
 
 
-def services_of(lane, backend):
-    if lane == "key_value" and backend == "redis":
-        return {"image": REDIS_IMAGE, "port": 6379}
-    return {}
-
-
 def build_matrix(changed=None, only_lanes=None, only_backends=None):
     """`changed` None: every lane. A list of repository paths: the lanes whose files are in it (a shared file brings every lane)."""
     jobs, skipped = [], []
@@ -158,7 +152,6 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
         for name, backends in entries:
             if only_backends and name not in only_backends:
                 continue
-            svc = services_of(lane, name)
             # an adapter whose `unavailable_reason` wants the image present (the key-value ArcadeDB server) does not pull it: the job does
             if lane == "vector":
                 pull = next((VECTOR_ARMS[a]["image"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a]["image"]), "")
@@ -171,7 +164,7 @@ def build_matrix(changed=None, only_lanes=None, only_backends=None):
                 build = getattr(registry(lane).get(name), "BUILD", ("", "")) if name != "reference" else ("", "")
                 if build[0]:
                     pull = ""
-            jobs.append({"lane": lane, "name": name, "backends": backends, "service_image": svc.get("image", ""), "service_port": svc.get("port", 0), "pull_image": pull,
+            jobs.append({"lane": lane, "name": name, "backends": backends, "pull_image": pull,
                          "build_image": build[0], "build_file": build[1],
                          "java": next((VECTOR_ARMS[a]["java"] for a in VECTOR_JOBS[name] if VECTOR_ARMS[a].get("java")), "") if lane == "vector" else getattr(registry(lane).get(name), "JAVA", ""),
                          "expected_red": f"{lane}/{name}" in expected_red()})

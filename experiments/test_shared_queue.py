@@ -417,3 +417,25 @@ def test_topup_fillers_fit_the_memory_beside_a_heavy_short_cell(seed):
     assert out["topups"] and out["short"] == {} and out["stopped"] == {}
     top = [r for r in out["records"] if r["block"] > 2 and r["cell"] == "h0"]
     assert top and all(r["valid"] and r["busy_fraction"] >= 0.9 for r in top), [(r["job"], r["busy_fraction"]) for r in top]
+
+
+def test_a_filler_cells_own_invalid_run_does_not_reset_the_busy_stall():
+    # humemai/mmdbbench#589: the stall reset on any cell's own-invalid run, so a filler failing (foreign CPU) every few blocks kept a pass of
+    # hopeless short cells running for 22 blocks. Only the short cells' own failures count as progress.
+    cells = ["a", "b", "c", "e", "f", "d"]
+    q = {"seed": 1, "n_workers": 2, "needed": {x: 1 for x in cells}, "jobs": [{"job": f"q{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
+    clk = Clock()
+    fails = {}
+
+    def finish(job, proc, rec):
+        if job["cell"] == "d":
+            return sq.busy_reason(0.0, 2)
+        if job["block"] > 1 and fails.get(job["cell"], 0) < sq.MAX_OWN_INVALID - 1:
+            fails[job["cell"]] = fails.get(job["cell"], 0) + 1
+            return "foreign CPU 0.55 cores"
+        return None
+
+    out = sq.run_queue(cfg(2), q, {x: 10 for x in cells}, lambda j, cpus, need: FakeProc(clk, 1.0), finish, clock=clk.now, sleep=clk.sleep,
+                       poll_s=0.01, log=lambda *_: None)
+    assert out["short"] == {"d": 1} and "no new valid run" in out["stopped"]["d"] and out["broken"] == {}
+    assert len({j["job"].split("-")[0] for j in out["topups"]}) <= sq.MAX_BUSY_STALL

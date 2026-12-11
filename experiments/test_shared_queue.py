@@ -390,3 +390,30 @@ def test_a_calibration_pass_adds_no_fillers_and_stops_a_failing_cell_after_max_o
     assert out["topups"] and not any(j["filler"] for j in out["topups"]) and {j["cell"] for j in out["topups"]} == {"d"}
     assert seen.count("d") == sq.MAX_OWN_INVALID and sorted(set(seen)) == cells and len(seen) == 3 + sq.MAX_OWN_INVALID
     assert out["broken"] == {"d": ["exit 1"] * sq.MAX_OWN_INVALID} and out["short"] == {"d": 1} and out["stopped"] == {}
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_topup_fillers_fit_the_memory_beside_a_heavy_short_cell(seed):
+    # humemai/mmdbbench#585: the cell that is short is a heavy one, and two heavy runs do not fit the budget at once. A filler list that ignored memory left
+    # workers idle for the whole of the top-up run, which then failed the busy rule. The block must keep every worker busy beside the heavy run.
+    heavy = ["h0", "h1", "h2", "h3"]
+    light = [f"l{i}" for i in range(6)]
+    cells = heavy + light
+    peaks = {c: 60 if c in heavy else 10 for c in cells}
+    q = {"seed": seed, "n_workers": 3, "needed": {c: 1 for c in cells}, "jobs": [{"job": f"q{i}", "cell": c, "rep": 1, "block": 1} for i, c in enumerate(cells)]}
+    clk = Clock()
+    first = {}
+
+    def finish(job, proc, rec):
+        if job["cell"] == "h0" and job["rep"] == 1:      # the first run of h0 is lost for its own reason of being at the wrong time: it is topped up
+            return sq.busy_reason(0.0, 3)
+        return rec["busy_reason"]
+
+    def start(job, cpus, need):
+        first.setdefault(job["cell"], clk.t)
+        return FakeProc(clk, 10.0 if job["cell"] in heavy else 4.0)
+
+    out = sq.run_queue(cfg(3, budget=100, margin=0), q, peaks, start, finish, clock=clk.now, sleep=clk.sleep, poll_s=0.01, log=lambda *_: None)
+    assert out["topups"] and out["short"] == {} and out["stopped"] == {}
+    top = [r for r in out["records"] if r["block"] > 2 and r["cell"] == "h0"]
+    assert top and all(r["valid"] and r["busy_fraction"] >= 0.9 for r in top), [(r["job"], r["busy_fraction"]) for r in top]

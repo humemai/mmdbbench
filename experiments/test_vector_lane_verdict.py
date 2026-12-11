@@ -71,11 +71,10 @@ def test_a_run_that_did_not_finish_is_not_valid():
     assert not verdict.run_valid(ok, {"busy_fraction": 1.0, "timeout": True})[0]
 
 
-def test_busy_share_and_validity():
+def test_busy_share_is_recorded_and_never_a_validity_rule():
     ok = dict(row(), started_at=10, ended_at=20, cpus_ok=True)
     assert verdict.run_valid(ok, {"busy_fraction": 1.0})[0]
-    assert verdict.run_valid(ok, {"busy_fraction": 0.9})[0]
-    assert not verdict.run_valid(ok, {"busy_fraction": 0.89})[0]
+    assert verdict.run_valid(ok, {"busy_fraction": 0.1})[0]
     assert verdict.run_valid(ok, None)[0]
     assert not verdict.run_valid(dict(ok, cpus_ok=False), None)[0]
     assert not verdict.run_valid(dict(ok, error="boom", outcome="error"), None)[0]

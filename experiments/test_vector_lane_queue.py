@@ -53,8 +53,8 @@ def test_every_run_is_logged_with_its_worker_overlaps_and_busy_share(tmp_path):
     for r in recs:
         by.setdefault(r["cell"], r)         # the first run of each cell, before any top-up
     assert by["x/d1"]["busy_fraction"] > 0.9 and {o["cell"] for o in by["x/d1"]["overlaps"]} == {"y/d2"}
-    # the last run has no neighbour for most of its time: it is not data, and the pass goes on with filler runs until every cell has its run
-    assert out["short"] == {} and out["topups"] and all(r["extra"] for r in recs if r["job"].startswith("t") and r["cell"] not in ("x/d1", "y/d2", "z/d3", "w/d4"))
+    # the last run has no neighbour for most of its time: the share is recorded, it is not a verdict, and the pass adds no filler runs
+    assert out["short"] == {} and out["topups"] == [] and min(r["busy_fraction"] for r in recs) < 0.9
 
 
 def test_no_row_makes_a_run_invalid(tmp_path):
@@ -99,7 +99,7 @@ def test_verdict_command_reads_rows_by_queue_cell_and_skips_stand_in_rows_and_ru
     assert cell["n"] == 5 and cell["attempts"] == 6 and out["cells"][copy]["n"] == 5 and out["aa_control"]["verdict"] == "PASS"
 
 
-def test_verdict_reads_top_up_jobs_from_the_logged_records_and_skips_fillers(tmp_path, capsys):
+def test_verdict_reads_top_up_jobs_from_the_logged_records(tmp_path, capsys):
     from vector_lane import __main__ as cli
     ctl, copy = "duckdb_vss/sift1m", "duckdb_vss/sift1m@aa"
 
@@ -107,8 +107,8 @@ def test_verdict_reads_top_up_jobs_from_the_logged_records_and_skips_fillers(tmp
         arm, ds = cell.split("/")
         return {"backend": arm, "dataset": ds, "mode": "parallel", "rep": 1, "role": "data", "job": job, "outcome": "reached", "p50_ms": 2.0 * f, "qps": 500.0 / f,
                 "ingest_s": 10.0, "index_s": 20.0, "cpus_ok": True, "error": None}
-    ids = ["q1", "q2", "q3", "q4", "t1-000", "t1-001"]            # the fifth valid run is a top-up job that the first queue never had; t1-001 is a filler
-    plog = [{"job": j, "cell": "pgvector/wiki768", "busy_fraction": 1.0, "foreign_busy_cores": 0.0, "start": float(i), "filler": j == "t1-001"} for i, j in enumerate(ids)]
+    ids = ["q1", "q2", "q3", "q4", "t1-000"]            # the fifth valid run is a top-up job that the first queue never had
+    plog = [{"job": j, "cell": "pgvector/wiki768", "busy_fraction": 1.0, "foreign_busy_cores": 0.0, "start": float(i)} for i, j in enumerate(ids)]
     (tmp_path / "rows.jsonl").write_text("".join(json.dumps(row(j)) + "\n" for j in ids))
     (tmp_path / "queue.jsonl").write_text("".join(json.dumps(r) + "\n" for r in plog))
     (tmp_path / "queue.json").write_text(json.dumps({"jobs": [{"job": "q1", "cell": "pgvector/wiki768"}], "control": {"cell": ctl, "copy": copy}}))

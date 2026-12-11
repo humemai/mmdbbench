@@ -32,7 +32,7 @@ The table lanes of the next run (`table_olap`, `table_oltp`; `experiments/table_
 | `form` | `suite` (the text of the suite), or the rewrite rules applied, joined by `+` |
 | `mode` | `solo`, `parallel`, `anchor`, `drift` or `static` (a cell with no timed run) |
 | `role`, `slot`, `round`, `neighbour`, `neighbour_class`, `cell_class` | parallel runs: data or filler, the slot (`A` or `B`), the round of the Latin square, the cell beside it and the classes of both |
-| `valid`, `invalid_reason` | whether the run is read; the reason it is not (no row, foreign CPU, foreign container, settings differ, neighbour present less than 90 percent) |
+| `valid`, `invalid_reason` | whether the run is read; the reason it is not (no row, foreign CPU, foreign container, settings differ; the old "neighbour present less than 90 percent" rule ended on 2026-12-12 for the shared queue, #378) |
 | `metrics`, `median_ms`, `p95_ms`, `ops_per_s`, `total_s`, `cold_ms` | the decision metrics of the run and the other figures it prints |
 | `answer_ok`, `answer_digest`, `answer_note`, `reference` | the answer check against the kit's file (`kit`) or the DuckDB result (`duckdb`, smoke scales), taken from the timed run's own rows |
 | `settings`, `settings_ok` | the settings read back from the running engine and whether they equal the registered ones |

@@ -2,7 +2,7 @@
 
 One run is one cell started as `argv_for(job)` under taskset on its worker's cpus (and in a cgroup scope with its memory limit when asked). The
 driver logs one record per run to `queue.jsonl`: worker, cpus, start, end, the runs that overlapped it and for how long, the share of the run in which
-all workers were busy, the foreign load outside the workers. A run whose workers were not all busy for 90 percent of it is invalid (verdict.run_valid).
+all workers were busy, the foreign load outside the workers. How busy the workers were is recorded and never a validity rule (verdict.run_valid, #378).
 """
 import json
 import os
@@ -127,7 +127,7 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
         stat1 = covariates.parse_cpu_busy(read_stat() or "")
         foreign = covariates.busy_cores(child.stat0, stat1, [c for c in stat1 if c not in used])
         record = {"job": job["job"], "cell": job["cell"], "rep": job["rep"], "worker": rec["worker"], "cpus": rec["cpus"],
-                  "need_mb": rec["need_mb"], "extra": rec["extra"], "filler": bool(job.get("filler")), "block": job["block"], "start": rec["t0"], "end": rec["t1"], "rc": child.p.returncode,
+                  "need_mb": rec["need_mb"], "extra": rec["extra"], "block": job["block"], "start": rec["t0"], "end": rec["t1"], "rc": child.p.returncode,
                   "overlaps": rec["overlaps"], "busy_fraction": round(rec["busy_fraction"], 4), "n_workers": cfg.n, "foreign_busy_cores": foreign,
                   "gate_passed": passed, "gate_temp_c": temp, "host_co_runners": sorted({o["cell"] for o in rec["overlaps"]}), "cores_used": rec["cpus"],
                   "memory_peak_mib": None if child.peak_mib is None else round(child.peak_mib, 1), "pkg_temp_start_c": child.temp0,

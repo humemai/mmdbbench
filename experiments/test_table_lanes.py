@@ -694,10 +694,8 @@ def test_parallel_pass_runs_the_shared_queue_on_equal_workers(tmp_path, monkeypa
     valid = {}
     for r in par:
         assert {"overlaps", "busy_fraction", "worker", "need_mb", "queue_job", "n_workers"} <= set(r) and r["need_mb"] == 300
-        if r["valid"]:
-            valid[core.row_key(r)] = valid.get(core.row_key(r), 0) + 1
-        else:
-            assert r["invalid_reason"].startswith("workers not all busy")
+        assert r["valid"]      # the load of a run is recorded, never a validity rule (#378)
+        valid[core.row_key(r)] = valid.get(core.row_key(r), 0) + 1
     assert all(valid.get(core.cell_id(c), 0) >= 5 for c in cs) and valid.get(sched["aa"]["copy"], 0) >= 5
     # never two runs of one cell at once, and no filler rows any more
     for a in par:

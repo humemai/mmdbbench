@@ -17,35 +17,30 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   cell still lacks runs, the next run in the queue starts even when its own cell is complete (`extra: true` in the log), because a spare that
   replaces an invalid run needs neighbours to be valid; a cell with more than `needed` valid runs is analysed by its first `needed` in queue order.
 * Top-up (owner decision 2026-12-08, the pass is not capped at the 6 queued): when the queue is used up and a cell still lacks valid runs, the runner
-  appends a block: one run per short cell plus filler runs of complete cells (`extra: true`, never analysed), enough that every top-up run has all
-  workers busy for the whole of it by the durations seen so far. The block is ordered by the same seeded shuffle and `neighbour_score` (seed from the
-  base seed and the block number). Blocks repeat until every cell is complete.
-  The prediction schedules the block as `admit` does, memory budget included (#585): the short cells are the heavy ones, and a filler that cannot fit beside them leaves workers idle.
-  A calibration pass (`queue["calibration"]` true) adds no filler runs: its top-up block is one run per short cell, and only `MAX_OWN_INVALID` ends a cell.
-* The only stop: a cell whose runs are invalid for their own reason (anything `finish` returns that is not the busy rule: crash, nonzero exit, cgroup
-  OOM, wrong answer) `MAX_OWN_INVALID` (3) times is broken: no more runs of it, reported under `broken` with the reasons, and the pass goes on for
-  the others. A run invalid by the busy rule never counts. The pass also stops, with the cells reported short and the reason under `stopped`, when
-  no filler can exist (fewer complete cells than the workers need as neighbours, for example a lone cell left) or when `MAX_BUSY_STALL` blocks in a
-  row give no new valid run of a short cell (a run of a complete cell invalid for its own reason is not progress; #589).
-* Record: per run, the runs that overlapped it and for how long, and the share of the run during which all workers were busy.
-* Validity: a run is invalid unless all workers were busy for at least `BUSY_MIN` (90 percent) of its time. The idle tail of the queue is therefore
-  never data.
+  appends a block: one run per short cell, and nothing else (no filler runs; humemai/mmdbbench#378, #587). The block is ordered by the same seeded shuffle
+  and `neighbour_score` (seed from the base seed and the block number). Blocks repeat until every cell is complete. Workers may idle in such a block;
+  that is recorded, never a validity rule.
+* Stops: a cell whose runs are invalid for its own reason `MAX_OWN_INVALID` (3) times (a crash, a wrong answer, out of memory; not a reason that starts
+  with "foreign", which is the host's) is broken: no more runs of it, reported under `broken` with the reasons, and the pass goes on for the others. The pass also stops, with the cells reported short and the reason under `stopped`, when `MAX_STALL` blocks in a row
+  give no new valid run of a short cell (#589).
+* Record: per run, the runs that overlapped it and for how long, and the share of the run during which all workers were busy (`busy_fraction`).
+* Validity: a run is invalid only for a cause outside the harness, and `finish` decides which: a crash or error, a wrong result, out of memory, or foreign
+  load (a process or container that is not part of the pass). Throttle time is recorded, not a rule. How busy the workers were is never a validity
+  rule, because the harness itself decides it: the old rule "all workers busy for 90 percent of the run" voided 443 document runs, since a top-up
+  block with few runs cannot keep the host busy. The neighbours and the load are recorded and reported.
 """
 import math
 import random
 import subprocess
 import time
 
-BUSY_MIN = 0.9          # all workers busy for at least this share of a run
 NEEDED = 5              # valid runs per cell
 SPARE_SHARE = 0.2       # spare runs queued per cell: ceil(needed * SPARE_SHARE), at least 1 (5 needed gives 6 queued)
 TRIES = 300             # seeded shuffles drawn by `build_queue`
 CONFLICT_WEIGHT = 1_000_000
-MAX_OWN_INVALID = 3     # runs of one cell invalid for their own reason (not the busy rule) before the cell is broken
-MAX_BUSY_STALL = 3      # top-up blocks in a row without a new valid run (all invalid by the busy rule) before the pass stops
-PREDICT_BUSY = 0.95     # a top-up block is filled until every protected run is predicted busy at least this share of its time
-FILLER_CAP = 60         # most filler runs added to one top-up block
-BUSY_PREFIX = "workers not all busy"
+MAX_OWN_INVALID = 3     # invalid runs of one cell before the cell is broken
+MAX_STALL = 3           # top-up blocks in a row without a new valid run of a short cell before the pass stops
+FOREIGN_PREFIX = "foreign"      # a reason that starts so (foreign CPU, foreign container, foreign load) is the host's, not the cell's: it never breaks a cell
 
 
 class QueueError(Exception):
@@ -270,7 +265,7 @@ def check_queue(q):
     return problems
 
 
-# ---------------------------------------------------------------- overlaps and validity
+# ---------------------------------------------------------------- overlaps
 
 def _end(o):
     """The end of a run; one that is still running ends after everything judged now."""
@@ -317,23 +312,16 @@ def busy_fraction(rec, others, n_workers, t_from=None, t_to=None):
     return full / (b - a)
 
 
-def busy_reason(share, n_workers):
-    if share < BUSY_MIN:
-        return f"{BUSY_PREFIX} for {BUSY_MIN:.0%} of the run ({share:.1%} of {n_workers})"
-    return None
-
-
 # ---------------------------------------------------------------- the runner
 
 def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.sleep, poll_s=0.05, log=print, have=None):
     """Run the queue. `start(job, cpus, need_mb) -> proc` starts a run pinned to `cpus` (proc has `.poll()`, None while running, and `.kill()`);
     `finish(job, proc, rec) -> reason or None` reads the run's row after it ended, where rec holds t0, t1, worker, cpus, need_mb, overlaps,
-    busy_fraction, busy_reason (the verdict of the whole run) and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed
-    section of the run. `finish` returns the final reason (None = valid) and must apply the busy rule itself, over the whole run (`rec["busy_reason"]`)
-    or over the window it judges.
+    busy_fraction and `window(a, b)`, which gives (overlaps, busy_fraction) within a window such as the timed section of the run. `finish` returns the
+    final reason (None = valid); how busy the workers were is recorded, never a reason.
     Returns {"records", "valid", "short", "dropped", "broken", "stopped", "topups"}: the log of every run, the valid runs per cell, the cells below
     `needed`, the runs never started, {cell: [reasons]} of the cells broken by `MAX_OWN_INVALID` runs invalid for their own reason, {cell: reason} of
-    the cells the pass gave up on (no filler possible, or `MAX_BUSY_STALL` blocks without progress), and the jobs of the top-up blocks (see the top)."""
+    the cells the pass gave up on (`MAX_STALL` blocks without progress), and the jobs of the top-up blocks (see the top)."""
     needed = queue["needed"]
     for j in queue["jobs"]:
         if need_mb(cfg, peaks_mb[j["cell"]]) > cfg.budget_mb:
@@ -350,7 +338,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
     next_rep = {}
     for j in queue["jobs"]:
         next_rep[j["cell"]] = max(next_rep.get(j["cell"], 0), j["rep"])
-    state = {"blocks": 0, "stall": 0, "valid_at_block": None, "own_at_block": 0}
+    state = {"blocks": 0, "stall": 0, "valid_at_block": None}
 
     def active(c):
         return c not in broken and c not in stopped
@@ -362,7 +350,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         return all(valid[c] >= n for c, n in needed.items() if active(c))
 
     def expected(c):
-        ok = [r["t1"] - r["t0"] for r in records if r["cell"] == c and r["t1"] is not None and not (r.get("invalid_reason") and not is_busy_reason(r["invalid_reason"]))]
+        ok = [r["t1"] - r["t0"] for r in records if r["cell"] == c and r["t1"] is not None and not r.get("invalid_reason")]
         if not ok:
             ok = [r["t1"] - r["t0"] for r in records if r["t1"] is not None]
         if not ok:
@@ -370,103 +358,32 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         ok.sort()
         return max(ok[len(ok) // 2], 1e-6)
 
-    def predict(order, protected):
-        """True when every protected run is predicted busy for PREDICT_BUSY of its whole time: the runs so far as they ran, the ones in flight for their
-        expected time (and not less than half as long again as they have taken), the new ones started as `admit` would start them: in list order, the
-        first that fits when a worker is free, the memory budget has room for its need, and its cell is not running (humemai/mmdbbench#585: a run that
-        waits for memory leaves workers idle, and the heavy cells are the short ones).
-        An in-flight run that cannot reach the share any more, even with all workers busy from now on, is not protected: it ends invalid and is topped up."""
-        now = clock()
-        iv, flying, act = [], [], []
-        for r in records:
-            e = r["t1"]
-            if e is None:
-                e = max(r["t0"] + expected(r["cell"]), now + 0.5 * (now - r["t0"]))
-                flying.append(r["job"])
-                act.append((e, r["cell"], r["need_mb"]))
-            iv.append({"job": r["job"], "cell": r["cell"], "t0": r["t0"], "t1": e})
-        pend, t = list(order), now
-        while pend:
-            act = [a for a in act if a[0] > t]
-            started = None
-            if len(act) < cfg.n:
-                used_mb, cells_now = sum(a[2] for a in act), {a[1] for a in act}
-                for k, (c, _) in enumerate(pend):
-                    if c not in cells_now and need_mb(cfg, peaks_mb[c]) + used_mb <= cfg.budget_mb:
-                        started = k
-                        break
-            if started is not None:
-                c, _ = pend.pop(started)
-                e = t + expected(c)
-                iv.append({"job": f"new{len(iv)}", "cell": c, "t0": t, "t1": e})
-                act.append((e, c, need_mb(cfg, peaks_mb[c])))
-            elif act:
-                t = min(a[0] for a in act)
-            else:
-                return False        # nothing runs and nothing fits
-        for r in iv:
-            if r["cell"] not in protected:
-                continue
-            if r["job"] in flying:
-                len_ = r["t1"] - r["t0"]
-                so_far = busy_fraction(r, iv, cfg.n, r["t0"], now) * (now - r["t0"]) if now > r["t0"] else 0.0
-                if (so_far + (r["t1"] - now)) / len_ < BUSY_MIN:
-                    continue
-            elif not r["job"].startswith("new"):
-                continue
-            if busy_fraction(r, iv, cfg.n) < PREDICT_BUSY:
-                return False
-        return True
-
     def topup():
-        """Append one block of runs, or give up (`stopped`) when no filler can exist. Returns nothing; the jobs go to `pending`."""
+        """Append one block: one run per short cell. Returns nothing; the jobs go to `pending`."""
         run_cells = [j["cell"] for j, _, _ in running.values()]
         short_cells = sorted(c for c in needed if active(c) and valid[c] + run_cells.count(c) < needed[c])
         inflight_open = sorted({c for c in run_cells if active(c) and valid[c] < needed[c]})
         protected = set(short_cells) | set(inflight_open)
         if not protected:
             return
-        total_valid = sum(min(valid[c], n) for c, n in needed.items())        # fillers do not count as progress
-        own_total = sum(len(own_bad.get(c, [])) for c in needed if valid[c] < needed[c])      # the unfinished cells only: a filler failing for its own reason is not progress (#589)
+        total_valid = sum(min(valid[c], n) for c, n in needed.items())
         if short_cells and state["valid_at_block"] is not None:
-            if total_valid == state["valid_at_block"] and own_total == state["own_at_block"]:
+            if total_valid == state["valid_at_block"]:
                 state["stall"] += 1
             else:
                 state["stall"] = 0
-            if state["stall"] >= MAX_BUSY_STALL:
+            if state["stall"] >= MAX_STALL:
                 for c in protected:
-                    stopped[c] = f"{MAX_BUSY_STALL} top-up blocks in a row gave no new valid run (all invalid by the busy rule)"
+                    stopped[c] = f"{MAX_STALL} top-up blocks in a row gave no new valid run"
                 log(f"queue: stop, {stopped[sorted(protected)[0]]}")
                 return
         k = state["blocks"] + 1
-        rng = random.Random(f"{seed}/topup{k}")
-        pool = sorted(c for c in needed if active(c) and valid[c] >= needed[c])
 
         def new_job(c):
             next_rep[c] = next_rep.get(c, 0) + 1
             return (c, next_rep[c])
 
-        top = [new_job(c) for c in short_cells]
-        fill = []
-        if cfg.n > 1 and not queue.get("calibration"):       # a calibration run is never data, so its retries need no busy neighbours
-            order = list(top)
-            while not predict(order, protected) and len(fill) < FILLER_CAP:
-                recent = {c for c, _ in order[-(cfg.n - 2):]} if cfg.n > 2 else set()     # the fillers run on n-1 workers
-                elig = [c for c in pool if c not in recent]
-                if not elig:
-                    break
-                c = rng.choices(elig, weights=[expected(x) / max(1, need_mb(cfg, peaks_mb[x])) for x in elig])[0]      # long and light: a filler must fit beside the heavy short cells
-                f = new_job(c)
-                fill.append(f)
-                order.append(f)
-            filled = predict(order, protected)
-            if top and not filled and len(set(short_cells) | set(run_cells) | set(pool)) < cfg.n:
-                why = f"no fillable neighbours: {len(pool)} complete cell(s) cannot keep {cfg.n} workers busy around it"
-                for c in protected:
-                    stopped[c] = why
-                log(f"queue: stop, {why}: {sorted(protected)}")
-                return
-        jobs = top + fill
+        jobs = [new_job(c) for c in short_cells]
         if not jobs:
             return
         state["blocks"] = k
@@ -474,18 +391,15 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         for variant in range(TRIES):
             vr = random.Random(f"{seed}/topup{k}/{variant}")
             order = _shuffle_apart(jobs, vr, cfg.n)
-            ok = cfg.n == 1 or predict(order, protected)
-            sc = (not ok, neighbour_score(order, cfg.n, {c: expected(c) for c, _ in jobs})[2])
+            sc = neighbour_score(order, cfg.n, {c: expected(c) for c, _ in jobs})[2]
             if best is None or sc < best[0]:
                 best = (sc, order)
         for i, (c, r) in enumerate(best[1]):
-            job = {"job": f"t{k}-{i:03d}", "cell": c, "rep": r, "block": 2 + k, "filler": valid[c] >= needed[c]}
+            job = {"job": f"t{k}-{i:03d}", "cell": c, "rep": r, "block": 2 + k}
             pending.append(job)
             topups.append(job)
-        if short_cells:
-            state["valid_at_block"] = total_valid
-            state["own_at_block"] = own_total
-        log(f"queue: top-up block {k}: {len(top)} run(s) of {short_cells}, {len(fill)} filler run(s)")
+        state["valid_at_block"] = total_valid
+        log(f"queue: top-up block {k}: {len(jobs)} run(s) of {short_cells}")
 
     def prune():
         for j in [j for j in pending if not active(j["cell"])]:
@@ -525,19 +439,18 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         for job, proc, rec in finished:
             rec["overlaps"] = overlaps_of(rec, records)
             rec["busy_fraction"] = busy_fraction(rec, records, cfg.n)
-            rec["busy_reason"] = busy_reason(rec["busy_fraction"], cfg.n)
             rec["window"] = lambda a, b, rec=rec: (overlaps_of(rec, records, a, b), busy_fraction(rec, records, cfg.n, a, b))
             reason = finish(job, proc, rec)
             del rec["window"]
             rec["valid"] = reason is None
             if reason:
                 rec["invalid_reason"] = reason
-                if not is_busy_reason(reason):
-                    bad = own_bad.setdefault(rec["cell"], [])
+                bad = own_bad.setdefault(rec["cell"], [])
+                if not str(reason).startswith(FOREIGN_PREFIX):
                     bad.append(reason)
-                    if len(bad) >= MAX_OWN_INVALID and rec["cell"] not in broken:
-                        broken[rec["cell"]] = list(bad)
-                        log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
+                if len(bad) >= MAX_OWN_INVALID and rec["cell"] not in broken:
+                    broken[rec["cell"]] = list(bad)
+                    log(f"queue: {rec['cell']} is broken, {len(bad)} runs invalid for their own reason: {bad}")
             else:
                 valid[rec["cell"]] += 1
             log(f"queue {rec['job']} {rec['cell']} rep {rec['rep']} worker {rec['worker']}: {'valid' if rec['valid'] else 'INVALID ' + reason}")
@@ -553,11 +466,6 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
     dropped = [j["job"] for j in pending] + dropped_extra
     short = {c: n - valid[c] for c, n in needed.items() if valid[c] < n}
     return {"records": records, "valid": valid, "short": short, "dropped": dropped, "broken": broken, "stopped": stopped, "topups": topups}
-
-
-def is_busy_reason(reason):
-    """True for the reason `busy_reason` gives: such a run is invalid because of its neighbours, not because of the cell."""
-    return bool(reason) and str(reason).startswith(BUSY_PREFIX)
 
 
 def popen_start(argv_for, cwd=None, env=None, cgroup=False):

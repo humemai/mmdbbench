@@ -36,6 +36,30 @@ def level(rs, m):
     return st.median(xs) if xs else None
 
 
+NO_EVICT = {"arcadedb_e2_server"}   # the served arm runs U and W only
+
+
+def read_arm(arm, by_cond, lvm):
+    """The reading of one arm. by_cond[c] is a list of per-block lists of ratios (None = a ratio that could not be computed).
+    Every condition the arm runs must have at least one block and no missing ratio, else the reading is "incomplete": a missing
+    ratio is not evidence that the effect did not reproduce."""
+    need = ["U", "W"] + ([] if arm in NO_EVICT else ["E"])
+    bad = [c for c in need if not by_cond.get(c) or any(x is None for row in by_cond[c] for x in row)]
+    if bad:
+        return "incomplete: no reading, ratios missing or not run for condition(s) " + ", ".join(bad)
+    top = lambda c: max(x for row in by_cond[c] for x in row)  # noqa: E731
+    u, w = top("U"), top("W")
+    if u <= THRESHOLD:
+        return "first repetition NOT slower in this study (U ratio at or below 2): the effect did not reproduce here"
+    if w > THRESHOLD:
+        return "slower even after a prime run: not host-level state; in-process or per-run engine state (engine configuration) is the next arm"
+    if lvm is None and arm not in NO_EVICT:
+        return "incomplete: no reading, the E level over W level could not be computed"
+    if lvm is not None and lvm > LEVEL:
+        return "cold cache: evicting the engine's files makes every repetition slower, and a warm host removes the first-repetition effect"
+    return "first-run state of the host that eviction of the engine's files does not recreate (code or image first use), removed by a prime run"
+
+
 def main(d):
     reps = load(d)
     arms = sorted({k[0] for k in reps})
@@ -64,15 +88,7 @@ def main(d):
                     if x and y:
                         lv.append(x / y)
         lvm = st.median(lv) if lv else None
-        u, w = top("U"), top("W")
-        if u is None or u <= THRESHOLD:
-            v = "first repetition NOT slower in this study (U ratio at or below 2): the effect did not reproduce here"
-        elif w is not None and w > THRESHOLD:
-            v = "slower even after a prime run: not host-level state; in-process or per-run engine state (engine configuration) is the next arm"
-        elif lvm is not None and lvm > LEVEL:
-            v = "cold cache: evicting the engine's files makes every repetition slower, and a warm host removes the first-repetition effect"
-        else:
-            v = "first-run state of the host that eviction of the engine's files does not recreate (code or image first use), removed by a prime run"
+        v = read_arm(arm, by_cond, lvm)
         verdicts[arm] = v
         print(f"E level over W level, median over metrics and blocks: {'n/a' if lvm is None else f'{lvm:.2f}'}\nreading: {v}\n")
     return 0

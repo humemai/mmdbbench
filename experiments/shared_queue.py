@@ -24,8 +24,8 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   with "foreign", which is the host's) is broken: no more runs of it, reported under `broken` with the reasons, and the pass goes on for the others. The pass also stops, with the cells reported short and the reason under `stopped`, when `MAX_STALL` blocks in a row
   give no new valid run of a short cell (#589).
 * Record: per run, the runs that overlapped it and for how long, and the share of the run during which all workers were busy (`busy_fraction`).
-* Validity: a run is invalid only for a cause outside the harness, and `finish` decides which: a crash or error, a wrong answer, out of memory, foreign
-  load (a process or container that is not part of the pass), or throttling over the registered bound. How busy the workers were is never a validity
+* Validity: a run is invalid only for a cause outside the harness, and `finish` decides which: a crash or error, a wrong result, out of memory, or foreign
+  load (a process or container that is not part of the pass). Throttle time is recorded, not a rule. How busy the workers were is never a validity
   rule, because the harness itself decides it: the old rule "all workers busy for 90 percent of the run" voided 443 document runs, since a top-up
   block with few runs cannot keep the host busy. The neighbours and the load are recorded and reported.
 """

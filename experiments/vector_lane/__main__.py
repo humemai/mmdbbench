@@ -215,7 +215,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     for r in read_rows(rows_path):
         rec = by_job.get(r.get("job"))
         if rec is not None and r.get("mode") == ("calibration" if calibration else "parallel"):
-            ok, _ = verdict.run_valid(r, None if calibration else rec)
+            ok, _ = verdict.run_valid(r, None if calibration else rec, rec["foreign_busy_cores"])
             if ok:
                 have[rec["cell"]] = have.get(rec["cell"], 0) + 1
     res = queue_run.run_queue_phase(cfg, q, needs, argv_for, lambda: read_rows(rows_path), log_path, cgroup=not a.no_cgroup, have=have, cap_s=s["run_cap_s"],

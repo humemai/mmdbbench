@@ -56,7 +56,7 @@ def run(c, dur=lambda cell: 10.0, bad=lambda cell, rep: False, need=lambda cell:
         return Proc(clk, dur(job["cell"]))
 
     def finish(job, proc, rec):
-        return "bad" if bad(job["cell"], job["rep"]) else rec["busy_reason"]
+        return "bad" if bad(job["cell"], job["rep"]) else None
 
     out = sq.run_queue(c, q, peaks, start, finish, clock=clk.now, sleep=clk.sleep, poll_s=0.5, log=lambda *_: None)
     return out, starts, q

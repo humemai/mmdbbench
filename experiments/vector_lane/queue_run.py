@@ -2,7 +2,7 @@
 
 One run is one cell started as `argv_for(job)` under taskset on its worker's cpus (and in a cgroup scope with its memory limit when asked). The
 driver logs one record per run to `queue.jsonl`: worker, cpus, start, end, the runs that overlapped it and for how long, the share of the run in which
-all workers were busy, the foreign load outside the workers. A run whose workers were not all busy for 90 percent of it is invalid (verdict.run_valid).
+all workers were busy, the foreign load outside the workers. How busy the workers were is recorded and never a validity rule (verdict.run_valid, #378).
 """
 import json
 import os

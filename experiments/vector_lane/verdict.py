@@ -162,15 +162,13 @@ def aa_control(rows_a, rows_b, min_runs=4, index=None):
 
 def run_valid(row, rec, foreign_busy_cores=0.0):
     """PREREG section 12, with the shared queue (#378). `rec` is the driver's record of this run; returns (valid, reason).
-    A queued run is invalid unless all workers were busy for at least 90 percent of it (`rec["busy_fraction"]`)."""
+    How busy the workers were (`rec["busy_fraction"]`) is recorded, never a validity rule (#378)."""
     if rec is not None and rec.get("timeout"):
         return False, "did not finish (run cap)"
     if row.get("error") or row.get("outcome") in ("error", None):
         return False, "error"
     if row.get("cpus_ok") is False:
         return False, "wrong cpus"
-    if rec is not None and rec.get("busy_fraction", 0.0) < 0.9:
-        return False, f"workers not all busy for 90 percent of the run ({rec.get('busy_fraction', 0.0):.1%})"
     if foreign_busy_cores > 1.0:
         return False, "foreign load above 1.0 busy core"
     return True, ""

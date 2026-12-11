@@ -258,7 +258,7 @@ def have_valid(ctx, cells):
 
 def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=False, peaks=None):
     """The shared queue (`shared_queue.run_queue`) over `Run`s. Every parallel row carries its worker, its overlaps (the runs that overlapped it and
-    for how long), `busy_fraction` (the share of the run in which all workers were busy) and the memory need it was admitted with."""
+    for how long), `busy_fraction` (the share of the run in which all workers were busy, recorded and never a validity rule) and the memory need it was admitted with."""
     cgroup = bool(shutil.which("systemd-run")) and not ctx.get("no_cgroup")
     if not cgroup:
         log("no systemd-run (or --no-cgroup): the runs get no cgroup limit; rows say cgroup_limit_mb null")
@@ -276,13 +276,13 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
 
     def finish(job, proc, rec):
         row = proc.run.finish(ctx)
-        # the rule is judged over the timed section of the run (exec_t0 to exec_t1) when the row has one, else over the whole process
+        # the neighbours and the load are recorded over the timed section of the run (exec_t0 to exec_t1) when the row has one, else over the whole process; never a validity rule (#378)
         ov, busy = (rec["overlaps"], rec["busy_fraction"])
         if row.get("exec_t0") is not None and row.get("exec_t1") is not None:
             ov, busy = rec["window"](row["exec_t0"], row["exec_t1"])
         row.update({"worker": rec["worker"], "extra_run": rec["extra"], "overlaps": ov, "busy_fraction": round(busy, 4),
                     "n_workers": cfg.n, "cgroup_limit_mb": proc.run.limit_mb})
-        reason = judge(row, ctx) if calibration else (judge(row, ctx) or sq.busy_reason(busy, cfg.n))      # a calibration run is never data: no busy rule
+        reason = judge(row, ctx)
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
         record(ctx, row, reason)

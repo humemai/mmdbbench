@@ -26,3 +26,14 @@ def test_priming_claim_needs_w():
 
 def test_server_arm_has_no_e():
     assert "did not reproduce" in score.read_arm("arcadedb_e2_server", {"U": [ROW], "W": [ROW]}, None)
+
+
+def test_one_slow_block_is_not_reproduced():
+    u = [[3.0] * 5, [1.0] * 5, [1.0] * 5]   # median over blocks is 1 in every metric
+    assert "did not reproduce" in score.read_arm("duckdb_e2", {"U": u, "W": [ROW], "E": [ROW]}, 1.0)
+    assert score.read_arm("duckdb_e2", {"U": [[3.0] * 5] * 2 + [ROW], "W": [ROW], "E": [ROW]}, 1.0).startswith("first-run state")
+
+
+def test_failed_prime_is_incomplete():
+    r = score.read_arm("duckdb_e2", {"U": [ROW], "W": [ROW], "E": [ROW]}, 1.0, prime_failed={"W"})
+    assert r.startswith("incomplete") and "W" in r

@@ -39,15 +39,16 @@ def level(rs, m):
 NO_EVICT = {"arcadedb_e2_server"}   # the served arm runs U and W only
 
 
-def read_arm(arm, by_cond, lvm):
+def read_arm(arm, by_cond, lvm, prime_failed=()):
     """The reading of one arm. by_cond[c] is a list of per-block lists of ratios (None = a ratio that could not be computed).
     Every condition the arm runs must have at least one block and no missing ratio, else the reading is "incomplete": a missing
     ratio is not evidence that the effect did not reproduce."""
     need = ["U", "W"] + ([] if arm in NO_EVICT else ["E"])
-    bad = [c for c in need if not by_cond.get(c) or any(x is None for row in by_cond[c] for x in row)]
+    bad = [c for c in need if c in prime_failed or not by_cond.get(c) or any(x is None for row in by_cond[c] for x in row)]
     if bad:
         return "incomplete: no reading, ratios missing or not run for condition(s) " + ", ".join(bad)
-    top = lambda c: max(x for row in by_cond[c] for x in row)  # noqa: E731
+    # the README's rule: per metric the median over blocks, then the largest metric (one slow block must not decide)
+    top = lambda c: max(st.median(col) for col in zip(*by_cond[c]))  # noqa: E731
     u, w = top("U"), top("W")
     if u <= THRESHOLD:
         return "first repetition NOT slower in this study (U ratio at or below 2): the effect did not reproduce here"
@@ -88,7 +89,7 @@ def main(d):
                     if x and y:
                         lv.append(x / y)
         lvm = st.median(lv) if lv else None
-        v = read_arm(arm, by_cond, lvm)
+        v = read_arm(arm, by_cond, lvm, {os.path.basename(p).split('_')[-1] for p in glob.glob(os.path.join(d, f'prime_failed_{arm}_[0-9]*_?'))})
         verdicts[arm] = v
         print(f"E level over W level, median over metrics and blocks: {'n/a' if lvm is None else f'{lvm:.2f}'}\nreading: {v}\n")
     return 0

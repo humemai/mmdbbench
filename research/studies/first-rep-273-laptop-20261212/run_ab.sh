@@ -24,7 +24,7 @@ git -C "$CK" fetch --quiet origin "$KIT_REPO_COMMIT" 2>/dev/null || true
 git -C "$CK" checkout --quiet "$KIT_REPO_COMMIT"
 mkdir -p "$D/work"
 export KIT_SCALE ARCADEDB_HEAP=6g BENCH_DURABILITY=relaxed BENCH_ARCADEDB_HTTP_CLIENT=lean
-FAIL=0
+FAIL=0; LAST_RC=0
 CONTAINER=firstrep-srv; ACTIVE_WD=""
 cleanup() {   # whatever ended the script: no work folder and no container left behind; the exit status is kept
   local rc=$?
@@ -44,6 +44,7 @@ uvrun() {   # ARM: the packages of the arm, as the guide's e2 blocks name them
 }
 rep() {     # ARM COND BLOCK REP EVICT: one fresh process (and for the served arm one fresh container) with its own page-cache record
   local arm=$1 cond=$2 block=$3 n=$4 ev=$5 name=$CONTAINER
+  LAST_RC=0
   if [ "$arm" = arcadedb_e2_server ]; then
     docker rm -f "$name" >/dev/null 2>&1 || true
     docker run -d --name "$name" -p 127.0.0.1:2480:2480 -e ARCADEDB_OPTS_MEMORY=-Xmx6g -e ARCADEDB_OPTS_GC= \
@@ -57,7 +58,7 @@ rep() {     # ARM COND BLOCK REP EVICT: one fresh process (and for the served ar
   local wd="$D/work/${arm}_${block}_${cond}_${n}"
   rm -rf "$wd" && mkdir -p "$wd"; ACTIVE_WD="$wd"
   # shellcheck disable=SC2046
-  BENCH_WORKDIR="$wd" uv run --no-project --quiet --python "$KIT_PYTHON" $(uvrun "$arm") python -I -B "$HERE/rep.py" "$arm" "$cond" "$block" "$n" "$ev" "$D" "$CK" > "$D/log_${arm}_${block}_${cond}_${n}.txt" 2>&1 || FAIL=1
+  BENCH_WORKDIR="$wd" uv run --no-project --quiet --python "$KIT_PYTHON" $(uvrun "$arm") python -I -B "$HERE/rep.py" "$arm" "$cond" "$block" "$n" "$ev" "$D" "$CK" > "$D/log_${arm}_${block}_${cond}_${n}.txt" 2>&1 || { FAIL=1; LAST_RC=1; }
   rm -rf "$wd"; ACTIVE_WD=""
   if [ "$arm" = arcadedb_e2_server ]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi
   mv -f "$D/rep_${block}_${cond}_${n}.json" "$D/rep_${arm}_${block}_${cond}_${n}.json" 2>/dev/null || true
@@ -67,8 +68,10 @@ cond() {    # ARM COND BLOCK: U (evict once before repetition 1, then reps), W (
   local arm=$1 c=$2 block=$3 r
   case "$c" in
     U) for r in $(seq 1 "$REPS"); do rep "$arm" U "$block" "$r" $([ "$r" = 1 ] && echo 1 || echo 0); done ;;
-    W) rep "$arm" W "$block" 0 0; for r in $(seq 1 "$REPS"); do rep "$arm" W "$block" "$r" 0; done ;;
-    E) rep "$arm" E "$block" 0 0; for r in $(seq 1 "$REPS"); do rep "$arm" E "$block" "$r" 1; done ;;
+    W|E)   # a failed prime run (rep 0) leaves the condition unmeasured: a marker for score.py, which then writes no reading for the arm
+      rep "$arm" "$c" "$block" 0 0
+      if [ "$LAST_RC" != 0 ]; then : > "$D/prime_failed_${arm}_${block}_${c}"; return 0; fi
+      for r in $(seq 1 "$REPS"); do rep "$arm" "$c" "$block" "$r" $([ "$c" = E ] && echo 1 || echo 0); done ;;
   esac
 }
 orders=("U W E" "W E U" "E U W")

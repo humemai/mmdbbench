@@ -139,6 +139,7 @@ One row per study directory: the number of published files and the first line of
 | `find-nearest-optin-ab-laptop-20261104` | 17 | Native find_nearest: the explicit opt-in `include_vector=False` (PR #204 reworked, stacked on #203): timed ab.py on the laptop (prepared 202 |
 | `first-batch-step0-20261031` | 1 |  |
 | `first-rep-273-laptop-20261207` | 6 | First repetition slower than repetitions 2 and 3: which cause (humemai/mmdbbench#273) |
+| `first-rep-273-laptop-20261212` | 6 | First repetition slower than repetitions 2 and 3: which cause (humemai/mmdbbench#273) |
 | `fixture-5397-review` | 6 |  |
 | `float-scan` | 5 |  |
 | `footprint-agent-memory-20261024` | 6 | Footprint at agent-memory scale (2026-10-24) |

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# The runner of the first-repetition study (README.md has the pre-registration). The host's Worker starts it as `bash ./run_ab.sh` with OUT=main
+# (or OUT=smoke: one block, one rep, no result) on a timed lane without a cell class. Output in ./out/<OUT>/. Needs docker (the served arm) and uv.
+# Exit: 0 all repetitions ran, 2 usage or an open pin, 3 a repetition failed.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "$HERE"
+export PATH="$HOME/.local/bin:$PATH"
+. "$HERE/config.env"
+OUT="${OUT:?OUT is main or smoke}"
+case "$OUT" in main|smoke) ;; *) echo "unknown OUT=$OUT" >&2; exit 2 ;; esac
+for v in KIT_REPO_COMMIT KIT_SERVER_IMAGE; do
+  case "${!v}" in ""|PENDING*) echo "$v is not pinned" >&2; exit 2 ;; esac
+done
+D="$HERE/out/$OUT"; mkdir -p "$D"
+BLOCKS=$KIT_BLOCKS; REPS=$KIT_REPS
+[ "$OUT" = smoke ] && { BLOCKS=1; REPS=2; }   # two consecutive repetitions: the second one is what a stale work folder broke
+CK="$HERE/checkout"
+if [ ! -d "$CK/.git" ]; then git clone --quiet "$KIT_REPO" "$CK"; fi
+git -C "$CK" fetch --quiet origin "$KIT_REPO_COMMIT" 2>/dev/null || true
+git -C "$CK" checkout --quiet "$KIT_REPO_COMMIT"
+mkdir -p "$D/work"
+export KIT_SCALE ARCADEDB_HEAP=6g BENCH_DURABILITY=relaxed BENCH_ARCADEDB_HTTP_CLIENT=lean
+FAIL=0
+uvrun() {   # ARM: the packages of the arm, as the guide's e2 blocks name them
+  case "$1" in
+    arcadedb_e2) echo "--with arcadedb-jvm==$KIT_ARCADEDB_JVM --with numpy==$KIT_NUMPY" ;;
+    duckdb_e2) echo "--with duckdb==$KIT_DUCKDB --with numpy==$KIT_NUMPY --with pyarrow==$KIT_PYARROW" ;;
+    arcadedb_e2_server) echo "--with numpy==$KIT_NUMPY" ;;
+  esac
+}
+rep() {     # ARM COND BLOCK REP EVICT: one fresh process (and for the served arm one fresh container) with its own page-cache record
+  local arm=$1 cond=$2 block=$3 n=$4 ev=$5 name=firstrep-srv
+  if [ "$arm" = arcadedb_e2_server ]; then
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    docker run -d --name "$name" -p 127.0.0.1:2480:2480 -e ARCADEDB_OPTS_MEMORY=-Xmx6g -e ARCADEDB_OPTS_GC= \
+      -e JAVA_OPTS="-Darcadedb.server.rootPassword=dbbenchpass -Darcadedb.server.defaultDatabases=bench[root] -Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000" \
+      "$KIT_SERVER_IMAGE" >/dev/null
+    timeout 120 sh -c 'until curl -sf http://127.0.0.1:2480/api/v1/ready; do sleep 1; done'
+    [ -f "$D/settings_server.json" ] || docker inspect --format '{{json .Config.Env}} {{json .HostConfig}}' "$name" > "$D/settings_server.json"
+    export BENCH_SERVER_HOST=127.0.0.1 BENCH_SERVER_PORT=2480
+  fi
+  # a private work folder per repetition under the run's own output (not /tmp, which is RAM), empty at the start and removed at the end whatever the outcome
+  local wd="$D/work/${arm}_${block}_${cond}_${n}"
+  rm -rf "$wd" && mkdir -p "$wd"
+  # shellcheck disable=SC2046
+  BENCH_WORKDIR="$wd" uv run --no-project --quiet $(uvrun "$arm") python -I -B "$HERE/rep.py" "$arm" "$cond" "$block" "$n" "$ev" "$D" "$CK" > "$D/log_${arm}_${block}_${cond}_${n}.txt" 2>&1 || FAIL=1
+  rm -rf "$wd"
+  if [ "$arm" = arcadedb_e2_server ]; then docker rm -f "$name" >/dev/null 2>&1 || true; fi
+  mv -f "$D/rep_${block}_${cond}_${n}.json" "$D/rep_${arm}_${block}_${cond}_${n}.json" 2>/dev/null || true
+  mv -f "$D/row_${block}_${cond}_${n}.json" "$D/row_${arm}_${block}_${cond}_${n}.json" 2>/dev/null || true
+}
+cond() {    # ARM COND BLOCK: U (evict once before repetition 1, then reps), W (one untimed prime run, then reps), E (prime, evict before every rep)
+  local arm=$1 c=$2 block=$3 r
+  case "$c" in
+    U) for r in $(seq 1 "$REPS"); do rep "$arm" U "$block" "$r" $([ "$r" = 1 ] && echo 1 || echo 0); done ;;
+    W) rep "$arm" W "$block" 0 0; for r in $(seq 1 "$REPS"); do rep "$arm" W "$block" "$r" 0; done ;;
+    E) rep "$arm" E "$block" 0 0; for r in $(seq 1 "$REPS"); do rep "$arm" E "$block" "$r" 1; done ;;
+  esac
+}
+orders=("U W E" "W E U" "E U W")
+for b in $(seq 1 "$BLOCKS"); do
+  for arm in arcadedb_e2_server arcadedb_e2 duckdb_e2; do
+    for c in ${orders[$(( (b - 1) % 3 ))]}; do
+      # the served arm's files are in the image, not reachable for eviction: it runs U and W only (U there is just the first runs of a block)
+      [ "$arm" = arcadedb_e2_server ] && [ "$c" = E ] && continue
+      cond "$arm" "$c" "$b"
+    done
+  done
+done
+# no repetition may leave a work folder behind
+if [ -n "$(ls -A "$D/work")" ]; then echo "work folders left behind: $(ls "$D/work")" >&2; FAIL=1; fi
+rmdir "$D/work" 2>/dev/null || true
+uv run --no-project --quiet python -I -B "$HERE/score.py" "$D" | tee "$D/score.txt"
+exit $(( FAIL ? 3 : 0 ))

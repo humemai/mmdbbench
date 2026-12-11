@@ -20,6 +20,7 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   appends a block: one run per short cell plus filler runs of complete cells (`extra: true`, never analysed), enough that every top-up run has all
   workers busy for the whole of it by the durations seen so far. The block is ordered by the same seeded shuffle and `neighbour_score` (seed from the
   base seed and the block number). Blocks repeat until every cell is complete.
+  The prediction schedules the block as `admit` does, memory budget included (#585): the short cells are the heavy ones, and a filler that cannot fit beside them leaves workers idle.
   A calibration pass (`queue["calibration"]` true) adds no filler runs: its top-up block is one run per short cell, and only `MAX_OWN_INVALID` ends a cell.
 * The only stop: a cell whose runs are invalid for their own reason (anything `finish` returns that is not the busy rule: crash, nonzero exit, cgroup
   OOM, wrong answer) `MAX_OWN_INVALID` (3) times is broken: no more runs of it, reported under `broken` with the reasons, and the pass goes on for
@@ -371,25 +372,39 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
 
     def predict(order, protected):
         """True when every protected run is predicted busy for PREDICT_BUSY of its whole time: the runs so far as they ran, the ones in flight for their
-        expected time (and not less than half as long again as they have taken), the new ones in list scheduling order on the workers as they free up.
+        expected time (and not less than half as long again as they have taken), the new ones started as `admit` would start them: in list order, the
+        first that fits when a worker is free, the memory budget has room for its need, and its cell is not running (humemai/mmdbbench#585: a run that
+        waits for memory leaves workers idle, and the heavy cells are the short ones).
         An in-flight run that cannot reach the share any more, even with all workers busy from now on, is not protected: it ends invalid and is topped up."""
         now = clock()
-        iv, flying = [], []
-        free = [now] * cfg.n
+        iv, flying, act = [], [], []
         for r in records:
             e = r["t1"]
             if e is None:
                 e = max(r["t0"] + expected(r["cell"]), now + 0.5 * (now - r["t0"]))
-                free[r["worker"]] = e
                 flying.append(r["job"])
+                act.append((e, r["cell"], r["need_mb"]))
             iv.append({"job": r["job"], "cell": r["cell"], "t0": r["t0"], "t1": e})
-        for k, (c, _) in enumerate(order):
-            w = min(range(cfg.n), key=lambda i: (free[i], i))
-            iv.append({"job": f"new{k}", "cell": c, "t0": free[w], "t1": free[w] + expected(c)})
-            free[w] += expected(c)
+        pend, t = list(order), now
+        while pend:
+            act = [a for a in act if a[0] > t]
+            started = None
+            if len(act) < cfg.n:
+                used_mb, cells_now = sum(a[2] for a in act), {a[1] for a in act}
+                for k, (c, _) in enumerate(pend):
+                    if c not in cells_now and need_mb(cfg, peaks_mb[c]) + used_mb <= cfg.budget_mb:
+                        started = k
+                        break
+            if started is not None:
+                c, _ = pend.pop(started)
+                e = t + expected(c)
+                iv.append({"job": f"new{len(iv)}", "cell": c, "t0": t, "t1": e})
+                act.append((e, c, need_mb(cfg, peaks_mb[c])))
+            elif act:
+                t = min(a[0] for a in act)
+            else:
+                return False        # nothing runs and nothing fits
         for r in iv:
-            if r["job"].startswith("new") and any(o is not r and o["cell"] == r["cell"] and o["t0"] < r["t1"] and r["t0"] < o["t1"] for o in iv):
-                return False        # a cell never runs beside itself, so this run would wait
             if r["cell"] not in protected:
                 continue
             if r["job"] in flying:
@@ -440,7 +455,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
                 elig = [c for c in pool if c not in recent]
                 if not elig:
                     break
-                c = rng.choices(elig, weights=[expected(x) for x in elig])[0]
+                c = rng.choices(elig, weights=[expected(x) / max(1, need_mb(cfg, peaks_mb[x])) for x in elig])[0]      # long and light: a filler must fit beside the heavy short cells
                 f = new_job(c)
                 fill.append(f)
                 order.append(f)

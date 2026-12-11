@@ -26,7 +26,7 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   OOM, wrong answer) `MAX_OWN_INVALID` (3) times is broken: no more runs of it, reported under `broken` with the reasons, and the pass goes on for
   the others. A run invalid by the busy rule never counts. The pass also stops, with the cells reported short and the reason under `stopped`, when
   no filler can exist (fewer complete cells than the workers need as neighbours, for example a lone cell left) or when `MAX_BUSY_STALL` blocks in a
-  row give no new valid run.
+  row give no new valid run of a short cell (a run of a complete cell invalid for its own reason is not progress; #589).
 * Record: per run, the runs that overlapped it and for how long, and the share of the run during which all workers were busy.
 * Validity: a run is invalid unless all workers were busy for at least `BUSY_MIN` (90 percent) of its time. The idle tail of the queue is therefore
   never data.
@@ -427,7 +427,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         if not protected:
             return
         total_valid = sum(min(valid[c], n) for c, n in needed.items())        # fillers do not count as progress
-        own_total = sum(len(v) for v in own_bad.values())
+        own_total = sum(len(own_bad.get(c, [])) for c in needed if valid[c] < needed[c])      # the unfinished cells only: a filler failing for its own reason is not progress (#589)
         if short_cells and state["valid_at_block"] is not None:
             if total_valid == state["valid_at_block"] and own_total == state["own_at_block"]:
                 state["stall"] += 1

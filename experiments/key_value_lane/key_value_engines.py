@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -441,6 +442,29 @@ class RedisSession:
         pass
 
 
+def without_credentials(url):
+    """The scheme, host and port of a Redis URL: no user, no password, no database (the path or `?db=` may name it), no query string. A URL that does not parse shows a
+    constant, never the raw text."""
+    malformed = "<KV_REDIS_URL, unparsable>"
+    try:
+        u = urllib.parse.urlsplit(url)
+        host, port = u.hostname or "", u.port          # port is checked lazily: reading it here sends a bad authority (e.g. a raw '#' in a password) to the constant
+    except ValueError:
+        return malformed
+    if "@" in u.path + u.query + u.fragment:          # a raw '/', '?' or '#' in a password ends the authority early; a valid one encodes '@' as %40
+        return malformed
+    host = f"[{host}]" if ":" in host else host
+    return f"{u.scheme}://{host}{'' if port is None else f':{port}'}"
+
+
+def probe_client(url):
+    """A client for the availability probe. redis-py lets the URL query override keyword arguments, so the probe sets its 1 s timeouts on the pool after parsing: a silent server then fails in 1 s whatever the URL says."""
+    import redis
+    r = redis.Redis.from_url(url)
+    r.connection_pool.connection_kwargs.update(socket_connect_timeout=1, socket_timeout=1)
+    return r
+
+
 class KVRedis(tl.Engine):
     """Redis as the one key-value engine of the roster. The server is the pinned image (`KV_REDIS_IMAGE`, by digest) in a container of its own, one per run, started at `load`
     and at `open` and removed at close, with the run's cpuset and memory and a private port, so two runs side by side never share a server. `KV_REDIS_URL` overrides this: it names
@@ -462,16 +486,14 @@ class KVRedis(tl.Engine):
 
     @classmethod
     def unavailable_reason(cls):
-        try:
-            import redis
-        except ImportError:
+        if importlib.util.find_spec("redis") is None:
             return "the redis package is not installed in this environment"
         override = os.environ.get(cls.URL_ENV)
         if override:
             try:
-                redis.Redis.from_url(override, socket_connect_timeout=1).ping()
+                probe_client(override).ping()
             except Exception as e:
-                return f"no Redis server answers at {override} ({type(e).__name__})"
+                return f"no Redis server answers at {without_credentials(override)} ({type(e).__name__})"
             return None
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True) if shutil.which("docker") else None
         if r is None:
@@ -489,7 +511,7 @@ class KVRedis(tl.Engine):
         deadline = time.time() + 60
         while True:
             try:
-                redis.Redis.from_url(self.url_, socket_connect_timeout=1).ping()
+                redis.Redis.from_url(self.url_, socket_connect_timeout=1, socket_timeout=1).ping()
                 return
             except Exception:
                 if time.time() > deadline:

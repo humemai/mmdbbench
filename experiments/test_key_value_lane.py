@@ -606,6 +606,66 @@ def test_redis_adapter_settings_follow_the_class():
     assert s.klass == "served" and "ZRANGEBYLEX" in " ".join(s.index_plan()) and "pipeline" in s.INGEST_PATH
 
 
+def _silent_ping(self):
+    import redis
+    # the probe's effective timeouts, read from the client it built: a silent server would wait this long
+    _silent_ping.seen = dict(self.connection_pool.connection_kwargs)
+    raise redis.ConnectionError("silent")
+
+
+def test_the_redis_probe_timeout_is_one_second_whatever_the_url_says(monkeypatch):
+    import redis
+    monkeypatch.setattr(redis.Redis, "ping", _silent_ping)
+    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0?socket_timeout=30&socket_connect_timeout=30")          # nothing is dialled: ping is stubbed
+    assert ke.KVRedis.unavailable_reason().startswith("no Redis server answers at redis://127.0.0.1:1 (")
+    assert _silent_ping.seen["socket_timeout"] == 1 and _silent_ping.seen["socket_connect_timeout"] == 1
+
+
+def test_the_redis_start_probe_has_a_read_timeout(monkeypatch):
+    seen = []
+    monkeypatch.delenv("KV_REDIS_URL", raising=False)
+    monkeypatch.setattr(ke.subprocess, "run", lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr(ke.tl, "_sh", lambda *a, **kw: types.SimpleNamespace(stdout="127.0.0.1:49152\n", stderr=""))
+    monkeypatch.setattr(ke.shutil, "which", lambda x: "/usr/bin/docker")
+    monkeypatch.setattr("redis.Redis.from_url", lambda url, **kw: seen.append(kw) or types.SimpleNamespace(ping=lambda: None))
+    e = ke.KVRedis()
+    e._start()
+    assert seen == [{"socket_connect_timeout": 1, "socket_timeout": 1}]
+    e._stop()
+
+
+def test_the_redis_probe_message_never_shows_the_password(monkeypatch):
+    import redis
+    monkeypatch.setattr(redis.Redis, "ping", lambda self: (_ for _ in ()).throw(redis.ConnectionError("refused")))
+    monkeypatch.setenv("KV_REDIS_URL", "redis://bench:s3cr3t-pw@10.0.0.7:6380/3?password=qs-pw")
+    msg = ke.KVRedis.unavailable_reason()
+    assert msg == "no Redis server answers at redis://10.0.0.7:6380 (ConnectionError)"
+    assert "s3cr3t" not in msg and "qs-pw" not in msg and "bench" not in msg
+
+
+def test_a_url_that_does_not_parse_is_shown_as_a_constant(monkeypatch):
+    monkeypatch.setenv("KV_REDIS_URL", "redis://:s3cr3t-pw@[::1")          # from_url raises ValueError; the message must not raise or echo the URL
+    msg = ke.KVRedis.unavailable_reason()
+    assert msg == "no Redis server answers at <KV_REDIS_URL, unparsable> (ValueError)"
+    assert "s3cr3t" not in msg
+
+
+@pytest.mark.parametrize("url, shown", [
+    ("redis://:pw@cache.local:6379/0", "redis://cache.local:6379"),
+    ("rediss://u:pw@[::1]:6380/2", "rediss://[::1]:6380"),
+    ("redis://127.0.0.1:6379", "redis://127.0.0.1:6379"),
+    ("redis://[::1", "<KV_REDIS_URL, unparsable>"),
+    ("redis://u:s3cr3t-pw#@host/0", "<KV_REDIS_URL, unparsable>"),          # urlsplit parses it, the port does not: no password text may show
+    ("redis://u:s3cr3t%23pw@host:6379/0", "redis://host:6379"),          # an encoded '#' is a valid password
+    ("redis://127.0.0.1:12/secret@host/0", "<KV_REDIS_URL, unparsable>"),          # a raw '/' in a password: the rest lands in the path
+    ("redis://:12#x@host/0", "<KV_REDIS_URL, unparsable>"),          # a raw '#': the port would show the password's digits
+    ("redis://u:12?x@host/0", "<KV_REDIS_URL, unparsable>"),          # a raw '?': the user and digits would show as host and port
+    ("redis://localhost:6379/2?db=3", "redis://localhost:6379"),          # redis-py takes db 3 here, so no database is shown at all
+])
+def test_without_credentials_keeps_scheme_host_and_port(url, shown):
+    assert ke.without_credentials(url) == shown
+
+
 def test_redis_starts_one_pinned_container_per_run_and_removes_it(monkeypatch):
     monkeypatch.delenv("KV_REDIS_URL", raising=False)
     calls = []

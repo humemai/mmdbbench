@@ -655,6 +655,8 @@ def test_a_url_that_does_not_parse_is_shown_as_a_constant(monkeypatch):
     ("rediss://u:pw@[::1]:6380/2", "rediss://[::1]:6380/2"),
     ("redis://127.0.0.1:6379", "redis://127.0.0.1:6379"),
     ("redis://[::1", "<KV_REDIS_URL, unparsable>"),
+    ("redis://u:s3cr3t-pw#@host/0", "<KV_REDIS_URL, unparsable>"),          # urlsplit parses it, the port does not: no password text may show
+    ("redis://u:s3cr3t%23pw@host:6379/0", "redis://host:6379/0"),          # an encoded '#' is a valid password
 ])
 def test_without_credentials_keeps_scheme_host_port_and_database(url, shown):
     assert ke.without_credentials(url) == shown

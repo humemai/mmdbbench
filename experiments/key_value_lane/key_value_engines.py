@@ -446,9 +446,11 @@ def without_credentials(url):
     """The scheme, host, port and database of a Redis URL: no user, no password, no query string. A URL that does not parse shows a constant, never the raw text."""
     try:
         u = urllib.parse.urlsplit(url)
+        host, port = u.hostname or "", u.port          # port is checked lazily: reading it here sends a bad authority (e.g. a raw '#' in a password) to the constant
     except ValueError:
         return "<KV_REDIS_URL, unparsable>"
-    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{u.path}"
+    host = f"[{host}]" if ":" in host else host
+    return f"{u.scheme}://{host}{'' if port is None else f':{port}'}{u.path}"
 
 
 def probe_client(url):

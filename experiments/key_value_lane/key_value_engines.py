@@ -443,9 +443,20 @@ class RedisSession:
 
 
 def without_credentials(url):
-    """The scheme, host, port and database of a Redis URL: no user, no password, no query string."""
-    u = urllib.parse.urlsplit(url)
+    """The scheme, host, port and database of a Redis URL: no user, no password, no query string. A URL that does not parse shows a constant, never the raw text."""
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return "<KV_REDIS_URL, unparsable>"
     return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{u.path}"
+
+
+def probe_client(url):
+    """A client for the availability probe. redis-py lets the URL query override keyword arguments, so the probe sets its 1 s timeouts on the pool after parsing: a silent server then fails in 1 s whatever the URL says."""
+    import redis
+    r = redis.Redis.from_url(url)
+    r.connection_pool.connection_kwargs.update(socket_connect_timeout=1, socket_timeout=1)
+    return r
 
 
 class KVRedis(tl.Engine):
@@ -469,14 +480,12 @@ class KVRedis(tl.Engine):
 
     @classmethod
     def unavailable_reason(cls):
-        try:
-            import redis
-        except ImportError:
+        if importlib.util.find_spec("redis") is None:
             return "the redis package is not installed in this environment"
         override = os.environ.get(cls.URL_ENV)
         if override:
             try:
-                redis.Redis.from_url(override, socket_connect_timeout=1, socket_timeout=1).ping()
+                probe_client(override).ping()
             except Exception as e:
                 return f"no Redis server answers at {without_credentials(override)} ({type(e).__name__})"
             return None

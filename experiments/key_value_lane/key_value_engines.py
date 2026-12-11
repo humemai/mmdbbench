@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TL = os.path.join(os.path.dirname(HERE), "table_lanes")
@@ -441,6 +442,12 @@ class RedisSession:
         pass
 
 
+def without_credentials(url):
+    """The scheme, host, port and database of a Redis URL: no user, no password, no query string."""
+    u = urllib.parse.urlsplit(url)
+    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}{u.path}"
+
+
 class KVRedis(tl.Engine):
     """Redis as the one key-value engine of the roster. The server is the pinned image (`KV_REDIS_IMAGE`, by digest) in a container of its own, one per run, started at `load`
     and at `open` and removed at close, with the run's cpuset and memory and a private port, so two runs side by side never share a server. `KV_REDIS_URL` overrides this: it names
@@ -469,9 +476,9 @@ class KVRedis(tl.Engine):
         override = os.environ.get(cls.URL_ENV)
         if override:
             try:
-                redis.Redis.from_url(override, socket_connect_timeout=1).ping()
+                redis.Redis.from_url(override, socket_connect_timeout=1, socket_timeout=1).ping()
             except Exception as e:
-                return f"no Redis server answers at {override} ({type(e).__name__})"
+                return f"no Redis server answers at {without_credentials(override)} ({type(e).__name__})"
             return None
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True) if shutil.which("docker") else None
         if r is None:
@@ -489,7 +496,7 @@ class KVRedis(tl.Engine):
         deadline = time.time() + 60
         while True:
             try:
-                redis.Redis.from_url(self.url_, socket_connect_timeout=1).ping()
+                redis.Redis.from_url(self.url_, socket_connect_timeout=1, socket_timeout=1).ping()
                 return
             except Exception:
                 if time.time() > deadline:

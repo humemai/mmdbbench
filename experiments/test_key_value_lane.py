@@ -606,6 +606,60 @@ def test_redis_adapter_settings_follow_the_class():
     assert s.klass == "served" and "ZRANGEBYLEX" in " ".join(s.index_plan()) and "pipeline" in s.INGEST_PATH
 
 
+def _silent():
+    import redis
+    raise redis.ConnectionError("silent")
+
+
+def _refused():
+    import redis
+    raise redis.ConnectionError("refused")
+
+
+def test_the_redis_probe_has_a_connect_and_a_read_timeout(monkeypatch):
+    seen = []
+
+    def from_url(url, **kw):
+        seen.append(kw)
+        return types.SimpleNamespace(ping=_silent)
+    monkeypatch.setattr("redis.Redis.from_url", from_url)
+    monkeypatch.setenv("KV_REDIS_URL", "redis://127.0.0.1:1/0")          # the probe is stubbed: nothing is dialled
+    assert ke.KVRedis.unavailable_reason().startswith("no Redis server answers at redis://127.0.0.1:1/0")
+    assert seen == [{"socket_connect_timeout": 1, "socket_timeout": 1}]
+
+
+def test_the_redis_start_probe_has_a_read_timeout(monkeypatch):
+    seen = []
+    monkeypatch.delenv("KV_REDIS_URL", raising=False)
+    monkeypatch.setattr(ke.subprocess, "run", lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr(ke.tl, "_sh", lambda *a, **kw: types.SimpleNamespace(stdout="127.0.0.1:49152\n", stderr=""))
+    monkeypatch.setattr(ke.shutil, "which", lambda x: "/usr/bin/docker")
+    monkeypatch.setattr("redis.Redis.from_url", lambda url, **kw: seen.append(kw) or types.SimpleNamespace(ping=lambda: None))
+    e = ke.KVRedis()
+    e._start()
+    assert seen == [{"socket_connect_timeout": 1, "socket_timeout": 1}]
+    e._stop()
+
+
+def test_the_redis_probe_message_never_shows_the_password(monkeypatch):
+    def from_url(url, **kw):
+        return types.SimpleNamespace(ping=_refused)
+    monkeypatch.setattr("redis.Redis.from_url", from_url)
+    monkeypatch.setenv("KV_REDIS_URL", "redis://bench:s3cr3t-pw@10.0.0.7:6380/3?password=qs-pw")
+    msg = ke.KVRedis.unavailable_reason()
+    assert msg == "no Redis server answers at redis://10.0.0.7:6380/3 (ConnectionError)"
+    assert "s3cr3t" not in msg and "qs-pw" not in msg and "bench" not in msg
+
+
+@pytest.mark.parametrize("url, shown", [
+    ("redis://:pw@cache.local:6379/0", "redis://cache.local:6379/0"),
+    ("rediss://u:pw@[::1]:6380/2", "rediss://[::1]:6380/2"),
+    ("redis://127.0.0.1:6379", "redis://127.0.0.1:6379"),
+])
+def test_without_credentials_keeps_scheme_host_port_and_database(url, shown):
+    assert ke.without_credentials(url) == shown
+
+
 def test_redis_starts_one_pinned_container_per_run_and_removes_it(monkeypatch):
     monkeypatch.delenv("KV_REDIS_URL", raising=False)
     calls = []

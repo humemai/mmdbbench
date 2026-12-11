@@ -455,7 +455,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
                 elig = [c for c in pool if c not in recent]
                 if not elig:
                     break
-                c = rng.choices(elig, weights=[expected(x) / need_mb(cfg, peaks_mb[x]) for x in elig])[0]      # long and light: a filler must fit beside the heavy short cells
+                c = rng.choices(elig, weights=[expected(x) / max(1, need_mb(cfg, peaks_mb[x])) for x in elig])[0]      # long and light: a filler must fit beside the heavy short cells
                 f = new_job(c)
                 fill.append(f)
                 order.append(f)

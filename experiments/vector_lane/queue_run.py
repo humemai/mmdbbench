@@ -127,7 +127,7 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
         stat1 = covariates.parse_cpu_busy(read_stat() or "")
         foreign = covariates.busy_cores(child.stat0, stat1, [c for c in stat1 if c not in used])
         record = {"job": job["job"], "cell": job["cell"], "rep": job["rep"], "worker": rec["worker"], "cpus": rec["cpus"],
-                  "need_mb": rec["need_mb"], "extra": rec["extra"], "filler": bool(job.get("filler")), "block": job["block"], "start": rec["t0"], "end": rec["t1"], "rc": child.p.returncode,
+                  "need_mb": rec["need_mb"], "extra": rec["extra"], "block": job["block"], "start": rec["t0"], "end": rec["t1"], "rc": child.p.returncode,
                   "overlaps": rec["overlaps"], "busy_fraction": round(rec["busy_fraction"], 4), "n_workers": cfg.n, "foreign_busy_cores": foreign,
                   "gate_passed": passed, "gate_temp_c": temp, "host_co_runners": sorted({o["cell"] for o in rec["overlaps"]}), "cores_used": rec["cpus"],
                   "memory_peak_mib": None if child.peak_mib is None else round(child.peak_mib, 1), "pkg_temp_start_c": child.temp0,

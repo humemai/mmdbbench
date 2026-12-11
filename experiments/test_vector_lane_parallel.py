@@ -201,7 +201,7 @@ def test_dry_run_prints_the_calibration_block_and_the_queue_and_starts_no_engine
     assert all("need  25088 MiB" in x for x in cal) and "cpus 0-1 " in cal[0] and "cpus 2-3 " in cal[1] and "declared in use  50176" in cal[1]
     assert not (tmp_path / "run" / "rows.jsonl").exists() and not (tmp_path / "run" / "rows_CALIBRATION.jsonl").exists()
     cj = json.load(open(tmp_path / "run" / "queue_CALIBRATION.json"))
-    assert cj["calibration"] is True and len(cj["jobs"]) == 2 * 28 and all(j["job"].startswith("c") for j in cj["jobs"])
+    assert len(cj["jobs"]) == 2 * 28 and all(j["job"].startswith("c") for j in cj["jobs"])
     assert json.load(open(tmp_path / "run" / "queue.json"))["needs_mb"]["pgvector/wiki768"] == 24 * 1024
 
 

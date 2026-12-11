@@ -335,9 +335,9 @@ def test_workers_get_their_own_cpus():
 
 
 def test_a_failing_cell_is_topped_up_alone_and_stops_after_max_own_invalid():
-    # the top-up block is one run per short cell, with no fillers, in a calibration pass as in any other
+    # the top-up block is one run per short cell, with no fillers
     cells = ["a", "b", "c", "d"]
-    q = {"seed": 1, "n_workers": 2, "calibration": True, "needed": {x: 1 for x in cells},
+    q = {"seed": 1, "n_workers": 2, "needed": {x: 1 for x in cells},
          "jobs": [{"job": f"c{i}", "cell": x, "rep": 1, "block": 1} for i, x in enumerate(cells)]}
     clk = Clock()
     seen = []

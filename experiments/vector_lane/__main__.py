@@ -185,7 +185,6 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     n_order = max(1, min(cfg.n, len(cells)))
     q = sq.build_queue(cells, n_order, needed=1 if calibration else s["needed"], seed=s["seed"])
     if calibration:
-        q["calibration"] = True       # run_queue adds no filler runs to a calibration pass
         for j in q["jobs"]:
             j["job"] = "c" + j["job"][1:]
     probs = sq.check_queue(q)
@@ -217,7 +216,7 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         rec = by_job.get(r.get("job"))
         if rec is not None and r.get("mode") == ("calibration" if calibration else "parallel"):
             ok, _ = verdict.run_valid(r, None if calibration else rec)
-            if ok and not rec.get("filler"):
+            if ok:
                 have[rec["cell"]] = have.get(rec["cell"], 0) + 1
     res = queue_run.run_queue_phase(cfg, q, needs, argv_for, lambda: read_rows(rows_path), log_path, cgroup=not a.no_cgroup, have=have, cap_s=s["run_cap_s"],
                                     busy_required=not calibration)
@@ -283,8 +282,6 @@ def cmd_verdict(a):
         if r.get("mode") != "parallel" or r.get("role", "data") != "data" or r.get("job") not in cell_of:
             continue
         rec = by_job[r["job"]]
-        if rec.get("filler"):
-            continue                    # a filler run keeps the workers busy and is never analysed
         cid = cell_of[r["job"]]
         ok, _ = verdict.run_valid(r, rec, rec["foreign_busy_cores"])
         attempts[cid] = attempts.get(cid, 0) + 1

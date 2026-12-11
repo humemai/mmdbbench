@@ -271,7 +271,7 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         sweep_ended()
         c = cells_by_id[job["cell"]]
         return _Proc(Run(c, cpus, claim, ctx, role or "data", mode or "parallel",
-                         {"queue_job": job["job"], "queue_rep": job["rep"], "queue_block": job["block"], "queue_filler": bool(job.get("filler")), "need_mb": need, "cgroup": cgroup,
+                         {"queue_job": job["job"], "queue_rep": job["rep"], "queue_block": job["block"], "need_mb": need, "cgroup": cgroup,
                           "peak_mb": peaks[job["cell"]], "cell_class": classes.get(job["cell"]), "aa_copy": job["cell"].endswith(core.AA_SUFFIX)}))
 
     def finish(job, proc, rec):

@@ -443,14 +443,18 @@ class RedisSession:
 
 
 def without_credentials(url):
-    """The scheme, host, port and database of a Redis URL: no user, no password, no query string. A URL that does not parse shows a constant, never the raw text."""
+    """The scheme, host and port of a Redis URL: no user, no password, no database (the path or `?db=` may name it), no query string. A URL that does not parse shows a
+    constant, never the raw text."""
+    malformed = "<KV_REDIS_URL, unparsable>"
     try:
         u = urllib.parse.urlsplit(url)
         host, port = u.hostname or "", u.port          # port is checked lazily: reading it here sends a bad authority (e.g. a raw '#' in a password) to the constant
     except ValueError:
-        return "<KV_REDIS_URL, unparsable>"
+        return malformed
+    if "@" in u.path + u.query + u.fragment:          # a raw '/', '?' or '#' in a password ends the authority early; a valid one encodes '@' as %40
+        return malformed
     host = f"[{host}]" if ":" in host else host
-    return f"{u.scheme}://{host}{'' if port is None else f':{port}'}{u.path}"
+    return f"{u.scheme}://{host}{'' if port is None else f':{port}'}"
 
 
 def probe_client(url):

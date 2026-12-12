@@ -24,6 +24,40 @@ def _no_container_sweep(monkeypatch):
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def test_sqlite_close_refuses_a_checkpoint_that_did_not_land_and_leaves_no_wal(tmp_path):
+    import sqlite3
+
+    class Fake(engines.SqliteVec):
+        pass
+
+    e = Fake(engines.Config(4, "l2", 1, workdir=str(tmp_path)))
+    e.path = str(tmp_path / "s.db")
+    e.cx = sqlite3.connect(e.path)
+    e.cx.execute("PRAGMA journal_mode=WAL")
+    e.cx.execute("CREATE TABLE t(x)")
+    e.cx.executemany("INSERT INTO t VALUES (?)", [(i,) for i in range(100)])
+    e.cx.commit()
+    e.close()  # a clean checkpoint: the file alone holds the rows and no -wal is left
+    assert not os.path.exists(e.path + "-wal") or os.path.getsize(e.path + "-wal") == 0
+    assert sqlite3.connect(e.path).execute("SELECT count(*) FROM t").fetchone()[0] == 100
+
+    # a reader that holds a snapshot keeps the checkpoint from finishing: busy or short, and the close raises
+    e.cx = sqlite3.connect(e.path)
+    e.cx.execute("PRAGMA journal_mode=WAL")
+    e.cx.execute("INSERT INTO t VALUES (1)")
+    e.cx.commit()
+    reader = sqlite3.connect(e.path, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT count(*) FROM t").fetchone()
+    e.cx.execute("INSERT INTO t VALUES (2)")
+    e.cx.commit()
+    try:
+        with pytest.raises(RuntimeError, match="did not complete"):
+            e.close()
+    finally:
+        reader.close()
+
+
 def test_sqlite_vec1_cannot_express_inner_product_and_says_why():
     with pytest.raises(engines.CannotExpress, match="dot product"):
         engines.SqliteVec1.check_metric("ip")

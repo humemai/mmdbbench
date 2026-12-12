@@ -438,7 +438,16 @@ class SqliteVec(Engine):
         return [int(r[0]) for r in rows]
 
     def close(self):
+        """Checkpoint the WAL into the database file and refuse to go on unless it all landed: a clean `close()` can return when the final checkpoint failed, and a
+        store copied as the database file alone would then miss rows. The checkpoint runs after the last timed query, so no measured quantity includes it."""
+        busy, log, done = self.cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         self.cx.close()
+        wal = f"{self.path}-wal"
+        if busy != 0 or log != done or (os.path.exists(wal) and os.path.getsize(wal) > 0):
+            raise RuntimeError(
+                f"{self.arm}: the WAL checkpoint of {self.path} did not complete (busy={busy}, log frames={log}, checkpointed={done}, "
+                f"-wal bytes={os.path.getsize(wal) if os.path.exists(wal) else 0}): the database file alone is not the store"
+            )
 
 
 class SqliteVec1(SqliteVec):

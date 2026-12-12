@@ -669,6 +669,26 @@ def remove_lifecycle_containers():
         subprocess.run(["docker", "rm", "-f", "-v", *ids], capture_output=True)
 
 
+def inv3_finding_failures(klass, inv5_rule):
+    """The invariants a registered INV3 finding of an engine with no multi-statement transaction (PREREG, CrateDB row: an insert batch partly present after a kill) may carry in its row.
+    At `bounded` a cut inside an acknowledged batch matches no whole-operation prefix, so INV2 fails with it (`window_fits` false only because there is no prefix). Under the original
+    INV5 rule (a row with no `inv5_rule`, #657) a delete lost inside the window was also read as a row that came back, so INV5 is collateral of the same cut; under the rule of
+    2026-12-12 (#660) such a delete is counted in INV2 and an INV5 failure is a row that came back outside the window, which the finding does not explain. At `strict` nothing may
+    accompany INV3. Any other failed invariant is a problem."""
+    if klass != "bounded":
+        return {"INV3"}
+    return {"INV2", "INV3"} | ({"INV5"} if not inv5_rule else set())
+
+
+def is_inv3_finding(r, klass):
+    """True when the failed invariants of a kill cell are a registered INV3 finding, judged per kill (the row's `failures` merges the kills): a kill that fails INV3 may carry only
+    what `inv3_finding_failures` allows, as collateral of its own cut, and a kill that fails anything else (an INV2 loss of an earlier kill with a valid prefix, say) is not a
+    finding. At least one kill fails INV3. A row with no kill rows is judged as one kill by its own `failures`."""
+    per_kill = [set(kl.get("failures") or []) for kl in r.get("kills") or []] or [set(r.get("failures") or [])]
+    allowed = inv3_finding_failures(klass, r.get("inv5_rule"))
+    return any("INV3" in f for f in per_kill) and all(not f or ("INV3" in f and f <= allowed) for f in per_kill)
+
+
 def judge_lifecycle(rows, backends, classes_of):
     """(problems, declared) of the smoke rows of the lifecycle lane. A cell passes when it ended `answered` (the whole schedule applied and the state equal to the model; for the
     kill workload every kill recovered with no invariant failed and the life completed) with the settings of its class read back. `classes_of(engine)` is the registry's list of the
@@ -691,9 +711,12 @@ def judge_lifecycle(rows, backends, classes_of):
             if (
                 r.get("transaction")
                 and r.get("outcome") == "wrong"
-                and r.get("failures") == ["INV3"]
+                and is_inv3_finding(r, k)
                 and not r.get("completed")
                 and r.get("settings_ok") is True
+                and all(
+                    kl.get("settings_ok") is not False for kl in r.get("kills") or []
+                )  # the read-back after every restart too
             ):
                 # an engine with no multi-statement transaction (#336, option A): a kill inside a multi-row insert left part of the batch, which ends the life. A finding about the engine, not a fault of the harness.
                 declared.append((cell, "finding: " + (r.get("summary") or "")[:150]))

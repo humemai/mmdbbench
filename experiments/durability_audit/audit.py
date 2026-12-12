@@ -38,6 +38,7 @@ client side per engine: setup, read-back, the insert loop), and ../test_durabili
 CHECKS. `compile(src, name, "exec")`, then `uv run --with pyflakes python -m pyflakes audit.py
 engines.py probes.py`, then `pytest` in experiments/.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -54,8 +55,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))   # experiments/, for hostjob
+sys.path.insert(0, str(HERE.parent))  # experiments/, for hostjob
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
+
 RESULTS = HERE / "results"
 SCRATCH = Path(os.environ.get("DURABILITY_AUDIT_SCRATCH", str(Path.home() / "build-scratch" / "durability-audit")))
 
@@ -136,8 +138,16 @@ def summarize(lines, windows):
     A call split into `<unfinished ...>` and `resumed` is counted once, at its start.
     """
     dsync_paths: set = set()
-    out = {w[0]: {"counts": collections.Counter(), "paths": collections.defaultdict(collections.Counter),
-                  "dsync_opens": 0, "dsync_writes": 0, "dsync_paths": collections.Counter()} for w in windows}
+    out = {
+        w[0]: {
+            "counts": collections.Counter(),
+            "paths": collections.defaultdict(collections.Counter),
+            "dsync_opens": 0,
+            "dsync_writes": 0,
+            "dsync_paths": collections.Counter(),
+        }
+        for w in windows
+    }
     for line in lines:
         ev = parse_line(line)
         if ev is None or ev["kind"] != "call":
@@ -184,8 +194,13 @@ def verdict(per_commit, idle_per_s=0.0, duration_s=0.0, post_calls=0, n=N_COMMIT
         v = "at least one per commit"
     else:
         v = "fewer than one per commit: grouping or a delay (explain)"
-    return {"per_commit": round(per_commit, 3), "background_per_commit": round(bg, 3), "net_per_commit": round(net, 3), "reading": v,
-            "calls_in_the_2s_after_the_last_commit": post_calls}
+    return {
+        "per_commit": round(per_commit, 3),
+        "background_per_commit": round(bg, 3),
+        "net_per_commit": round(net, 3),
+        "reading": v,
+        "calls_in_the_2s_after_the_last_commit": post_calls,
+    }
 
 
 # ---------------------------------------------------------------------------------------------
@@ -197,13 +212,18 @@ def host_facts():
             return Path(p).read_text().strip()
         except OSError as e:
             return f"unreadable: {e.__class__.__name__}"
+
     docker = subprocess.run(["docker", "info", "--format", "{{json .SecurityOptions}}"], capture_output=True, text=True)
-    return {"date_utc": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()),
-            "kernel": os.uname().release, "ptrace_scope": rd("/proc/sys/kernel/yama/ptrace_scope"),
-            "perf_event_paranoid": rd("/proc/sys/kernel/perf_event_paranoid"),
-            "uid": os.getuid(), "docker_security_options": docker.stdout.strip() or docker.stderr.strip()[:200],
-            "strace": subprocess.run(["strace", "-V"], capture_output=True, text=True).stdout.splitlines()[0],
-            "bwrap": subprocess.run(["bwrap", "--version"], capture_output=True, text=True).stdout.strip()}
+    return {
+        "date_utc": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()),
+        "kernel": os.uname().release,
+        "ptrace_scope": rd("/proc/sys/kernel/yama/ptrace_scope"),
+        "perf_event_paranoid": rd("/proc/sys/kernel/perf_event_paranoid"),
+        "uid": os.getuid(),
+        "docker_security_options": docker.stdout.strip() or docker.stderr.strip()[:200],
+        "strace": subprocess.run(["strace", "-V"], capture_output=True, text=True).stdout.splitlines()[0],
+        "bwrap": subprocess.run(["bwrap", "--version"], capture_output=True, text=True).stdout.strip(),
+    }
 
 
 def fs_type(path):
@@ -251,8 +271,7 @@ def wait_port(port, timeout, proc=None):
 
 
 def traced(argv, log):
-    return ["nice", "-n", "10", "taskset", "-c", "4-11", "strace", "-f", "-ttt", "-y", "-qq", "-o", str(log),
-            "-e", f"trace={TRACE}", *argv]
+    return ["nice", "-n", "10", "taskset", "-c", "4-11", "strace", "-f", "-ttt", "-y", "-qq", "-o", str(log), "-e", f"trace={TRACE}", *argv]
 
 
 def stop_tree(proc, grace=90.0):
@@ -300,8 +319,27 @@ def ensure_rootfs(base, image):
 
 def bwrap_argv(spec, base, inner, env=None):
     rootfs = base / "rootfs"
-    a = ["bwrap", "--unshare-user", "--uid", str(spec.get("uid", 0)), "--gid", str(spec.get("gid", 0)),
-         "--bind", str(rootfs), "/", "--dev", "/dev", "--proc", "/proc", "--ro-bind", "/sys", "/sys", "--bind", str(base / "tmp"), "/tmp"]
+    a = [
+        "bwrap",
+        "--unshare-user",
+        "--uid",
+        str(spec.get("uid", 0)),
+        "--gid",
+        str(spec.get("gid", 0)),
+        "--bind",
+        str(rootfs),
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--ro-bind",
+        "/sys",
+        "/sys",
+        "--bind",
+        str(base / "tmp"),
+        "/tmp",
+    ]
     for host_sub, cont in spec.get("mounts", []):
         (base / host_sub).mkdir(parents=True, exist_ok=True)
         (rootfs / cont.lstrip("/")).mkdir(parents=True, exist_ok=True)
@@ -326,8 +364,22 @@ def probe_cmd(engine, variant, pkgs, out, extra, python="3.12"):
     cmd = ["uv", "run", "--no-project", "--python", python]
     for p in pkgs:
         cmd += ["--with", p]
-    return cmd + ["python", "-I", str(HERE / "probes.py"), engine, variant, "--out", str(out), "--n", str(N_COMMITS),
-                  "--idle", str(IDLE_S), "--post", str(POST_S), *extra]
+    return cmd + [
+        "python",
+        "-I",
+        str(HERE / "probes.py"),
+        engine,
+        variant,
+        "--out",
+        str(out),
+        "--n",
+        str(N_COMMITS),
+        "--idle",
+        str(IDLE_S),
+        "--post",
+        str(POST_S),
+        *extra,
+    ]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -356,12 +408,20 @@ def run_server(reg, engine, variant):
     ensure_rootfs(base, spec["image"])
     fresh_dirs(base)
     assert fs_type(base) != "tmpfs", "data directory is on tmpfs"
-    res = {"engine": engine, "variant": variant["name"], "class": variant["cls"], "how_set": variant["how"], "image": spec["image"],
-           "version_pinned": spec["version"], "deployment": "server, native under bwrap", "fs_type_of_data": fs_type(base),
-           "host": host_facts()}
+    res = {
+        "engine": engine,
+        "variant": variant["name"],
+        "class": variant["cls"],
+        "how_set": variant["how"],
+        "image": spec["image"],
+        "version_pinned": spec["version"],
+        "deployment": "server, native under bwrap",
+        "fs_type_of_data": fs_type(base),
+        "host": host_facts(),
+    }
     if spec.get("prep"):
         spec["prep"](base, variant)
-    for inner in (spec["pre"](spec, variant) if spec.get("pre") else []):
+    for inner in spec["pre"](spec, variant) if spec.get("pre") else []:
         r = subprocess.run(bwrap_argv(spec, base, inner), capture_output=True, text=True)
         if r.returncode:
             res["error"] = f"setup command failed {inner[:2]}: " + (r.stderr or r.stdout)[-400:]
@@ -370,15 +430,18 @@ def run_server(reg, engine, variant):
     server_out = base / "logs" / f"server-{variant['name']}.out"
     with open(server_out, "w") as so:
         venv = spec["env_variant"](variant) if spec.get("env_variant") else None
-        proc = subprocess.Popen(traced(bwrap_argv(spec, base, spec["cmd"](spec, variant), venv), log), stdout=so, stderr=subprocess.STDOUT,
-                                start_new_session=True)
+        proc = subprocess.Popen(
+            traced(bwrap_argv(spec, base, spec["cmd"](spec, variant), venv), log), stdout=so, stderr=subprocess.STDOUT, start_new_session=True
+        )
     try:
         if not wait_port(spec["port"], spec.get("ready_timeout", 240), proc):
             res["error"] = "server did not open its port; tail of its output: " + server_out.read_text(errors="replace")[-600:]
             return res
         out = base / "logs" / f"probe-{variant['name']}.json"
         extra = ["--port", str(spec["port"]), "--server-out", str(server_out), *variant.get("probe_args", [])]
-        r = subprocess.run(probe_cmd(engine, variant["name"], spec["pkgs"], out, extra, spec.get("python", "3.12")), capture_output=True, text=True, timeout=1800)
+        r = subprocess.run(
+            probe_cmd(engine, variant["name"], spec["pkgs"], out, extra, spec.get("python", "3.12")), capture_output=True, text=True, timeout=1800
+        )
         if r.returncode or not out.exists():
             res["error"] = "probe failed: " + (r.stderr or r.stdout)[-800:]
             return res
@@ -396,14 +459,27 @@ def run_embedded(reg, engine, variant):
     base.mkdir(parents=True, exist_ok=True)
     fresh_dirs(base)
     assert fs_type(base) != "tmpfs", "data directory is on tmpfs"
-    res = {"engine": engine, "variant": variant["name"], "class": variant["cls"], "how_set": variant["how"], "version_pinned": spec["version"],
-           "deployment": "embedded, python process under strace", "fs_type_of_data": fs_type(base), "host": host_facts()}
+    res = {
+        "engine": engine,
+        "variant": variant["name"],
+        "class": variant["cls"],
+        "how_set": variant["how"],
+        "version_pinned": spec["version"],
+        "deployment": "embedded, python process under strace",
+        "fs_type_of_data": fs_type(base),
+        "host": host_facts(),
+    }
     log = base / "logs" / f"strace-{variant['name']}.log"
     out = base / "logs" / f"probe-{variant['name']}.json"
     extra = ["--data", str(base / "data"), *variant.get("probe_args", [])]
     env = {**os.environ, **variant.get("env", {})}
-    r = subprocess.run(traced(probe_cmd(engine, variant["name"], spec["pkgs"], out, extra, spec.get("python", "3.12")), log), capture_output=True, text=True,
-                       env=env, timeout=1800)
+    r = subprocess.run(
+        traced(probe_cmd(engine, variant["name"], spec["pkgs"], out, extra, spec.get("python", "3.12")), log),
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=1800,
+    )
     if r.returncode or not out.exists():
         res["error"] = "probe failed: " + (r.stderr or r.stdout)[-800:]
         return res
@@ -413,6 +489,7 @@ def run_embedded(reg, engine, variant):
 def main(argv=None):
     sys.path.insert(0, str(HERE))
     import engines as reg
+
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     rp = sub.add_parser("run", help="run one engine (all variants, or the named ones)")

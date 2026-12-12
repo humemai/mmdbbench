@@ -38,6 +38,7 @@ general availability for Community Edition on 2026-06-30 and ship as the
 mongot binary beside mongod; that is what the image builds, and it is what an
 operator would actually deploy.
 """
+
 from __future__ import annotations
 
 import os
@@ -88,8 +89,7 @@ def connect(auth: bool = False, fresh: bool = True, wait_s: int = 120):
         # directConnection=true means the client never routes through the
         # member list anyway. Same address the mongot config uses, for the same
         # reason.
-        cl.admin.command("replSetInitiate",
-                         {"_id": "rs0", "members": [{"_id": 0, "host": "localhost:27017"}]})
+        cl.admin.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": "localhost:27017"}]})
     except pymongo.errors.OperationFailure:
         pass
     for _ in range(wait_s * 2):
@@ -122,6 +122,7 @@ def write_concern(cls=None):
     j=true at the strict one, where the ack waits for the journal sync.
     """
     from pymongo import WriteConcern
+
     return WriteConcern(w=1, j=bench_common.journal_ack(cls))
 
 
@@ -174,18 +175,20 @@ def search_version(cl) -> str:
 VECTOR_INDEX = "vidx"
 
 
-def create_vector_index(coll, path, dim, max_edges, num_edge_candidates,
-                        similarity="euclidean", filter_paths=(), name=VECTOR_INDEX,
-                        quantization="none"):
+def create_vector_index(coll, path, dim, max_edges, num_edge_candidates, similarity="euclidean", filter_paths=(), name=VECTOR_INDEX, quantization="none"):
     from pymongo.operations import SearchIndexModel
-    field = {"type": "vector", "path": path, "numDimensions": int(dim),
-             "similarity": similarity, "quantization": quantization,
-             "indexingMethod": "hnsw",
-             "hnswOptions": {"maxEdges": int(max_edges),
-                             "numEdgeCandidates": int(num_edge_candidates)}}
+
+    field = {
+        "type": "vector",
+        "path": path,
+        "numDimensions": int(dim),
+        "similarity": similarity,
+        "quantization": quantization,
+        "indexingMethod": "hnsw",
+        "hnswOptions": {"maxEdges": int(max_edges), "numEdgeCandidates": int(num_edge_candidates)},
+    }
     fields = [field] + [{"type": "filter", "path": p} for p in filter_paths]
-    coll.create_search_index(SearchIndexModel(definition={"fields": fields},
-                                              name=name, type="vectorSearch"))
+    coll.create_search_index(SearchIndexModel(definition={"fields": fields}, name=name, type="vectorSearch"))
     return name
 
 
@@ -225,8 +228,9 @@ def wait_queryable(coll, name=VECTOR_INDEX, timeout_s=7200):
 # ExecutionTimeout (a subclass of OperationFailure).
 ERROR_MAX_TIME_MS_EXPIRED = 50
 # The stamp a row carries when the analytics queries ran under the server-side limit (DECISIONS #179).
-OLAP_SERVER_LIMIT = ("aggregate option maxTimeMS = the query's budget_s * 1000, on the cold pass and every timed "
-                     "iteration (each analytics query is one aggregate command)")
+OLAP_SERVER_LIMIT = (
+    "aggregate option maxTimeMS = the query's budget_s * 1000, on the cold pass and every timed iteration (each analytics query is one aggregate command)"
+)
 
 
 def is_query_killed(exc) -> bool:

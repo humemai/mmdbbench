@@ -16,6 +16,7 @@ engine) names why in `Engine.COPY_NOTE` and stays one claim: `--store-root` refu
 
 The other lane kits copy this pattern (their harness loads once into `store/` already; what they add is the two hashes and the build time on the row).
 """
+
 import hashlib
 import json
 import os
@@ -26,7 +27,7 @@ import numpy as np
 
 STORE_FORMAT = 1
 META = "store.json"
-DB = "db"                    # the engine's file or directory inside a store directory
+DB = "db"  # the engine's file or directory inside a store directory
 CHUNK_ROWS = 10_000
 
 
@@ -41,7 +42,7 @@ def logical_sha256(base, metric):
     n, d = int(base.shape[0]), int(base.shape[1])
     h.update(f"vector-store/1 dim={d} metric={metric} n={n}\n".encode())
     for s in range(0, n, CHUNK_ROWS):
-        h.update(np.ascontiguousarray(base[s:s + CHUNK_ROWS], dtype="<f4").tobytes())
+        h.update(np.ascontiguousarray(base[s : s + CHUNK_ROWS], dtype="<f4").tobytes())
     return h.hexdigest()
 
 

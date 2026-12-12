@@ -7,6 +7,7 @@ The first 1,000,000 passages of the `en` configuration of CohereLabs/wikipedia-2
 
 Writes OUTDIR/raw/NNNN.parquet (kept, so a rerun downloads nothing), OUTDIR/cohere/corpus.jsonl and OUTDIR/cohere/corpus.sha256. Untimed: network and one core.
 """
+
 import hashlib
 import json
 import os
@@ -28,6 +29,7 @@ def sha256_of(path):
 
 def main(out):
     import pyarrow.parquet as pq
+
     raw = os.path.join(out, "raw")
     os.makedirs(raw, exist_ok=True)
     os.makedirs(os.path.join(out, "cohere"), exist_ok=True)

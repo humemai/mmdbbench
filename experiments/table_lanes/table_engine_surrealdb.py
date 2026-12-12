@@ -21,6 +21,7 @@ on an indexed column, or by `IN` over a `LET` set. A query that has no such form
               the writes are one transaction, as in the other classes. Outside `begin` and `commit` (the single-statement cells) a statement is atomic on its own. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second
               write fails on the client, and then a block whose second statement fails on the server (`THROW`), and check that the first write is gone each time.
 """
+
 import json
 import os
 import re
@@ -37,13 +38,24 @@ import table_tpch as tpch
 SURREAL_IMAGE = os.environ.get("TABLELANES_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")
 NS, DBNAME = "bench", "tpch"
 BATCH = 1000
-NONROOT = "65532:65532"      # the user the image runs as; a new volume is owned by root
-CONFLICT_MARKS = ("transaction conflict", "try again")      # the server's words for a write that lost the optimistic check of the RocksDB layer: the statement rolled back and may be sent again
+NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by root
+CONFLICT_MARKS = (
+    "transaction conflict",
+    "try again",
+)  # the server's words for a write that lost the optimistic check of the RocksDB layer: the statement rolled back and may be sent again
 CONFLICT_TRIES = 8
 INDEX_WAIT_S = 4 * 3600
 INDEX_POLL_S = 2.0
-PK = {"region": ("r_regionkey",), "nation": ("n_nationkey",), "supplier": ("s_suppkey",), "customer": ("c_custkey",), "part": ("p_partkey",),
-      "partsupp": ("ps_partkey", "ps_suppkey"), "orders": ("o_orderkey",), "lineitem": ("l_orderkey", "l_linenumber")}
+PK = {
+    "region": ("r_regionkey",),
+    "nation": ("n_nationkey",),
+    "supplier": ("s_suppkey",),
+    "customer": ("c_custkey",),
+    "part": ("p_partkey",),
+    "partsupp": ("ps_partkey", "ps_suppkey"),
+    "orders": ("o_orderkey",),
+    "lineitem": ("l_orderkey", "l_linenumber"),
+}
 
 
 def record_key(table, doc):
@@ -54,6 +66,7 @@ def record_key(table, doc):
 
 class Ref:
     """The server-side variable (`$r0`) that holds a value read inside the open transaction block; a write statement of the block takes it in place of a parameter."""
+
     def __init__(self, name):
         self.name = name
 
@@ -92,15 +105,17 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     FORM = "surrealql"
     DESIGN_ROW = "surrealdb_served"
     SYNC_OPTION = {tl.CLASS_BOUNDED: "1s", tl.CLASS_STRICT: "every"}
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
-                      tl.CLASS_STRICT: {"sync_mode": "every transaction commit"}}
-    run_stats_cgroup = tl.PostgresEngine.run_stats      # the container's cgroup counters (reads `self.cname`)
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
+        tl.CLASS_STRICT: {"sync_mode": "every transaction commit"},
+    }
+    run_stats_cgroup = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.db = None
         self.retries = 0
-        self._buf = None        # the writes of the open transaction block, (statement, variables), or None outside one
+        self._buf = None  # the writes of the open transaction block, (statement, variables), or None outside one
 
     def index_plan(self):
         return [f"DEFINE INDEX {tpch.index_name(t, c, u)} ON {t} FIELDS {', '.join(c)}{' UNIQUE' if u else ''}" for t, c, u in tpch.INDEXES]
@@ -117,15 +132,44 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def _start(self, volume):
         cname = f"tl-sdb-{uuid.uuid4().hex[:10]}"
         path = f"rocksdb:/store/db?sync={self.SYNC_OPTION[self.durability]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", SURREAL_IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
-        self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "-v",
+            f"{volume}:/store",
+            "-p",
+            "127.0.0.1::8000",
+            SURREAL_IMAGE,
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "--no-banner",
+            path,
+        ]
+        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
             r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         port = int(tl._sh("docker", "port", cname, "8000/tcp").stdout.split("\n")[0].split(":")[-1].strip())
         import surreal_common
+
         deadline = time.time() + 180
         while True:
             try:
@@ -204,23 +248,53 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
             tl._sh("docker", "rm", "-f", self.cname)
             self.cname = None
             ok = True
-        finally:       # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.cx = self.db = None
                 tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", None) or "none", check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "index_s": index_s, "rows": counts, "volume": vol, "indexes": self.index_plan(), "server_version": version, "load_conflict_retries": self.retries,
-                "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement over the WebSocket RPC, record id = primary key; indexes after the load (`DEFINE INDEX ... CONCURRENTLY`, "
-                               f"polled until `ready`); RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`)"}
+        return {
+            "build_s": time.time() - t0,
+            "index_s": index_s,
+            "rows": counts,
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "server_version": version,
+            "load_conflict_retries": self.retries,
+            "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement over the WebSocket RPC, record id = primary key; indexes after the load (`DEFINE INDEX ... CONCURRENTLY`, "
+            f"polled until `ready`); RocksDB `sync={self.SYNC_OPTION[self.durability]}` (class `{self.durability}`)",
+        }
 
     def open(self, store, run_dir, writable):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_sdb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            tl.PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                tl.PG_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -242,6 +316,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def run_stats(self):
         out = self.run_stats_cgroup()
         import surreal_common
+
         surreal_common.stamp_reconnects(out, self)
         return out
 
@@ -271,6 +346,7 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         nat.check_params(n, stmts, mq.QUERIES[n][4])
         _, _, cols, scalar, _ = mq.QUERIES[n]
         import surreal_common
+
         res = surreal_common.unnull(self.cx.query(sq.SURREALQL[n]).execute()[-1])
         return nat.to_rows(res or [], cols, scalar)
 
@@ -310,10 +386,14 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         if self._buf is None:
             return self.cx.query(sql, vars).execute()
         n = len(self._buf)
-        refs = {k: v.name for k, v in vars.items() if isinstance(v, Ref)}      # a value read inside this block: the variable itself
+        refs = {k: v.name for k, v in vars.items() if isinstance(v, Ref)}  # a value read inside this block: the variable itself
         names = set(vars) - set(refs)
-        self._buf.append((re.sub(r"\$(\w+)", lambda m: refs[m.group(1)] if m.group(1) in refs else f"${m.group(1)}{n}" if m.group(1) in names else m.group(0), sql),
-                          {f"{k}{n}": v for k, v in vars.items() if k in names}))
+        self._buf.append(
+            (
+                re.sub(r"\$(\w+)", lambda m: refs[m.group(1)] if m.group(1) in refs else f"${m.group(1)}{n}" if m.group(1) in names else m.group(0), sql),
+                {f"{k}{n}": v for k, v in vars.items() if k in names},
+            )
+        )
 
     def key_value(self, v):
         return v if isinstance(v, Ref) else int(v)
@@ -324,7 +404,10 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
     def commit(self):
         buf, self._buf = self._buf, None
         if buf:
-            self._block("BEGIN TRANSACTION;\n" + "\n".join(sql.rstrip().rstrip(";") + ";" for sql, _ in buf) + "\nCOMMIT TRANSACTION;", {k: v for _, vs in buf for k, v in vs.items()})
+            self._block(
+                "BEGIN TRANSACTION;\n" + "\n".join(sql.rstrip().rstrip(";") + ";" for sql, _ in buf) + "\nCOMMIT TRANSACTION;",
+                {k: v for _, vs in buf for k, v in vs.items()},
+            )
 
     def _block(self, sql, vars):
         """Send one BEGIN .. COMMIT block and check EVERY statement result: `query_raw` returns the result of each statement (served and embedded alike), so a block the server or the core cancelled is seen
@@ -342,16 +425,30 @@ class SurrealEngine(nat.NativeMixin, tl.Engine):
         """A block whose second statement fails on the server: the first statement (a write to the order of `key`) must not stay (the part of `cells.rollback_check` that a client-side failure cannot reach, because `commit` sends the block in one request)."""
         sel = "SELECT o_totalprice FROM orders WHERE o_orderkey = $k"
         before = self.cx.query(sel, {"k": key}).execute()[-1]
-        resp = self.cx.query_raw("BEGIN TRANSACTION;\nUPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = $k RETURN NONE;\nTHROW 'injected failure';\nCOMMIT TRANSACTION;", {"k": key})
+        resp = self.cx.query_raw(
+            "BEGIN TRANSACTION;\nUPDATE orders SET o_totalprice = o_totalprice + 1 WHERE o_orderkey = $k RETURN NONE;\nTHROW 'injected failure';\nCOMMIT TRANSACTION;",
+            {"k": key},
+        )
         errs = _block_errors(resp)
-        if not any(k == "Thrown" and "injected failure" in t for k, t in errs):     # a transport or other failure is not proof of a rollback: only the injected THROW is
-            return {"status": "error", "error": "the injected failure did not come back from the server: " + (repr(errs)[:300] if errs else repr(resp)[:300]), "client_saw_error": False}
+        if not any(
+            k == "Thrown" and "injected failure" in t for k, t in errs
+        ):  # a transport or other failure is not proof of a rollback: only the injected THROW is
+            return {
+                "status": "error",
+                "error": "the injected failure did not come back from the server: " + (repr(errs)[:300] if errs else repr(resp)[:300]),
+                "client_saw_error": False,
+            }
         after = self.cx.query(sel, {"k": key}).execute()[-1]
-        return {"status": "ok" if after == before else "error", "error": "" if after == before else f"the first write stayed: {before} became {after}", "client_saw_error": True}
+        return {
+            "status": "ok" if after == before else "error",
+            "error": "" if after == before else f"the first write stayed: {before} became {after}",
+            "client_saw_error": True,
+        }
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 # SurrealDB embedded: the in-process arm of the roster (design 6.1 and 6.6)
+
 
 class SurrealEmbeddedEngine(SurrealEngine):
     """SurrealDB embedded (humemai/mmdbbench#328): the vendor's Python SDK `surrealdb[embedded]` 3.0.0 opens the SurrealKV disk store in the process (`surrealkv://<dir>`), the SDK carries core 4.0.0.
@@ -366,6 +463,7 @@ class SurrealEmbeddedEngine(SurrealEngine):
                 (a sync at every commit). The core reads the option when the datastore opens, so it is part of the path (`surreal_common.with_sync`) and the read-back is that path, which is all the
                 engine offers (no SurrealQL read-back; design 6.6 says so).
     """
+
     name = "surrealdb_embedded"
     klass = "in-process"
     OWN_JOB = True
@@ -378,12 +476,14 @@ class SurrealEmbeddedEngine(SurrealEngine):
     def _open_store(self, path):
         import surreal_common
         from surrealdb import Surreal
+
         self._opened_url = surreal_common.with_sync("surrealkv://" + path, self.durability)
         self.cx = self.db = Surreal(self._opened_url)
         self.cx.use(NS, DBNAME)
 
     def load(self, data_dir, store):
         import shutil
+
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.DIRNAME)
         shutil.rmtree(path, ignore_errors=True)
@@ -417,21 +517,32 @@ class SurrealEmbeddedEngine(SurrealEngine):
         index_s = time.time() - t_ix
         self.close()
         size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
-        return {"build_s": time.time() - t0, "index_s": index_s, "rows": counts, "store_bytes": size, "indexes": self.index_plan(), "server_version": version,
-                "load_conflict_retries": self.retries,
-                "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement through the in-process SDK on the SurrealKV store, record id = primary key; indexes after the load "
-                               f"(`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`); store path `sync={self.CLASS_SETTINGS[self.durability]['sync']}` (class `{self.durability}`)"}
+        return {
+            "build_s": time.time() - t0,
+            "index_s": index_s,
+            "rows": counts,
+            "store_bytes": size,
+            "indexes": self.index_plan(),
+            "server_version": version,
+            "load_conflict_retries": self.retries,
+            "ingest_path": f"`INSERT INTO t $docs RETURN NONE`, {BATCH} records per statement through the in-process SDK on the SurrealKV store, record id = primary key; indexes after the load "
+            f"(`DEFINE INDEX ... CONCURRENTLY`, polled until `ready`); store path `sync={self.CLASS_SETTINGS[self.durability]['sync']}` (class `{self.durability}`)",
+        }
 
     def open(self, store, run_dir, writable):
         import shutil
+
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.DIRNAME)
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(os.path.join(store, self.DIRNAME), dst)      # every run works on a copy of the loaded store (a SurrealKV store is locked by the process that opens it)
+        shutil.copytree(
+            os.path.join(store, self.DIRNAME), dst
+        )  # every run works on a copy of the loaded store (a SurrealKV store is locked by the process that opens it)
         self._open_store(dst)
 
     def probe_open(self, run_dir):
         import shutil
+
         os.makedirs(run_dir, exist_ok=True)
         path = os.path.join(run_dir, "probe_" + self.DIRNAME)
         shutil.rmtree(path, ignore_errors=True)
@@ -453,9 +564,11 @@ class SurrealEmbeddedEngine(SurrealEngine):
 
     def version(self):
         import surreal_common
+
         return surreal_common.engine_stamp(self.cx)
 
     def settings(self):
         """The environment of the process the core read when the store opened: the one place the engine has this setting (design 6.6)."""
         import surreal_common
+
         return {"sync": surreal_common.sync_of(self._opened_url)}

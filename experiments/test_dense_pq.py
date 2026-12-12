@@ -3,6 +3,7 @@ does not know `rerank`, and kept as their own row family on the page.
 
 Run with `python -m pytest test_dense_pq.py -q` from this directory (needs numpy: the lane imports it).
 """
+
 import json
 import os
 import subprocess
@@ -13,8 +14,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-PQ_ARMS = ["arcadedb_dense_embedded_pq", "arcadedb_dense_server_pq", "qdrant_dense_pq",
-           "milvus_dense_pq", "arangodb_dense_pq"]
+PQ_ARMS = ["arcadedb_dense_embedded_pq", "arcadedb_dense_server_pq", "qdrant_dense_pq", "milvus_dense_pq", "arangodb_dense_pq"]
 
 _REGISTRY_CODE = """
 import json, l3d_dense, runner
@@ -54,9 +54,7 @@ def test_every_pq_arm_is_registered_when_the_switch_is_set(instrument):
 
 
 def test_pq_arms_clone_their_sibling_entry():
-    code = ("import json, runner;"
-            "import bench_common as b;"
-            "print(json.dumps({a: runner.BACKENDS[a] == runner.BACKENDS[s] for a, s in b.DENSE_PQ_ARMS.items()}))")
+    code = "import json, runner;import bench_common as b;print(json.dumps({a: runner.BACKENDS[a] == runner.BACKENDS[s] for a, s in b.DENSE_PQ_ARMS.items()}))"
     env = dict(os.environ, BENCH_INSTRUMENT="2026-11", BENCH_DENSE_PQ="1")
     r = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-2000:]
@@ -65,13 +63,13 @@ def test_pq_arms_clone_their_sibling_entry():
 
 import l3d_dense  # noqa: E402  (after the path is set; its own registry is gated at import, which this process does not open)
 
-OLD_ENGINE_ERROR = ("Unknown option 'rerank' for function 'vector.neighbors'. "
-                    "Allowed: [efSearch, filter, groupBy, groupSize, maxDistance, where]")
+OLD_ENGINE_ERROR = "Unknown option 'rerank' for function 'vector.neighbors'. Allowed: [efSearch, filter, groupBy, groupSize, maxDistance, where]"
 
 
 def test_rerank_refusal_on_an_old_engine():
     def probe(sql):
         raise RuntimeError(OLD_ENGINE_ERROR)
+
     with pytest.raises(SystemExit) as e:
         l3d_dense.require_rerank_option(probe)
     assert "rerank" in str(e.value) and "exact search" in str(e.value)
@@ -85,12 +83,14 @@ def test_rerank_refusal_when_the_client_returns_the_error_text():
 @pytest.mark.parametrize("outcome", ["no such index Article[embedding]", "", None])
 def test_a_build_that_knows_rerank_passes(outcome):
     """On a build with the option, the probe fails later (no index yet) or answers: neither refuses."""
+
     def probe(sql):
         if outcome is None:
             return []
         if outcome:
             raise RuntimeError(outcome)
         return outcome
+
     l3d_dense.require_rerank_option(probe)
 
 
@@ -101,6 +101,7 @@ def test_embedded_pq_connect_refuses_an_old_engine(monkeypatch):
 
     def fake_connect(self):
         self.db = FakeDb()
+
     monkeypatch.setattr(l3d_dense.ArcadeEmbedded, "connect", fake_connect)
     with pytest.raises(SystemExit):
         l3d_dense.ArcadeEmbeddedPQ().connect()
@@ -117,6 +118,7 @@ def test_served_pq_connect_refuses_an_old_engine(monkeypatch):
 
     def fake_connect(self):
         self.rq, self.base = Rq(), "http://x/api/v1"
+
     monkeypatch.setattr(l3d_dense.ArcadeServer, "connect", fake_connect)
     with pytest.raises(SystemExit):
         l3d_dense.ArcadeServerPQ().connect()
@@ -129,6 +131,7 @@ def test_embedded_pq_connect_records_the_setting_on_a_new_engine(monkeypatch):
 
     def fake_connect(self):
         self.db = FakeDb()
+
     monkeypatch.setattr(l3d_dense.ArcadeEmbedded, "connect", fake_connect)
     a = l3d_dense.ArcadeEmbeddedPQ()
     a.connect()
@@ -149,8 +152,7 @@ def test_the_arcadedb_ddl_names_product_and_the_matched_pq_setting():
 
 
 def test_every_pq_arm_declares_product():
-    for cls in (l3d_dense.ArcadeEmbeddedPQ, l3d_dense.ArcadeServerPQ, l3d_dense.QdrantPQ,
-                l3d_dense.MilvusPQ, l3d_dense.ArangoDensePQ):
+    for cls in (l3d_dense.ArcadeEmbeddedPQ, l3d_dense.ArcadeServerPQ, l3d_dense.QdrantPQ, l3d_dense.MilvusPQ, l3d_dense.ArangoDensePQ):
         assert cls.quantization == "PRODUCT"
         assert l3d_dense.canonical_quant_label(cls.quantization) == "PRODUCT"
         assert cls.name in PQ_ARMS
@@ -161,7 +163,7 @@ def test_arangodb_factory_is_pq_at_the_matched_subspaces():
 
 
 def test_qdrant_ratio_is_the_matched_subspace_count():
-    assert l3d_dense.QdrantPQ()._compression() == 16        # 128 x 4 bytes to 32 bytes: 32 subspaces
+    assert l3d_dense.QdrantPQ()._compression() == 16  # 128 x 4 bytes to 32 bytes: 32 subspaces
 
 
 def test_subspaces_must_divide_the_dimension():
@@ -184,8 +186,13 @@ def _row(backend, instrument):
 
 
 def test_only_2026_11_pq_rows_reach_the_page():
-    rows = [_row("qdrant_dense", "2026-10"), _row("qdrant_dense_pq", "2026-11"),
-            _row("milvus_dense_pq", "2026-10"), _row("arangodb_dense_pq", ""), _row("arcadedb_dense_server_pq", None)]
+    rows = [
+        _row("qdrant_dense", "2026-10"),
+        _row("qdrant_dense_pq", "2026-11"),
+        _row("milvus_dense_pq", "2026-10"),
+        _row("arangodb_dense_pq", ""),
+        _row("arcadedb_dense_server_pq", None),
+    ]
     kept = [r["backend"] for r in bench_common.drop_unstamped_pq_rows(rows)]
     assert kept == ["qdrant_dense", "qdrant_dense_pq"]
 
@@ -199,7 +206,7 @@ def export_web():
     try:
         try:
             import export_web as ew
-        except SystemExit as e:                      # the artifacts are not in this checkout
+        except SystemExit as e:  # the artifacts are not in this checkout
             pytest.skip(f"export_web does not import here: {e}")
     finally:
         mp.undo()

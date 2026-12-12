@@ -11,6 +11,7 @@ Run it with the engines' packages, e.g. (SQLite is the standard library; Postgre
   nice -n 19 taskset -c 12-15 uv run --no-project --with duckdb==2.0.1 --with arcadedb-jvm==26.11.1 --with 'psycopg[binary]' \\
       python -I experiments/table_lanes/openalex/oa_cli.py smoke --subset <dir>
 """
+
 import argparse
 import json
 import os
@@ -59,6 +60,7 @@ def check_files(files, out):
             if name == "work_authorships":
                 auth.append((r[0], r[1], r[2 + [c for c, _ in spec.TABLES[name].columns[2:]].index("author_id")]))
             yield r
+
     cited_i = [c for c, _ in spec.TABLES["works"].columns].index("cited_by_count")
     cited = [0]
 
@@ -66,11 +68,12 @@ def check_files(files, out):
         for r in tee("works"):
             cited[0] += r[cited_i] or 0
             yield r
+
     iters = {t.name: (tee_works() if t.name == "works" else tee(t.name)) for t in spec.ordered_tables()}
     tab = spec.Fingerprint()
     for rec in spec.rebuild_stream(iters):
         tab.works.add(spec.canon_dumps(rec).encode("utf-8"))
-    tab.counts, tab.cited = counts, cited[0]      # counted while the rebuild streamed the files
+    tab.counts, tab.cited = counts, cited[0]  # counted while the rebuild streamed the files
     for w, p, a in auth:
         tab.auth.add(json.dumps([w, p, a]).encode())
     summary = spec.compare(src, tab, "table files")
@@ -86,8 +89,7 @@ def engine_check(src, eng):
     its = {t.name: eng.dump(t.name) for t in spec.ordered_tables()}
     tab = spec.table_fingerprint(its, counts, eng.cited_sum(), eng.authors())
     summary = spec.compare(src, tab, eng.name)
-    bad = spec.verify_derived({n: eng.dump(n) for n in ("works", "work_authorship_institutions", "work_topics")},
-                              {n: eng.dump(n) for n in spec.DERIVED})
+    bad = spec.verify_derived({n: eng.dump(n) for n in ("works", "work_authorship_institutions", "work_topics")}, {n: eng.dump(n) for n in spec.DERIVED})
     if bad:
         raise spec.EquivalenceError(f"derived table(s) differ from their rule on {eng.name}: {bad}")
     return summary
@@ -105,15 +107,18 @@ def smoke(subset, work, engines, cpus, mem_gb):
     t0 = time.time()
     files, manifest = flatten(subset, tdir)
     src = spec.source_fingerprint(spec.read_works(files))
-    print(f"flattened {src.works.n} works into {len(spec.table_names())} tables, {sum(v['rows'] for v in manifest['tables'].values())} rows "
-          f"in {time.time() - t0:.1f}s; derived copies that disagree: {manifest['derived_conflicts']}")
+    print(
+        f"flattened {src.works.n} works into {len(spec.table_names())} tables, {sum(v['rows'] for v in manifest['tables'].values())} rows "
+        f"in {time.time() - t0:.1f}s; derived copies that disagree: {manifest['derived_conflicts']}"
+    )
     check_files(files, tdir)
     print("equivalence of the table files with the JSON: ok")
     p = q.Params(read_rows(tdir, ["works", "work_authorships", "work_topics"]))
-    cells = {}                                    # (row, engine) -> text
-    answers = {}                                  # (query id, engine) -> (status, answer)
+    cells = {}  # (row, engine) -> text
+    answers = {}  # (query id, engine) -> (status, answer)
     n_works = src.works.n
     import oa_engines
+
     failed = False
     for name in engines:
         eng = oa_engines.make(name, cpus, mem_gb)
@@ -121,21 +126,21 @@ def smoke(subset, work, engines, cpus, mem_gb):
             try:
                 info = eng.load(tdir, os.path.join(work, "store"))
                 cells[("load", name)] = f"ok ({eng.version()})"
-            except Exception as e:   # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 cells[("load", name)] = "ERROR: " + str(e).strip().splitlines()[0][:70] if str(e).strip() else type(e).__name__
                 failed = True
                 continue
             try:
                 engine_check(src, eng)
                 cells[("equivalence", name)] = "ok"
-            except Exception as e:   # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 cells[("equivalence", name)] = "FAIL: " + str(e)[:90]
                 failed = True
             for qid, lane, title, fn in q.QUERIES:
                 try:
                     o = fn(eng, p)
                     answers[(qid, name)] = (o.status, o.answer, o.note)
-                except Exception as e:   # noqa: BLE001
+                except Exception as e:  # noqa: BLE001
                     answers[(qid, name)] = ("error", None, (str(e).strip().splitlines() or [type(e).__name__])[0][:80])
             _ = info
         finally:

@@ -17,6 +17,7 @@ What it is not: the rows are DuckDB's generator's, not `dbgen`'s (same schema, s
 existing orders under new keys, and the query text is DuckDB's, reshaped. A smoke on this data says that an adapter loads, answers the 22 queries and runs the
 write cells. It never says anything about the engines' speed, and no row made from it is published. The study runs on the official tool's data.
 """
+
 import datetime
 import json
 import os
@@ -55,12 +56,13 @@ def qgen_text(n, duck):
     t = duck.strip()
     m = _LIMIT.search(t)
     if m:
-        t = t[:m.start()] + f"\nwhere rownum <= {m.group(1)};"
+        t = t[: m.start()] + f"\nwhere rownum <= {m.group(1)};"
 
     def span(m):
         d1, d2 = m.group(2) or m.group(3), m.group(5) or m.group(6)
         k, unit = _span(d1, d2)
         return f"{m.group(1)} >= date '{d1}'\n    AND {m.group(4)} < date '{d1}' + interval '{k}' {unit}"
+
     t = _RANGE.sub(span, t)
     t = _ONE.sub(lambda m: f"date '{m.group(1) or m.group(2)}'", t)
     if n == 1:
@@ -108,6 +110,7 @@ drop view revenue0;
 
 # ---------------------------------------------------------------- data files
 
+
 def _fmt(v):
     return "" if v is None else str(v)
 
@@ -146,6 +149,7 @@ def refresh_sets(cx, n_new=15):
 def build(data_root, sf=SF, log=print):
     """Write the stand-in data root and its manifest, check the bridge, return the manifest. Raises when DuckDB's answers differ from its own expected ones."""
     import duckdb
+
     cx = duckdb.connect()
     cx.execute("INSTALL tpch")
     cx.execute("LOAD tpch")

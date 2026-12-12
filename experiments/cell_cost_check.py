@@ -24,6 +24,7 @@ Every row already carries `cold_<query>_ms`. Nothing reads it. This does.
 tier has none, which is the planning case. The factor is a measurement, not a
 guess: state where it came from in the commit that uses it.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -58,29 +59,24 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lane", required=True)
     ap.add_argument("--tier", required=True)
-    ap.add_argument("--from-tier", default=None,
-                    help="project from this tier's rows when --tier has none")
-    ap.add_argument("--scale-by", type=float, default=1.0,
-                    help="measured blow-up factor between --from-tier and --tier")
-    ap.add_argument("--cap", type=float, default=None,
-                    help="seconds; default reads runner.TIMEOUT_BY_SCALE[--tier]")
+    ap.add_argument("--from-tier", default=None, help="project from this tier's rows when --tier has none")
+    ap.add_argument("--scale-by", type=float, default=1.0, help="measured blow-up factor between --from-tier and --tier")
+    ap.add_argument("--cap", type=float, default=None, help="seconds; default reads runner.TIMEOUT_BY_SCALE[--tier]")
     ap.add_argument("--rows", nargs="*", default=None)
-    ap.add_argument("--backends", default=None,
-                    help="score only these engines (space or comma separated): the stage's own "
-                         "BACKENDS; default every engine the rows carry")
+    ap.add_argument(
+        "--backends", default=None, help="score only these engines (space or comma separated): the stage's own BACKENDS; default every engine the rows carry"
+    )
     a = ap.parse_args()
 
     cap = a.cap
     if cap is None:
         import runner
+
         cap = float(runner.TIMEOUT_BY_SCALE[a.tier])
 
     src_tier = a.from_tier or a.tier
-    paths = a.rows or [os.path.join(HERE, "results", f)
-                       for f in ("runs_paper.csv",
-                                 "runs.jsonl")]
-    rows = [r for r in _rows(paths)
-            if r.get("lane") == a.lane and str(r.get("scale")) == src_tier]
+    paths = a.rows or [os.path.join(HERE, "results", f) for f in ("runs_paper.csv", "runs.jsonl")]
+    rows = [r for r in _rows(paths) if r.get("lane") == a.lane and str(r.get("scale")) == src_tier]
     if not rows:
         print(f"no rows for {a.lane}/{src_tier} in {', '.join(os.path.basename(p) for p in paths)}")
         return 2
@@ -92,8 +88,7 @@ def main() -> int:
         keep = {b for b in a.backends.replace(",", " ").split() if b}
         rows = [r for r in rows if str(r.get("backend")) in keep]
         if not rows:
-            print(f"no rows for {a.lane}/{src_tier} for the stage's engines "
-                  f"({', '.join(sorted(keep))}): not scored")
+            print(f"no rows for {a.lane}/{src_tier} for the stage's engines ({', '.join(sorted(keep))}): not scored")
             return 2
 
     per = collections.defaultdict(dict)
@@ -120,13 +115,15 @@ def main() -> int:
     try:
         if a.lane == "l2":
             import graph_common
-            want = {q for q in graph_common.OLAP_QUERIES
-                    if not graph_common.tier_excluded(a.tier, q)}
+
+            want = {q for q in graph_common.OLAP_QUERIES if not graph_common.tier_excluded(a.tier, q)}
         elif a.lane == "l1tpc":
             import l1_tpc
+
             want = set(l1_tpc.OLAP_QUERIES)
         elif a.lane == "l4":
             import l4_tsbs
+
             want = set(l4_tsbs.QUERIES)
     except Exception as exc:  # noqa: BLE001
         print(f"  (could not read the lane's query set: {exc})")
@@ -134,18 +131,15 @@ def main() -> int:
         # The vector, cross-model and lifecycle lanes time one operation per
         # cell rather than a query set, so there is no roster to hold rows
         # against. Say so rather than scoring a subset in silence.
-        print(f"  NOTE: no query roster known for lane {a.lane!r}; scoring whatever "
-              f"cold_* fields the rows carry, which may be a SUBSET of the work.")
+        print(f"  NOTE: no query roster known for lane {a.lane!r}; scoring whatever cold_* fields the rows carry, which may be a SUBSET of the work.")
     have = set()
     for d in per.values():
         have |= set(d)
     missing = sorted(want - have) if want else []
     if missing:
-        print(f"REFUSING to score {a.lane}/{a.tier}: the rows cover "
-              f"{len(have & want)} of {len(want)} queries this lane will run.")
+        print(f"REFUSING to score {a.lane}/{a.tier}: the rows cover {len(have & want)} of {len(want)} queries this lane will run.")
         print(f"  no first-touch data for: {', '.join(missing)}")
-        print(f"  rows read from tier {src_tier!r}. Point --from-tier at a tier "
-              f"where these ran, with the measured --scale-by, or run them once.")
+        print(f"  rows read from tier {src_tier!r}. Point --from-tier at a tier where these ran, with the measured --scale-by, or run them once.")
         return 2
 
     # THE WHOLE CELL, not just its first touches. A cell is
@@ -169,6 +163,7 @@ def main() -> int:
     if want:
         try:
             import budget_lookup as _B
+
             # READ THE LANE'S OWN CONSTANT, never a copy here. A typed table
             # of defaults was wrong for l4 on its first run -- 300 against the
             # lane's real 300... no: the lane's QUERY_BUDGET_S, which the
@@ -178,25 +173,24 @@ def main() -> int:
             dflt = None
             if a.lane == "l2":
                 import graph_common as _G
+
                 dflt = _G.OLAP_BUDGET_S
             elif a.lane == "l1tpc":
                 import l1_tpc as _L
+
                 dflt = _L.OLAP_BUDGET_S
             elif a.lane == "l4":
                 import l4_tsbs as _T
+
                 dflt = _T.QUERY_BUDGET_S
             if dflt is None:
                 raise RuntimeError(f"no lane default known for {a.lane}")
-            budget_ceiling = sum(
-                _B.budget_for(a.lane, a.tier, q, dflt, None, n_queries=len(want))[0]
-                for q in want)
+            budget_ceiling = sum(_B.budget_for(a.lane, a.tier, q, dflt, None, n_queries=len(want))[0] for q in want)
         except Exception:  # noqa: BLE001
             pass
 
-    print(f"{a.lane}/{a.tier}: WHOLE-CELL estimate per engine, cap {cap:.0f} s"
-          + (f", projected from {src_tier} x{a.scale_by:g}" if a.scale_by != 1 else ""))
-    print(f"  budget ceiling at this tier: {budget_ceiling:.0f} s"
-          if budget_ceiling else "  (no budget ceiling known for this lane)")
+    print(f"{a.lane}/{a.tier}: WHOLE-CELL estimate per engine, cap {cap:.0f} s" + (f", projected from {src_tier} x{a.scale_by:g}" if a.scale_by != 1 else ""))
+    print(f"  budget ceiling at this tier: {budget_ceiling:.0f} s" if budget_ceiling else "  (no budget ceiling known for this lane)")
     print(f"  {'engine':26} {'ingest':>9} {'1st touch':>11} {'total':>9}  {'% cap':>7}  verdict")
     over = 0
     no_ingest = []
@@ -223,13 +217,14 @@ def main() -> int:
         verdict = "OVER THE CAP" if tot >= cap else ("tight" if pct > 60 else "ok")
         if tot >= cap:
             over += 1
-        print(f"  {be:26} {'   --  ' if not _has_ing else f'{ing:6.0f}s'} "
-              f"{cold:10.0f}s {tot:8.0f}s  {pct:6.0f}%  {verdict}"
-              f"{'  (no ingest data: LOWER BOUND)' if not _has_ing else ''}")
+        print(
+            f"  {be:26} {'   --  ' if not _has_ing else f'{ing:6.0f}s'} "
+            f"{cold:10.0f}s {tot:8.0f}s  {pct:6.0f}%  {verdict}"
+            f"{'  (no ingest data: LOWER BOUND)' if not _has_ing else ''}"
+        )
     print(f"\n  {len(per)} engine(s), {over} over the cap")
     if no_ingest:
-        print(f"  {len(no_ingest)} of them carry NO ingest time in these rows, so their "
-              f"totals are LOWER BOUNDS:")
+        print(f"  {len(no_ingest)} of them carry NO ingest time in these rows, so their totals are LOWER BOUNDS:")
         print(f"    {', '.join(sorted(no_ingest))}")
         print("  An engine marked ok on a lower bound is not known to fit.")
     print("  total = ingest + first touches + the budget ceiling; the ceiling is")

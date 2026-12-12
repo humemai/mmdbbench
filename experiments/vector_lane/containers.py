@@ -15,12 +15,13 @@ own cleanup alone. Three layers, each enough for the one before it to fail:
 
 The sweep reads the owner's pid in this host's /proc, so a harness that runs inside a container must not use it (the vector lane runs on the host).
 """
+
 import os
 import signal
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # experiments/: memory_peak.py
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: memory_peak.py
 import memory_peak  # noqa: E402
 
 LABEL_KEY = "vector_lane"
@@ -37,7 +38,7 @@ def pid_start(pid):
     except OSError:
         return None
     # The command name is in parentheses and may hold spaces: the fields after it start behind the last ")".
-    return data[data.rindex(")") + 2:].split()[19]
+    return data[data.rindex(")") + 2 :].split()[19]
 
 
 def owner_labels(pid=None):
@@ -58,8 +59,9 @@ def _docker(run, *args):
 
 def labelled(run=subprocess.run):
     """[(container id, owner pid, owner start)] of every container, running or not, that has the label of this harness."""
-    rc, out, _ = _docker(run, "ps", "-a", "--no-trunc", "--filter", f"label={LABEL}", "--format",
-                         '{{.ID}}\t{{.Label "' + PID_KEY + '"}}\t{{.Label "' + START_KEY + '"}}')
+    rc, out, _ = _docker(
+        run, "ps", "-a", "--no-trunc", "--filter", f"label={LABEL}", "--format", '{{.ID}}\t{{.Label "' + PID_KEY + '"}}\t{{.Label "' + START_KEY + '"}}'
+    )
     if rc:
         return []
     rows = []
@@ -77,12 +79,12 @@ def sweep_dead_owners(run=subprocess.run, alive=owner_alive):
         if dead:
             _docker(run, "rm", "-f", *dead)
         return dead
-    except Exception as e:   # a daemon that does not answer must not turn a good cell into an error row
+    except Exception as e:  # a daemon that does not answer must not turn a good cell into an error row
         print(f"container sweep skipped: {type(e).__name__}: {e}", file=sys.stderr)
         return []
 
 
-PEAKS_MIB = {}          # container name -> its peak memory in MiB, read just before it is stopped (see memory_peak.container_peak_by_name_mib)
+PEAKS_MIB = {}  # container name -> its peak memory in MiB, read just before it is stopped (see memory_peak.container_peak_by_name_mib)
 
 
 def recorded_peak_mib():
@@ -101,9 +103,11 @@ def remove(name, run=subprocess.run):
 def install_term_handlers():
     """Turn SIGTERM, SIGINT and SIGHUP into SystemExit once, so that `finally` blocks (the engine's close) run. A second signal while the cleanup
     runs is ignored, so that the cleanup is not cut short."""
+
     def handler(signum, frame):
         for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(s, signal.SIG_IGN)
         raise SystemExit(128 + signum)
+
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, handler)

@@ -1,4 +1,5 @@
 """vector_lane: the figure and the A/A control of PREREG sections 6 and 12 (humemai/mmdbbench#265, #195, #331)."""
+
 import math
 import random
 
@@ -79,5 +80,5 @@ def test_busy_share_is_recorded_and_never_a_validity_rule():
     assert not verdict.run_valid(dict(ok, cpus_ok=False), None)[0]
     assert not verdict.run_valid(dict(ok, error="boom", outcome="error"), None)[0]
     assert not verdict.run_valid(ok, None, foreign_busy_cores=1.5)[0]
-    assert not verdict.run_valid(ok, {"start": 0.0, "end": 100.0, "throttle_ms": 3001})[0]      # #596: over 3 percent of the run
+    assert not verdict.run_valid(ok, {"start": 0.0, "end": 100.0, "throttle_ms": 3001})[0]  # #596: over 3 percent of the run
     assert verdict.run_valid(ok, {"start": 0.0, "end": 100.0, "throttle_ms": 3000})[0]

@@ -11,6 +11,7 @@ The exact top-10 ground truth is computed here from the stored float32 vectors i
 download is checked against a pinned sha256, and the base and query arrays against the sha256 of the arrays themselves (the pin of what the study read, whatever the
 download did); the truth file is recorded in meta.json but not pinned (a BLAS can break a tie differently). Output: OUTDIR/{base,q,gt}.npy, OUTDIR/meta.json written last.
 Needs numpy; sift128 needs h5py; dbpedia768 needs pyarrow. Run through `uv run --no-project --with ...` (see run_prep.sh)."""
+
 import argparse
 import hashlib
 import json
@@ -24,7 +25,9 @@ import numpy as np
 SIFT_URL = "https://ann-benchmarks.com/sift-128-euclidean.hdf5"
 SIFT_SHA = "dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984"
 HF_REV = "4a9731217921bc476a0f03544f11f22ae4903fa5"
-HF_URL = "https://huggingface.co/datasets/Qdrant/dbpedia-entities-openai3-text-embedding-3-large-1536-1M/resolve/" + HF_REV + "/data/train-{i:05d}-of-00026.parquet"
+HF_URL = (
+    "https://huggingface.co/datasets/Qdrant/dbpedia-entities-openai3-text-embedding-3-large-1536-1M/resolve/" + HF_REV + "/data/train-{i:05d}-of-00026.parquet"
+)
 HF_SHARDS = {  # shard -> (bytes, sha256), from the LFS pointers at the pinned revision
     0: (367354366, "27519d7104c8ac6d0f51ac18e8ac23b29d67cbab8465bc3302b458ca3dcbbb78"),
     1: (367384973, "26c2339d6318674a8e12cb95efc09bc7447fe87513f52dcd40155af74f6389a3"),
@@ -35,8 +38,14 @@ COLUMN = "text-embedding-3-large-1536-embedding"
 DIM768 = 768
 # sha256 of the arrays (np.save bytes) at the default N = 100000 and NQ = 1000; run once with --print-pins to fill, then every run checks them.
 ARRAY_PINS = {
-    "sift128": {"base.npy": "d54f9b5de19d74fc5825822871f5692a5b1f76fd7ba2ed7627e688162c5b4392", "q.npy": "1c6321fd72f0cb818dc3bbb7f4dfc7b80055c0670cc717a2619c621c435fe8ef"},
-    "dbpedia768": {"base.npy": "8c641b4e4d9c4b852c72b216bad41994f981ac5c5935266223d22007c234f816", "q.npy": "6d90802e7b4a40b08ddd18f9fe4af7bf0ab1dcd62bd414340f1d3366b44bfda4"},
+    "sift128": {
+        "base.npy": "d54f9b5de19d74fc5825822871f5692a5b1f76fd7ba2ed7627e688162c5b4392",
+        "q.npy": "1c6321fd72f0cb818dc3bbb7f4dfc7b80055c0670cc717a2619c621c435fe8ef",
+    },
+    "dbpedia768": {
+        "base.npy": "8c641b4e4d9c4b852c72b216bad41994f981ac5c5935266223d22007c234f816",
+        "q.npy": "6d90802e7b4a40b08ddd18f9fe4af7bf0ab1dcd62bd414340f1d3366b44bfda4",
+    },
 }
 
 
@@ -87,7 +96,7 @@ def top10(base, Q, sim, chunk=20000):
     best_s = np.full((nq, 10), np.inf)  # key: smaller is nearer
     best_i = np.zeros((nq, 10), dtype=np.int64)
     for s in range(0, len(base), chunk):
-        B = base[s:s + chunk].astype(np.float64)
+        B = base[s : s + chunk].astype(np.float64)
         if sim == "EUCLIDEAN":
             key = (B * B).sum(1)[None, :] - 2.0 * (Q64 @ B.T)
         else:
@@ -165,8 +174,16 @@ def load_dbpedia(n, nq, cache):
     for name, x in (("base", base), ("q", Q)):
         dev = float(np.abs(np.linalg.norm(x.astype(np.float64), axis=1) - 1.0).max())
         assert dev < 1e-6, (name, dev)
-    return base, Q, "COSINE", {"source": "Qdrant/dbpedia-entities-openai3-text-embedding-3-large-1536-1M@" + HF_REV, "license": "MIT",
-                               "rows": "base = rows 0..%d of the 1M, queries = the last %d rows; first %d coordinates, renormalised in float64" % (n - 1, nq, DIM768)}
+    return (
+        base,
+        Q,
+        "COSINE",
+        {
+            "source": "Qdrant/dbpedia-entities-openai3-text-embedding-3-large-1536-1M@" + HF_REV,
+            "license": "MIT",
+            "rows": "base = rows 0..%d of the 1M, queries = the last %d rows; first %d coordinates, renormalised in float64" % (n - 1, nq, DIM768),
+        },
+    )
 
 
 def main():

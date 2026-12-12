@@ -23,6 +23,7 @@ pin, and a batch with an ArcadeDB arm and no pin is refused. The comparator imag
 their `dbbench:<target>` names: their engines are pinned by `==` in build_images.sh or by digest in the Dockerfiles and are read back out of the
 images by version_pin_check.py --runtime; they do not move with the ArcadeDB release.
 """
+
 import json
 import os
 import re
@@ -82,7 +83,7 @@ def pin_from_wheel(path):
 
 
 def backend_from_wheel(path):
-    """"native" for arcadedb-<v>-*.whl, "jvm" for arcadedb_jvm-<v>-*.whl, "" for the older arcadedb_embedded wheel (or any other name).
+    """ "native" for arcadedb-<v>-*.whl, "jvm" for arcadedb_jvm-<v>-*.whl, "" for the older arcadedb_embedded wheel (or any other name).
 
     The build is part of the image tag since 26.11.1: one release has a native and a JVM wheel, and one tag cannot hold both.
     """
@@ -113,13 +114,17 @@ def check_image_tag(image, pin=None, backend=""):
     if tag.startswith(TARGET):
         m = re.fullmatch(rf"{TARGET}-({VERSION_RE})(?:-(native|jvm))?", tag)
         if not m:
-            return (f"{image} is an ArcadeDB image tag without a version. A floating tag points at whatever was built last; "
-                    f"the tag must be {LOGICAL_IMAGE}-<version>-native or -jvm")
+            return (
+                f"{image} is an ArcadeDB image tag without a version. A floating tag points at whatever was built last; "
+                f"the tag must be {LOGICAL_IMAGE}-<version>-native or -jvm"
+            )
         if pin and m.group(1) != pin:
             return f"{image} names ArcadeDB {m.group(1)}, the stage pins {pin}"
         if backend and m.group(2) != backend:
-            return (f"{image} is the {m.group(2) or 'unsuffixed (pre-26.11.1)'} image, the stage pins the {backend} build "
-                    f"({versioned_image(pin or '<version>', backend)})")
+            return (
+                f"{image} is the {m.group(2) or 'unsuffixed (pre-26.11.1)'} image, the stage pins the {backend} build "
+                f"({versioned_image(pin or '<version>', backend)})"
+            )
         return None
     if tag not in FLOATING_OK:
         return f"{image} is not a known benchmark image ({', '.join(FLOATING_OK)}, or {LOGICAL_IMAGE}-<version>)"
@@ -135,8 +140,6 @@ def jar_pin(pin):
 def normalize_jar_version(v):
     """The jar of a snapshot build says 26.11.1-SNAPSHOT where its wheel says 26.11.1.dev0."""
     return re.sub(r"-SNAPSHOT$", ".dev0", v)
-
-
 
 
 def _docker(args, run, timeout=180):
@@ -169,8 +172,7 @@ def read_embedded(image, run=None):
     if len(lines) < 3:
         return None, f"the probe in {image} printed {out.strip()!r}, not a wheel version, a distribution name and a jar list"
     dist = lines[1].strip()
-    return {"wheel": lines[0].strip(), "dist": dist, "backend": BACKEND_OF.get(dist),
-            "engine_jar": _engine_jar_versions(lines[2].split())}, None
+    return {"wheel": lines[0].strip(), "dist": dist, "backend": BACKEND_OF.get(dist), "engine_jar": _engine_jar_versions(lines[2].split())}, None
 
 
 def build_sha(version_string):

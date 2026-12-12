@@ -12,6 +12,7 @@ HTTP range request (about 90 MB per part). With `--cold-dir` and the local paths
     uv run --no-project --with pyarrow --with numpy python -I experiments/tools/build_caselaw_join.py --metadata FILE --citations FILE.csv.bz2 --out DIR
     uv run --no-project --with pyarrow --with numpy python -I experiments/tools/build_caselaw_join.py --check ... (the same, then compare with the manifest)
 """
+
 import argparse
 import hashlib
 import io
@@ -39,6 +40,7 @@ def vector_prefix_range(rows, dim):
 
 class HttpRange(io.RawIOBase):
     """A read-only file over HTTP range requests with a small block cache, for pyarrow to read the footer and two columns of a parquet file."""
+
     BLOCK = 4 << 20
 
     def __init__(self, url, size):
@@ -85,7 +87,7 @@ class HttpRange(io.RawIOBase):
         out = []
         while n > 0:
             i, o = divmod(self.pos, self.BLOCK)
-            b = self._block(i)[o:o + n]
+            b = self._block(i)[o : o + n]
             out.append(b)
             self.pos += len(b)
             n -= len(b)
@@ -93,13 +95,14 @@ class HttpRange(io.RawIOBase):
 
     def readinto(self, buf):
         d = self.read(len(buf))
-        buf[:len(d)] = d
+        buf[: len(d)] = d
         return len(d)
 
 
 def read_metadata(path):
     """The case id of every row of the metadata file, in file order; also the number of rows whose `doc_id` is not the line number."""
     import numpy as np
+
     ids, bad = [], 0
     with open(path, "rb") as f:
         for i, line in enumerate(f):
@@ -115,6 +118,7 @@ def read_cold(sources):
     import pyarrow as pa
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
+
     cases, ops, nread = [], [], 0
     for s in sources:
         f = HttpRange(*s) if isinstance(s, tuple) else s
@@ -137,6 +141,7 @@ def citation_batches(path, block=64 << 20):
     """(citing opinion id, cited opinion id) arrays of the citation map, in blocks."""
     import pyarrow as pa
     import pyarrow.csv as pcsv
+
     need = ["cited_opinion_id", "citing_opinion_id"]
     conv = pcsv.ConvertOptions(include_columns=need, column_types={k: pa.int64() for k in need})
     rd = pcsv.open_csv(path, read_options=pcsv.ReadOptions(block_size=block), convert_options=conv)
@@ -147,6 +152,7 @@ def citation_batches(path, block=64 << 20):
 def join(case, cold_case, cold_op, batches):
     """The join. `case`: case id of row i of the vector lane. Returns the sorted unique keys a * N + b (a cites b, a != b) and the counts."""
     import numpy as np
+
     n = len(case)
     order = np.argsort(case, kind="stable")
     cs = case[order]
@@ -178,9 +184,18 @@ def join(case, cold_case, cold_op, batches):
         if len(keys) >= 16:
             keys = [np.unique(np.concatenate(keys))]
     k = np.unique(np.concatenate(keys)) if keys else np.empty(0, dtype=np.int64)
-    counts = {"caselaw_rows": n, "duplicate_case_ids": dup_case, "cold_opinion_rows": int(len(cold_case)), "cold_opinion_rows_in_caselaw_set": int(inset.sum()),
-              "caselaw_rows_with_opinion_id": int(rows_with_op.sum()), "opinion_ids_shared_by_two_cases": dup_op, "citation_map_edges": tot,
-              "edges_with_both_ends_in_caselaw_set": both, "self_loop_case_edges": loops, "case_to_case_unique_edges": int(len(k))}
+    counts = {
+        "caselaw_rows": n,
+        "duplicate_case_ids": dup_case,
+        "cold_opinion_rows": int(len(cold_case)),
+        "cold_opinion_rows_in_caselaw_set": int(inset.sum()),
+        "caselaw_rows_with_opinion_id": int(rows_with_op.sum()),
+        "opinion_ids_shared_by_two_cases": dup_op,
+        "citation_map_edges": tot,
+        "edges_with_both_ends_in_caselaw_set": both,
+        "self_loop_case_edges": loops,
+        "case_to_case_unique_edges": int(len(k)),
+    }
     return k, counts
 
 
@@ -193,15 +208,21 @@ def prefix_edges(keys, n, prefix):
 
 def prefix_stats(a, b, prefix):
     import numpy as np
+
     out_d, in_d = np.bincount(a, minlength=prefix)[:prefix], np.bincount(b, minlength=prefix)[:prefix]
     deg = out_d + in_d
-    return {"edges": int(len(a)), "share_nodes_with_an_edge": round(float((deg > 0).mean()), 6), "share_nodes_with_out_edge": round(float((out_d > 0).mean()), 6),
-            "median_out_degree_of_nodes_with_out_edge": float(np.median(out_d[out_d > 0])) if (out_d > 0).any() else None}
+    return {
+        "edges": int(len(a)),
+        "share_nodes_with_an_edge": round(float((deg > 0).mean()), 6),
+        "share_nodes_with_out_edge": round(float((out_d > 0).mean()), 6),
+        "median_out_degree_of_nodes_with_out_edge": float(np.median(out_d[out_d > 0])) if (out_d > 0).any() else None,
+    }
 
 
 def write_edges(path, a, b):
     """Little-endian uint32 pairs; returns (bytes, sha256)."""
     import numpy as np
+
     arr = np.empty((len(a), 2), dtype="<u4")
     arr[:, 0], arr[:, 1] = a, b
     data = arr.tobytes()

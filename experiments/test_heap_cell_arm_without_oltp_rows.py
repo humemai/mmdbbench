@@ -7,6 +7,7 @@ same rows as the memory cell: the transactional ones where the arm has them, els
 on the CrateDB transactional rows that are being added.
 Light: no files. Run with pytest, or as plain functions from this directory.
 """
+
 import os
 import sys
 import tempfile
@@ -20,13 +21,25 @@ import export_web as EW  # noqa: E402
 
 
 def _row(backend, workload, scale, heap, rep=1):
-    return {"lane": "l1tpc", "scale": scale, "workload": workload, "backend": backend, "rep": rep, "durability_class": "relaxed",
-            "heap": heap, "server_heap": heap}
+    return {
+        "lane": "l1tpc",
+        "scale": scale,
+        "workload": workload,
+        "backend": backend,
+        "rep": rep,
+        "durability_class": "relaxed",
+        "heap": heap,
+        "server_heap": heap,
+    }
 
 
 def _entry(backend, scale):
-    return {"backend": EW.display_name(backend), "backend_key": backend, "scale": scale,
-            "metrics": {"ingest s": {"median": 5.0, "n": 3}, "peak memory GiB": {"median": 1.5, "n": 3}}}
+    return {
+        "backend": EW.display_name(backend),
+        "backend_key": backend,
+        "scale": scale,
+        "metrics": {"ingest s": {"median": 5.0, "n": 3}, "peak memory GiB": {"median": 1.5, "n": 3}},
+    }
 
 
 def _finished(table_id, rows, entries):

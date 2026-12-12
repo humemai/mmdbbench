@@ -7,6 +7,7 @@
 - the per-engine list in docs/methodology.md is the adapters' declarations, value for value.
 Light: no rows and no engine. Run with pytest, or as plain functions from this directory.
 """
+
 import inspect
 import os
 import sys
@@ -16,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("BENCH_RESULTS_DIR", tempfile.mkdtemp(prefix="cross-model-tags-"))
-os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")   # the exporter refuses to load without the E4 overlay unless the lanes are scoped
+os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
 import e2_hybrid as E2  # noqa: E402
 import export_web as EW  # noqa: E402
 
@@ -24,10 +25,18 @@ HOW = ("built in", "extension (", "separate process (", "separate product (", "n
 RECORD = ("document", "table row", "node properties")
 # The engine name each adapter has in the list of docs/methodology.md.
 DOC_ROW = {
-    "arcadedb_e2": "ArcadeDB (embedded and server)", "arcadedb_e2_server": "ArcadeDB (embedded and server)",
-    "surrealdb_e2": "SurrealDB (embedded and server)", "surrealdb_e2_server": "SurrealDB (embedded and server)",
-    "arangodb_e2": "ArangoDB", "mongodb_e2": "MongoDB", "pg_age_e2": "PostgreSQL + pgvector + AGE", "neo4j_e2": "Neo4j",
-    "memgraph_e2": "Memgraph", "ladybug_e2": "LadybugDB", "duckdb_e2": "DuckDB", "composed_qdrant_neo4j": "Qdrant + Neo4j",
+    "arcadedb_e2": "ArcadeDB (embedded and server)",
+    "arcadedb_e2_server": "ArcadeDB (embedded and server)",
+    "surrealdb_e2": "SurrealDB (embedded and server)",
+    "surrealdb_e2_server": "SurrealDB (embedded and server)",
+    "arangodb_e2": "ArangoDB",
+    "mongodb_e2": "MongoDB",
+    "pg_age_e2": "PostgreSQL + pgvector + AGE",
+    "neo4j_e2": "Neo4j",
+    "memgraph_e2": "Memgraph",
+    "ladybug_e2": "LadybugDB",
+    "duckdb_e2": "DuckDB",
+    "composed_qdrant_neo4j": "Qdrant + Neo4j",
     "composed_embedded_sqlite_lance_ladybug": "SQLite + LanceDB + LadybugDB",
 }
 
@@ -52,8 +61,7 @@ def test_every_adapter_declares_how_it_gets_to_the_three_models():
 
 
 def test_the_caption_names_a_record_update():
-    spec = next(v["e2"] for v in vars(EW).values()
-                if isinstance(v, dict) and isinstance(v.get("e2"), dict) and "dataset" in v["e2"])
+    spec = next(v["e2"] for v in vars(EW).values() if isinstance(v, dict) and isinstance(v.get("e2"), dict) and "dataset" in v["e2"])
     assert EW.MODEL_STEP == "record update (a document, a table row, or a node's properties)"
     assert EW.MODEL_STEP in spec["dataset"] and "document update" not in spec["dataset"], spec["dataset"]
 
@@ -71,7 +79,7 @@ def test_every_cross_model_row_carries_the_tag_and_no_other_table_does():
     assert "models" not in other["entries"][0]
     unknown = {"id": "e2", "entries": [{"backend": "x", "backend_key": "not_an_arm"}]}
     EW._tag_models(unknown)
-    assert "models" not in unknown["entries"][0]            # an arm that declares nothing gets no tag, never a guessed one
+    assert "models" not in unknown["entries"][0]  # an arm that declares nothing gets no tag, never a guessed one
     # and the two functions are called where every table passes
     assert "_tag_models(table)" in inspect.getsource(EW._finish_table)
     assert "_models_note(table)" in inspect.getsource(EW._oct_conditions)

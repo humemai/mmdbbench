@@ -7,6 +7,7 @@ state digests read the orders only, so an engine that skipped the stock decremen
 faster write and passed every gate. The lane now reads back, untimed and in each engine's own language, the parts whose
 stock moved (`stock`) and the payment count (`payments`, as a one-row digest so the cross-engine gate compares it).
 """
+
 import re
 import sys
 from pathlib import Path
@@ -19,8 +20,19 @@ sys.path.insert(0, str(HERE))
 import bench_common  # noqa: E402
 import l1_tpc as T  # noqa: E402
 
-ARMS = [T.DuckTPC, T.SQLiteTPC, T.MongoTPC, T.SurrealTPC, T.SurrealServedTPC, T.PostgresTPC, T.PostgresTunedTPC,
-        T.ArcadeTPC, T.ArcadeServerTPC, T.ArcadeServerImgDefaultsTPC, T.ArangoTPC]
+ARMS = [
+    T.DuckTPC,
+    T.SQLiteTPC,
+    T.MongoTPC,
+    T.SurrealTPC,
+    T.SurrealServedTPC,
+    T.PostgresTPC,
+    T.PostgresTunedTPC,
+    T.ArcadeTPC,
+    T.ArcadeServerTPC,
+    T.ArcadeServerImgDefaultsTPC,
+    T.ArangoTPC,
+]
 
 
 @pytest.mark.parametrize("cls", ARMS, ids=lambda c: c.__name__)
@@ -30,18 +42,20 @@ def test_every_documents_arm_can_read_back_its_stock(cls):
 
 def test_each_language_asks_for_the_parts_whose_stock_moved():
     src = (HERE / "l1_tpc.py").read_text()
-    for needle in ('"SELECT p_partkey, stock FROM part WHERE stock <> 100"',                  # DuckDB, SQLite, PostgreSQL
-                   '{"stock": {"$ne": 100}}',                                                    # MongoDB
-                   '"SELECT p_partkey, stock FROM part WHERE stock != 100"',                    # SurrealQL
-                   '"SELECT p_partkey, stock FROM Part WHERE stock <> 100 LIMIT 1000000"',      # ArcadeDB, both
-                   '"FOR p IN part FILTER p.stock != 100 RETURN {p_partkey: p.p_partkey, stock: p.stock}"'):   # AQL
+    for needle in (
+        '"SELECT p_partkey, stock FROM part WHERE stock <> 100"',  # DuckDB, SQLite, PostgreSQL
+        '{"stock": {"$ne": 100}}',  # MongoDB
+        '"SELECT p_partkey, stock FROM part WHERE stock != 100"',  # SurrealQL
+        '"SELECT p_partkey, stock FROM Part WHERE stock <> 100 LIMIT 1000000"',  # ArcadeDB, both
+        '"FOR p IN part FILTER p.stock != 100 RETURN {p_partkey: p.p_partkey, stock: p.stock}"',
+    ):  # AQL
         assert needle in src, needle
     assert T.STOCK_START == 100
 
 
 def test_the_lane_records_the_stock_after_new_order_and_the_payments_after_the_payment_loop():
     src = (HERE / "l1_tpc.py").read_text()
-    main = src[src.index("def main():"):]
+    main = src[src.index("def main():") :]
     a = main.index('record_result(out, "neworder", b.oltp_scan()')
     b = main.index('record_result(out, "stock", b.stock_scan(), **STOCK_DIGEST)')
     c = main.index("# PAYMENT (2026-10, DECISIONS #82)")
@@ -52,13 +66,16 @@ def test_the_lane_records_the_stock_after_new_order_and_the_payments_after_the_p
 def _prepare(cls, monkeypatch, tmp_path):
     """A tiny documents database through the REAL adapter, no server: SQLite and DuckDB are in-process."""
     import pandas as pd
+
     part = pd.DataFrame({"p_partkey": [1, 2, 3, 4], "p_retailprice": [1.0, 2.0, 3.0, 4.0]})
     if cls is T.SQLiteTPC:
         import sqlite3
+
         real = sqlite3.connect
         monkeypatch.setattr(sqlite3, "connect", lambda _p, *a, **k: real(str(tmp_path / "t.db"), *a, **k))
     elif cls is T.DuckTPC:
         import duckdb
+
         real = duckdb.connect
         monkeypatch.setattr(duckdb, "connect", lambda _p, *a, **k: real(str(tmp_path / "t.duckdb"), *a, **k))
     a = cls()
@@ -72,19 +89,20 @@ def _build_orders_only(a, part):
 
     class _NoLines:
         def frames(self):
-            yield pd.DataFrame({c: pd.Series([], dtype="object" if c in ("l_shipdate", "l_returnflag", "l_linestatus",
-                                                                           "l_shipmode") else "float64")
-                                for c in T.LI_COLS})
+            yield pd.DataFrame(
+                {c: pd.Series([], dtype="object" if c in ("l_shipdate", "l_returnflag", "l_linestatus", "l_shipmode") else "float64") for c in T.LI_COLS}
+            )
 
         def rows(self):
             return iter(())
+
     a.build(_NoLines(), part)
 
 
 def test_sqlite_stock_is_the_parts_new_order_touched_and_a_skipped_decrement_changes_the_digest(monkeypatch, tmp_path):
     a, part = _prepare(T.SQLiteTPC, monkeypatch, tmp_path)
     _build_orders_only(a, part)
-    assert a.stock_scan() == []                       # nothing has moved: no row differs from the start
+    assert a.stock_scan() == []  # nothing has moved: no row differs from the start
     for i, k in enumerate([1, 1, 3]):
         a.new_order(i, k)
     rows = a.stock_scan()
@@ -124,5 +142,6 @@ def test_the_payments_digest_is_in_the_digest_field_the_equivalence_gate_reads()
     out = {}
     bench_common.record_result(out, "payments", [(1000,)], **T.PAYMENTS_DIGEST)
     import equivalence_check as E
+
     assert any(E.DIGEST_RE.match(k) for k in out) and re.match(r"^res_payments_digest$", "res_payments_digest")
     assert "res_payments_digest" in out and "res_stock_digest" not in out

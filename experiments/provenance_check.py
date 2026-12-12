@@ -30,6 +30,7 @@ Run it before regenerating tables, and at the freeze.
 
 Exit status is 1 if any BAD finding is reported, so it can gate a re-generation.
 """
+
 import argparse
 import collections
 import glob
@@ -44,28 +45,34 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import publish_instrument  # noqa: E402
 import engine_pin  # noqa: E402
+
 RESULTS = str(publish_instrument.results_dir())
 
 # The keys the harness has used for "which engine produced this row". Kept as a
 # list rather than normalised away, because old result files are immutable and
 # an audit that only knows the current key silently reports NONE for the rest.
-VERSION_KEYS = ("engine_version", "engine", "server_version", "version", "wheel",
-                # Comparator rows: the version of the engine that row MEASURED,
-                # as opposed to the arcadedb wheel the harness happened to
-                # import. l4_tsbs.py records this and deliberately renames its
-                # own engine_version to harness_arcadedb_version, so that a
-                # duckdb row cannot pass this audit by quoting our wheel.
-                "backend_version",
-                # The dense multipass driver records the COMPARATOR's own
-                # library version here (chroma 1.5.9, lancedb 0.34.0, ...),
-                # while engine_version legitimately reads "unknown
-                # (PackageNotFoundError)" because arcadedb-embedded is not
-                # installed in a comparator container. Without this key the
-                # audit calls the entire 26.8.1 dense block version-less,
-                # which is a false alarm of exactly the kind that trains
-                # people to ignore the gate.
-                "lib_version")
-
+VERSION_KEYS = (
+    "engine_version",
+    "engine",
+    "server_version",
+    "version",
+    "wheel",
+    # Comparator rows: the version of the engine that row MEASURED,
+    # as opposed to the arcadedb wheel the harness happened to
+    # import. l4_tsbs.py records this and deliberately renames its
+    # own engine_version to harness_arcadedb_version, so that a
+    # duckdb row cannot pass this audit by quoting our wheel.
+    "backend_version",
+    # The dense multipass driver records the COMPARATOR's own
+    # library version here (chroma 1.5.9, lancedb 0.34.0, ...),
+    # while engine_version legitimately reads "unknown
+    # (PackageNotFoundError)" because arcadedb-embedded is not
+    # installed in a comparator container. Without this key the
+    # audit calls the entire 26.8.1 dense block version-less,
+    # which is a false alarm of exactly the kind that trains
+    # people to ignore the gate.
+    "lib_version",
+)
 
 
 def _nested_version_keys(obj, _depth=0):
@@ -115,6 +122,8 @@ def _is_real_version(v):
         return False
     # A version has to contain a digit somewhere. "server:?" does not.
     return any(c.isdigit() for c in t)
+
+
 # Which overlay directories feed which table. Mirrors make_paper_tables.py; if
 # that file grows a new overlay and this map does not, the unmapped-dir check
 # at the bottom says so rather than quietly ignoring it.
@@ -137,9 +146,10 @@ FEEDS = {
     # fed the superseded dev-era dense rows and are deliberately NOT listed,
     # so the unmapped-input check reports them as the dead overlays they are.
     # batch1 was read by the time-series half and never mapped: a blind spot.
-    "T5": [None],   # time-series rows come from load_canonical(); None -> make_paper_tables.dense_mp_dir() at import
+    "T5": [None],  # time-series rows come from load_canonical(); None -> make_paper_tables.dense_mp_dir() at import
 }
 import make_paper_tables as _MPT
+
 FEEDS["T5"][0] = os.path.basename(_MPT.dense_mp_dir())
 # build="all", as make_paper_tables.sparse_table reads it: a landing that holds both builds of l3s at the pin has no single-build default to name, and the
 # reader validates each build on its own. Only None (partial or mixed rows) stops here; {} is the arm not run at this pin yet.
@@ -184,22 +194,22 @@ FEEDS_FILES = {
 # number that means something different. Extend as they are found: the cost of
 # a missing entry is another T5.
 LANDMARKS = [
-    ("0d1bca913a", "bounded HNSW build cache lands; fp32 builds re-read "
-                   "vectors from documents (slows dense builds)"),
+    ("0d1bca913a", "bounded HNSW build cache lands; fp32 builds re-read vectors from documents (slows dense builds)"),
     ("5d9f9ff72f", "auto-sized HNSW build cache fixes the above"),
-    ("9e8935ce50", "index-scoped shared vector cache (#5412) speeds dense "
-                   "queries"),
+    ("9e8935ce50", "index-scoped shared vector cache (#5412) speeds dense queries"),
     # Not a behaviour change: a change in what a REPORTED NUMBER MEANS, which is
     # just as capable of producing a fake regression. estimatedLocationIndexBytes
     # switched from the 24-byte payload to APPROX_RETAINED_BYTES_PER_LOCATION=90,
     # so the identical index reports 3.75x more on this side of the commit
     # (239,760,000 -> ~899,100,000 at 10M vectors). Comparing a dev23 reading to
     # a dev22 one reads as a memory regression and is an estimator change.
-    ("de1df644a6", "estimatedLocationIndexBytes now quotes retained heap "
-                   "(90 B/location) instead of the 24 B payload (#5568): the "
-                   "same index reports 3.75x more after this commit"),
+    (
+        "de1df644a6",
+        "estimatedLocationIndexBytes now quotes retained heap "
+        "(90 B/location) instead of the 24 B payload (#5568): the "
+        "same index reports 3.75x more after this commit",
+    ),
 ]
-
 
 
 def _asserted_versions():
@@ -222,6 +232,7 @@ def _asserted_versions():
     only reason the T5 server finding was discoverable at all.
     """
     import re as _re
+
     out = {}
     ddir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drivers")
     for fp in glob.glob(os.path.join(ddir, "*_driver.py")):
@@ -259,8 +270,7 @@ def caption_versions():
     """
     # _MPT.GENERATED, not a literal "generated": this module already imports
     # it, so the name is taken from the definition rather than repeated here.
-    paper = os.path.join(
-        os.environ.get("BENCH_PAPER_DIR", _MPT.GENERATED), "paper.tex")
+    paper = os.path.join(os.environ.get("BENCH_PAPER_DIR", _MPT.GENERATED), "paper.tex")
     paper = os.path.normpath(paper)
     try:
         body = open(paper).read()
@@ -272,8 +282,7 @@ def caption_versions():
         # summary instead of being absorbed by the count.
         global _CAPTION_CHECK_RAN
         _CAPTION_CHECK_RAN = False
-        print("=== caption vs data ===\n  (paper.tex not readable; SKIPPED, "
-              f"looked in {paper})\n")
+        print(f"=== caption vs data ===\n  (paper.tex not readable; SKIPPED, looked in {paper})\n")
         return 0
     bad = 0
     print("=== caption vs data: versions a caption asserts ===")
@@ -300,12 +309,13 @@ def caption_versions():
                 # say". Only the first is a defect in the caption; the second
                 # is a gap in the harness, and conflating them makes the gate
                 # fire forever on a disclosed, already-known limitation.
-                print(f"  {table} {lab.group(1)}: UNVERIFIABLE caption says {a}; "
-                      f"no overlay contradicts it, but {', '.join(unstamped)} "
-                      f"carries no version stamps to confirm it")
+                print(
+                    f"  {table} {lab.group(1)}: UNVERIFIABLE caption says {a}; "
+                    f"no overlay contradicts it, but {', '.join(unstamped)} "
+                    f"carries no version stamps to confirm it"
+                )
             else:
-                print(f"  {table} {lab.group(1)}: BAD caption says {a}, but its "
-                      f"overlays hold {sorted(actual) or ['nothing']}")
+                print(f"  {table} {lab.group(1)}: BAD caption says {a}, but its overlays hold {sorted(actual) or ['nothing']}")
                 bad += 1
     print()
     return bad
@@ -357,7 +367,7 @@ def run_conditions():
             # as recording NONE of them. Fixing the version scan alone left
             # this one lying in exactly the same way, about the same directory.
             # Anything that opens result files has to handle both shapes.
-            for r in (d if isinstance(d, list) else [d]):
+            for r in d if isinstance(d, list) else [d]:
                 if isinstance(r, dict):
                     have |= {k for k in CONDITION_KEYS if r.get(k) not in (None, "")}
         if have:
@@ -371,8 +381,7 @@ def run_conditions():
             print(f"  {sub:20} BAD records none of {CONDITION_KEYS}")
             bad += 1
     if bad:
-        print("  These cells cannot be reproduced or extended from their own\n"
-              "  artifacts. Stamp conditions in the drivers before the freeze.")
+        print("  These cells cannot be reproduced or extended from their own\n  artifacts. Stamp conditions in the drivers before the freeze.")
     print()
     return bad
 
@@ -445,9 +454,7 @@ def lane_files():
             backends = sorted({str(r.get("backend", "?")) for r in rows})
             where = f"{name} -> {table}, {len(rows)} rows, backends {', '.join(backends)}"
             if have and vkeys:
-                print(f"  {where}\n"
-                      f"    records {', '.join(sorted(have))} "
-                      f"and version via {', '.join(sorted(vkeys))}")
+                print(f"  {where}\n    records {', '.join(sorted(have))} and version via {', '.join(sorted(vkeys))}")
             else:
                 miss = []
                 if not have:
@@ -457,9 +464,11 @@ def lane_files():
                 print(f"  {where}\n    BAD records " + "; ".join(miss))
                 bad += 1
     if bad:
-        print("  A lane file is only safer than an overlay if it records more,\n"
-              "  and these record less. Stamp run_conditions() in the lane\n"
-              "  script and re-run before the freeze.")
+        print(
+            "  A lane file is only safer than an overlay if it records more,\n"
+            "  and these record less. Stamp run_conditions() in the lane\n"
+            "  script and re-run before the freeze."
+        )
     print()
     return bad
 
@@ -521,9 +530,11 @@ def caption_n():
         # about. Printing only; no check changes strictness, and make_paper_tables keeps its own l4 refusal for a scope that
         # names l4 (dense_ts_table and make_paper_figures read the same BENCH_ONLY_LANES).
         _out_of_scope = sorted(set(_MPT.PAPER_SCALES) - _only)
-        print(f"  SKIPPED: this landing is scoped to {','.join(sorted(_only))}, so the "
-              f"paper's tables cover lanes the freeze does not hold\n"
-              f"  not checked, out of scope: {', '.join(_out_of_scope) or '(none)'}\n")
+        print(
+            f"  SKIPPED: this landing is scoped to {','.join(sorted(_only))}, so the "
+            f"paper's tables cover lanes the freeze does not hold\n"
+            f"  not checked, out of scope: {', '.join(_out_of_scope) or '(none)'}\n"
+        )
         return 0
     try:
         sys.path.insert(0, HERE)
@@ -539,6 +550,7 @@ def caption_n():
         def inner(rs, *a, **kw):
             n = len([r for r in rs if isinstance(r, dict)])
             return f"\x01{n}\x02" + fn(rs, *a, **kw)
+
         return inner
 
     bad = 0
@@ -546,8 +558,7 @@ def caption_n():
         M.mmm, M.mmm_rec = _tag(_mmm), _tag(_rec)
         M.write = lambda name, body: captured.__setitem__(name, body)
         rows = M.load_canonical()
-        for fn in (M.tabular_table, M.graph_table, M.sparse_table,
-                   M.dense_ts_table):
+        for fn in (M.tabular_table, M.graph_table, M.sparse_table, M.dense_ts_table):
             try:
                 fn(rows)
             except TypeError:
@@ -575,24 +586,20 @@ def caption_n():
             if exp and ns <= exp[0]:
                 print(f"  {name} {label:32} N={sorted(ns)} disclosed ({exp[1]})")
             elif exp:
-                print(f"  {name} {label:32} N={sorted(ns)} BAD: caption says "
-                      f"{sorted(exp[0])} ({exp[1]}); update the caption")
+                print(f"  {name} {label:32} N={sorted(ns)} BAD: caption says {sorted(exp[0])} ({exp[1]}); update the caption")
                 bad += 1
             else:
-                print(f"  {name} {label:32} N={sorted(ns)} BAD: outside the instrument's "
-                      f"{_reps_text} repetitions and disclosed in no caption")
+                print(f"  {name} {label:32} N={sorted(ns)} BAD: outside the instrument's {_reps_text} repetitions and disclosed in no caption")
                 bad += 1
     if bad:
-        print("  The protocol section, the intro and the integrity section all\n"
-              "  restate N globally. An undisclosed short row makes each wrong.")
+        print("  The protocol section, the intro and the integrity section all\n  restate N globally. An undisclosed short row makes each wrong.")
     print()
     return bad
 
 
 def _repo_root():
     try:
-        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=HERE,
-                             capture_output=True, text=True, timeout=15)
+        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=HERE, capture_output=True, text=True, timeout=15)
         return out.stdout.strip() or None
     except Exception:
         return None
@@ -603,9 +610,7 @@ def _commit_date(sha, root):
     if not root:
         return None
     try:
-        out = subprocess.run(["git", "log", "-1", "--format=%cI", sha],
-                             cwd=root, capture_output=True, text=True,
-                             timeout=15)
+        out = subprocess.run(["git", "log", "-1", "--format=%cI", sha], cwd=root, capture_output=True, text=True, timeout=15)
         return out.stdout.strip() or None
     except Exception:
         return None
@@ -644,10 +649,9 @@ def _versions_in(subdir):
             d = json.load(open(fp))
         except Exception:
             n += 1
-            missing += 1          # unreadable is a finding, not a skip
+            missing += 1  # unreadable is a finding, not a skip
             continue
-        recs = [r for r in (d if isinstance(d, list) else [d])
-                if isinstance(r, dict)]
+        recs = [r for r in (d if isinstance(d, list) else [d]) if isinstance(r, dict)]
         n += 1
         found = False
         # The multipass driver stamped the served ArcadeDB arm's engine only in
@@ -689,8 +693,8 @@ def _declared_stems(r):
         if v is True:
             for s in DECLARATION_SUFFIXES:
                 if k.endswith(s):
-                    stem = k[:-len(s)]
-                    stems.add(stem[len("warm_"):] if stem.startswith("warm_") else stem)
+                    stem = k[: -len(s)]
+                    stems.add(stem[len("warm_") :] if stem.startswith("warm_") else stem)
     return stems
 
 
@@ -743,27 +747,53 @@ def check_schema_homogeneity(rows):
     normal state of an append-only results file, so the finding is scoped to
     fields that some CURRENT rows have and their siblings do not.
     """
-    IGNORE_PREFIX = ("server_", "client_", "ts_", "run_", "image", "engine_",
-                     "producer", "host", "cpuset", "mem_", "heap", "gav",
-                     "backend", "lane", "scale", "workload", "rep", "tier",
-                     "topology", "rc", "error", "oom", "disk_note",
-                     # DIAGNOSTICS, not measurements: what the engine chose or
-                     # logged, captured only once the capture worked (BUGS F1-F4).
-                     # A family split on these is a split in
-                     # instrumentation history, not in what was measured.
-                     "graph_build_cache", "graph_build_access", "driver_",
-                     # PHASE PROBES added after the first comparator pass: the io, process and JVM memory samplers of the idle and
-                     # queries phases. No table or exporter source reads them, so a cell whose first rep predates them is a split in
-                     # instrumentation history, not in what was measured (the dense landing, 12 cells; humemai/mmdbbench#57).
-                     "io_idle_", "io_queries_", "proc_idle_", "proc_queries_", "jvm_idle_", "jvm_queries_",
-                     # PROVENANCE, not a measurement: the harness that wrote the row counted a stacked device once (#555),
-                     # so a cell whose reps straddle the fix legitimately splits on it.
-                     "io_stat_dedup")
+    IGNORE_PREFIX = (
+        "server_",
+        "client_",
+        "ts_",
+        "run_",
+        "image",
+        "engine_",
+        "producer",
+        "host",
+        "cpuset",
+        "mem_",
+        "heap",
+        "gav",
+        "backend",
+        "lane",
+        "scale",
+        "workload",
+        "rep",
+        "tier",
+        "topology",
+        "rc",
+        "error",
+        "oom",
+        "disk_note",
+        # DIAGNOSTICS, not measurements: what the engine chose or
+        # logged, captured only once the capture worked (BUGS F1-F4).
+        # A family split on these is a split in
+        # instrumentation history, not in what was measured.
+        "graph_build_cache",
+        "graph_build_access",
+        "driver_",
+        # PHASE PROBES added after the first comparator pass: the io, process and JVM memory samplers of the idle and
+        # queries phases. No table or exporter source reads them, so a cell whose first rep predates them is a split in
+        # instrumentation history, not in what was measured (the dense landing, 12 cells; humemai/mmdbbench#57).
+        "io_idle_",
+        "io_queries_",
+        "proc_idle_",
+        "proc_queries_",
+        "jvm_idle_",
+        "jvm_queries_",
+        # PROVENANCE, not a measurement: the harness that wrote the row counted a stacked device once (#555),
+        # so a cell whose reps straddle the fix legitimately splits on it.
+        "io_stat_dedup",
+    )
+
     def measured(r):
-        return {_stem(k) for k, v in r.items()
-                if isinstance(v, (int, float))
-                and not k.startswith(IGNORE_PREFIX)
-                and not k.endswith(DECLARATION_SUFFIXES)}
+        return {_stem(k) for k, v in r.items() if isinstance(v, (int, float)) and not k.startswith(IGNORE_PREFIX) and not k.endswith(DECLARATION_SUFFIXES)}
 
     # KEYED ON WORKLOAD TOO. Without it an oltp row (insert_p50_ms) is
     # compared against an olap row (olap_*_ms) from the same backend, and the
@@ -775,8 +805,7 @@ def check_schema_homogeneity(rows):
     # is applied: newest ts_utc per canonical key, the same rule the tables use.
     _newest = {}
     for r in rows:
-        _k = (r.get("lane"), r.get("scale"), r.get("n_docs"), r.get("workload"),
-              r.get("backend"), r.get("gav"), r.get("rep"))
+        _k = (r.get("lane"), r.get("scale"), r.get("n_docs"), r.get("workload"), r.get("backend"), r.get("gav"), r.get("rep"))
         if _k not in _newest or str(r.get("ts_utc", "")) > str(_newest[_k].get("ts_utc", "")):
             _newest[_k] = r
     by = collections.defaultdict(list)
@@ -807,16 +836,16 @@ def check_schema_homogeneity(rows):
             # rep (one SF1 rep per SurrealDB graph arm); a null
             # beside four numbers is a sampler miss, not a lane measuring a
             # different thing, and the cell's median stands on the rest.
-            diff = {f for f in (union - inter) if "disk" not in f
-                    and not all(_field_of_declared_query(f, _declared_stems(r)) or _absent_by_definition(f, r)
-                                for r, s in zip(brs, sets) if f not in s)}
+            diff = {
+                f
+                for f in (union - inter)
+                if "disk" not in f
+                and not all(_field_of_declared_query(f, _declared_stems(r)) or _absent_by_definition(f, r) for r, s in zip(brs, sets) if f not in s)
+            }
             if diff:
                 bad += 1
-                print(f"  SPLIT SCHEMA {key[0]}/{key[1]}/{key[2]}/{be}: "
-                      f"{len(brs)} rows disagree on {sorted(diff)[:6]}"
-                      + (" ..." if len(diff) > 6 else ""))
-                print(f"    A lane whose rows measured different things cannot "
-                      f"be aggregated; re-run the cell family or drop the odd rows.")
+                print(f"  SPLIT SCHEMA {key[0]}/{key[1]}/{key[2]}/{be}: {len(brs)} rows disagree on {sorted(diff)[:6]}" + (" ..." if len(diff) > 6 else ""))
+                print("    A lane whose rows measured different things cannot be aggregated; re-run the cell family or drop the odd rows.")
     if not bad:
         print("  every (lane, scale, backend) family agrees on its measured fields")
     return bad
@@ -831,12 +860,17 @@ def _stamp_for(commit):
     """
     try:
         import subprocess
-        out = subprocess.run(["git", "log", "-1", "--no-merges", "--format=%H", commit],
-                             capture_output=True, text=True, timeout=10,
-                             cwd=os.path.dirname(os.path.abspath(__file__)))
+
+        out = subprocess.run(
+            ["git", "log", "-1", "--no-merges", "--format=%H", commit],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+        )
         got = out.stdout.strip().lower()
         return got or commit
-    except Exception:                              # noqa: BLE001
+    except Exception:  # noqa: BLE001
         return commit
 
 
@@ -890,19 +924,19 @@ def check_engine_commit_matches_build(rows):
         stamped_stamp = _stamp_for(stamped)
         n = min(len(stamped_stamp), len(reported), 40)
         if stamped_stamp[:n] != reported[:n] and not (
-                (r.get("server_build") == "native" or r.get("engine_backend") == "native") and engine_pin.native_server_equivalent(reported, stamped)):
-            print(f"  BAD: {r.get('lane')}/{r.get('scale')}/{r.get('backend')} "
-                  f"rep {r.get('rep')} stamped {stamped[:9]} but the engine "
-                  f"reports {reported[:9]}")
+            (r.get("server_build") == "native" or r.get("engine_backend") == "native") and engine_pin.native_server_equivalent(reported, stamped)
+        ):
+            print(f"  BAD: {r.get('lane')}/{r.get('scale')}/{r.get('backend')} rep {r.get('rep')} stamped {stamped[:9]} but the engine reports {reported[:9]}")
             bad += 1
     if not checked:
-        print("  NOT CHECKED: no row carries both an engine_commit and a "
-              "build sha in its engine_version")
+        print("  NOT CHECKED: no row carries both an engine_commit and a build sha in its engine_version")
     else:
-        print(f"  {checked} row(s) checked, {bad} disagreement(s); "
-              f"{unchecked} row(s) carry no build sha (embedded arms report "
-              f"only a package version and are covered by "
-              f"verify_pair_c25.sh)")
+        print(
+            f"  {checked} row(s) checked, {bad} disagreement(s); "
+            f"{unchecked} row(s) carry no build sha (embedded arms report "
+            f"only a package version and are covered by "
+            f"verify_pair_c25.sh)"
+        )
     return bad
 
 
@@ -912,12 +946,10 @@ def main():
     args = ap.parse_args()
 
     root = _repo_root()
-    landmark_dates = [(sha, _commit_date(sha, root), why)
-                      for sha, why in LANDMARKS]
+    landmark_dates = [(sha, _commit_date(sha, root), why) for sha, why in LANDMARKS]
     known = [x for x in landmark_dates if x[1]]
     if not known:
-        print("NOTE: no landmark commits resolvable in this checkout; the "
-              "build-date comparison is skipped (version reporting still runs)\n")
+        print("NOTE: no landmark commits resolvable in this checkout; the build-date comparison is skipped (version reporting still runs)\n")
 
     bad_caption = 0 if args.table else caption_versions()
     bad_cond = 0 if args.table else run_conditions()
@@ -953,8 +985,7 @@ def main():
             table_versions.update(v for v in vals if not str(v).startswith("unknown"))
 
             if missing:
-                print(f"    BAD: {missing}/{n} files carry no version under "
-                      f"any known key {VERSION_KEYS}")
+                print(f"    BAD: {missing}/{n} files carry no version under any known key {VERSION_KEYS}")
                 bad += 1
 
             # The T5 check: a SNAPSHOT row names its build commit, so date it
@@ -966,32 +997,29 @@ def main():
                 sha = m.group(1)
                 built = _commit_date(sha, root)
                 if not built:
-                    print(f"    WARN: build commit {sha[:9]} not in this "
-                          f"checkout; cannot date it")
+                    print(f"    WARN: build commit {sha[:9]} not in this checkout; cannot date it")
                     continue
                 print(f"    build commit {sha[:9]} dated {built[:16]}")
                 for lsha, ldate, why in known:
                     if built < ldate:
-                        print(f"    BAD: predates {lsha[:9]} ({ldate[:10]}): "
-                              f"{why}")
+                        print(f"    BAD: predates {lsha[:9]} ({ldate[:10]}): {why}")
                         bad += 1
 
         if len(table_versions) > 1:
-            print(f"  NOTE: {table} mixes {len(table_versions)} engine "
-                  f"versions across its rows:")
+            print(f"  NOTE: {table} mixes {len(table_versions)} engine versions across its rows:")
             for v in sorted(table_versions):
                 print(f"      {v[:70]}")
-            print("        A table whose rows come from different versions is "
-                  "comparing versions\n        wherever it looks like it is "
-                  "comparing configurations. Disclose or re-measure.")
+            print(
+                "        A table whose rows come from different versions is "
+                "comparing versions\n        wherever it looks like it is "
+                "comparing configurations. Disclose or re-measure."
+            )
         print()
 
     # An overlay that exists but is in no FEEDS entry is either dead or an
     # unaudited input to a published cell, and both are worth naming.
     if not args.table:
-        present = {os.path.basename(p.rstrip("/"))
-                   for p in glob.glob(os.path.join(RESULTS, "*"))
-                   if os.path.isdir(p)}
+        present = {os.path.basename(p.rstrip("/")) for p in glob.glob(os.path.join(RESULTS, "*")) if os.path.isdir(p)}
         # raw/ is an INPUT to this very script, and archive-<date>/ is where
         # superseded material is parked on purpose; listing either as "dead
         # overlay, or an unaudited input" trains people to skip the warning.
@@ -999,8 +1027,7 @@ def main():
         # inputs to published tables. Everything it still prints should be
         # decided and recorded in PUBLISHING.md.
         skip = {"archive", "manifests", "logs", "raw"}
-        unmapped = sorted(d for d in present - mapped - skip
-                          if not d.startswith("archive-"))
+        unmapped = sorted(d for d in present - mapped - skip if not d.startswith("archive-"))
         if unmapped:
             print("=== result dirs not mapped to any table ===")
             for u in unmapped:
@@ -1016,16 +1043,18 @@ def main():
         # when nobody thought to map it.
         mapped_files = {n for ns in FEEDS_FILES.values() for n in ns}
         loose = sorted(
-            os.path.basename(p) for p in glob.glob(os.path.join(RESULTS, "*"))
-            if os.path.isfile(p) and p.endswith((".json", ".jsonl"))
+            os.path.basename(p)
+            for p in glob.glob(os.path.join(RESULTS, "*"))
+            if os.path.isfile(p)
+            and p.endswith((".json", ".jsonl"))
             and not os.path.basename(p).startswith("manifest-")
-            and os.path.basename(p) not in mapped_files)
+            and os.path.basename(p) not in mapped_files
+        )
         if loose:
             print("=== top-level result files not mapped to any table ===")
             for u in loose:
                 print(f"  {u}")
-            print("  (mapped files are audited by lane_files(); these are not.\n"
-                  "   If make_paper_tables reads one, add it to FEEDS_FILES.)")
+            print("  (mapped files are audited by lane_files(); these are not.\n   If make_paper_tables reads one, add it to FEEDS_FILES.)")
 
     # --- WHICH IMAGE, counted rather than gated ---------------------------
     # Reported the way fairness_check reports unstamped rows: not passed and
@@ -1042,7 +1071,7 @@ def main():
                 recs = json.load(open(p))
             except Exception:
                 continue
-            for r in (recs if isinstance(recs, list) else [recs]):
+            for r in recs if isinstance(recs, list) else [recs]:
                 if not isinstance(r, dict) or "p50" not in r and "query_p50_ms" not in r:
                     continue
                 if r.get("image") or r.get("server_image"):
@@ -1050,12 +1079,14 @@ def main():
                 else:
                     no_img += 1
         if no_img:
-            print(f"\n=== overlay records carrying no image ===\n"
-                  f"  {no_img} without, {with_img} with.\n"
-                  f"  These predate BENCH_IMAGE, so the run WAS pinned "
-                  f"(runner.py holds the digest) but the artifact cannot show\n"
-                  f"  it. Not passed and not failed: it is the population that "
-                  f"needs re-measuring, and silence would read as coverage.")
+            print(
+                f"\n=== overlay records carrying no image ===\n"
+                f"  {no_img} without, {with_img} with.\n"
+                f"  These predate BENCH_IMAGE, so the run WAS pinned "
+                f"(runner.py holds the digest) but the artifact cannot show\n"
+                f"  it. Not passed and not failed: it is the population that "
+                f"needs re-measuring, and silence would read as coverage."
+            )
 
     # SCHEMA HOMOGENEITY. Runs last because it reads the same canonical rows
     # everything else does, and because a split schema invalidates the
@@ -1063,17 +1094,16 @@ def main():
     print("\n=== schema homogeneity: one lane, one set of measured fields ===")
     try:
         import make_paper_tables as _M
+
         _canon = _M.load_canonical()
         bad_schema = check_schema_homogeneity(_canon)
         # Read the RAW rows, not the canonical ones: a mislabelled build is
         # exactly the kind of row the canonical filters may drop, and a
         # provenance check that only inspects what survived cannot report on
         # what did not.
-        _raw = [json.loads(l) for l in
-                open(os.path.join(RESULTS, os.environ.get(
-                    "BENCH_RUNS_JSONL", "runs.jsonl"))) if l.strip()]
+        _raw = [json.loads(ln) for ln in open(os.path.join(RESULTS, os.environ.get("BENCH_RUNS_JSONL", "runs.jsonl"))) if ln.strip()]
         for _extra in sorted(glob.glob(os.path.join(RESULTS, "runs_engine_*.jsonl"))):
-            _raw += [json.loads(l) for l in open(_extra) if l.strip()]
+            _raw += [json.loads(ln) for ln in open(_extra) if ln.strip()]
         bad_schema += check_engine_commit_matches_build(_raw)
     except Exception as _e:
         bad_schema = 0
@@ -1090,31 +1120,34 @@ def main():
     # blesses it and the rows are honest about themselves.
     try:
         import csv as _csv
+
         _carried = {}
         with open(os.path.join(RESULTS, "runs_paper.csv"), newline="") as _fh:
             for _r in _csv.DictReader(_fh):
                 _src = _r.get("carried_forward_from")
                 if _src:
-                    _carried.setdefault(_src, []).append(
-                        f'{_r.get("lane")}/{_r.get("backend")}')
+                    _carried.setdefault(_src, []).append(f"{_r.get('lane')}/{_r.get('backend')}")
         if _carried:
             print("\ncarried-forward rows (DECISIONS #42; reported, not a finding)")
             for _src, _who in sorted(_carried.items()):
                 _u = sorted(set(_who))
                 print(f"  {len(_who):4} row(s) from {_src}")
-                print(f"       {len(_u)} arm(s): {', '.join(_u[:8])}"
-                      + (" ..." if len(_u) > 8 else ""))
+                print(f"       {len(_u)} arm(s): {', '.join(_u[:8])}" + (" ..." if len(_u) > 8 else ""))
     except OSError:
         pass
 
-    print(f"\n{bad} BAD finding(s)"
-          + (f": {'0 (NOT CHECKED)' if not _CAPTION_CHECK_RAN else bad_caption}"
-             f" caption, {bad_cond} missing run conditions, "
-             f"{bad - bad_caption - bad_cond} version/landmark"
-             if not args.table else ""))
+    print(
+        f"\n{bad} BAD finding(s)"
+        + (
+            f": {'0 (NOT CHECKED)' if not _CAPTION_CHECK_RAN else bad_caption}"
+            f" caption, {bad_cond} missing run conditions, "
+            f"{bad - bad_caption - bad_cond} version/landmark"
+            if not args.table
+            else ""
+        )
+    )
     if not _CAPTION_CHECK_RAN and not args.table:
-        print("  caption-vs-data check skipped: no paper.tex (the page carries "
-              "no paper captions; BENCH_PAPER_DIR would enable it)")
+        print("  caption-vs-data check skipped: no paper.tex (the page carries no paper captions; BENCH_PAPER_DIR would enable it)")
     return 1 if bad else 0
 
 

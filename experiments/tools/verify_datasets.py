@@ -32,6 +32,7 @@ so a runner cannot fetch the pinned tool. Its files are checked by the repositor
 
 Exit status 0 when every check passed, 1 when any failed (each failure is one line `FAIL <file>: <what>` and a GitHub annotation), 2 on a usage error.
 """
+
 import argparse
 import base64
 import concurrent.futures as cf
@@ -102,7 +103,9 @@ class Report:
 
     def finish(self, title):
         rows = "\n".join(f"| {k} | {v} |" for k, v in sorted(self.checked.items()))
-        text = f"### {title}\n\n| check | passed |\n|---|---:|\n{rows}\n\nFailures: {len(self.failures)}, warnings (host did not answer): {len(self.warnings)}\n"
+        text = (
+            f"### {title}\n\n| check | passed |\n|---|---:|\n{rows}\n\nFailures: {len(self.failures)}, warnings (host did not answer): {len(self.warnings)}\n"
+        )
         for name, what in self.failures:
             text += f"- `{name}`: {what}\n"
         for name, what in self.warnings:
@@ -123,11 +126,17 @@ def load_manifest(path=MANIFEST):
 def manifest_files(manifest, kinds, hashing=False):
     """Files of the entries that the generic checks read; an entry with `"checked_by": "hf"` (the OpenAlex files) is checked by `hf` against its own listing,
     and one with `"checked_by": "lfs"` (the 32 GB of COLD Cases, whose SHA-256 is the Hub's LFS object id) has its URLs and sizes checked but is never hashed."""
-    return [(d["id"], f) for d in manifest["datasets"] if d.get("checked_by") != "hf" and not (hashing and d.get("checked_by") == "lfs")
-            for f in d["files"] if f["kind"] in kinds]
+    return [
+        (d["id"], f)
+        for d in manifest["datasets"]
+        if d.get("checked_by") != "hf" and not (hashing and d.get("checked_by") == "lfs")
+        for f in d["files"]
+        if f["kind"] in kinds
+    ]
 
 
 # ---------------------------------------------------------------------------------------------------------------------- network
+
 
 def rate_limit_wait(headers):
     """Seconds to wait after an HTTP 429: the `Retry-After` of the host, or the `t=` (seconds until the window resets) of its `RateLimit` header,
@@ -325,6 +334,7 @@ def cmd_hash(args):
 
 # ---------------------------------------------------------------------------------------------------------------------- Hugging Face
 
+
 def hf_get(url):
     with opener(url) as r:
         return r.read(), r.headers
@@ -521,6 +531,7 @@ def load_pin_repo():
 
 # ---------------------------------------------------------------------------------------------------------------------- TSBS
 
+
 def run_hashed(argv, cwd):
     """Run a generator and stream its standard output through SHA-256 and a line count; the output is never stored."""
     sha, n, lines, last = hashlib.sha256(), 0, 0, b"\n"
@@ -579,8 +590,12 @@ def cmd_tsbs(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--network-errors", choices=["fail", "warn"], default="fail",
-                    help="a host that does not answer at all (not an HTTP error): fail, or warn with a shorter retry (for pull requests)")
+    ap.add_argument(
+        "--network-errors",
+        choices=["fail", "warn"],
+        default="fail",
+        help="a host that does not answer at all (not an HTTP error): fail, or warn with a shorter retry (for pull requests)",
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("urls").set_defaults(fn=cmd_urls)
     sub.add_parser("layout").set_defaults(fn=cmd_layout)
@@ -596,7 +611,12 @@ def main(argv=None):
     t = sub.add_parser("tsbs")
     t.add_argument("--bin", required=True, help="directory with the built tsbs_generate_data and tsbs_generate_queries")
     t.add_argument("--commit-dir", required=True, help="the git checkout the tools were built from")
-    t.add_argument("--id", choices=["tsbs-devops-s100", "tsbs-devops-s1000"], default="tsbs-devops-s100", help="the manifest entry: the small size (100 hosts) or the large one (1,000 hosts)")
+    t.add_argument(
+        "--id",
+        choices=["tsbs-devops-s100", "tsbs-devops-s1000"],
+        default="tsbs-devops-s100",
+        help="the manifest entry: the small size (100 hosts) or the large one (1,000 hosts)",
+    )
     t.set_defaults(fn=cmd_tsbs)
     args = ap.parse_args(argv)
     NET["warn"] = args.network_errors == "warn"

@@ -1,4 +1,5 @@
 """MAPPING.md, generated from the mapping (`uv run ... oa_cli.py doc`); a test keeps the committed file equal to this output."""
+
 import oa_queries as q
 import oa_spec as spec
 
@@ -88,14 +89,24 @@ def render():
     out.append("ArcadeDB's SQL has no ad hoc `JOIN` (`docs/next-design.md`, 6.2), so it loads in three forms, each its own database with the same columns:\n")
     out.append("- `plain`: one document type per table; a join cannot be written, and the cell says `cannot express`.")
     out.append("- `links`: `plain` plus record links, `work_authorships.work` to `works` and `work_authorship_institutions.authorship` to `work_authorships`.")
-    out.append("- `edges`: every table a vertex type, plus the edge types `has_authorship` (works to work_authorships) and `affiliated_with` "
-               "(work_authorships to work_authorship_institutions).\n")
+    out.append(
+        "- `edges`: every table a vertex type, plus the edge types `has_authorship` (works to work_authorships) and `affiliated_with` "
+        "(work_authorships to work_authorship_institutions).\n"
+    )
     out.append("## Logical queries\n")
-    out.append("Written once in SQL with `?` placeholders. Parameters are drawn by script from the loaded tables under the seed 20261203. The choices "
-               "the design page leaves open are listed after the query and are open questions (`oa_queries.PROVISIONAL`).\n")
-    sqls = {"oltp_point": q.OLTP_POINT, "oltp_update": q.OLTP_UPDATE, "oltp_insert": "INSERT INTO work_topics (...) VALUES (...)  -- one row, then read back by key",
-            "oltp_delete": "DELETE FROM <table> WHERE work_id = ?  -- every table, children first, in one transaction (works: `id = ?`)",
-            "olap_scan": q.OLAP_SCAN, "olap_topic": q.OLAP_TOPIC, "olap_join": q.OLAP_JOIN}
+    out.append(
+        "Written once in SQL with `?` placeholders. Parameters are drawn by script from the loaded tables under the seed 20261203. The choices "
+        "the design page leaves open are listed after the query and are open questions (`oa_queries.PROVISIONAL`).\n"
+    )
+    sqls = {
+        "oltp_point": q.OLTP_POINT,
+        "oltp_update": q.OLTP_UPDATE,
+        "oltp_insert": "INSERT INTO work_topics (...) VALUES (...)  -- one row, then read back by key",
+        "oltp_delete": "DELETE FROM <table> WHERE work_id = ?  -- every table, children first, in one transaction (works: `id = ?`)",
+        "olap_scan": q.OLAP_SCAN,
+        "olap_topic": q.OLAP_TOPIC,
+        "olap_join": q.OLAP_JOIN,
+    }
     for qid, lane, title, _ in q.QUERIES:
         out.append(f"### `{qid}` ({lane}): {title}\n")
         out.append(f"```sql\n{sqls[qid]}\n```\n")

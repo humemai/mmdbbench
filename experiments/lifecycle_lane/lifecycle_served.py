@@ -7,6 +7,7 @@ restart keeps the data directory, the flags, the cpuset, the memory cap and the 
 
 The harness kills only the container it started, by its own name, and never uses `docker restart` or `docker stop` for a fault.
 """
+
 import os
 import socket
 import subprocess
@@ -22,8 +23,8 @@ import table_engines as tl  # noqa: E402
 
 LABEL = "mmdb.lifecycle=1"
 RUN_LABEL_KEY = "mmdb.lifecycle.run"
-KILL_ARGS = ("kill", "--signal", "KILL")        # the whole of the fault (design 3.11)
-ENDPOINT_ENV = "LIFELANE_ENDPOINT"              # `host:port` of the server, given to the worker that holds the client
+KILL_ARGS = ("kill", "--signal", "KILL")  # the whole of the fault (design 3.11)
+ENDPOINT_ENV = "LIFELANE_ENDPOINT"  # `host:port` of the server, given to the worker that holds the client
 EXIT_WAIT_S = 60
 
 
@@ -51,7 +52,7 @@ class ServedContainer:
         self.name = f"mmdb-life-{key}-{uuid.uuid4().hex[:8]}"
         self.port = free_port()
         self.created = False
-        self.kills = []         # (name, seconds from the kill to the container being gone), one per kill
+        self.kills = []  # (name, seconds from the kill to the container being gone), one per kill
 
     @property
     def endpoint(self):
@@ -65,7 +66,21 @@ class ServedContainer:
 
     def run_args(self):
         sp = self.spec
-        args = ["run", "-d", "--name", self.name, *tl.JOB_LABEL, "--label", LABEL, "--label", run_label(), "-p", f"127.0.0.1:{self.port}:{sp['port']}", "-v", f"{self.data_dir}:{sp['mount']}"]
+        args = [
+            "run",
+            "-d",
+            "--name",
+            self.name,
+            *tl.JOB_LABEL,
+            "--label",
+            LABEL,
+            "--label",
+            run_label(),
+            "-p",
+            f"127.0.0.1:{self.port}:{sp['port']}",
+            "-v",
+            f"{self.data_dir}:{sp['mount']}",
+        ]
         if self.cpus:
             args += ["--cpuset-cpus", str(self.cpus)]
         if self.mem_gb:
@@ -81,8 +96,8 @@ class ServedContainer:
         """Create the container and start it (the first start of a life)."""
         os.makedirs(self.data_dir, exist_ok=True)
         if self.spec.get("world_writable"):
-            os.chmod(self.data_dir, 0o777)      # an image that runs as its own user (not `host_user`) must be able to write the bind-mounted directory
-        self.created = True         # recorded before the call, so that `remove` cleans up however `docker run` ends
+            os.chmod(self.data_dir, 0o777)  # an image that runs as its own user (not `host_user`) must be able to write the bind-mounted directory
+        self.created = True  # recorded before the call, so that `remove` cleans up however `docker run` ends
         self.sh(*self.run_args())
 
     def running(self):

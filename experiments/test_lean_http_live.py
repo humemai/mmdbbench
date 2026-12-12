@@ -13,6 +13,7 @@ nothing cannot pass. Where an approximate index makes two separate builds differ
 the session is swapped between the clients instead. BENCH_ARCADEDB_HTTP_CLIENT is set per run, so the adapters' own connect() builds
 the client under test and records it in `row_extra`.
 """
+
 import json
 import os
 import random
@@ -69,6 +70,7 @@ def env(monkeypatch):
 
     def use(choice):
         monkeypatch.setenv(LH.CLIENT_ENV, choice)
+
     return use
 
 
@@ -101,6 +103,7 @@ def non_degenerate(profile_out, allow_empty=()):
 def run_graph(env, choice):
     import graph_common as G
     import l2_graph as L2
+
     reset_db("bench")
     env(choice)
     ad = L2.ArcadeGraphServer()
@@ -147,6 +150,7 @@ def test_l2_graph_answers_identical(env):
 # --------------------------------------------------------------------------------------------------------- l1 tabular
 def run_tabular(env, choice):
     import l1_tabular as L1
+
     reset_db("bench")
     env(choice)
     ad = L1.ArcadeServer()
@@ -169,11 +173,11 @@ def run_tabular(env, choice):
         ad.op_insert((base + k,) + tuple(row[1:]))
     ad.op_update(0)
     ad.op_update(1)
-    bench_common.record_result(out, "state_after_insert_update",
-                               ad.query_all(f"SELECT {', '.join(cols)} FROM orders WHERE id >= {base} OR id < 2"), columns=cols)
+    bench_common.record_result(
+        out, "state_after_insert_update", ad.query_all(f"SELECT {', '.join(cols)} FROM orders WHERE id >= {base} OR id < 2"), columns=cols
+    )
     ad.exec(f"DELETE FROM orders WHERE id >= {base}")
-    bench_common.record_result(out, "state_after_delete",
-                               ad.query_all(f"SELECT {', '.join(cols)} FROM orders WHERE id >= {base} OR id < 2"), columns=cols)
+    bench_common.record_result(out, "state_after_delete", ad.query_all(f"SELECT {', '.join(cols)} FROM orders WHERE id >= {base} OR id < 2"), columns=cols)
     # an index readback and the schema:indexes answer, which the lane writes on its rows
     out["index_kinds"] = str(ad.index_readback())
     return out
@@ -197,21 +201,30 @@ class SyntheticLineItems:
     def records(self):
         rng = random.Random(5)
         for i in range(self.n):
-            yield LI(i // 4, rng.randrange(self.parts), float(rng.randint(1, 50)), round(rng.uniform(900, 100000), 2),
-                     round(rng.choice([0.0, 0.02, 0.05, 0.1]), 2), rng.choice("ARN"), rng.choice("OF"),
-                     f"199{rng.randint(2, 8)}-{rng.randint(1, 12):02d}-{rng.randint(1, 28):02d}",
-                     rng.choice(["AIR", "MAIL", "RAIL", "SHIP", "TRUCK"]), round(rng.choice([0.0, 0.04, 0.08]), 2))
+            yield LI(
+                i // 4,
+                rng.randrange(self.parts),
+                float(rng.randint(1, 50)),
+                round(rng.uniform(900, 100000), 2),
+                round(rng.choice([0.0, 0.02, 0.05, 0.1]), 2),
+                rng.choice("ARN"),
+                rng.choice("OF"),
+                f"199{rng.randint(2, 8)}-{rng.randint(1, 12):02d}-{rng.randint(1, 28):02d}",
+                rng.choice(["AIR", "MAIL", "RAIL", "SHIP", "TRUCK"]),
+                round(rng.choice([0.0, 0.04, 0.08]), 2),
+            )
 
 
 def run_tpc(env, choice):
     import pandas as pd
     import l1_tpc as TP
+
     reset_db("bench")
     env(choice)
     ad = TP.ArcadeServerTPC()
     ad.connect()
     host, port = _host_port()
-    ad.base = f"http://{host}:{port}/api/v1"            # the adapter hard-codes 2480
+    ad.base = f"http://{host}:{port}/api/v1"  # the adapter hard-codes 2480
     assert ad.row_extra["arcadedb_http_client"] == (LH.LEAN_NAME if choice == "lean" else RQ_NAME)
     parts = 400
     part = pd.DataFrame({"p_partkey": list(range(parts)), "p_retailprice": [900.0 + (i % 97) for i in range(parts)]})
@@ -252,6 +265,7 @@ def test_l1_tpc_answers_identical(env):
 def test_l3_sparse_answers_identical(env):
     import l3_sparse as SP
     import sparse_common as SC
+
     reset_db("bench")
     env("lean")
     ad = SP.ArcadeServer()
@@ -275,6 +289,7 @@ def test_l3_sparse_answers_identical(env):
 # ------------------------------------------------------------------------------------------------------------ l3d dense
 def test_l3d_dense_answers_identical(env):
     import l3d_dense as DN
+
     reset_db("bench")
     env("lean")
     rng = np.random.default_rng(3)
@@ -306,18 +321,19 @@ def test_l3d_dense_answers_identical(env):
 # ---------------------------------------------------------------------------------------------------------------- l4 ts
 def _points(n_hosts=6, per=400):
     import l4_tsbs as T4
+
     rng = random.Random(11)
     pts = []
     for h in range(n_hosts):
         for i in range(per):
-            pts.append((f"host_{h + 40}", T4.T0 + i * 60, round(rng.uniform(0, 100), 3), round(rng.uniform(0, 100), 3),
-                        round(rng.uniform(0, 100), 3)))
+            pts.append((f"host_{h + 40}", T4.T0 + i * 60, round(rng.uniform(0, 100), 3), round(rng.uniform(0, 100), 3), round(rng.uniform(0, 100), 3)))
     return pts
 
 
 @pytest.mark.parametrize("cls", ["ArcadeTSServer", "ArcadeNativeTSServer"])
 def test_l4_tsbs_answers_identical(env, cls):
     import l4_tsbs as T4
+
     runs = {}
     for choice in CLIENTS:
         reset_db("bench")
@@ -339,6 +355,7 @@ def test_l4_tsbs_answers_identical(env, cls):
 # ------------------------------------------------------------------------------------------------------------- e2 hybrid
 def test_e2_hybrid_answers_identical(env):
     import e2_hybrid as E2
+
     rng = np.random.default_rng(9)
     n = 400
     vecs = rng.standard_normal((n, E2.DIM)).astype(np.float32)
@@ -353,7 +370,7 @@ def test_e2_hybrid_answers_identical(env):
         env(choice)
         ad = E2.ArcadeE2Server()
         assert ad.row_extra["arcadedb_http_client"] == (LH.LEAN_NAME if choice == "lean" else RQ_NAME)
-        ad.build(vecs, edges)                 # the chunked /batch body, then the vector index
+        ad.build(vecs, edges)  # the chunked /batch body, then the vector index
         out = {}
         pids = list(range(n))
         bench_common.record_result(out, "docs_before", ad._docs(pids), **E2.RETRIEVAL_DIGEST)
@@ -382,6 +399,7 @@ def test_e2_hybrid_answers_identical(env):
 @pytest.mark.parametrize("workload", ["doc", "graph"])
 def test_l5_lifecycle_server_read_identical(env, workload, tmp_path):
     import l5_lifecycle_server as L5
+
     runs = {}
     for choice in CLIENTS:
         env(choice)
@@ -404,6 +422,7 @@ def test_e4_decomposition_measures_both_clients_and_every_path_returns_the_same_
     """The e4 lane (e4_decomp.py, with a real in-process engine and a real server) at a small corpus, once with requests importable and once
     with it blocked, which is the e4 cell's own condition (its image has none, so the probe's client is the urllib shim)."""
     import _arcadedb_import
+
     try:
         _arcadedb_import.load()
     except ImportError:
@@ -411,11 +430,13 @@ def test_e4_decomposition_measures_both_clients_and_every_path_returns_the_same_
     host, port = _host_port()
     _admin("drop database deploy_decomp", ok_missing=True)
     out = tmp_path / f"e4-{legacy}.json"
-    code = ("import runpy, sys\n" + ("sys.modules['requests'] = None\n" if legacy == "shim" else "") +
-            f"sys.argv = ['e4_decomp.py', '--backend', 'arcadedb_e4', '--workload', 'decomp', '--scale', 'e2', '--out', {str(out)!r}]\n"
-            f"runpy.run_path({str(HERE / 'e4_decomp.py')!r}, run_name='__main__')\n")
-    env = dict(os.environ, BENCH_SERVER_HOST=host, BENCH_SERVER_PORT=port, ARCADEDB_HEAP="1g", ROWS="3000", SIZES="1,10,100,1000",
-               REPS="3", WARMUP="1")
+    code = (
+        "import runpy, sys\n"
+        + ("sys.modules['requests'] = None\n" if legacy == "shim" else "")
+        + f"sys.argv = ['e4_decomp.py', '--backend', 'arcadedb_e4', '--workload', 'decomp', '--scale', 'e2', '--out', {str(out)!r}]\n"
+        f"runpy.run_path({str(HERE / 'e4_decomp.py')!r}, run_name='__main__')\n"
+    )
+    env = dict(os.environ, BENCH_SERVER_HOST=host, BENCH_SERVER_PORT=port, ARCADEDB_HEAP="1g", ROWS="3000", SIZES="1,10,100,1000", REPS="3", WARMUP="1")
     r = subprocess.run([sys.executable, "-c", code], env=env, cwd=str(HERE), capture_output=True, text=True, timeout=900)
     assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
     art = json.loads(out.read_text())

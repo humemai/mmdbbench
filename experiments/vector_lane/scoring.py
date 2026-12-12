@@ -1,9 +1,10 @@
 """Recall by score, the operating-point rule and latency summaries (PREREG-vector-lane.md sections 2 and 3)."""
+
 import numpy as np
 
 K = 10
 TARGET = 0.95
-SMOKE_BEST_FLOOR = 0.90      # the smoke (10,000 vectors, 100 queries) passes a "not reached" cell whose best recall is at least this: indexes built fresh each run vary by a few points (#500)
+SMOKE_BEST_FLOOR = 0.90  # the smoke (10,000 vectors, 100 queries) passes a "not reached" cell whose best recall is at least this: indexes built fresh each run vary by a few points (#500)
 LADDER = (10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 320, 384, 512, 640, 768, 1000)
 
 
@@ -68,5 +69,4 @@ def latency_summary(seconds):
     a = np.asarray(seconds, dtype=np.float64) * 1000.0
     if a.size == 0:
         return {"p50_ms": None, "p95_ms": None, "p99_ms": None, "mean_ms": None}
-    return {"p50_ms": float(np.percentile(a, 50)), "p95_ms": float(np.percentile(a, 95)),
-            "p99_ms": float(np.percentile(a, 99)), "mean_ms": float(a.mean())}
+    return {"p50_ms": float(np.percentile(a, 50)), "p95_ms": float(np.percentile(a, 95)), "p99_ms": float(np.percentile(a, 99)), "mean_ms": float(a.mean())}

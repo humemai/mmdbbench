@@ -4,6 +4,7 @@ Offline: a dict-backed fake of the few Redis commands the adapters send, so the 
 the registrations and the query commands are held without a server. The live check (answer digests against the other engines,
 durability read back from CONFIG GET) is the PR's smoke.
 """
+
 import json
 import math
 import sys
@@ -107,7 +108,7 @@ def test_payment_marks_the_order_paid_and_inserts_one_payment_per_call():
     b = _arm()
     b.new_order(7, 3)
     b.payment(7)
-    b.payment(7)                       # a repeated order key is a second payment, as on the document arms
+    b.payment(7)  # a repeated order key is a second payment, as on the document arms
     assert b.oltp_scan() == [(7, 3, 1, 1)]
     assert b.payments_n() == 2
 
@@ -131,6 +132,7 @@ def test_every_aggregate_carries_timeout_zero_and_the_analytics_cover_all_five_q
         def execute_command(self, *a):
             seen.append(a)
             return [0]
+
     b.r = R()
     for q in T.OLAP_QUERIES:
         b.olap(q)
@@ -177,16 +179,21 @@ def test_time_series_commands_are_the_documented_forms():
         def execute_command(self, *a):
             seen.append(a)
             return [[b"k:h1:uu", [], [[1, b"2"]]]] if a[0].startswith("TS.M") else [[1, b"2"]]
+
     b = L.RedisTS()
     b.r = R()
-    b.q_range(); b.q_global(); b.q_groupby(); b.q_high(); b.q_orderlimit()
+    b.q_range()
+    b.q_global()
+    b.q_groupby()
+    b.q_high()
+    b.q_orderlimit()
     rng, glob, grp, high, ol = seen
     assert rng[0] == "TS.RANGE" and rng[3] == (L.T0 + 3600) * 1000 - 1 and rng[-1] == 60_000
     assert glob[0] == "TS.MRANGE" and "REDUCE" in glob and glob[glob.index("REDUCE") + 1] == "avg"
     assert "GROUPBY" not in grp and grp[grp.index("AGGREGATION") + 1] == "avg"
     lo = float(high[high.index("FILTER_BY_VALUE") + 1])
     assert lo > L.HIGH and math.nextafter(L.HIGH, -math.inf) < L.HIGH and lo == math.nextafter(L.HIGH, math.inf)
-    for a in (glob, grp, high, ol):          # the vendor's order: range options, FILTER, then GROUPBY / REDUCE
+    for a in (glob, grp, high, ol):  # the vendor's order: range options, FILTER, then GROUPBY / REDUCE
         assert a.index("FILTER") < (a.index("GROUPBY") if "GROUPBY" in a else 10**6)
         assert "AGGREGATION" not in a or a.index("AGGREGATION") < a.index("FILTER")
     assert glob.index("GROUPBY") < glob.index("REDUCE")

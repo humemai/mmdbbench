@@ -15,6 +15,7 @@ Rules of the mapping (also printed in MAPPING.md):
   * the derived tables `institutions` and `topics` are dimension tables built from the first published copy of each id, in the order of
     (work id, position); they are not needed to rebuild the JSON, and the check verifies them against their rule.
 """
+
 import gzip
 import hashlib
 import json
@@ -29,6 +30,7 @@ class MappingError(Exception):
 
 
 # ---------------------------------------------------------------- the mapping nodes
+
 
 class Scalar:
     def __init__(self, kind, col=None):
@@ -80,66 +82,122 @@ class Map:
 
 
 def _topic():
-    return dict(id=Scalar("text"), display_name=Scalar("text"), score=Scalar("float"),
-                subfield=Obj(id=Scalar("text"), display_name=Scalar("text")),
-                field=Obj(id=Scalar("text"), display_name=Scalar("text")),
-                domain=Obj(id=Scalar("text"), display_name=Scalar("text")))
+    return dict(
+        id=Scalar("text"),
+        display_name=Scalar("text"),
+        score=Scalar("float"),
+        subfield=Obj(id=Scalar("text"), display_name=Scalar("text")),
+        field=Obj(id=Scalar("text"), display_name=Scalar("text")),
+        domain=Obj(id=Scalar("text"), display_name=Scalar("text")),
+    )
 
 
 def _location():
     return dict(
-        id=Scalar("text"), doi=Scalar("text"),
-        source=Obj(id=Scalar("text"), display_name=Scalar("text"), issn_l=Scalar("text"),
-                   issn=Lst("work_location_source_issn", "issn"), is_oa=Scalar("bool"), is_in_doaj=Scalar("bool"), is_core=Scalar("bool"),
-                   listed_in=Lst("work_location_source_listed_in", "listed_in"), host_organization=Scalar("text"),
-                   host_organization_name=Scalar("text"), host_organization_lineage=Lst("work_location_source_host_lineage", "lineage_id"),
-                   host_organization_lineage_names=Lst("work_location_source_host_lineage_names", "lineage_name"), type=Scalar("text")),
-        is_oa=Scalar("bool"), is_published=Scalar("bool"), landing_page_url=Scalar("text"), pdf_url=Scalar("text"),
-        raw_source_name=Scalar("text"), raw_type=Scalar("text"), provenance=Scalar("text"), license=Scalar("text"),
-        license_id=Scalar("text"), version=Scalar("text"), is_accepted=Scalar("bool"))
+        id=Scalar("text"),
+        doi=Scalar("text"),
+        source=Obj(
+            id=Scalar("text"),
+            display_name=Scalar("text"),
+            issn_l=Scalar("text"),
+            issn=Lst("work_location_source_issn", "issn"),
+            is_oa=Scalar("bool"),
+            is_in_doaj=Scalar("bool"),
+            is_core=Scalar("bool"),
+            listed_in=Lst("work_location_source_listed_in", "listed_in"),
+            host_organization=Scalar("text"),
+            host_organization_name=Scalar("text"),
+            host_organization_lineage=Lst("work_location_source_host_lineage", "lineage_id"),
+            host_organization_lineage_names=Lst("work_location_source_host_lineage_names", "lineage_name"),
+            type=Scalar("text"),
+        ),
+        is_oa=Scalar("bool"),
+        is_published=Scalar("bool"),
+        landing_page_url=Scalar("text"),
+        pdf_url=Scalar("text"),
+        raw_source_name=Scalar("text"),
+        raw_type=Scalar("text"),
+        provenance=Scalar("text"),
+        license=Scalar("text"),
+        license_id=Scalar("text"),
+        version=Scalar("text"),
+        is_accepted=Scalar("bool"),
+    )
 
 
 # The published field order of a work in the 2026-10-14 release; the order of the fields here is the column order of the tables.
 WORKS = dict(
-    id=Scalar("text"), doi=Scalar("text"), title=Scalar("text"), display_name=Scalar("text"),
+    id=Scalar("text"),
+    doi=Scalar("text"),
+    title=Scalar("text"),
+    display_name=Scalar("text"),
     ids=Map("work_ids", "id_type", "id_value"),
     indexed_in=Lst("work_indexed_in", "indexed_in"),
-    publication_date=Scalar("text"), publication_year=Scalar("int"), language=Scalar("text"), type=Scalar("text"),
+    publication_date=Scalar("text"),
+    publication_year=Scalar("int"),
+    language=Scalar("text"),
+    type=Scalar("text"),
     authorships=Rows(
-        "work_authorships", "authorship",
-        author=Obj(id=Scalar("text"), display_name=Scalar("text"), orcid=Scalar("text"),
-                   observed_orcids=Lst("work_authorship_observed_orcids", "orcid")),
+        "work_authorships",
+        "authorship",
+        author=Obj(id=Scalar("text"), display_name=Scalar("text"), orcid=Scalar("text"), observed_orcids=Lst("work_authorship_observed_orcids", "orcid")),
         author_position=Scalar("text"),
-        affiliations=Rows("work_authorship_affiliations", "affiliation", raw_affiliation_string=Scalar("text"),
-                          institution_ids=Lst("work_authorship_affiliation_institutions", "institution_id")),
+        affiliations=Rows(
+            "work_authorship_affiliations",
+            "affiliation",
+            raw_affiliation_string=Scalar("text"),
+            institution_ids=Lst("work_authorship_affiliation_institutions", "institution_id"),
+        ),
         countries=Lst("work_authorship_countries", "country_code"),
-        raw_author_name=Scalar("text"), raw_orcid=Scalar("text"), is_corresponding=Scalar("bool"),
+        raw_author_name=Scalar("text"),
+        raw_orcid=Scalar("text"),
+        is_corresponding=Scalar("bool"),
         raw_affiliation_strings=Lst("work_authorship_raw_affiliations", "raw_affiliation_string"),
-        institutions=Rows("work_authorship_institutions", "institution", id=Scalar("text", col="institution_id"),
-                          display_name=Scalar("text"), ror=Scalar("text"), country_code=Scalar("text"), type=Scalar("text"),
-                          lineage=Lst("work_authorship_institution_lineage", "lineage_id"))),
+        institutions=Rows(
+            "work_authorship_institutions",
+            "institution",
+            id=Scalar("text", col="institution_id"),
+            display_name=Scalar("text"),
+            ror=Scalar("text"),
+            country_code=Scalar("text"),
+            type=Scalar("text"),
+            lineage=Lst("work_authorship_institution_lineage", "lineage_id"),
+        ),
+    ),
     authors_count=Scalar("int"),
     corresponding_author_ids=Lst("work_corresponding_authors", "author_id"),
     corresponding_institution_ids=Lst("work_corresponding_institutions", "institution_id"),
     primary_topic=Obj(**_topic()),
     topics=Rows("work_topics", "topic", **_topic()),
     keywords=Rows("work_keywords", "keyword", id=Scalar("text"), display_name=Scalar("text"), score=Scalar("float")),
-    concepts=Rows("work_concepts", "concept", id=Scalar("text"), wikidata=Scalar("text"), display_name=Scalar("text"),
-                  level=Scalar("int"), score=Scalar("float")),
+    concepts=Rows(
+        "work_concepts", "concept", id=Scalar("text"), wikidata=Scalar("text"), display_name=Scalar("text"), level=Scalar("int"), score=Scalar("float")
+    ),
     locations=RowsKind("work_locations", "locations", "location", **_location()),
     locations_count=Scalar("int"),
     primary_location=Row1("work_locations", "primary_location", "location", **_location()),
     best_oa_location=Row1("work_locations", "best_oa_location", "location", **_location()),
     sustainable_development_goals=Rows("work_sdgs", "sdg", id=Scalar("text"), display_name=Scalar("text"), score=Scalar("float")),
     study_designs=Rows("work_study_designs", "study_design", id=Scalar("text"), display_name=Scalar("text")),
-    awards=Rows("work_awards", "award", id=Scalar("text"), display_name=Scalar("text"), funder_award_id=Scalar("text"),
-                funder_id=Scalar("text"), funder_display_name=Scalar("text"), doi=Scalar("text")),
+    awards=Rows(
+        "work_awards",
+        "award",
+        id=Scalar("text"),
+        display_name=Scalar("text"),
+        funder_award_id=Scalar("text"),
+        funder_id=Scalar("text"),
+        funder_display_name=Scalar("text"),
+        doi=Scalar("text"),
+    ),
     funders=Rows("work_funders", "funder", id=Scalar("text"), display_name=Scalar("text"), ror=Scalar("text")),
     # The shape of the elements of this array is not in the pool (it is empty in every record seen): each element is kept as JSON text.
     institutions=Lst("work_institutions_json", "element_json", "json"),
-    countries_distinct_count=Scalar("int"), institutions_distinct_count=Scalar("int"),
+    countries_distinct_count=Scalar("int"),
+    institutions_distinct_count=Scalar("int"),
     open_access=Obj(is_oa=Scalar("bool"), oa_status=Scalar("text"), any_repository_has_fulltext=Scalar("bool"), oa_url=Scalar("text")),
-    is_paratext=Scalar("bool"), is_retracted=Scalar("bool"), is_xpac=Scalar("bool"),
+    is_paratext=Scalar("bool"),
+    is_retracted=Scalar("bool"),
+    is_xpac=Scalar("bool"),
     biblio=Obj(volume=Scalar("text"), issue=Scalar("text"), first_page=Scalar("text"), last_page=Scalar("text")),
     volume=Obj(id=Scalar("text"), display_name=Scalar("text")),
     referenced_works=Lst("work_referenced_works", "referenced_work_id"),
@@ -153,39 +211,59 @@ WORKS = dict(
     fwci=Scalar("float"),
     citation_normalized_percentile=Obj(value=Scalar("float"), is_in_top_1_percent=Scalar("bool"), is_in_top_10_percent=Scalar("bool")),
     cited_by_percentile_year=Obj(min=Scalar("int"), max=Scalar("int")),
-    mesh=Rows("work_mesh", "mesh", descriptor_ui=Scalar("text"), descriptor_name=Scalar("text"), qualifier_ui=Scalar("text"),
-              qualifier_name=Scalar("text"), is_major_topic=Scalar("bool")),
+    mesh=Rows(
+        "work_mesh",
+        "mesh",
+        descriptor_ui=Scalar("text"),
+        descriptor_name=Scalar("text"),
+        qualifier_ui=Scalar("text"),
+        qualifier_name=Scalar("text"),
+        is_major_topic=Scalar("bool"),
+    ),
     has_content=Obj(pdf=Scalar("bool"), grobid_xml=Scalar("bool")),
-    has_fulltext=Scalar("bool"), created_date=Scalar("text"), updated_date=Scalar("text"),
+    has_fulltext=Scalar("bool"),
+    created_date=Scalar("text"),
+    updated_date=Scalar("text"),
 )
 
 # The derived dimension tables (columns and kinds). Built by `Derived`, not by the walk.
 DERIVED = {
     "institutions": [("institution_id", "text"), ("display_name", "text"), ("ror", "text"), ("country_code", "text"), ("type", "text")],
-    "topics": [("topic_id", "text"), ("display_name", "text"), ("subfield_id", "text"), ("subfield_display_name", "text"),
-               ("field_id", "text"), ("field_display_name", "text"), ("domain_id", "text"), ("domain_display_name", "text")],
+    "topics": [
+        ("topic_id", "text"),
+        ("display_name", "text"),
+        ("subfield_id", "text"),
+        ("subfield_display_name", "text"),
+        ("field_id", "text"),
+        ("field_display_name", "text"),
+        ("domain_id", "text"),
+        ("domain_display_name", "text"),
+    ],
 }
 DERIVED_KEY = {"institutions": "institution_id", "topics": "topic_id"}
 
 # Indexes every SQL engine builds (the keys come with the primary keys); the query set needs these predicates and joins.
 INDEXES = [
-    ("works", ("publication_year", "type")), ("works", ("primary_topic_id",)),
-    ("work_authorships", ("author_id",)), ("work_authorship_institutions", ("institution_id",)),
+    ("works", ("publication_year", "type")),
+    ("works", ("primary_topic_id",)),
+    ("work_authorships", ("author_id",)),
+    ("work_authorship_institutions", ("institution_id",)),
     ("work_topics", ("id",)),
 ]
 
 
 # ---------------------------------------------------------------- compile: tables, columns, keys
 
+
 class Table:
     def __init__(self, name, parent, key, pos_prefix=None, kinded=False):
-        self.name, self.parent, self.key = name, parent, key       # key: list of (column, kind), the primary key
+        self.name, self.parent, self.key = name, parent, key  # key: list of (column, kind), the primary key
         self.pos_prefix, self.kinded = pos_prefix, kinded
-        self.cols = []                                              # (column, kind, path) : the scalar columns, in order
-        self.nodes = []                                             # (path, node, kindlabel): children, in order
+        self.cols = []  # (column, kind, path) : the scalar columns, in order
+        self.nodes = []  # (path, node, kindlabel): children, in order
         self.fields = None
         self.children = []
-        self.abspaths = []                                          # where the rows come from in the published work (for the mapping document)
+        self.abspaths = []  # where the rows come from in the published work (for the mapping document)
 
     @property
     def columns(self):
@@ -275,6 +353,7 @@ def ordered_tables():
         out.append(t)
         for c in t.children:
             visit(c)
+
     visit(TABLES["works"])
     return out
 
@@ -291,12 +370,17 @@ def table_names():
 
 # ---------------------------------------------------------------- the type check
 
+
 def _check(kind, v, path):
     if v is None:
         return None
-    ok = ((kind == "text" and isinstance(v, str)) or (kind == "bool" and isinstance(v, bool))
-          or (kind == "int" and isinstance(v, int) and not isinstance(v, bool))
-          or (kind == "float" and isinstance(v, (int, float)) and not isinstance(v, bool)) or kind == "json")
+    ok = (
+        (kind == "text" and isinstance(v, str))
+        or (kind == "bool" and isinstance(v, bool))
+        or (kind == "int" and isinstance(v, int) and not isinstance(v, bool))
+        or (kind == "float" and isinstance(v, (int, float)) and not isinstance(v, bool))
+        or kind == "json"
+    )
     if not ok:
         raise MappingError(f"{'.'.join(path)}: expected {kind}, got {type(v).__name__} {str(v)[:40]!r}")
     if kind == "float":
@@ -308,9 +392,10 @@ def _check(kind, v, path):
 
 # ---------------------------------------------------------------- canonical JSON
 
+
 def canon(v):
     """Canonical form: an integral float is the same number as the integer (the design page's equality rule), keys sorted at dump."""
-    if isinstance(v, float) and v == v and v not in (float("inf"), float("-inf")) and v == int(v) and abs(v) < 2 ** 63:
+    if isinstance(v, float) and v == v and v not in (float("inf"), float("-inf")) and v == int(v) and abs(v) < 2**63:
         return int(v)
     if isinstance(v, dict):
         return {k: canon(x) for k, x in v.items()}
@@ -345,6 +430,7 @@ class SetHash:
 
 
 # ---------------------------------------------------------------- flatten
+
 
 def _walk_node(table, key, node, v, p, rowkey, out, shape, ctx):
     """One mapped field of one row: `v` is the published value, `rowkey` the key of the row it belongs to."""
@@ -436,7 +522,9 @@ def flatten_work(rec):
     vals, shape, children = {}, {"absent": [], "null": []}, []
     _inline(works, WORKS, rec, (), vals, shape, children, (rec["id"],), rec["id"] + ": ")
     exc = {k: sorted(v) for k, v in shape.items() if v}
-    out.append(("works", (rec["id"],) + tuple(vals.get(p) for _, _, p in works.cols) + (json.dumps(exc, sort_keys=True, separators=(",", ":")) if exc else None,)))
+    out.append(
+        ("works", (rec["id"],) + tuple(vals.get(p) for _, _, p in works.cols) + (json.dumps(exc, sort_keys=True, separators=(",", ":")) if exc else None,))
+    )
     out.extend(children)
     return out
 
@@ -456,8 +544,9 @@ class Derived:
                 tab = TABLES[name]
                 names = [c for c, _ in tab.columns]
                 d = dict(zip(names, row))
-                self._take("institutions", d["institution_id"], (wid, 0, apos, ipos),
-                           (d["institution_id"], d["display_name"], d["ror"], d["country_code"], d["type"]))
+                self._take(
+                    "institutions", d["institution_id"], (wid, 0, apos, ipos), (d["institution_id"], d["display_name"], d["ror"], d["country_code"], d["type"])
+                )
             elif name == "work_topics":
                 names = [c for c, _ in TABLES[name].columns]
                 d = dict(zip(names, row))
@@ -470,9 +559,19 @@ class Derived:
 
     @staticmethod
     def _topic_row(d, idcol, p):
-        g = (lambda c: d[(p + c) if p else c])
-        return (d[idcol], g("display_name"), g("subfield_id"), g("subfield_display_name"), g("field_id"), g("field_display_name"),
-                g("domain_id"), g("domain_display_name"))
+        def g(c):
+            return d[(p + c) if p else c]
+
+        return (
+            d[idcol],
+            g("display_name"),
+            g("subfield_id"),
+            g("subfield_display_name"),
+            g("field_id"),
+            g("field_display_name"),
+            g("domain_id"),
+            g("domain_display_name"),
+        )
 
     def _take(self, table, ident, order, row):
         if ident is None:
@@ -492,6 +591,7 @@ class Derived:
 
 
 # ---------------------------------------------------------------- reading the published subset
+
 
 def read_works(paths):
     """The works of gzipped JSON Lines files, in file-name order and line order (the order of the published subset)."""
@@ -520,6 +620,7 @@ def flatten_all(works):
             rows = flatten_work(rec)
             der.offer(None, rows)
             yield from rows
+
     return gen(), der
 
 
@@ -536,6 +637,7 @@ def write_tables(works, outdir):
     def put(n, row):
         fhs[n][1].write((json.dumps(list(row), ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8"))
         counts[n] += 1
+
     gen, der = flatten_all(works)
     for name, row in gen:
         put(name, row)
@@ -556,10 +658,12 @@ def write_tables(works, outdir):
 
 def read_tables(outdir):
     """Rows of every table of a directory written by `write_tables`: {table: iterator of row lists}."""
+
     def it(n):
         with gzip.open(os.path.join(outdir, n + ".jsonl.gz"), "rt", encoding="utf-8") as fh:
             for ln in fh:
                 yield json.loads(ln)
+
     return {n: it(n) for n in table_names()}
 
 
@@ -570,6 +674,7 @@ def mapping_hash():
 
 
 # ---------------------------------------------------------------- rebuild
+
 
 def _unkind(kind, v):
     if v is None:
@@ -588,7 +693,7 @@ def _build(table, row, index):
     d = dict(zip([c for c, _ in table.columns], row))
     exc = json.loads(d[SHAPE]) if d.get(SHAPE) else {}
     absent, null = set(exc.get("absent", [])), set(exc.get("null", []))
-    kids = index.get((table.name, tuple(row[:len(table.key)])), {})
+    kids = index.get((table.name, tuple(row[: len(table.key)])), {})
     nk = len(table.key)
     colof = {p: c for c, _, p in table.cols}
 
@@ -619,6 +724,7 @@ def _build(table, row, index):
             elif isinstance(node, Row1):
                 rows = [r for r in kids.get(node.table, ()) if r[nk] == node.kind]
                 o[k] = _build(TABLES[node.table], rows[0], index) if rows else None
+
     fill(table.fields if table.name != "works" else {k: v for k, v in WORKS.items() if k != "id"}, (), o := {})
     return o
 
@@ -629,7 +735,7 @@ def rebuild_work(rows_by_table):
     for t in ordered_tables():
         if t.parent is not None:
             for r in rows_by_table.get(t.name, ()):
-                index.setdefault((t.parent.name, tuple(r[:len(t.parent.key)])), {}).setdefault(t.name, []).append(r)
+                index.setdefault((t.parent.name, tuple(r[: len(t.parent.key)])), {}).setdefault(t.name, []).append(r)
     row = rows_by_table["works"][0]
     obj = _build(TABLES["works"], row, index)
     obj["id"] = row[0]
@@ -662,6 +768,7 @@ def rebuild_stream(table_iters):
 
 
 # ---------------------------------------------------------------- the equivalence check
+
 
 class Fingerprint:
     """What one side of the check holds: the order-independent hash of the canonical works, the element counts, the sum of cited_by_count,
@@ -700,8 +807,13 @@ class Fingerprint:
                 self._count(node.fields, v)
 
     def summary(self):
-        return {"works": self.works.n, "canonical_hash": self.works.hexdigest(), "rows": dict(self.counts), "sum_cited_by_count": self.cited,
-                "authorship_hash": self.auth.hexdigest()}
+        return {
+            "works": self.works.n,
+            "canonical_hash": self.works.hexdigest(),
+            "rows": dict(self.counts),
+            "sum_cited_by_count": self.cited,
+            "authorship_hash": self.auth.hexdigest(),
+        }
 
 
 WORKS_NO_ID = {k: v for k, v in WORKS.items() if k != "id"}

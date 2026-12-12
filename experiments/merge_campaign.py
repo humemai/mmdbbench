@@ -22,6 +22,7 @@ lose data.
 SAFETY: refuses to write if the merge would reduce the canonical row count, and
 always writes a timestamped backup first.
 """
+
 import argparse
 import glob
 import inspect
@@ -77,8 +78,7 @@ def key(r):
     against raw campaign files before anything is loadable, but it is checked
     against the real one below.
     """
-    return (r.get("lane"), r.get("scale"), r.get("n_docs"), r.get("workload"),
-            r.get("backend"), r.get("gav") is not False, r.get("rep"), _AI.build_of(r))
+    return (r.get("lane"), r.get("scale"), r.get("n_docs"), r.get("workload"), r.get("backend"), r.get("gav") is not False, r.get("rep"), _AI.build_of(r))
 
 
 def _assert_key_matches_tables():
@@ -91,17 +91,16 @@ def _assert_key_matches_tables():
     try:
         import make_paper_tables as _M
     except Exception:
-        return          # raw-file mode, nothing to compare against
-    probe = {"lane": "l3s", "scale": "medium", "n_docs": 8841823,
-             "workload": "search", "backend": "qdrant_sparse", "gav": None,
-             "rep": 1}
+        return  # raw-file mode, nothing to compare against
+    probe = {"lane": "l3s", "scale": "medium", "n_docs": 8841823, "workload": "search", "backend": "qdrant_sparse", "gav": None, "rep": 1}
     src = inspect.getsource(_M.load_canonical)
     for field in ("n_docs", "scale", "workload", "backend", "rep", "build_of"):
         if field not in src:
             raise SystemExit(
                 f"merge_campaign.key() includes {field!r} but "
                 f"make_paper_tables.load_canonical() no longer mentions it. "
-                f"The two keys have drifted; fix both before merging.")
+                f"The two keys have drifted; fix both before merging."
+            )
     _ = key(probe)
 
 
@@ -150,8 +149,7 @@ def main():
     ap.add_argument("--host", default="mini")
     ap.add_argument("--remote", default=DEFAULT_REMOTE)
     ap.add_argument("--from-file", help="skip scp, merge this local file instead")
-    ap.add_argument("--apply", action="store_true",
-                    help="write the merge; default is a dry run")
+    ap.add_argument("--apply", action="store_true", help="write the merge; default is a dry run")
     a = ap.parse_args()
 
     if a.from_file:
@@ -180,13 +178,19 @@ def main():
     # G2 (humemai/mmdbbench#78): a row skipped as "already present" is a drop. It is reported, written to dropped_rows.jsonl beside the store, and REFUSED when the stored row
     # of that key and time differs in gav, backend_arm, a client, the durability class, the build, the scale or the workload.
     import landing_gates as _G
-    _skipped = [(r, _have[(key(r), str(r.get("ts_utc")), r.get("run_id"))], "already present: same canonical key, ts_utc and run_id") for r in incoming
-                if (key(r), str(r.get("ts_utc")), r.get("run_id")) in _have]
+
+    _skipped = [
+        (r, _have[(key(r), str(r.get("ts_utc")), r.get("run_id"))], "already present: same canonical key, ts_utc and run_id")
+        for r in incoming
+        if (key(r), str(r.get("ts_utc")), r.get("run_id")) in _have
+    ]
     _bad = _G.drop_problems(_skipped)
     if _bad:
         sys.exit("REFUSING: the merge would drop " + str(len(_bad)) + " row(s) that are not a retry of a stored row:\n  " + "\n  ".join(_bad[:10]))
     incoming = [r for r in incoming if (key(r), str(r.get("ts_utc")), r.get("run_id")) not in _have]
-    print(f"already present : {_n - len(incoming)} of {_n} incoming rows, skipped (identical identity, none differs in an arm, class, client, build, scale or workload)")
+    print(
+        f"already present : {_n - len(incoming)} of {_n} incoming rows, skipped (identical identity, none differs in an arm, class, client, build, scale or workload)"
+    )
     if a.apply and _skipped:
         _sha = _G.write_dropped(os.path.join(os.path.dirname(CANON), "dropped_rows.jsonl"), [_G.drop_record(d, k, why) for d, k, why in _skipped])
         print(f"dropped rows    : {len(_skipped)} listed in dropped_rows.jsonl beside the store, sha256 {_sha}")
@@ -199,24 +203,20 @@ def main():
 
     print(f"canonical store : {len(existing)} raw rows, {len(before)} cells")
     print(f"incoming        : {len(incoming)} raw rows")
-    print(f"after merge     : {len(existing) + len(incoming)} raw rows, "
-          f"{len(after)} cells")
-    superseded = sum(1 for k in after
-                     if k in before and after[k] is not before[k])
+    print(f"after merge     : {len(existing) + len(incoming)} raw rows, {len(after)} cells")
+    superseded = sum(1 for k in after if k in before and after[k] is not before[k])
     print(f"cells superseded: {superseded}   new cells: {len(after) - len(before)}")
     print()
     report(before, after)
 
     if len(after) < len(before):
-        sys.exit("\nREFUSING: the merge would reduce the canonical cell count. "
-                 "That can only mean the incoming file is not what it claims.")
+        sys.exit("\nREFUSING: the merge would reduce the canonical cell count. That can only mean the incoming file is not what it claims.")
 
     if not a.apply:
         print("\ndry run. re-run with --apply to write.")
         return
 
-    stamp = max((str(r.get("ts_utc")) for r in incoming if r.get("ts_utc")),
-                default="unknown")[:19].replace(":", "").replace("-", "")
+    stamp = max((str(r.get("ts_utc")) for r in incoming if r.get("ts_utc")), default="unknown")[:19].replace(":", "").replace("-", "")
     backup = f"{CANON}.before-merge-{stamp}"
     # THE FIRST 2026-11 LANDING MEETS NO STORE. The October store was retired with its instrument and the freeze refuses its
     # rows, so the first landing starts from nothing, and shutil.copy2 of a file that does not exist ended it with a
@@ -237,8 +237,7 @@ def main():
     # incoming rows' newest ts_utc, so merging an older campaign file produces a
     # backup whose NAME sorts early, and a name-sorted prune would delete the
     # only backup that can undo this merge.
-    _old = [] if backup is None else [f for f in glob.glob(f"{CANON}.before-merge-*")
-                                      if os.path.abspath(f) != os.path.abspath(backup)]
+    _old = [] if backup is None else [f for f in glob.glob(f"{CANON}.before-merge-*") if os.path.abspath(f) != os.path.abspath(backup)]
     _old.sort(key=os.path.getmtime)
     for _stale in _old:
         os.remove(_stale)

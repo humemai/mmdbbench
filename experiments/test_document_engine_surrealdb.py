@@ -3,6 +3,7 @@
 A fake client records the SurrealQL of every form and answers in the shapes the pinned server gave in the smoke; the container steps run against a fake `docker`. The class runs
 for real in `document_cli.py smoke --backends surrealdb` (a container and `surrealdb[embedded]==3.0.0`), which CI does not do.
 """
+
 import os
 import re
 import sys
@@ -36,7 +37,8 @@ LOG_BOUNDED = """2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: M
 2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: Background write-ahead-log flushing: enabled (interval=1000ms)
 """
 LOG_STRICT = LOG_BOUNDED.replace("background syncing on interval", "every transaction commit").replace(
-    "2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: Background write-ahead-log flushing: enabled (interval=1000ms)\n", "")
+    "2026-12-04T22:49:08.000Z  INFO surrealdb::core::kvs::rocksdb: Background write-ahead-log flushing: enabled (interval=1000ms)\n", ""
+)
 
 
 class RecordID:
@@ -53,7 +55,7 @@ class Builder:
         self.answer, self.raw = answer, raw
 
     def execute(self):
-        return self.answer if self.raw else [self.answer]       # a record select answers the record, a query one result per statement
+        return self.answer if self.raw else [self.answer]  # a record select answers the record, a query one result per statement
 
 
 class Fake:
@@ -106,12 +108,19 @@ def test_durability_is_bounded_by_default_with_the_row_of_6_6_and_has_the_check_
     assert [c["workload"] for c in dc.cell_list(["surrealdb"], "openalex_small") if c["durability_class"] == "strict"] == ["D02"]
 
 
-@pytest.mark.parametrize("cls,log,ok", [("bounded", LOG_BOUNDED, True), ("strict", LOG_STRICT, True), ("bounded", LOG_STRICT, False), ("strict", LOG_BOUNDED, False)])
+@pytest.mark.parametrize(
+    "cls,log,ok", [("bounded", LOG_BOUNDED, True), ("strict", LOG_STRICT, True), ("bounded", LOG_STRICT, False), ("strict", LOG_BOUNDED, False)]
+)
 def test_settings_are_read_back_from_the_startup_log_and_a_mismatch_is_caught(monkeypatch, cls, log, ok):
     e = ds.DocSurreal(durability=cls, mem_gb=4)
     monkeypatch.setattr(ds.DocSurreal, "_log", lambda self: log)
     got = e.settings()
-    assert got["memory_limit_bytes"] == 1342177280 and got["block_cache_bytes"] == 1073741824 and got["write_buffer_bytes"] == 67108864 and got["container_memory_gb"] == 4
+    assert (
+        got["memory_limit_bytes"] == 1342177280
+        and got["block_cache_bytes"] == 1073741824
+        and got["write_buffer_bytes"] == 67108864
+        and got["container_memory_gb"] == 4
+    )
     assert e.settings_ok()[0] is ok
     if ok:
         f = e.durability_fields()
@@ -135,6 +144,7 @@ def _fake_docker(monkeypatch, calls):
     monkeypatch.setattr(tl.subprocess, "run", run)
     monkeypatch.setattr(tl, "_sh", lambda *a, **kw: (calls.append(list(a)), R())[1])
     import surreal_common
+
     monkeypatch.setattr(surreal_common, "served_client", lambda url=None, **kw: calls.append(["connect", url, kw]) or Fake())
 
 
@@ -146,7 +156,9 @@ def test_the_container_is_pinned_capped_pinned_to_cpus_and_started_with_the_clas
     e._start("vol1")
     run = next(c for c in calls if c[:2] == ["docker", "run"])
     assert ds.IMAGE in run and run[run.index("--memory") + 1] == "4g" and run[run.index("--cpuset-cpus") + 1] == "12-15"
-    assert run[-1] == f"rocksdb:/store/db?{sync}" and "-v" in run and "vol1:/store" in run and "127.0.0.1::8000" in run and tl.LABEL in run and tl.RUN_LABEL in run
+    assert (
+        run[-1] == f"rocksdb:/store/db?{sync}" and "-v" in run and "vol1:/store" in run and "127.0.0.1::8000" in run and tl.LABEL in run and tl.RUN_LABEL in run
+    )
     assert run[run.index(ds.IMAGE) + 1] == "start" and "--no-banner" in run
     assert any(c[0] == "connect" and c[1] == "ws://127.0.0.1:32768/rpc" and c[2] == {"ns": ds.NS, "db": ds.DBNAME} for c in calls)
 
@@ -195,7 +207,7 @@ def test_deletes_count_the_returned_records(eng):
 
 def test_d01_converts_the_record_id_to_the_key_and_an_absent_work_is_none(eng):
     doc = {"id": RecordID("works", "https://openalex.org/W1"), "type": "article", "topics": [{"id": "T1"}]}
-    for answer in ([doc], doc):       # the client answers a list for a record id; a single record is handled too
+    for answer in ([doc], doc):  # the client answers a list for a record id; a single record is handled too
         eng.cx = Fake(answer)
         got = eng.d01("https://openalex.org/W1")
         assert got == {"id": "https://openalex.org/W1", "type": "article", "topics": [{"id": "T1"}]}
@@ -206,7 +218,7 @@ def test_d01_converts_the_record_id_to_the_key_and_an_absent_work_is_none(eng):
 
 def test_count_and_present_ids(eng):
     eng.cx = Fake([])
-    assert eng.count() == 0                       # `GROUP ALL` over an empty table answers no row
+    assert eng.count() == 0  # `GROUP ALL` over an empty table answers no row
     eng.cx = Fake([{"n": 20001}])
     assert eng.count() == 20001
     seen = []
@@ -218,7 +230,9 @@ def test_read_forms_shape_their_answers(eng):
     eng.cx = Fake([{"id": "W1", "cited_by_count": 9}, {"id": "W2", "cited_by_count": 8}])
     assert eng.d08("article", 2016) == ["W1", "W2"]
     sql, v = eng.cx.calls[0]
-    assert "ORDER BY cited_by_count DESC, id LIMIT 20" in sql and "cited_by_count FROM" in sql and v == {"t": "article", "y": 2016}      # the ordered field is selected
+    assert (
+        "ORDER BY cited_by_count DESC, id LIMIT 20" in sql and "cited_by_count FROM" in sql and v == {"t": "article", "y": 2016}
+    )  # the ordered field is selected
     eng.cx = Fake([{"id": "W1", "oa_status": "gold"}])
     assert eng.d10("gold", 2016) == [{"id": "W1", "oa_status": "gold", "cited_by_count": None}]
     assert data.equal(eng.d10("gold", 2016), [{"id": "W1", "oa_status": "gold"}])
@@ -263,7 +277,7 @@ def test_count_waits_longer_than_the_clients_30_s_and_the_measured_queries_do_no
     assert surreal_common.VERIFY_TIMEOUT_S > 30
     waits.clear()
     eng.cx = Timed([])
-    eng.d07b("W1")                  # a measured statement: no scoped wait
+    eng.d07b("W1")  # a measured statement: no scoped wait
     assert [w[0] for w in waits] == ["query"]
     # a client with no `timeout()` (the embedded one) is left alone
     eng.cx = Fake([{"n": 3}])
@@ -298,6 +312,7 @@ def test_a_reconnect_inside_the_verification_wait_keeps_the_wait_on_the_new_conn
                         raise ConnectionResetError("no close frame received or sent")
                     log.append((conn.tag, "query"))
                     return [[{"n": 1}]]
+
             return B()
 
     conns = iter([Conn(0, True), Conn(1, False)])
@@ -319,7 +334,14 @@ def test_a_reconnect_inside_the_verification_wait_keeps_the_wait_on_the_new_conn
 
 def test_index_plan_names_the_indexes_of_the_registered_predicates():
     plan = " ".join(ds.DocSurreal().index_plan())
-    for needle in ("type, publication_year, cited_by_count", "FIELDS cited_by_count", "open_access.oa_status, publication_year", "ids.doi", "topics[*].id", "starts_with"):
+    for needle in (
+        "type, publication_year, cited_by_count",
+        "FIELDS cited_by_count",
+        "open_access.oa_status, publication_year",
+        "ids.doi",
+        "topics[*].id",
+        "starts_with",
+    ):
         assert needle in plan, needle
     assert not ds.DocSurreal.SCAN_CELLS
 
@@ -339,9 +361,11 @@ def test_capability_probes_run_the_statement_and_say_what_it_was(eng):
     eng.cx = Fake([{"id": "works:W1", "linked": "works:W1"}])
     with pytest.raises(RuntimeError):
         eng.cap_join_like({})
+
     # time to live: a parse error is `cannot` (NotImplementedError carries the error text), an accepted statement is not claimed as working
     def parse_error(sql, v):
         raise ValueError("Parse error: Unexpected token `an identifier`, expected Eof\n --> [1:42]")
+
     eng.cx = Fake(parse_error)
     with pytest.raises(NotImplementedError, match="Parse error"):
         eng.cap_time_to_live({})
@@ -351,8 +375,10 @@ def test_capability_probes_run_the_statement_and_say_what_it_was(eng):
     assert eng.is_syntax_error(ValueError("Parse error: x")) and not eng.is_syntax_error(ValueError("connection closed"))
 
 
-CONFLICT = ("There was a problem with the key-value store: Transaction conflict: Operation failed. Try again.: Transaction could not check for conflicts for operation "
-            "at SequenceNumber 5049342 as the MemTable only contains changes newer than 5049349")
+CONFLICT = (
+    "There was a problem with the key-value store: Transaction conflict: Operation failed. Try again.: Transaction could not check for conflicts for operation "
+    "at SequenceNumber 5049342 as the MemTable only contains changes newer than 5049349"
+)
 
 
 def _loadable(monkeypatch, tmp_path, fail_times, exc=None, n=2500):
@@ -365,7 +391,7 @@ def _loadable(monkeypatch, tmp_path, fail_times, exc=None, n=2500):
     class NoDu:
         stdout = ""
 
-    monkeypatch.setattr(tl, "_sh", lambda *a, **kw: NoDu() if "du" in a else sh(*a, **kw))     # the size of the volume is not read here
+    monkeypatch.setattr(tl, "_sh", lambda *a, **kw: NoDu() if "du" in a else sh(*a, **kw))  # the size of the volume is not read here
     monkeypatch.setattr(ds.DocSurreal, "load_files", lambda self, d: ["f"])
     monkeypatch.setattr(ds.data, "iter_docs", lambda files: ((f"W{i}", {"id": f"W{i}"}, "") for i in range(n)))
     e = ds.DocSurreal(cpus="12-15", mem_gb=4)
@@ -385,6 +411,7 @@ def _loadable(monkeypatch, tmp_path, fail_times, exc=None, n=2500):
         return None
 
     import surreal_common
+
     monkeypatch.setattr(surreal_common, "served_client", lambda url=None, **kw: Fake(answer))
     return e, calls, state
 
@@ -399,7 +426,7 @@ def test_the_conflict_check_matches_only_the_servers_retryable_conflict():
 def test_a_transient_conflict_is_retried_and_counted_on_the_row(monkeypatch, tmp_path):
     e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=3)
     info = e.load("data", str(tmp_path / "store"))
-    assert info["load_conflict_retries"] == 3 and info["rows"] == {"works": 2500} and state["stored"] == 2500       # every work stored once
+    assert info["load_conflict_retries"] == 3 and info["rows"] == {"works": 2500} and state["stored"] == 2500  # every work stored once
     assert [c[1] for c in calls if c[0] == "sleep"] == [0.5, 1.0, 1.5]
 
 
@@ -409,10 +436,10 @@ def test_a_clean_load_reports_zero_retries(monkeypatch, tmp_path):
 
 
 def test_a_conflict_that_does_not_go_away_fails_the_load_after_the_bound(monkeypatch, tmp_path):
-    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10 ** 6)
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10**6)
     with pytest.raises(RuntimeError, match="Transaction conflict"):
         e.load("data", str(tmp_path / "store"))
-    assert len([c for c in calls if c[0] == "sleep"]) == ds.LOAD_CONFLICT_TRIES - 1 and state["left"] == 10 ** 6 - ds.LOAD_CONFLICT_TRIES
+    assert len([c for c in calls if c[0] == "sleep"]) == ds.LOAD_CONFLICT_TRIES - 1 and state["left"] == 10**6 - ds.LOAD_CONFLICT_TRIES
 
 
 def test_another_error_is_not_retried(monkeypatch, tmp_path):
@@ -456,7 +483,7 @@ def test_an_index_that_fails_or_never_finishes_stops_the_load(monkeypatch, eng):
     eng.cx = Fake(lambda sql, vars: {"building": {"status": "error", "error": "x"}} if sql.startswith("INFO") else None)
     with pytest.raises(SystemExit, match="ix_a is error"):
         eng._define_index("ix_a", "a")
-    clock = iter(range(0, 10 ** 7, ds.INDEX_BUILD_WAIT_S // 3 + 1))
+    clock = iter(range(0, 10**7, ds.INDEX_BUILD_WAIT_S // 3 + 1))
     monkeypatch.setattr(ds.time, "time", lambda: next(clock))
     eng.cx = Fake(lambda sql, vars: {"building": {"status": "indexing"}} if sql.startswith("INFO") else None)
     with pytest.raises(SystemExit, match="ix_b is indexing"):
@@ -464,7 +491,7 @@ def test_an_index_that_fails_or_never_finishes_stops_the_load(monkeypatch, eng):
 
 
 def test_a_failed_load_removes_its_container_and_volume(monkeypatch, tmp_path):
-    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10 ** 6)
+    e, calls, state = _loadable(monkeypatch, tmp_path, fail_times=10**6)
     with pytest.raises(RuntimeError):
         e.load("data", str(tmp_path / "store"))
     assert any(c[:3] == ["docker", "rm", "-f"] for c in calls) and any(c[:4] == ["docker", "volume", "rm", "-f"] for c in calls) and e.cname is None

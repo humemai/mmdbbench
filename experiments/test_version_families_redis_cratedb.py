@@ -4,6 +4,7 @@ The two comparators joined the document lane in 2026-10 and were never in FAMILI
 'no engine version could be read from redis 8.10.2' and 'crate 6.4.6' (rule 0: a string it cannot read is a failure, not a row to skip).
 Light: a temporary payload. Run with pytest, or as plain functions from this directory.
 """
+
 import json
 import sys
 import tempfile

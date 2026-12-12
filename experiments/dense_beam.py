@@ -25,6 +25,7 @@ Row fields (the flat names the CSV freeze carries):
     matched_r095_p99_ms
     matched_r095_recall_at_10
 """
+
 import bench_common
 
 # The headline target first, then the secondary columns.
@@ -110,7 +111,8 @@ def timed_pass(backend, test, gt, timed_n, k, warm_n, keep, pct, mean):
     `keep` and `pct` are the lane's own helpers (surreal_common.keep, pct). Returns
     {"beam": None, "recall", "p50", "p99"}; the caller sets the beam."""
     import time
-    for q in test[timed_n:timed_n + warm_n]:
+
+    for q in test[timed_n : timed_n + warm_n]:
         backend.search(q, k)
     lats, recalls = [], []
     for qi in range(timed_n):

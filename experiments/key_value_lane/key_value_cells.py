@@ -5,6 +5,7 @@ client count: `A.8clients` is workload A with 8 clients. Workload C only reads a
 `bounded` (design 3.0), and workload A at its smallest client count runs once more at `strict`, solo and n=3: the check cell (`key_value_durability`). An engine flagged `stricter`
 (DuckDB) has the `bounded` cells only. Every run starts from a fresh copy of the loaded store and replays one recorded trace (`key_value_data`), so a cell does not depend on the cells run before.
 """
+
 import array
 import hashlib
 import multiprocessing
@@ -58,7 +59,6 @@ def mode_of(eng):
     return getattr(eng, "CLIENT_MODE", None) or client_mode()
 
 
-
 # id, name, mix as the design table states it, distribution, evidence, logical queries of the design table it covers
 CELLS = [
     ("A", "update heavy", "read 0.5, update 0.5", "zipfian", "measured, designed", (1, 2)),
@@ -90,9 +90,25 @@ def cell_list(backends, scale=SCALE, clients=CLIENT_COUNTS):
     for b in backends:
         for w in data.RUN_ORDER:
             for c in clients:
-                out.append({"backend": b, "lane": LANE, "scale": scale, "workload": workload_name(w, c), "durability_class": kd.DEFAULT_CLASS if w in WRITE_WORKLOADS else "-"})
+                out.append(
+                    {
+                        "backend": b,
+                        "lane": LANE,
+                        "scale": scale,
+                        "workload": workload_name(w, c),
+                        "durability_class": kd.DEFAULT_CLASS if w in WRITE_WORKLOADS else "-",
+                    }
+                )
         if kd.CHECK_CLASS in kd.classes_of(b):
-            out.append({"backend": b, "lane": LANE, "scale": scale, "workload": workload_name(kd.CHECK_WORKLOAD, kd.check_clients(clients)), "durability_class": kd.CHECK_CLASS})
+            out.append(
+                {
+                    "backend": b,
+                    "lane": LANE,
+                    "scale": scale,
+                    "workload": workload_name(kd.CHECK_WORKLOAD, kd.check_clients(clients)),
+                    "durability_class": kd.CHECK_CLASS,
+                }
+            )
     return out
 
 
@@ -113,11 +129,15 @@ def workload_forms(forms, letter):
             return {}
         if not e.get("form"):
             return dict(e, error=f"{k}: {e.get('error')}")
-    return {"form": ", ".join(f"{k}:{e['form']}" for k, e in entries.items()), "kinds": {k: e["form"] for k, e in entries.items()},
-            "outcome": "rewrite" if any(e["outcome"] == "rewrite" for e in entries.values()) else "answered"}
+    return {
+        "form": ", ".join(f"{k}:{e['form']}" for k, e in entries.items()),
+        "kinds": {k: e["form"] for k, e in entries.items()},
+        "outcome": "rewrite" if any(e["outcome"] == "rewrite" for e in entries.values()) else "answered",
+    }
 
 
 # ---------------------------------------------------------------- what one run does
+
 
 class Check:
     """The answers of one run, checked after the clock has stopped (design 3.9: data integrity before the time counts). The clients only hold what they got
@@ -136,7 +156,10 @@ class Check:
     def record(self, i, key, kn, rec, cur):
         if rec is None:
             return self.fail(i, f"{key} was not found")
-        allowed = lambda f: self.oracle.allowed(kn, data.FIELDS.index(f))
+
+        def allowed(f):
+            return self.oracle.allowed(kn, data.FIELDS.index(f))
+
         last = (lambda f: cur.get((kn, data.FIELDS.index(f)), 0)) if self.single else None
         ok, why = data.check_record(key, rec, self.oracle.seed, allowed, last)
         self.verified += 1
@@ -261,9 +284,9 @@ def client_main(t, plan, open_session, barrier, acked, seed, kinds, keep_answers
     try:
         sess = open_session()
         call = {k: getattr(sess, kinds[k]) for k in kinds}
-        barrier.wait()                                           # every session is open
+        barrier.wait()  # every session is open
         replay(plan["warm"], call, acked, seed, None, None)
-        barrier.wait()                                           # the warm-up is over for every client, then the clock
+        barrier.wait()  # the warm-up is over for every client, then the clock
         lat, keep = {k: array.array("d") for k in data.OP_NAMES.values()}, ([] if keep_answers else None)
         span = replay(plan["timed"], call, acked, seed, lat, keep)
         out.put((t, {"span": span, "lat": lat, "held": keep or []}))
@@ -305,17 +328,21 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
     clients = len(plans)
     if mode == "threads":
         acked, barrier, out = bytearray(n), threading.Barrier(clients), queue.Queue()
-        workers = [threading.Thread(target=client_main, args=(t, plans[t], eng.session, barrier, acked, seed, kinds, keep_answers, out)) for t in range(clients)]
+        workers = [
+            threading.Thread(target=client_main, args=(t, plans[t], eng.session, barrier, acked, seed, kinds, keep_answers, out)) for t in range(clients)
+        ]
     else:
         ctx = multiprocessing.get_context("spawn")
         acked, barrier, out = ctx.RawArray("b", n), ctx.Barrier(clients), ctx.Queue()
         spec = eng.client_spec()
-        workers = [ctx.Process(target=process_entry, args=(t, plans[t], spec, barrier, acked, seed, kinds, keep_answers, out, os.getpid()), daemon=True)
-                   for t in range(clients)]
+        workers = [
+            ctx.Process(target=process_entry, args=(t, plans[t], spec, barrier, acked, seed, kinds, keep_answers, out, os.getpid()), daemon=True)
+            for t in range(clients)
+        ]
     for w in workers:
         w.start()
     results = {}
-    while len(results) < clients:        # read before join: a client with a large answer blocks until the parent has read it
+    while len(results) < clients:  # read before join: a client with a large answer blocks until the parent has read it
         try:
             t, payload = out.get(timeout=1)
             results[t] = payload
@@ -324,7 +351,7 @@ def run_clients(eng, plans, n, kinds, seed, keep_answers, mode):
             pass
         gone = [t for t, w in enumerate(workers) if t not in results and not w.is_alive()]
         if gone:
-            try:                         # a result put just before the exit may still be on its way
+            try:  # a result put just before the exit may still be on its way
                 t, payload = out.get(timeout=2)
                 results[t] = payload
             except queue.Empty:
@@ -369,15 +396,32 @@ def run_workload(eng, cell, forms, trace, oracle, seed, row):
     ok_run, bad = not check.bad, list(check.bad)
     ok_state, note_state = oracle.check_state(eng.rows(), clients == 1)
     allv = sorted(x for v in lat.values() for x in v)
-    per = {k: {"n": len(v), "median_ms": statistics.median(v) * 1000, "p95_ms": percentile(sorted(v), 0.95) * 1000, "p99_ms": percentile(sorted(v), 0.99) * 1000}
-           for k, v in lat.items() if v}
+    per = {
+        k: {"n": len(v), "median_ms": statistics.median(v) * 1000, "p95_ms": percentile(sorted(v), 0.95) * 1000, "p99_ms": percentile(sorted(v), 0.99) * 1000}
+        for k, v in lat.items()
+        if v
+    }
     med = statistics.median(allv) * 1000
     tput = len(allv) / wall if wall > 0 else None
     note = "; ".join(bad[:3]) + ("" if ok_state else ("; " if bad else "") + "state: " + note_state)
-    row.update({"clients": clients, "client_mode": mode, "ops": len(allv), "warm_ops": warm, "median_ms": med,
-                "p95_ms": percentile(allv, 0.95) * 1000, "p99_ms": percentile(allv, 0.99) * 1000, "total_s": wall, "ops_per_s": tput, "per_op": per,
-                "verified_records": check.verified, "answer_ok": bool(ok_run and ok_state), "answer_note": note,
-                "metrics": {"median_ms": med, "ops_per_s": tput}})
+    row.update(
+        {
+            "clients": clients,
+            "client_mode": mode,
+            "ops": len(allv),
+            "warm_ops": warm,
+            "median_ms": med,
+            "p95_ms": percentile(allv, 0.95) * 1000,
+            "p99_ms": percentile(allv, 0.99) * 1000,
+            "total_s": wall,
+            "ops_per_s": tput,
+            "per_op": per,
+            "verified_records": check.verified,
+            "answer_ok": bool(ok_run and ok_state),
+            "answer_note": note,
+            "metrics": {"median_ms": med, "ops_per_s": tput},
+        }
+    )
     return row
 
 
@@ -389,9 +433,17 @@ def execute(cell, eng, store, run_dir, forms, trace, oracle, claim_cpus, emit, s
         row["exec_t0"] = time.time()
         row["scan"] = False
         if mode_of(eng) == "processes" and clients > 1 and is_write(cell) and not eng.MULTI_PROCESS_WRITERS:
-            row.update({"outcome": "cannot express", "error": f"{eng.name} allows one process to write to a database file, so {clients} writing clients in "
-                        "separate processes cannot be run; the cell is not run in the client mode of the registration (a separate row set, "
-                        f"{eng.name}_threads, runs the clients as threads of one process)", "metrics": {}, "clients": clients, "client_mode": mode_of(eng)})
+            row.update(
+                {
+                    "outcome": "cannot express",
+                    "error": f"{eng.name} allows one process to write to a database file, so {clients} writing clients in "
+                    "separate processes cannot be run; the cell is not run in the client mode of the registration (a separate row set, "
+                    f"{eng.name}_threads, runs the clients as threads of one process)",
+                    "metrics": {},
+                    "clients": clients,
+                    "client_mode": mode_of(eng),
+                }
+            )
             return
         f = workload_forms(forms, letter)
         if not f.get("form"):
@@ -406,7 +458,7 @@ def execute(cell, eng, store, run_dir, forms, trace, oracle, claim_cpus, emit, s
 
 # ---------------------------------------------------------------- qualify: pick the form of each operation, untimed
 
-QUAL_VERSION = 10 ** 9
+QUAL_VERSION = 10**9
 
 
 def qualify_kind(eng, kind, recordcount, classify, seed=data.SEED):
@@ -431,7 +483,7 @@ def qualify_kind(eng, kind, recordcount, classify, seed=data.SEED):
                 r = sess.read(key)
                 ok, note = bool(r) and r[f] == v, ""
             elif kind == "insert":
-                key = data.key_name(recordcount + 10 ** 6 + k)
+                key = data.key_name(recordcount + 10**6 + k)
                 fn(key, dict(zip(data.FIELDS, data.record_values(key))))
                 r = sess.read(key)
                 ok, note = bool(r) and data.check_record(key, r)[0], ""

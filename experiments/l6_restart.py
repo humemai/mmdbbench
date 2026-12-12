@@ -46,6 +46,7 @@ data and are never compared with each other; the scale names the model.
 
   l6_restart.py --backend B --workload restart --scale S --out PATH
 """
+
 import argparse
 import json
 import os
@@ -77,8 +78,7 @@ SETTLE_GAP_S = float(os.environ.get("BENCH_RS_SETTLE_GAP_S", "1"))
 SETTLE_S = float(os.environ.get("BENCH_RS_SETTLE_S", "600"))
 
 
-def settled_read(read, reads=SETTLE_READS, gap_s=SETTLE_GAP_S, within_s=SETTLE_S,
-                 clock=time.monotonic, sleep=time.sleep):
+def settled_read(read, reads=SETTLE_READS, gap_s=SETTLE_GAP_S, within_s=SETTLE_S, clock=time.monotonic, sleep=time.sleep):
     """(answer, reads taken, seconds) once `reads` calls in a row returned the
     same answer; SystemExit if that does not happen within `within_s`."""
     t0 = clock()
@@ -93,10 +93,11 @@ def settled_read(read, reads=SETTLE_READS, gap_s=SETTLE_GAP_S, within_s=SETTLE_S
         if run >= reads:
             return got, n, clock() - t0
         if clock() - t0 >= within_s:
-            raise SystemExit(f"l6_restart: the fixed read did not settle: {n} reads in "
-                             f"{clock() - t0:.0f} s gave {len(seen)} different answers, "
-                             f"the last {last!r}")
+            raise SystemExit(
+                f"l6_restart: the fixed read did not settle: {n} reads in {clock() - t0:.0f} s gave {len(seen)} different answers, the last {last!r}"
+            )
         sleep(gap_s)
+
 
 # Which model each served arm runs, and through which lane's loader. One model
 # per engine (DECISIONS #139); a binary that several arms share is one row
@@ -110,12 +111,19 @@ def settled_read(read, reads=SETTLE_READS, gap_s=SETTLE_GAP_S, within_s=SETTLE_S
 # as "ArcadeDB could not do this"), and because the engine under test should be
 # beside each group it is compared with.
 MODEL = {
-    "arcadedb_server": "docs", "surrealdb_tpc_server": "docs", "arangodb_tpc": "docs",
-    "mongodb": "docs", "postgres": "docs",
+    "arcadedb_server": "docs",
+    "surrealdb_tpc_server": "docs",
+    "arangodb_tpc": "docs",
+    "mongodb": "docs",
+    "postgres": "docs",
     "arcadedb_graph_server": "graph",
-    "neo4j_graph": "graph", "memgraph_graph": "graph", "falkordb_graph": "graph",
+    "neo4j_graph": "graph",
+    "memgraph_graph": "graph",
+    "falkordb_graph": "graph",
     "arcadedb_dense_server": "dense",
-    "qdrant_dense": "dense", "milvus_dense": "dense", "elasticsearch_dense": "dense",
+    "qdrant_dense": "dense",
+    "milvus_dense": "dense",
+    "elasticsearch_dense": "dense",
     "mongodb_dense": "dense",
     "arcadedb_ts_native_server": "ts",
     "questdb": "ts",
@@ -125,13 +133,15 @@ ARCADE_READY = "GET /api/v1/ready"
 
 def _arcade_query(language, command, params=None, timeout=30):
     import requests
+
     body = {"language": language, "command": command}
     if params:
         body["params"] = params
-    r = requests.post(f"http://{HOST}:2480/api/v1/query/bench", auth=("root", "dbbenchpass"),
-                      json=body, timeout=timeout)
+    r = requests.post(f"http://{HOST}:2480/api/v1/query/bench", auth=("root", "dbbenchpass"), json=body, timeout=timeout)
     r.raise_for_status()
     return r.json().get("result", [])
+
+
 # The tiers each model runs at, the source lane's own names, so the runner gives
 # each cell the envelope that lane's cells get. micro is the laptop smoke tier.
 MODEL_SCALES = {
@@ -152,8 +162,7 @@ HOST = os.environ.get("BENCH_SERVER_HOST", "localhost")
 # none, so the restart lane runs them at the engine default too, and says that
 # rather than a class it has not established; the shutdown trace (laptop,
 # BENCH_RS_TRACE=1) records what each stop actually synced.
-DURABILITY_VECTOR_DEFAULT = ("engine default, not set by the harness (the vector lane times only an "
-                             "ingest); what a stop syncs is in the shutdown trace")
+DURABILITY_VECTOR_DEFAULT = "engine default, not set by the harness (the vector lane times only an ingest); what a stop syncs is in the shutdown trace"
 
 
 # ------------------------------------------------------------------ engines
@@ -168,6 +177,7 @@ class Engine:
     verify(cycle)    True when the batch written in `cycle` reads back
     ping_desc        what the liveness call is, for the row
     """
+
     model = "?"
     ping_desc = "?"
     adapter = None
@@ -180,6 +190,7 @@ class Engine:
 
 def _http_ok(url, auth=None, ok=(200, 204)):
     import requests
+
     r = requests.get(url, auth=auth, timeout=2)
     if r.status_code not in ok:
         raise RuntimeError(f"{url}: HTTP {r.status_code}")
@@ -189,12 +200,14 @@ def _http_ok(url, auth=None, ok=(200, 204)):
 class Docs(Engine):
     """TPC-H line items and parts through l1_tpc; the fixed read is one part's
     retail price by its key, which every engine stores and indexes."""
+
     model = "docs"
 
     def build(self):
         if self.scale in TPC_SF:
             os.environ["BENCH_TPC_SF"] = TPC_SF[self.scale]
         import l1_tpc as L
+
         self.L = L
         li, part = L.load_lineitems(), L.load_part()
         a = L.BACKENDS[self.backend]()
@@ -207,8 +220,7 @@ class Docs(Engine):
         self.want_price = round(float(part["p_retailprice"].iloc[mid]), 2)
         self.adapter, self.version = a, a.version
         self.durability = getattr(a, "durability", None)
-        return {"n_lineitem": len(li), "n_part": len(part), "tpch_sf": L.SF,
-                "restart_load_s": round(build_s, 2), "restart_read_key": self.key}
+        return {"n_lineitem": len(li), "n_part": len(part), "tpch_sf": L.SF, "restart_load_s": round(build_s, 2), "restart_read_key": self.key}
 
     # -- fresh-client probes, one per engine
     def ping(self):
@@ -217,6 +229,7 @@ class Docs(Engine):
             _http_ok(f"http://{HOST}:2480/api/v1/ready")
         elif be == "surrealdb_tpc_server":
             from surrealdb import Surreal
+
             c = Surreal(f"ws://{HOST}:8000/rpc")
             try:
                 c.version()
@@ -224,16 +237,17 @@ class Docs(Engine):
                 c.close()
         elif be == "postgres":
             import psycopg
-            with psycopg.connect(f"host={HOST} dbname=bench user=postgres password=dbbenchpass",
-                                 connect_timeout=2, autocommit=True) as cx:
+
+            with psycopg.connect(f"host={HOST} dbname=bench user=postgres password=dbbenchpass", connect_timeout=2, autocommit=True) as cx:
                 cx.execute("SELECT 1").fetchone()
         elif be == "arangodb_tpc":
             import arango_common
+
             _http_ok(f"http://{HOST}:8529/_api/version", auth=("root", arango_common.PASSWORD))
         elif be == "mongodb":
             import pymongo
-            cl = pymongo.MongoClient(f"mongodb://{HOST}:27017/?directConnection=true",
-                                     serverSelectionTimeoutMS=1000, connectTimeoutMS=1000)
+
+            cl = pymongo.MongoClient(f"mongodb://{HOST}:27017/?directConnection=true", serverSelectionTimeoutMS=1000, connectTimeoutMS=1000)
             try:
                 cl.admin.command("ping")
             finally:
@@ -241,22 +255,30 @@ class Docs(Engine):
 
     @property
     def ping_desc(self):
-        return {"arcadedb_server": "GET /api/v1/ready", "surrealdb_tpc_server": "ws connect + version",
-                "postgres": "connect + SELECT 1", "arangodb_tpc": "GET /_api/version",
-                "mongodb": "connect + ping"}[self.backend]
+        return {
+            "arcadedb_server": "GET /api/v1/ready",
+            "surrealdb_tpc_server": "ws connect + version",
+            "postgres": "connect + SELECT 1",
+            "arangodb_tpc": "GET /_api/version",
+            "mongodb": "connect + ping",
+        }[self.backend]
 
     def read(self):
         be, k = self.backend, self.key
         if be == "arcadedb_server":
             import requests
-            r = requests.post(f"http://{HOST}:2480/api/v1/query/bench", auth=("root", "dbbenchpass"),
-                              json={"language": "sql", "params": {"k": k},
-                                    "command": "SELECT p_retailprice FROM Part WHERE p_partkey = :k"},
-                              timeout=30)
+
+            r = requests.post(
+                f"http://{HOST}:2480/api/v1/query/bench",
+                auth=("root", "dbbenchpass"),
+                json={"language": "sql", "params": {"k": k}, "command": "SELECT p_retailprice FROM Part WHERE p_partkey = :k"},
+                timeout=30,
+            )
             r.raise_for_status()
             vals = [x.get("p_retailprice") for x in r.json().get("result", [])]
         elif be == "surrealdb_tpc_server":
             from surrealdb import Surreal
+
             c = Surreal(f"ws://{HOST}:8000/rpc")
             try:
                 c.signin({"username": "root", "password": "root"})
@@ -270,23 +292,25 @@ class Docs(Engine):
             vals = [x.get("p_retailprice") for x in res if isinstance(x, dict)]
         elif be == "postgres":
             import psycopg
-            with psycopg.connect(f"host={HOST} dbname=bench user=postgres password=dbbenchpass",
-                                 connect_timeout=2, autocommit=True) as cx:
-                vals = [r[0] for r in cx.execute(
-                    "SELECT p_retailprice FROM part WHERE p_partkey = %s", (k,)).fetchall()]
+
+            with psycopg.connect(f"host={HOST} dbname=bench user=postgres password=dbbenchpass", connect_timeout=2, autocommit=True) as cx:
+                vals = [r[0] for r in cx.execute("SELECT p_retailprice FROM part WHERE p_partkey = %s", (k,)).fetchall()]
         elif be == "arangodb_tpc":
             import requests
             import arango_common
-            r = requests.post(f"http://{HOST}:8529/_db/{arango_common.DB}/_api/cursor",
-                              auth=("root", arango_common.PASSWORD), timeout=30,
-                              json={"query": "FOR p IN part FILTER p._key == @k RETURN p.p_retailprice",
-                                    "bindVars": {"k": str(k)}})
+
+            r = requests.post(
+                f"http://{HOST}:8529/_db/{arango_common.DB}/_api/cursor",
+                auth=("root", arango_common.PASSWORD),
+                timeout=30,
+                json={"query": "FOR p IN part FILTER p._key == @k RETURN p.p_retailprice", "bindVars": {"k": str(k)}},
+            )
             r.raise_for_status()
             vals = r.json().get("result", [])
         elif be == "mongodb":
             import pymongo
-            cl = pymongo.MongoClient(f"mongodb://{HOST}:27017/?directConnection=true",
-                                     serverSelectionTimeoutMS=1000, connectTimeoutMS=1000)
+
+            cl = pymongo.MongoClient(f"mongodb://{HOST}:27017/?directConnection=true", serverSelectionTimeoutMS=1000, connectTimeoutMS=1000)
             try:
                 d = cl["bench"]["part"].find_one({"p_partkey": k}, {"_id": 0, "p_retailprice": 1})
             finally:
@@ -301,10 +325,11 @@ class Docs(Engine):
         be, L = self.backend, self.L
         a = L.BACKENDS[be]()
         if be == "surrealdb_tpc_server":
-            a._open()                       # connect() would REMOVE every table
+            a._open()  # connect() would REMOVE every table
         elif be == "arangodb_tpc":
             import arango_common
-            a.cl, a.db, a.version = arango_common.connect(fresh=False)   # fresh=True drops the database
+
+            a.cl, a.db, a.version = arango_common.connect(fresh=False)  # fresh=True drops the database
         else:
             a.connect()
         if be == "postgres":
@@ -333,6 +358,7 @@ class Docs(Engine):
 class Graph(Engine):
     """LDBC SNB persons and friendships (sf1, sf10) through l2_graph; the fixed
     read is the interactive table's point read of one person."""
+
     model = "graph"
 
     def build(self):
@@ -340,10 +366,12 @@ class Graph(Engine):
             os.environ["BENCH_GRAPH_SOURCE"] = "ldbc"
         import l2_graph as G
         import graph_common as GC
+
         self.G, self.GC = G, GC
         n = G.SCALE_PERSONS[self.scale]
         if G._GRAPH_SOURCE == "ldbc":
             import ldbc_snb as LD
+
             G.gen_persons = lambda _n: LD.gen_persons(self.scale)
             G.gen_edges = lambda _n: LD.gen_edges(self.scale)
             self.pid = LD.pick_query_ids(self.scale, 1)[0]
@@ -361,22 +389,21 @@ class Graph(Engine):
         self.adapter, self.version = ad, ad.version
         self.durability = getattr(ad, "durability", None) or G.DURABILITY.get(self.backend)
         self.want = self._norm(ad.run_read("point", self.pid))
-        return {"n_persons": n, "graph_source": G._GRAPH_SOURCE, "restart_load_s": round(build_s, 2),
-                "restart_read_key": int(self.pid)}
+        return {"n_persons": n, "graph_source": G._GRAPH_SOURCE, "restart_load_s": round(build_s, 2), "restart_read_key": int(self.pid)}
 
     @staticmethod
     def _norm(rows):
-        return [{"name": r.get("name"), "age": int(r["age"]) if r.get("age") is not None else None}
-                for r in rows]
+        return [{"name": r.get("name"), "age": int(r["age"]) if r.get("age") is not None else None} for r in rows]
 
     def _bolt(self):
         import neo4j
+
         auth = ("neo4j", "dbbenchpass") if self.backend == "neo4j_graph" else None
-        return neo4j.GraphDatabase.driver(f"bolt://{HOST}:7687", auth=auth,
-                                          connection_timeout=2.0, max_connection_pool_size=1)
+        return neo4j.GraphDatabase.driver(f"bolt://{HOST}:7687", auth=auth, connection_timeout=2.0, max_connection_pool_size=1)
 
     def _falkor(self):
         import falkordb
+
         return falkordb.FalkorDB(host=HOST, port=6379, socket_timeout=10, socket_connect_timeout=2)
 
     def ping(self):
@@ -397,8 +424,7 @@ class Graph(Engine):
 
     @property
     def ping_desc(self):
-        return {"arcadedb_graph_server": ARCADE_READY, "falkordb_graph": "PING"}.get(
-            self.backend, "Bolt verify_connectivity")
+        return {"arcadedb_graph_server": ARCADE_READY, "falkordb_graph": "PING"}.get(self.backend, "Bolt verify_connectivity")
 
     def read(self):
         text = self.GC.OLTP_READS["point"]
@@ -429,17 +455,20 @@ class Graph(Engine):
         ad._scale = self.scale
         if self.backend == "arcadedb_graph_server":
             import lean_http
-            ad.rq = lean_http.Session()        # connect() would issue the schema DDL again
+
+            ad.rq = lean_http.Session()  # connect() would issue the schema DDL again
             ad.rq.auth = ("root", "dbbenchpass")
             ad.row_extra = {**(getattr(ad, "row_extra", None) or {}), **lean_http.row_fields(ad.rq)}
             ad.base = f"http://{HOST}:2480/api/v1"
         elif self.backend == "falkordb_graph":
             import falkordb
+
             ad.db = falkordb.FalkorDB(host=HOST, port=6379)
             ad.conn = ad.db.connection
             ad.g = ad.db.select_graph("bench")
         else:
             import neo4j
+
             auth = ("neo4j", "dbbenchpass") if self.backend == "neo4j_graph" else None
             ad.driver = neo4j.GraphDatabase.driver(f"bolt://{HOST}:7687", auth=auth)
         self.adapter = ad
@@ -461,12 +490,14 @@ class Dense(Engine):
     """SIFT vectors through l3d_dense; the fixed read is the top 10 of the first
     query, which must equal this engine's own top 10 before the stop (an
     approximate index: engines are not expected to agree with each other)."""
+
     model = "dense"
 
     def build(self):
         if self.scale in DENSE_DATA:
             os.environ["BENCH_DENSE_DATA"] = DENSE_DATA[self.scale]
         import l3d_dense as D
+
         self.D = D
         train, test, gt = D.load_dataset(self.scale)
         self.train, self.q0, self.gt0 = train, test[0], [int(x) for x in gt[0][:10]]
@@ -477,12 +508,15 @@ class Dense(Engine):
         a.post_build()
         build_s = time.perf_counter() - t0
         self.adapter, self.version = a, a.version
-        self.durability = getattr(a, "durability", None) or D.DURABILITY.get(
-            self.backend, DURABILITY_VECTOR_DEFAULT)
+        self.durability = getattr(a, "durability", None) or D.DURABILITY.get(self.backend, DURABILITY_VECTOR_DEFAULT)
         self.want, n_reads, settle_s = settled_read(self.read)
-        return {"n_docs": len(train), "restart_load_s": round(build_s, 2),
-                "restart_read_recall_at_10": len(set(self.want[0]["ids"]) & set(self.gt0)) / 10.0,
-                "restart_settle_reads": n_reads, "restart_settle_s": round(settle_s, 2)}
+        return {
+            "n_docs": len(train),
+            "restart_load_s": round(build_s, 2),
+            "restart_read_recall_at_10": len(set(self.want[0]["ids"]) & set(self.gt0)) / 10.0,
+            "restart_settle_reads": n_reads,
+            "restart_settle_s": round(settle_s, 2),
+        }
 
     def ping(self):
         be = self.backend
@@ -497,8 +531,8 @@ class Dense(Engine):
         elif be == "mongodb_dense":
             import pymongo
             import mongo_common
-            cl = pymongo.MongoClient(mongo_common.uri(True), serverSelectionTimeoutMS=1000,
-                                     connectTimeoutMS=1000)
+
+            cl = pymongo.MongoClient(mongo_common.uri(True), serverSelectionTimeoutMS=1000, connectTimeoutMS=1000)
             try:
                 cl.admin.command("ping")
             finally:
@@ -506,9 +540,13 @@ class Dense(Engine):
 
     @property
     def ping_desc(self):
-        return {"arcadedb_dense_server": ARCADE_READY, "qdrant_dense": "GET /readyz",
-                "milvus_dense": "GET :9091/healthz",
-                "elasticsearch_dense": "GET /", "mongodb_dense": "connect + ping"}[self.backend]
+        return {
+            "arcadedb_dense_server": ARCADE_READY,
+            "qdrant_dense": "GET /readyz",
+            "milvus_dense": "GET :9091/healthz",
+            "elasticsearch_dense": "GET /",
+            "mongodb_dense": "connect + ping",
+        }[self.backend]
 
     def _fresh(self):
         be, D = self.backend, self.D
@@ -516,6 +554,7 @@ class Dense(Engine):
         if be == "mongodb_dense":
             import pymongo
             import mongo_common
+
             b.cl = pymongo.MongoClient(mongo_common.uri(True), serverSelectionTimeoutMS=2000)
             b.db = b.cl[mongo_common.DB]
             b.coll = b.db["articles"]
@@ -570,10 +609,12 @@ class Dense(Engine):
 
 class TimeSeries(Engine):
     """TSBS cpu points through l4_tsbs; the fixed read is one host's point count."""
+
     model = "ts"
 
     def build(self):
         import l4_tsbs as T
+
         self.T = T
         pts = T.parse_lp(T.lp_path(self.scale))
         self.host0 = pts[0][0]
@@ -593,8 +634,8 @@ class TimeSeries(Engine):
 
     def _cx(self):
         import psycopg
-        return psycopg.connect(f"host={HOST} port=8812 dbname=qdb user=admin password=quest",
-                               connect_timeout=2, autocommit=True)
+
+        return psycopg.connect(f"host={HOST} port=8812 dbname=qdb user=admin password=quest", connect_timeout=2, autocommit=True)
 
     def ping(self):
         if self.backend == "arcadedb_ts_native_server":
@@ -632,13 +673,19 @@ class TimeSeries(Engine):
             # The server's own time-series endpoint, the lane's ingest path; one
             # request, committed when it returns.
             import requests
+
             body = "\n".join(f"Point,host={h} uu=1,us=1,ui=1 {t0 + j}" for j in range(WRITE_N))
-            r = requests.post(f"http://{HOST}:2480/api/v1/ts/bench/write?precision=s",
-                              auth=("root", "dbbenchpass"), data=body,
-                              headers={"Content-Type": "text/plain"}, timeout=600)
+            r = requests.post(
+                f"http://{HOST}:2480/api/v1/ts/bench/write?precision=s",
+                auth=("root", "dbbenchpass"),
+                data=body,
+                headers={"Content-Type": "text/plain"},
+                timeout=600,
+            )
             r.raise_for_status()
         else:
             import socket
+
             lines = [f"p,host={h} uu=1,us=1,ui=1 {(t0 + j) * 1_000_000_000}" for j in range(WRITE_N)]
             sk = socket.create_connection((HOST, 9009))
             sk.sendall(("\n".join(lines) + "\n").encode())
@@ -722,15 +769,17 @@ def trace_start(srv):
     network, and a campaign cell must not."""
     name = f"rstrace-{srv}"[:60]
     docker_api.remove(name)
-    script = ("apk add -q strace >/dev/null 2>&1 || exit 3; "
-              "args=''; for p in $(ls /proc | grep -E '^[0-9]+$'); do "
-              "[ \"$p\" = \"$$\" ] && continue; c=$(cat /proc/$p/comm 2>/dev/null) || continue; "
-              "case \"$c\" in sh|ls|grep|cat|apk) continue;; esac; args=\"$args -p $p\"; done; "
-              f"exec strace -f -T -tt -e trace={TRACE_SYSCALLS} $args -o /tmp/trace.txt")
-    docker_api.create_and_start({"Image": TRACE_IMAGE, "Cmd": ["sh", "-c", script],
-                                 "HostConfig": {"PidMode": f"container:{srv}",
-                                                "CapAdd": ["SYS_PTRACE"]}}, name)
-    time.sleep(8)          # apk add and the attach
+    script = (
+        "apk add -q strace >/dev/null 2>&1 || exit 3; "
+        "args=''; for p in $(ls /proc | grep -E '^[0-9]+$'); do "
+        '[ "$p" = "$$" ] && continue; c=$(cat /proc/$p/comm 2>/dev/null) || continue; '
+        'case "$c" in sh|ls|grep|cat|apk) continue;; esac; args="$args -p $p"; done; '
+        f"exec strace -f -T -tt -e trace={TRACE_SYSCALLS} $args -o /tmp/trace.txt"
+    )
+    docker_api.create_and_start(
+        {"Image": TRACE_IMAGE, "Cmd": ["sh", "-c", script], "HostConfig": {"PidMode": f"container:{srv}", "CapAdd": ["SYS_PTRACE"]}}, name
+    )
+    time.sleep(8)  # apk add and the attach
     return name
 
 
@@ -756,8 +805,7 @@ def trace_read(name):
                     except ValueError:
                         pass
                 break
-    return {"shutdown_sync_calls": calls, "shutdown_sync_s": round(secs, 4),
-            "shutdown_sync_by_call": json.dumps(by, sort_keys=True)}
+    return {"shutdown_sync_calls": calls, "shutdown_sync_s": round(secs, 4), "shutdown_sync_by_call": json.dumps(by, sort_keys=True)}
 
 
 # ------------------------------------------------------------------ main
@@ -770,18 +818,30 @@ def main():
     args = ap.parse_args()
     model = MODEL[args.backend]
     if args.scale not in MODEL_SCALES[model]:
-        raise SystemExit(f"l6_restart: {args.backend} runs the {model} model, whose tiers are "
-                         f"{sorted(MODEL_SCALES[model])}; {args.scale!r} is another model's "
-                         f"tier and would measure the wrong data under its name")
+        raise SystemExit(
+            f"l6_restart: {args.backend} runs the {model} model, whose tiers are "
+            f"{sorted(MODEL_SCALES[model])}; {args.scale!r} is another model's "
+            f"tier and would measure the wrong data under its name"
+        )
     # The runner names the server container what it gives as the host, so the name of the container and the host to call are one. Run by hand (docs/reproduce.md), the
     # host is an address (127.0.0.1) and the container has its own name: BENCH_SERVER_CONTAINER names it. The runner does not set it.
     srv = os.environ.get("BENCH_SERVER_CONTAINER") or HOST
     _beat = bench_common.PhaseBeat()
     eng = ENGINES[model](args.backend, args.scale)
     out = bench_common.run_conditions(lane="restart", role="client")
-    out.update({"backend": args.backend, "workload": "restart", "scale": args.scale,
-                "restart_model": model, "restart_iters": ITERS, "restart_warmup": WARMUP,
-                "restart_write_n": WRITE_N, "restart_poll_s": POLL_S, "stop_grace_s": GRACE_S})
+    out.update(
+        {
+            "backend": args.backend,
+            "workload": "restart",
+            "scale": args.scale,
+            "restart_model": model,
+            "restart_iters": ITERS,
+            "restart_warmup": WARMUP,
+            "restart_write_n": WRITE_N,
+            "restart_poll_s": POLL_S,
+            "stop_grace_s": GRACE_S,
+        }
+    )
     with _beat.phase("build", backend=args.backend, scale=args.scale):
         out.update(eng.build())
     # The override settings the model's adapter read back from its engine
@@ -790,10 +850,11 @@ def main():
     # stamps; only the registered fields are taken, because the adapters stamp
     # a good deal more that this lane has no table for.
     import override_registry as _ov
+
     _ad = getattr(eng, "adapter", None)
     _rx = dict(getattr(_ad, "row_extra", None) or {})
     if hasattr(_ad, "readbacks"):
-        _rx.update(_ad.readbacks())     # the dense adapters' hook, after their build timer
+        _rx.update(_ad.readbacks())  # the dense adapters' hook, after their build timer
     out.update({k: v for k, v in _rx.items() if k in _ov.STAMP_FIELDS})
     out["engine_version"] = eng.version
     out["engine_backend"] = bench_common.engine_backend()
@@ -807,19 +868,30 @@ def main():
     want = eng.expected()
     first = eng.read()
     if first != want:
-        raise SystemExit(f"l6_restart: before any stop the fixed read answered {first!r}, "
-                         f"want {want!r}, this engine's own answer a moment earlier with no "
-                         f"write in between: the load or the engine is wrong, not the restart")
+        raise SystemExit(
+            f"l6_restart: before any stop the fixed read answered {first!r}, "
+            f"want {want!r}, this engine's own answer a moment earlier with no "
+            f"write in between: the load or the engine is wrong, not the restart"
+        )
     if model == "dense":
-        bench_common.record_result(out, "restart_knn",
-                                   [{"rank": r, "id": i} for r, i in enumerate(want[0]["ids"])],
-                                   columns=["rank", "id"], order_matters=True, order_key="rank")
+        bench_common.record_result(
+            out, "restart_knn", [{"rank": r, "id": i} for r, i in enumerate(want[0]["ids"])], columns=["rank", "id"], order_matters=True, order_key="rank"
+        )
     else:
         bench_common.record_result(out, "restart_read", want)
 
-    cols = {k: [] for k in ("shutdown_idle_s", "shutdown_write_s", "restart_start_s",
-                            "restart_first_query_s", "restart_total_s", "restart_after_write_s",
-                            "write_batch_s")}
+    cols = {
+        k: []
+        for k in (
+            "shutdown_idle_s",
+            "shutdown_write_s",
+            "restart_start_s",
+            "restart_first_query_s",
+            "restart_total_s",
+            "restart_after_write_s",
+            "write_batch_s",
+        )
+    }
     exit_codes, killed_any, oom_any = [], False, False
     visible = []
     tries = []
@@ -865,14 +937,19 @@ def main():
             if ok:
                 break
             if time.perf_counter() - t_v > VERIFY_S:
-                raise SystemExit(f"l6_restart: cycle {c}'s {WRITE_N} committed writes were not back "
-                                 f"{VERIFY_S:.0f} s after a clean stop and restart")
+                raise SystemExit(f"l6_restart: cycle {c}'s {WRITE_N} committed writes were not back {VERIFY_S:.0f} s after a clean stop and restart")
             time.sleep(0.2)
         visible.append(round(time.perf_counter() - t_v, 3))
         if measured:
-            for k, v in (("shutdown_idle_s", sd), ("shutdown_write_s", sdw), ("restart_start_s", up),
-                         ("restart_first_query_s", fq), ("restart_total_s", tot),
-                         ("restart_after_write_s", tot2), ("write_batch_s", wb)):
+            for k, v in (
+                ("shutdown_idle_s", sd),
+                ("shutdown_write_s", sdw),
+                ("restart_start_s", up),
+                ("restart_first_query_s", fq),
+                ("restart_total_s", tot),
+                ("restart_after_write_s", tot2),
+                ("write_batch_s", wb),
+            ):
                 cols[k].append(v)
     for k, vs in cols.items():
         out[k] = round(st.median(vs), 4) if vs else None

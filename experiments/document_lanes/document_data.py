@@ -7,6 +7,7 @@ Layout of a data root (the `inputs.json` manifest lists every file with its byte
 
 The oracle is plain Python over the same files, so an engine's answer is never compared with another engine's answer.
 """
+
 import bisect
 import gzip
 import hashlib
@@ -24,7 +25,7 @@ OA_STATUS = ["gold", "green", "hybrid", "bronze", "closed", "diamond"]
 PROFILES = {
     "small": {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20, "floor": 20, "d07a": (10, 30)},
     "smoke": {"K": 3, "ops": 20, "batch": 8, "batches": 3, "d07a_ops": 3, "floor": 5, "d07a": (3, 30)},
-    "micro": {"K": 1, "ops": 1, "batch": 1, "batches": 1, "d07a_ops": 1, "floor": 1, "d07a": (1, 30)},   # the kit's 6-work smoke pool: smoke only
+    "micro": {"K": 1, "ops": 1, "batch": 1, "batches": 1, "d07a_ops": 1, "floor": 1, "d07a": (1, 30)},  # the kit's 6-work smoke pool: smoke only
 }
 WARM_SHARE = 0.10
 LIMITS = {"D08": 20, "D09": 100, "D10": 100, "D11": 100, "D13": 100}
@@ -40,11 +41,12 @@ def sizes(profile):
     p = PROFILES[profile]
     keys = p["ops"] + warm_of(p["ops"])
     batch_total = (p["batches"] + warm_of(p["batches"])) * p["batch"]
-    first = max(keys, batch_total)      # the insert works of D02 and D03 are the first of the set; D06's absent keys are the next ones, never the same
+    first = max(keys, batch_total)  # the insert works of D02 and D03 are the first of the set; D06's absent keys are the next ones, never the same
     return {"keys": keys, "inserts": first, "absent": keys // 2 + 1, "insert_set": first + keys // 2 + 1, "d07a": p["d07a_ops"] + warm_of(p["d07a_ops"])}
 
 
 # ---------------------------------------------------------------- files
+
 
 def sha256_file(path):
     h = hashlib.sha256()
@@ -89,6 +91,7 @@ def write_manifest(root):
 
 # ---------------------------------------------------------------- comparison (design 3.3, "How answers are compared")
 
+
 def norm(x):
     """Absent equals null: a key with a null value is dropped, recursively (arrays keep their elements and their order)."""
     if isinstance(x, dict):
@@ -123,6 +126,7 @@ def ids_checksum(ids):
 
 # ---------------------------------------------------------------- the oracle's own reading of a work
 
+
 def g(d, *path):
     for k in path:
         d = d.get(k) if isinstance(d, dict) else None
@@ -149,7 +153,7 @@ class TopN:
     def add(self, key):
         if len(self.a) < self.n or key < self.a[-1]:
             bisect.insort(self.a, key)
-            del self.a[self.n:]
+            del self.a[self.n :]
 
 
 def apply_op(cell, op, doc):
@@ -177,6 +181,7 @@ def new_work_for_d06(op):
 
 # ---------------------------------------------------------------- parameters and expected answers
 
+
 def _pick(rng, items, k):
     items = sorted(items)
     if not items:
@@ -186,9 +191,11 @@ def _pick(rng, items, k):
 
 def _reservoir(rng, k, ok):
     """Seeded reservoir of k (doc) with `ok(doc)`. Returns an object with add(id, doc) and items()."""
+
     class R:
         def __init__(self):
             self.h = []
+
         def add(self, i, d):
             if not ok(d):
                 return
@@ -199,8 +206,10 @@ def _reservoir(rng, k, ok):
             elif r < self.h[-1][0]:
                 self.h[-1] = (r, i, d)
                 self.h.sort(key=lambda t: t[0])
+
         def items(self):
             return [(i, d) for _, i, d in self.h]
+
     return R()
 
 
@@ -236,7 +245,7 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         s = g(d, "open_access", "oa_status")
         if s is not None and y is not None:
             status_year[(s, y)] = status_year.get((s, y), 0) + 1
-        for tid in {tp["id"] for tp in d.get("topics") or [] if isinstance(tp, dict) and tp.get("id")}:   # a work counts once for a topic it lists twice
+        for tid in {tp["id"] for tp in d.get("topics") or [] if isinstance(tp, dict) and tp.get("id")}:  # a work counts once for a topic it lists twice
             topics[tid] = topics.get(tid, 0) + 1
         r_ = doi_registrant(d)
         if r_:
@@ -265,8 +274,10 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         run += c
         cum.append(run)
     allc = max(run, 1)
+
     def at(q):
         return vals[min(len(vals) - 1, bisect.bisect_left(cum, q * allc))][0]
+
     ranges = []
     for _ in range(K):
         q = b.random() * 0.9
@@ -288,9 +299,9 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
         lo, hi = d07a_lo, d07a_hi
         pick = None
         asc = vs[::-1]
-        for m in range(min(len(vs), hi), 0, -1):    # the largest count <= hi whose cut value keeps the count in range
+        for m in range(min(len(vs), hi), 0, -1):  # the largest count <= hi whose cut value keeps the count in range
             c = vs[m - 1]
-            cnt = len(asc) - bisect.bisect_left(asc, c)    # every work with cited_by_count >= c, ties included
+            cnt = len(asc) - bisect.bisect_left(asc, c)  # every work with cited_by_count >= c, ties included
             if lo <= cnt <= hi:
                 pick = (c, cnt)
                 break
@@ -299,7 +310,9 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
             d07a.append({"year": key[1], "type": key[0], "cbc_min": pick[0]})
     params["D07a"] = d07a
     if len(d07a) < n["d07a"]:
-        raise SystemExit(f"D07a: only {len(d07a)} predicates of {n['d07a']} match {d07a_lo} to {d07a_hi} works (too few (type, year) combinations at this size)")
+        raise SystemExit(
+            f"D07a: only {len(d07a)} predicates of {n['d07a']} match {d07a_lo} to {d07a_hi} works (too few (type, year) combinations at this size)"
+        )
     # keys and values of the write cells
     golden = {}
     for q in ("D01", "D04a", "D04b", "D05", "D06", "D07b"):
@@ -310,8 +323,10 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     wr = random.Random(f"{seed}/values")
     params["D04a"]["ops"] = [{"key": k, "status": wr.choice(OA_STATUS), "cited_by_count": wr.randrange(0, 10000)} for k in params["D04a"]["keys"]]
     params["D04b"]["ops"] = [{"key": k, "i": 0, "value": not bool(golden[k]["authorships"][0].get("is_corresponding"))} for k in params["D04b"]["keys"]]
-    params["D05"]["ops"] = [{"key": k, "keyword": {"id": f"https://openalex.org/keywords/bench-{j}", "display_name": f"bench keyword {j}", "score": 0.5}}
-                            for j, k in enumerate(params["D05"]["keys"])]
+    params["D05"]["ops"] = [
+        {"key": k, "keyword": {"id": f"https://openalex.org/keywords/bench-{j}", "display_name": f"bench keyword {j}", "score": 0.5}}
+        for j, k in enumerate(params["D05"]["keys"])
+    ]
     # D06: half the keys exist (reservoir), half are absent (works of the insert set that are not loaded)
     absent = []
     for j, (i, _, _) in enumerate(iter_docs(insert_files)):
@@ -325,8 +340,14 @@ def draw_params(load_files, insert_files, profile, seed=SEED, log=print):
     ops10 = []
     for j in range(n["keys"]):
         k = absent.pop() if j % 2 == 1 and absent else existing[j]
-        ops10.append({"key": k, "cited_by_count": wr.randrange(0, 10000), "type": wr.choice(["article", "book-chapter", "dataset", "preprint"]),
-                      "exists": k in golden and k == existing[j]})
+        ops10.append(
+            {
+                "key": k,
+                "cited_by_count": wr.randrange(0, 10000),
+                "type": wr.choice(["article", "book-chapter", "dataset", "preprint"]),
+                "exists": k in golden and k == existing[j],
+            }
+        )
     params["D06"]["ops"] = ops10
     params["D07b"]["ops"] = [{"key": k} for k in params["D07b"]["keys"]]
     # pass 2: expected answers of the read bindings and the matches of D07a
@@ -361,7 +382,7 @@ def expected_reads(load_files, params):
     t06 = [TopN(LIMITS["D10"]) for _ in K["D10"]]
     t07 = [TopN(LIMITS["D11"]) for _ in K["D11"]]
     t13 = [TopN(LIMITS["D13"]) for _ in K["D13"]]
-    cnt = {q: [0] * len(K[q]) for q in ("D08", "D09", "D10", "D11", "D13")}     # works that match each binding (the answers keep only the first of them)
+    cnt = {q: [0] * len(K[q]) for q in ("D08", "D09", "D10", "D11", "D13")}  # works that match each binding (the answers keep only the first of them)
     grp = {}
     d07 = {(b["year"], b["type"]): (j, b["cbc_min"]) for j, b in enumerate(K["D07a"])}
     m11 = [[] for _ in K["D07a"]]
@@ -434,20 +455,43 @@ def synth_work(i, rng):
     """One work shaped like an OpenAlex record (nested objects, arrays, explicit nulls, empty arrays). Labelled synthetic: it is not OpenAlex data."""
     wid = f"https://openalex.org/W{9_000_000 + i}"
     has_doi = rng.random() < 0.8
-    kws = [{"id": f"https://openalex.org/keywords/k{rng.randrange(50)}", "display_name": f"k{rng.randrange(50)}", "score": round(rng.random(), 3)}
-           for _ in range(rng.randrange(0, 5))]
-    auth = [{"author": {"id": f"https://openalex.org/A{rng.randrange(10**6)}", "display_name": f"A B{j}", "orcid": None}, "author_position": "first" if j == 0 else "middle",
-             "is_corresponding": rng.random() < 0.3, "countries": [], "affiliations": []} for j in range(rng.randrange(0, 4))]
-    tps = [{"id": t, "display_name": "topic", "score": round(rng.random(), 4), "field": {"id": "https://openalex.org/fields/12", "display_name": "x"}}
-           for t in rng.sample(_TOPICS, rng.randrange(0, 4))]
+    kws = [
+        {"id": f"https://openalex.org/keywords/k{rng.randrange(50)}", "display_name": f"k{rng.randrange(50)}", "score": round(rng.random(), 3)}
+        for _ in range(rng.randrange(0, 5))
+    ]
+    auth = [
+        {
+            "author": {"id": f"https://openalex.org/A{rng.randrange(10**6)}", "display_name": f"A B{j}", "orcid": None},
+            "author_position": "first" if j == 0 else "middle",
+            "is_corresponding": rng.random() < 0.3,
+            "countries": [],
+            "affiliations": [],
+        }
+        for j in range(rng.randrange(0, 4))
+    ]
+    tps = [
+        {"id": t, "display_name": "topic", "score": round(rng.random(), 4), "field": {"id": "https://openalex.org/fields/12", "display_name": "x"}}
+        for t in rng.sample(_TOPICS, rng.randrange(0, 4))
+    ]
     return {
-        "id": wid, "doi": f"https://doi.org/10.{rng.choice(_REG)}/syn.{i}" if has_doi else None,
-        "title": f"Synthetic work {i}", "type": rng.choice(_TYPES), "publication_year": rng.randrange(2015, 2019),
+        "id": wid,
+        "doi": f"https://doi.org/10.{rng.choice(_REG)}/syn.{i}" if has_doi else None,
+        "title": f"Synthetic work {i}",
+        "type": rng.choice(_TYPES),
+        "publication_year": rng.randrange(2015, 2019),
         "cited_by_count": int(rng.paretovariate(1.2)) - 1,
         "ids": {"openalex": wid, "doi": f"https://doi.org/10.{rng.choice(_REG)}/syn.{i}" if has_doi else None, "mag": str(i)},
         "open_access": {"is_oa": False, "oa_status": rng.choice(OA_STATUS), "any_repository_has_fulltext": False, "oa_url": None},
-        "authorships": auth, "keywords": kws, "topics": tps, "concepts": [], "abstract_inverted_index": None, "counts_by_year": [],
-        "referenced_works": [], "fwci": round(rng.random() * 3, 6) if rng.random() < 0.5 else None, "is_retracted": False, "language": "en",
+        "authorships": auth,
+        "keywords": kws,
+        "topics": tps,
+        "concepts": [],
+        "abstract_inverted_index": None,
+        "counts_by_year": [],
+        "referenced_works": [],
+        "fwci": round(rng.random() * 3, 6) if rng.random() < 0.5 else None,
+        "is_retracted": False,
+        "language": "en",
     }
 
 

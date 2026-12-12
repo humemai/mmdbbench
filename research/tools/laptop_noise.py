@@ -37,19 +37,74 @@ other_bench_cores - other_bench_sibling_cores toward OTHER-BENCH. The three fiel
 them means "unknown", and is judged strictly as before. A process that is not pinned inside a lane (an agent, a build, the solo lane, the desktop) is never a sibling.
 Read-only: it never changes anything on the machine.
 """
-import glob, json, os, sys, time
+
+import glob
+import json
+import os
+import sys
+import time
 
 GROUPS = {"P0-3": range(0, 4), "E4-7": range(4, 8), "E8-11": range(8, 12), "LP12-15": range(12, 16)}
 # The comparator engines' own server processes count as benchmark work too (2026-10-19: the Milvus Compose A/B lost every
 # pair because milvus, etcd and minio were counted as foreign CPU on the cores the arm ran on).
 # 2026-10-24: and the ArcadeDB native-image server (comm `arcadedb`, the image's /home/arcadedb/bin/arcadedb): the server-jvm-native A/B lost
 # every native main round (21 of 21) because the server's own CPU on the timed cores 6,7 counted as foreign in group E4-7; java (arm A) was bench.
-COMPARATOR_SERVERS = {"arcadedb", "milvus", "etcd", "minio", "qdrant", "mongod", "postgres", "memgraph", "arangod", "surreal", "redis-server",
-                      "falkordb", "influxd", "duckdb", "elasticsearch"}
-BENCH = {"java", "python", "python3", "pytest", "docker", "dockerd", "containerd", "containerd-shim", "containerd-shim-runc-v2",
-         "runc", "mvn", "javac", "uv", "ninja", "cc1plus", "gcc", "g++", "ld", "make", "cmake", "taskset", "nice",
-         # our own session tooling (Claude Code, the upstream watcher's gh, git, ssh to mini) is not the user's interference
-         "claude", "node", "gh", "git", "ssh", "scp", "bash", "zsh", "sh", "sleep", "jq", "awk", "grep", "sed"}
+COMPARATOR_SERVERS = {
+    "arcadedb",
+    "milvus",
+    "etcd",
+    "minio",
+    "qdrant",
+    "mongod",
+    "postgres",
+    "memgraph",
+    "arangod",
+    "surreal",
+    "redis-server",
+    "falkordb",
+    "influxd",
+    "duckdb",
+    "elasticsearch",
+}
+BENCH = {
+    "java",
+    "python",
+    "python3",
+    "pytest",
+    "docker",
+    "dockerd",
+    "containerd",
+    "containerd-shim",
+    "containerd-shim-runc-v2",
+    "runc",
+    "mvn",
+    "javac",
+    "uv",
+    "ninja",
+    "cc1plus",
+    "gcc",
+    "g++",
+    "ld",
+    "make",
+    "cmake",
+    "taskset",
+    "nice",
+    # our own session tooling (Claude Code, the upstream watcher's gh, git, ssh to mini) is not the user's interference
+    "claude",
+    "node",
+    "gh",
+    "git",
+    "ssh",
+    "scp",
+    "bash",
+    "zsh",
+    "sh",
+    "sleep",
+    "jq",
+    "awk",
+    "grep",
+    "sed",
+}
 # Apps that can hold a camera; only their fds are scanned (scanning every process's fds every 5 s cost 1.6 cores)
 CAMERA_APPS = ("chrome", "chromium", "firefox", "zoom", "slack", "teams", "obs", "discord", "signal", "webex", "skype", "meet")
 HZ = os.sysconf("SC_CLK_TCK")
@@ -61,8 +116,8 @@ def procs():
         try:
             with open(d + "/stat") as f:
                 s = f.read()
-            comm = s[s.index("(") + 1:s.rindex(")")]
-            rest = s[s.rindex(")") + 2:].split()
+            comm = s[s.index("(") + 1 : s.rindex(")")]
+            rest = s[s.rindex(")") + 2 :].split()
             utime, stime, cpu = int(rest[11]), int(rest[12]), int(rest[36])
             out[int(d[6:])] = (comm, utime + stime, cpu, int(rest[1]), int(rest[6]))
         except Exception:
@@ -70,8 +125,30 @@ def procs():
     return out
 
 
-WORK = {"java", "python", "python3", "pytest", "docker", "containerd-shim", "containerd-shim-runc-v2", "runc", "mvn", "mvnd", "javac", "uv", "ninja",
-        "cc1plus", "gcc", "g++", "ld", "make", "cmake", "native-image", "cargo", "rustc"}   # not node/claude/bash (session tooling), not dockerd/containerd (daemons)
+WORK = {
+    "java",
+    "python",
+    "python3",
+    "pytest",
+    "docker",
+    "containerd-shim",
+    "containerd-shim-runc-v2",
+    "runc",
+    "mvn",
+    "mvnd",
+    "javac",
+    "uv",
+    "ninja",
+    "cc1plus",
+    "gcc",
+    "g++",
+    "ld",
+    "make",
+    "cmake",
+    "native-image",
+    "cargo",
+    "rustc",
+}  # not node/claude/bash (session tooling), not dockerd/containerd (daemons)
 
 
 def is_work(comm):
@@ -157,11 +234,13 @@ def allowed_cpus(pid):
 def timed_trees(cur, prev, dt, timed, busy=0.05, allowed=allowed_cpus, root_pids=None):
     """(n, roots): the distinct busy process trees pinned inside `timed`; roots are "comm(pid)" strings, sorted. `allowed(pid)` is injectable for tests."""
     cache = {}
-    def pinned(pid):   # one status read per process and sample, only for busy candidates and their ancestors
+
+    def pinned(pid):  # one status read per process and sample, only for busy candidates and their ancestors
         if pid not in cache:
             a = allowed(pid)
             cache[pid] = a is not None and bool(a) and a <= timed
         return cache[pid]
+
     roots = set()
     for pid, rec in cur.items():
         if pid not in prev or pid <= 2:
@@ -169,7 +248,7 @@ def timed_trees(cur, prev, dt, timed, busy=0.05, allowed=allowed_cpus, root_pids
         comm, ticks, _cpu, ppid, flags = rec
         if flags & PF_KTHREAD or (ticks - prev[pid][1]) / HZ / dt <= busy or not pinned(pid):
             continue
-        top, anc = pid, ppid   # climb to the topmost pinned ancestor; the next one up is the root
+        top, anc = pid, ppid  # climb to the topmost pinned ancestor; the next one up is the root
         while anc in cur and anc > 1 and pinned(anc):
             top, anc = anc, cur[anc][3]
         root = anc if anc in cur and anc > 1 else top
@@ -186,6 +265,7 @@ def sibling_lanes_of(path):
     (the sampler then writes no sibling fields and the scorers stay strict)."""
     try:
         import tomllib
+
         with open(path, "rb") as f:
             data = tomllib.load(f)
         lanes = data.get("lanes") or {}
@@ -281,24 +361,33 @@ def main():
             mt = os.stat(lanes_path).st_mtime if os.path.exists(lanes_path) else None
         except OSError:
             mt = None
-        if mt != lanes_mtime:   # the lane table of the host profile, re-read when the file changes
+        if mt != lanes_mtime:  # the lane table of the host profile, re-read when the file changes
             lanes_mtime, siblings = mt, (sibling_lanes_of(lanes_path) if mt is not None else {})
         sib = {}
         try:
             rp = set()
             n_trees, roots = timed_trees(cur, prev, dt, timed, busy, root_pids=rp)
             ob, ob_roots = other_bench(cur, prev, dt, timed, rp, busy, siblings=siblings, sib_out=sib)
-        except Exception:   # never let the new checks stop the sampler: the fields are then absent (unknown)
+        except Exception:  # never let the new checks stop the sampler: the fields are then absent (unknown)
             n_trees, roots, ob, ob_roots = None, None, None, None
-        rec = {"ts": round(now, 1), "foreign": {g: round(v, 2) for g, v in foreign.items()},
-               "total": {g: round(v, 2) for g, v in total.items()}, "camera": cam, "pkg_c": pkg_temp(),
-               "throttle": throttle, "slept_s": slept, "noisy": noisy}
+        rec = {
+            "ts": round(now, 1),
+            "foreign": {g: round(v, 2) for g, v in foreign.items()},
+            "total": {g: round(v, 2) for g, v in total.items()},
+            "camera": cam,
+            "pkg_c": pkg_temp(),
+            "throttle": throttle,
+            "slept_s": slept,
+            "noisy": noisy,
+        }
         if n_trees is not None:
             rec["timed_trees"], rec["timed_roots"] = n_trees, roots
             rec["other_bench_cores"], rec["other_bench_roots"] = ob, ob_roots
-            if siblings:   # the attribution (humem-ops#767); absent when the lane table was not read
+            if siblings:  # the attribution (humem-ops#767); absent when the lane table was not read
                 rec["other_bench_sibling_cores"] = round(sum(sib.values()), 2)
-                rec["other_bench_sibling_lanes"] = {lane: round(sum(v for (l, _p), v in sib.items() if l == lane), 2) for lane in sorted({l for l, _p in sib})}
+                rec["other_bench_sibling_lanes"] = {
+                    lane: round(sum(v for (ln, _p), v in sib.items() if ln == lane), 2) for lane in sorted({ln for ln, _p in sib})
+                }
                 rec["other_bench_sibling_roots"] = [f"{lane}:{cur[p][0]}({p})={v:.2f}" for (lane, p), v in sorted(sib.items(), key=lambda kv: -kv[1])[:4]]
         with open(out, "a") as f:
             f.write(json.dumps(rec) + "\n")

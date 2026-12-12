@@ -16,6 +16,7 @@ What the build does that the old page did not:
   * a lane with no table of rows says "not run yet" in one line, and a table the payload names as pending does the same;
   * a solo column is never rendered for a run of the new design (the new design has no solo pass); the payload of a run decides its columns.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -101,16 +102,23 @@ def build(name: str) -> dict:
         shared_items.append(f"{sentence} (Tables: {', '.join(title_of[i] for i in ids)}.)")
 
     sections: list[dict] = []
-    sections.append({"id": "about", "navLabel": "About", "eyebrow": "MMDBBench", "title": "The same tasks, on the same machine, for every engine.", "body": [
-        "MMDBBench is an open benchmark of databases that hold more than one kind of data, with specialist databases as baselines. Every engine in a lane answers the same tasks over the same data on the same machine, in SQL, Cypher or its native language. Settings are published, every result names the engine version that produced it, and the raw rows are open.",
-        "A lane is a shape of data and a kind of workload. Lanes are never ranked against each other, and an engine appears only in the lanes it is built for. A different workload, scale or tuning can change the order inside a lane, which is why the settings are published.",
-    ]})
+    sections.append(
+        {
+            "id": "about",
+            "navLabel": "About",
+            "eyebrow": "MMDBBench",
+            "title": "The same tasks, on the same machine, for every engine.",
+            "body": [
+                "MMDBBench is an open benchmark of databases that hold more than one kind of data, with specialist databases as baselines. Every engine in a lane answers the same tasks over the same data on the same machine, in SQL, Cypher or its native language. Settings are published, every result names the engine version that produced it, and the raw rows are open.",
+                "A lane is a shape of data and a kind of workload. Lanes are never ranked against each other, and an engine appears only in the lanes it is built for. A different workload, scale or tuning can change the order inside a lane, which is why the settings are published.",
+            ],
+        }
+    )
 
     def has_rows(lane_slug: str) -> bool:
         return any(tables.get(i, {}).get("entries") for i in run["lane_tables"].get(lane_slug, []))
 
-    overview = "\n".join(
-        f"- [{l['title']}](#{l['slug']}): {'rows in this run' if has_rows(l['slug']) else 'not run yet'}" for l in LANES)
+    overview = "\n".join(f"- [{ln['title']}](#{ln['slug']}): {'rows in this run' if has_rows(ln['slug']) else 'not run yet'}" for ln in LANES)
     stamp = payload["status"]["stamp"]
     st = payload["status"]
     release = f"ArcadeDB release of the rows: small sizes {st['small_release']}, large sizes {st['large_release']}."
@@ -121,8 +129,10 @@ def build(name: str) -> dict:
     sections.append({"id": "run", "navLabel": "Run", "eyebrow": "Run", "title": f"Run {name}.", "body": run_body})
 
     method_notes = [s for s in payload["conditions"] if not s.startswith("Engine version of the ArcadeDB rows")]
-    method_body: list = ["\n".join(f"{i}. {m}" for i, m in enumerate(METHOD, 1)),
-                         f"The full rules are in the [methodology]({DOCS}methodology/), and the settings of each engine with their reasons are on the [engines page]({DOCS}engines/)."]
+    method_body: list = [
+        "\n".join(f"{i}. {m}" for i, m in enumerate(METHOD, 1)),
+        f"The full rules are in the [methodology]({DOCS}methodology/), and the settings of each engine with their reasons are on the [engines page]({DOCS}engines/).",
+    ]
     if method_notes:
         method_body.append({"type": "details", "summary": "Conditions that hold for every table", "body": ["\n".join(f"- {s}" for s in method_notes)]})
     if shared_items:
@@ -146,25 +156,55 @@ def build(name: str) -> dict:
             body.append({"type": "notRun", "text": f"Not run yet in run {name}. Planned data: {lane['data']}. Planned queries: {lane['queries']}."})
         sections.append({"id": slug, "navLabel": lane["title"], "eyebrow": "Lane", "title": f"{lane['title']}.", "body": body})
 
-    sections.append({"id": "who", "navLabel": "Who runs it", "eyebrow": "Independence", "title": "Who runs MMDBBench, and how to correct it.", "body": [
-        "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. ArcadeDB is one engine among the peers here, measured by the same rules: the same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong result is fixed by a new row, not an edit.",
-        f"If a setting for your engine differs from what you recommend, [open an issue]({REPO}/issues) with the engine and version, what we use, what you recommend and where your documentation says so. The affected cells are rerun with your configuration and published beside the earlier result. The [contribution guide]({DOCS}contribute/) covers adding an engine, a query or a lane.",
-    ]})
-    sections.append({"id": "citation", "navLabel": "Cite", "eyebrow": "Cite", "title": "Cite MMDBBench.", "body": [
-        "~~~bibtex\n@misc{kim2026mmdbbench,\n      title={{MMDBBench}: an open benchmark of multi-model databases},\n      author={Taewoon Kim},\n      year={2026},\n      publisher={Zenodo},\n      doi={10.5281/zenodo.23481288},\n      url={https://github.com/humemai/mmdbbench},\n}\n~~~",
-        "Cite a release of the repository rather than this page. The [Zenodo record](https://doi.org/10.5281/zenodo.23481288) lists the DOI of each release.",
-    ]})
+    sections.append(
+        {
+            "id": "who",
+            "navLabel": "Who runs it",
+            "eyebrow": "Independence",
+            "title": "Who runs MMDBBench, and how to correct it.",
+            "body": [
+                "MMDBBench is run by HumemAI, which also publishes an ArcadeDB Python package. ArcadeDB is one engine among the peers here, measured by the same rules: the same tasks, the same machine, published settings, and a result for every failure. The code and settings are public. A wrong result is fixed by a new row, not an edit.",
+                f"If a setting for your engine differs from what you recommend, [open an issue]({REPO}/issues) with the engine and version, what we use, what you recommend and where your documentation says so. The affected cells are rerun with your configuration and published beside the earlier result. The [contribution guide]({DOCS}contribute/) covers adding an engine, a query or a lane.",
+            ],
+        }
+    )
+    sections.append(
+        {
+            "id": "citation",
+            "navLabel": "Cite",
+            "eyebrow": "Cite",
+            "title": "Cite MMDBBench.",
+            "body": [
+                "~~~bibtex\n@misc{kim2026mmdbbench,\n      title={{MMDBBench}: an open benchmark of multi-model databases},\n      author={Taewoon Kim},\n      year={2026},\n      publisher={Zenodo},\n      doi={10.5281/zenodo.23481288},\n      url={https://github.com/humemai/mmdbbench},\n}\n~~~",
+                "Cite a release of the repository rather than this page. The [Zenodo record](https://doi.org/10.5281/zenodo.23481288) lists the DOI of each release.",
+            ],
+        }
+    )
 
     if name == latest:
-        banner = ("The next design of MMDBBench (lanes by the shape of the data, on pinned public datasets) is in progress; it has no run yet. "
-                  "This is run " + name + ".") if run.get("next_design_in_progress") else None
+        banner = (
+            (
+                "The next design of MMDBBench (lanes by the shape of the data, on pinned public datasets) is in progress; it has no run yet. "
+                "This is run " + name + "."
+            )
+            if run.get("next_design_in_progress")
+            else None
+        )
     else:
         banner = f"This is run {name} as published. A newer run exists."
     keep = ("source", "generator", "arcadedb_version", "arcadedb_engines", "instrument", "setup", "status", "pending_tables")
     dataset = {k: payload[k] for k in keep if k in payload}
     dataset.update(conditions=[], provenance_note="", hosts_recorded=[], tables=out_tables)
-    return {"schema": SCHEMA, "run": name, "latest": name == latest, "earlier_runs": names[:-1] if name == latest else [],
-            "newer_run": None if name == latest else latest, "banner": banner, "sections": sections, "dataset": dataset}
+    return {
+        "schema": SCHEMA,
+        "run": name,
+        "latest": name == latest,
+        "earlier_runs": names[:-1] if name == latest else [],
+        "newer_run": None if name == latest else latest,
+        "banner": banner,
+        "sections": sections,
+        "dataset": dataset,
+    }
 
 
 def render(name: str) -> str:

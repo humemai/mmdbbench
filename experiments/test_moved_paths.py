@@ -7,6 +7,7 @@ own directory or to the repository root exists. A module that needs a package th
 
 Run with `python -m pytest test_moved_paths.py -q` from this directory.
 """
+
 import ast
 import importlib
 import os
@@ -24,7 +25,7 @@ sys.path.insert(0, str(HERE))
 THIS = Path(__file__).name
 MODULES = sorted(p.stem for p in HERE.glob("*.py") if not p.name.startswith("test_") and p.name != "conftest.py")
 TESTS = sorted(p.stem for p in HERE.glob("test_*.py") if p.name != THIS)
-TOOL_SOURCES = sorted(f"tools/{p.stem}" for p in (HERE / "tools").glob("*.py"))     # the audit tools and their tests, read by name only
+TOOL_SOURCES = sorted(f"tools/{p.stem}" for p in (HERE / "tools").glob("*.py"))  # the audit tools and their tests, read by name only
 SCRIPTS = sorted(HERE.glob("*.sh")) + sorted((HERE / "tools").glob("*.sh"))
 HARNESS_NAMES = {p.stem for p in HERE.glob("*.py")}
 
@@ -86,7 +87,7 @@ def test_the_module_imports_and_its_root_constants_point_here(name, isolated_imp
             raise
         if isinstance(e, ModuleNotFoundError):
             pytest.skip(f"{name} needs {e.name}, which the hermetic suite does not install")
-        if "no ArcadeDB Python package" in str(e):      # the runner modules refuse to import without arcadedb, arcadedb-jvm or arcadedb_embedded
+        if "no ArcadeDB Python package" in str(e):  # the runner modules refuse to import without arcadedb, arcadedb-jvm or arcadedb_embedded
             pytest.skip(f"{name} needs an ArcadeDB Python package, which the hermetic suite does not install")
         raise
     for attr, want in (("HERE", HERE), ("REPO", ROOT)):
@@ -98,7 +99,7 @@ def test_the_module_imports_and_its_root_constants_point_here(name, isolated_imp
 @pytest.mark.parametrize("name", MODULES + TESTS + TOOL_SOURCES)
 def test_every_file_a_module_names_exists(name):
     tree = ast.parse((HERE / f"{name}.py").read_text(encoding="utf-8"))
-    base = {"HERE": HERE / "tools" if name.startswith("tools/") else HERE, "REPO": ROOT}     # a tool or its test finds its neighbours in tools/
+    base = {"HERE": HERE / "tools" if name.startswith("tools/") else HERE, "REPO": ROOT}  # a tool or its test finds its neighbours in tools/
     missing, checked = [], 0
     for node in ast.walk(tree):
         c = _chain(node)

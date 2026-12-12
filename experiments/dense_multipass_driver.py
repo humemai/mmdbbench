@@ -23,15 +23,14 @@ per backend, so cold and warm exist for every engine on the same protocol.
 Deliberately mirrors the lane's own query loop rather than paraphrasing it,
 so the two sides differ in the engine and nothing else.
 """
+
 import json
 import os
 import statistics
 import time
 import bench_common
 
-from l3d_dense import (BACKENDS, load_dataset, K, canonical_quant_label,
-                        degree_stamp, IVF_FIELDS, calibration_slice,
-                        DURABILITY, DURABILITY_INGEST_ONLY)
+from l3d_dense import BACKENDS, load_dataset, K, canonical_quant_label, degree_stamp, IVF_FIELDS, calibration_slice, DURABILITY, DURABILITY_INGEST_ONLY
 from bench_common import run_conditions, SelfMemorySampler, INSTRUMENT
 
 # Read with .get, not [], so the module can be IMPORTED without the run
@@ -73,7 +72,7 @@ def main():
     with beat.phase("build", n=len(train)):
         b.build(train)
     with beat.phase("post-build"):
-        b.post_build()      # the vendor settle step, same as the campaign
+        b.post_build()  # the vendor settle step, same as the campaign
     # An IVF arm picks its probe count by effect before any pass, on the same
     # held-out slice and against the same target as the lane (arango_common).
     if getattr(b, "calibrates", False):
@@ -98,7 +97,7 @@ def main():
         # never seen. sparse_multipass_driver.py already draws from a held-out
         # slice; this is the same fix.
         with beat.phase(f"pass{rep}-warmup", n=len(test[timed_n:])):
-            for q in test[timed_n:]:     # untimed warmup, held out of the timed set
+            for q in test[timed_n:]:  # untimed warmup, held out of the timed set
                 b.search(q, K)
         beat.mark(f"pass{rep}-queries-start", n=timed_n)
         lats, recalls = [], []
@@ -108,57 +107,61 @@ def main():
             lats.append((time.perf_counter() - t1) * 1e3)
             recalls.append(len(set(ids[:K]) & set(gt[qi].tolist())) / K)
         lats.sort()
-        rec = {"rep": rep, "backend": BACKEND, "scale": SCALE,
-               "build_s": build_s, "n_queries": timed_n,
-               "warmup_held_out": WARM,
-               # Read, not asserted. The dev20 drivers wrote "INT8"/"fp32" as
-               # string literals regardless of what BENCH_DENSE_QUANT actually
-               # said, which is the same self-assertion that let one of them
-               # stamp a version it was not running.
-               #
-               # Through the lane's own normaliser, so this label and the DDL
-               # the lane builds cannot disagree. It reported "fp32" for the
-               # unset case while l3d_dense reported "none", and that split is
-               # what made BENCH_DENSE_QUANT=fp32 look like a legal input.
-               # From the ADAPTER, not the environment: the int8 arms declare
-               # `quantization = "INT8"` on the class and set BENCH_DENSE_QUANT
-               # only inside build(), so reading the env here stamped every
-               # int8 multipass file as fp32 (the same defect l3d_dense.py
-               # documents at its own stamping site).
-               "quantization": (_q if isinstance((_q := getattr(b, "quantization", None)), str) and _q
-                                else canonical_quant_label(os.environ.get("BENCH_DENSE_QUANT"))),
-               "heap_asked": os.environ.get("ARCADEDB_HEAP"),
-               # THE DEGREE, in this backend's own unit. Its absence is why F7
-               # could not verify the published DEEP-10M cells and fell back to
-               # passing on superseded rows: the lane stamps this and the
-               # driver never did. Same function as the lane, so the two cannot
-               # drift apart again.
-               "degree_param": degree_stamp(BACKEND)[0],
-               "degree_family": degree_stamp(BACKEND)[1],
-               # An IVF arm (ArangoDB) has no degree; its point is these two.
-               **{_k: getattr(b, _k) for _k in IVF_FIELDS
-                  if getattr(b, _k, None) is not None},
-               # The BACKEND's own version. run_conditions() reports the
-               # arcadedb wheel, which is absent from dbbench:dense, so a
-               # comparator row otherwise records "unknown" and nothing at all
-               # about the engine it actually measured. l3d_dense sets
-               # self.version in connect() for every backend.
-               "lib_version": getattr(b, "version", None),
-               # The same two timers the lane records, plus the durability
-               # class and the instrument, so a multipass row can sit beside a
-               # lane row (DECISIONS #74 item 2, #81, #84).
-               **{_k: getattr(b, _k) for _k in ("ingest_s", "index_s")
-                  if getattr(b, _k, None) is not None},
-               # The engine's own settings, read back (FAIRNESS F3/F6), as the
-               # lane records them (l3d_dense.main, 2026-10-02).
-               **(getattr(b, "row_extra", None) or {}),
-               **_readbacks,
-               "durability": DURABILITY.get(BACKEND, DURABILITY_INGEST_ONLY),
-               "instrument": INSTRUMENT,
-               "p50": round(lats[len(lats) // 2], 3),
-               "p95": round(lats[int(0.95 * len(lats))], 3),
-               "p99": round(lats[int(0.99 * len(lats))], 3),
-               "recall_at_10": round(statistics.mean(recalls), 4)}
+        rec = {
+            "rep": rep,
+            "backend": BACKEND,
+            "scale": SCALE,
+            "build_s": build_s,
+            "n_queries": timed_n,
+            "warmup_held_out": WARM,
+            # Read, not asserted. The dev20 drivers wrote "INT8"/"fp32" as
+            # string literals regardless of what BENCH_DENSE_QUANT actually
+            # said, which is the same self-assertion that let one of them
+            # stamp a version it was not running.
+            #
+            # Through the lane's own normaliser, so this label and the DDL
+            # the lane builds cannot disagree. It reported "fp32" for the
+            # unset case while l3d_dense reported "none", and that split is
+            # what made BENCH_DENSE_QUANT=fp32 look like a legal input.
+            # From the ADAPTER, not the environment: the int8 arms declare
+            # `quantization = "INT8"` on the class and set BENCH_DENSE_QUANT
+            # only inside build(), so reading the env here stamped every
+            # int8 multipass file as fp32 (the same defect l3d_dense.py
+            # documents at its own stamping site).
+            "quantization": (
+                _q if isinstance((_q := getattr(b, "quantization", None)), str) and _q else canonical_quant_label(os.environ.get("BENCH_DENSE_QUANT"))
+            ),
+            "heap_asked": os.environ.get("ARCADEDB_HEAP"),
+            # THE DEGREE, in this backend's own unit. Its absence is why F7
+            # could not verify the published DEEP-10M cells and fell back to
+            # passing on superseded rows: the lane stamps this and the
+            # driver never did. Same function as the lane, so the two cannot
+            # drift apart again.
+            "degree_param": degree_stamp(BACKEND)[0],
+            "degree_family": degree_stamp(BACKEND)[1],
+            # An IVF arm (ArangoDB) has no degree; its point is these two.
+            **{_k: getattr(b, _k) for _k in IVF_FIELDS if getattr(b, _k, None) is not None},
+            # The BACKEND's own version. run_conditions() reports the
+            # arcadedb wheel, which is absent from dbbench:dense, so a
+            # comparator row otherwise records "unknown" and nothing at all
+            # about the engine it actually measured. l3d_dense sets
+            # self.version in connect() for every backend.
+            "lib_version": getattr(b, "version", None),
+            # The same two timers the lane records, plus the durability
+            # class and the instrument, so a multipass row can sit beside a
+            # lane row (DECISIONS #74 item 2, #81, #84).
+            **{_k: getattr(b, _k) for _k in ("ingest_s", "index_s") if getattr(b, _k, None) is not None},
+            # The engine's own settings, read back (FAIRNESS F3/F6), as the
+            # lane records them (l3d_dense.main, 2026-10-02).
+            **(getattr(b, "row_extra", None) or {}),
+            **_readbacks,
+            "durability": DURABILITY.get(BACKEND, DURABILITY_INGEST_ONLY),
+            "instrument": INSTRUMENT,
+            "p50": round(lats[len(lats) // 2], 3),
+            "p95": round(lats[int(0.95 * len(lats))], 3),
+            "p99": round(lats[int(0.99 * len(lats))], 3),
+            "recall_at_10": round(statistics.mean(recalls), 4),
+        }
         rec.update(run_conditions(lane="l3d_mp"))
         # AFTER run_conditions, which stamps engine_version from the package
         # in this container: for the served ArcadeDB arm that reads "unknown",
@@ -204,5 +207,6 @@ if __name__ == "__main__":
         main()
     except BaseException:
         import traceback
+
         traceback.print_exc()
         os._exit(1)

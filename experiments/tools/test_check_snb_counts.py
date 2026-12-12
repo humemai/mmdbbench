@@ -1,5 +1,6 @@
 """Test of check_snb_counts.py on tiny archives built in the test: the vertex, edge and merged foreign key counts of an Interactive set, the update stream operations, a BI
 snapshot with batches, the parquet update archive, and that a changed count is named (humemai/mmdbbench#340). Needs the `zstd` program, as the tool does."""
+
 import gzip
 import io
 import shutil
@@ -30,10 +31,13 @@ def pack(path, members):
 def test_interactive_counts_vertices_edges_and_the_merged_foreign_keys(tmp_path):
     d = "social_network-sf1-CsvCompositeMergeForeign-LongDateFormatter/"
     members = {
-        d + "dynamic/person_0_0.csv": b"id|firstName|lastName|gender|birthday|creationDate|locationIP|browserUsed|place|language|email\n1|A|B|f|1|2|ip|ff|10|en|a@b\n2|C|D|m|1|2|ip|ff||en|c@d\n",
+        d
+        + "dynamic/person_0_0.csv": b"id|firstName|lastName|gender|birthday|creationDate|locationIP|browserUsed|place|language|email\n1|A|B|f|1|2|ip|ff|10|en|a@b\n2|C|D|m|1|2|ip|ff||en|c@d\n",
         d + "dynamic/person_knows_person_0_0.csv": b"Person.id|Person.id|creationDate\n1|2|5\n2|1|5\n",
-        d + "dynamic/post_0_0.csv": b"id|imageFile|creationDate|locationIP|browserUsed|language|content|length|creator|Forum.id|place\n7||1|ip|ff|en|a|b|c|1|9|8\n",  # content holds no bar here
-        d + "dynamic/comment_0_0.csv": b"id|creationDate|locationIP|browserUsed|content|length|creator|place|replyOfPost|replyOfComment\n8|1|ip|ff|x|y|z|1|9|7|\n9|1|ip|ff|a|b|1|9||8\n",
+        d
+        + "dynamic/post_0_0.csv": b"id|imageFile|creationDate|locationIP|browserUsed|language|content|length|creator|Forum.id|place\n7||1|ip|ff|en|a|b|c|1|9|8\n",  # content holds no bar here
+        d
+        + "dynamic/comment_0_0.csv": b"id|creationDate|locationIP|browserUsed|content|length|creator|place|replyOfPost|replyOfComment\n8|1|ip|ff|x|y|z|1|9|7|\n9|1|ip|ff|a|b|1|9||8\n",
         d + "static/place_0_0.csv": b"id|name|url|type|isPartOf\n1|X|u|continent|\n2|Y|u|country|1\n",
         d + "updateStream_0_0_person.csv": b"1|0|1|x|y\n2|0|1|x|y\n",
         d + "updateStream_0_0_forum.csv": b"1|0|5|x\n1|0|6|x\n",
@@ -70,7 +74,10 @@ def test_updates_archive_counts_parquet_rows_per_entity(tmp_path):
     pq = pytest.importorskip("pyarrow.parquet")
     buf = io.BytesIO()
     pq.write_table(pa.table({"id": [1, 2, 3]}), buf)
-    pack(tmp_path / "u.tar.zst", {"interactive-updates-sf1/inserts/Person.parquet": buf.getvalue(), "interactive-updates-sf1/deletes/Person.parquet": buf.getvalue()})
+    pack(
+        tmp_path / "u.tar.zst",
+        {"interactive-updates-sf1/inserts/Person.parquet": buf.getvalue(), "interactive-updates-sf1/deletes/Person.parquet": buf.getvalue()},
+    )
     got = S.count_updates(str(tmp_path / "u.tar.zst"))
     assert got["rows"] == {"deletes/Person": 3, "inserts/Person": 3} and got["total_rows"] == 6
 

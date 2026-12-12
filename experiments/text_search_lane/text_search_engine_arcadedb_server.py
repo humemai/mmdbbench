@@ -20,6 +20,7 @@ T04 (phrase) is not copied from the embedded class. On the pinned image the clas
 Durability (design 3.0 and 6.6): `arcadedb.txWalFlush` goes into `JAVA_OPTS` at the start of the container (0 at `bounded`, 1 at `strict`); a database keeps the value it was loaded under, so
   when the read-back (`SELECT FROM schema:database`) differs, the class is asked with `ALTER DATABASE`, the database is closed and opened, and the value is read back again.
 """
+
 import json
 import os
 import time
@@ -33,7 +34,7 @@ import table_engine_arcadedb_server as tas  # noqa: E402
 bc = te.bc
 TEXT_DB = "text"
 BATCH = 1000
-LIMIT = 100_000_000      # the HTTP command takes a row limit; a match set is returned whole
+LIMIT = 100_000_000  # the HTTP command takes a row limit; a match set is returned whole
 PAGE = 20000
 
 
@@ -52,6 +53,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     def unavailable_reason(cls):
         import shutil
         import subprocess
+
         if not shutil.which("docker"):
             return "docker is not available"
         r = subprocess.run(["docker", "image", "inspect", cls.IMAGE], capture_output=True, text=True)
@@ -94,7 +96,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         if not self.fresh:
             return tas.ArcadeServerEngine.close(self)
         self.cx = None
-        self._stop_container()      # a graceful stop: the server closes the database
+        self._stop_container()  # a graceful stop: the server closes the database
         if self._loaded:
             with open(os.path.join(self.store_dir, "store.json"), "w") as fh:
                 json.dump({"volume": self.golden_vol, "image": self.IMAGE}, fh)
@@ -124,20 +126,39 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     def ingest_rows(self, rows, run_dir):
         t0 = time.perf_counter()
         for i in range(0, len(rows), BATCH):
-            script, params = self._script(rows[i:i + BATCH])
+            script, params = self._script(rows[i : i + BATCH])
             self.run(script, params, language="sqlscript")
         t1 = time.perf_counter()
         self._create_indexes()
         t2 = time.perf_counter()
-        return {"path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO docs SET ...; ... COMMIT;` with named parameters, {BATCH} documents per request, then `CREATE INDEX ... FULL_TEXT` on the loaded type",
-                "load_s": t1 - t0, "index_build_s": t2 - t1,
-                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+        return {
+            "path": f"`sqlscript` over HTTP, `BEGIN; INSERT INTO docs SET ...; ... COMMIT;` with named parameters, {BATCH} documents per request, then `CREATE INDEX ... FULL_TEXT` on the loaded type",
+            "load_s": t1 - t0,
+            "index_build_s": t2 - t1,
+            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+        }
 
     def finish_store(self):
         self._loaded = True
 
     def store_bytes(self):
-        r = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", self.IMAGE, "-sb", "/d")
+        r = tl._sh(
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "--rm",
+            "--user",
+            "root",
+            "--label",
+            tl.RUN_LABEL,
+            "--entrypoint",
+            "du",
+            "-v",
+            f"{self.golden_vol}:/d:ro",
+            self.IMAGE,
+            "-sb",
+            "/d",
+        )
         return int(r.stdout.split()[0])
 
     def count(self):
@@ -167,14 +188,16 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         self._cmd("INSERT INTO phraseprobe SET n = 'ab', t = 'a b'")
         self._cmd("INSERT INTO phraseprobe SET n = 'ba', t = 'b a'")
         got = sorted(r["n"] for r in self._rows("SELECT n FROM phraseprobe WHERE SEARCH_INDEX('phraseprobe[t]', ?) = true", '"a b"'))
-        return {"form": 'SEARCH_INDEX(index, \'"a b"\')', "returned": got, "in_order_only": got == ["ab"]}
+        return {"form": "SEARCH_INDEX(index, '\"a b\"')", "returned": got, "in_order_only": got == ["ab"]}
 
     def phrase_guard(self, b):
         if self._phrase is None:
             self._phrase = self._probe_phrase()
         if not self._phrase["in_order_only"]:
-            raise NotImplementedError(f"tried on the pinned image ({self.IMAGE.split('@')[-1][:19]}): the form {self._phrase['form']} on the documents `a b` and `b a` returned {self._phrase['returned']}, "
-                                      f"so a phrase matches the terms in any order and is no phrase form ({self.DOC_URL})")
+            raise NotImplementedError(
+                f"tried on the pinned image ({self.IMAGE.split('@')[-1][:19]}): the form {self._phrase['form']} on the documents `a b` and `b a` returned {self._phrase['returned']}, "
+                f"so a phrase matches the terms in any order and is no phrase form ({self.DOC_URL})"
+            )
 
     # writes -----------------------------------------------------------
     def _doc(self, d):
@@ -189,7 +212,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
 
     def insert_one(self, doc):
         script, params = self._script([self._doc(doc)])
-        self.run(script, params, language="sqlscript")      # one transaction, one commit, in the engine's class; searchable at commit, T09 polls for it
+        self.run(script, params, language="sqlscript")  # one transaction, one commit, in the engine's class; searchable at commit, T09 polls for it
 
     def attach_vectors(self, ids, matrix):
         """The vector side of T08, as the embedded class: an `ARRAY_OF_FLOATS` property `vec` filled by `UPDATE` by id, an `LSM_VECTOR` index (cosine), searched with `vectorNeighbors`."""
@@ -210,7 +233,13 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):
-        rows = self._rows("SELECT id FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?))) ORDER BY distance", "docs[vec]", [float(x) for x in qvec], int(k), max(100, 10 * int(k)))
+        rows = self._rows(
+            "SELECT id FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?))) ORDER BY distance",
+            "docs[vec]",
+            [float(x) for x in qvec],
+            int(k),
+            max(100, 10 * int(k)),
+        )
         return [r["id"] for r in rows]
 
 

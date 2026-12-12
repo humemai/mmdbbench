@@ -4,6 +4,7 @@ adapter smoke.
 
 No docker and no server here. DuckDB runs in `cross_model_cli.py smoke` and in the adapter smoke job, not in this file.
 """
+
 import argparse
 import json
 import os
@@ -59,6 +60,7 @@ def prepared(root):
 
 # ---------------------------------------------------------------- the cells against the design
 
+
 def test_every_operation_of_the_design_is_a_cell_or_declared():
     for op in cc.READS + cc.WRITES + [cc.TRIAL, *cc.PARKED]:
         assert re.search(rf"\b{op}\b", DESIGN), op
@@ -82,7 +84,9 @@ def test_the_third_step_is_named_a_record_update_and_every_class_declares_its_mo
 def test_cells_classes_and_the_check_cell():
     s = cc.scale_name("smoke")
     sqlite_cells = cc.cell_list(["sqlite"], s)
-    assert [(c["workload"], c["durability_class"]) for c in sqlite_cells] == [(w, "-") for w in cc.READS] + [(w, "bounded") for w in cc.WRITES] + [("CM06", "strict")]
+    assert [(c["workload"], c["durability_class"]) for c in sqlite_cells] == [(w, "-") for w in cc.READS] + [(w, "bounded") for w in cc.WRITES] + [
+        ("CM06", "strict")
+    ]
     assert cc.WRITE_CLASS == bc.BOUNDED
     duck = cc.cell_list(["duckdb"], s)
     assert not [c for c in duck if cc.is_check_cell(c)], "DuckDB is flagged `stricter`: only the bounded cells"
@@ -99,6 +103,7 @@ def test_the_prereg_names_every_engine_of_the_registry_and_the_design_roster():
 
 
 # ---------------------------------------------------------------- data and oracle
+
 
 def test_the_generator_is_deterministic_and_the_manifest_checks(tmp_path):
     a, b = str(tmp_path / "a"), str(tmp_path / "b")
@@ -127,7 +132,7 @@ def test_the_oracle_is_exact_and_the_graph_points_to_older_records(root, prepare
     c = grader.corpus
     assert all(d < s for s, ds in c.out.items() for d in ds)
     for i, b in enumerate(params["CM01"]):
-        want = sorted(c.vec, key=lambda j: (-data.ip(b["q"], c.vec[j]), j))[:data.K]
+        want = sorted(c.vec, key=lambda j: (-data.ip(b["q"], c.vec[j]), j))[: data.K]
         assert golden["CM01"][i]["exact"] == want
     b = params["CM02"][0]
     assert all(b["year"][0] <= c.rec[i][1] <= b["year"][1] for i in golden["CM02"][0]["exact"])
@@ -138,8 +143,10 @@ def test_the_oracle_is_exact_and_the_graph_points_to_older_records(root, prepare
 
 # ---------------------------------------------------------------- grading catches wrong answers
 
+
 class Wrong(ce.CmSQLite):
     """A SQLite that answers wrongly in one way per subclass attribute."""
+
     DROP_HOP = False
     SKIP_EDGES = False
     TORN = False
@@ -158,11 +165,12 @@ class Wrong(ce.CmSQLite):
             self.exec("INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?)", [b["id"], *b["record"]])
             self.exec("INSERT INTO vectors VALUES (?, ?)", [b["id"], self.vv(b["vector"])])
             return {}
+
         return self.txn(body)
 
     def rollback(self):
         if self.TORN:
-            self.commit()      # a failure that does not roll the record write back
+            self.commit()  # a failure that does not roll the record write back
         else:
             super().rollback()
 
@@ -185,6 +193,7 @@ def _qualify(tmp_path, root, prepared, cls, op):
         w = cls(cpus="0", mem_gb=1, durability=bc.BOUNDED)
         w.open(str(tmp_path / "store"), str(tmp_path / f"w{n[0]}"), True)
         return w
+
     try:
         return cc.qualify_op(e, op, params, grader, lambda ex: "error", writable)
     finally:
@@ -201,6 +210,7 @@ def test_the_reference_engine_answers_every_operation(tmp_path, root, prepared):
 def test_a_dropped_hop_row_is_wrong(tmp_path, root, prepared):
     class Bad(Wrong):
         DROP_HOP = True
+
     f = _qualify(tmp_path, root, prepared, Bad, "CM03")
     assert f["outcome"] == "wrong" and "rows differ" in f["tried"][0]["note"]
 
@@ -208,6 +218,7 @@ def test_a_dropped_hop_row_is_wrong(tmp_path, root, prepared):
 def test_an_insert_that_forgets_the_edges_fails_the_post_state(tmp_path, root, prepared):
     class Bad(Wrong):
         SKIP_EDGES = True
+
     f = _qualify(tmp_path, root, prepared, Bad, "CM08")
     assert f["outcome"] == "wrong" and "state of" in f["tried"][0]["note"]
 
@@ -220,6 +231,7 @@ def test_the_atomicity_trial_counts_a_torn_state_and_a_control_guards_a_silent_z
 
     class Torn(Wrong):
         TORN = True
+
     _store(tmp_path / "bad", root, Torn)
     bad = cc.qualify_trial(lambda: _open_w(tmp_path / "bad", Torn), params)
     assert bad["torn"] == 40 and bad["torn_state"] == "record without vector"
@@ -236,7 +248,7 @@ def test_a_seed_set_under_the_recall_floor_is_wrong(prepared):
     exact = golden["CM01"][0]["exact"]
     ok, recall, _ = grader.seeds_ok("CM01", 0, exact)
     assert ok and recall == 1.0
-    bad = [i for i in grader.corpus.rec if i not in exact][: len(exact) // 2] + exact[len(exact) // 2:]
+    bad = [i for i in grader.corpus.rec if i not in exact][: len(exact) // 2] + exact[len(exact) // 2 :]
     ok, recall, note = grader.seeds_ok("CM01", 0, bad)
     assert not ok and recall < data.RECALL_FLOOR and "recall" in note
     assert not grader.seeds_ok("CM01", 0, exact[:1] * 2)[0]
@@ -244,9 +256,22 @@ def test_a_seed_set_under_the_recall_floor_is_wrong(prepared):
 
 # ---------------------------------------------------------------- the cli steps end to end on SQLite
 
+
 def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
     work = str(tmp_path / "smoke")
-    a = argparse.Namespace(work=work, backends="sqlite", profile="micro", cpus="0-1", workers=None, budget_gb=None, margin_mb=None, mem_gb=2, only="", parallel=False, no_cgroup=True)
+    a = argparse.Namespace(
+        work=work,
+        backends="sqlite",
+        profile="micro",
+        cpus="0-1",
+        workers=None,
+        budget_gb=None,
+        margin_mb=None,
+        mem_gb=2,
+        only="",
+        parallel=False,
+        no_cgroup=True,
+    )
     assert cross_model_cli.cmd_smoke(a) == 0
     study = os.path.join(work, "study")
     forms = json.load(open(os.path.join(study, "forms_sqlite.json")))
@@ -266,10 +291,25 @@ def test_smoke_runs_every_step_on_sqlite(tmp_path, lanes):
 
 # ---------------------------------------------------------------- the registry of the adapter smoke
 
+
 def test_the_lane_is_registered_in_the_adapter_smoke():
     assert ci.LANES["cross_model"]["cli"] == "cross_model_cli.py" and ci.LANES["cross_model"]["dir"] == "cross_model_lane"
     jobs, _ = ci.build_matrix(only_lanes={"cross_model"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("postgresql", "postgresql"), ("arangodb", "arangodb"), ("surrealdb_server", "surrealdb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("neo4j", "neo4j"), ("memgraph", "memgraph"), ("ladybugdb", "ladybugdb"), ("composed_qdrant_neo4j_sqlite", "composed_qdrant_neo4j_sqlite"), ("composed_sqlite_lance_ladybug", "composed_sqlite_lance_ladybug"), ("mongodb", "mongodb"), ("reference", "sqlite,duckdb")]
+    assert [(j["name"], j["backends"]) for j in jobs] == [
+        ("postgresql", "postgresql"),
+        ("arangodb", "arangodb"),
+        ("surrealdb_server", "surrealdb_server"),
+        ("surrealdb_embedded", "surrealdb_embedded"),
+        ("arcadedb_embedded", "arcadedb_embedded"),
+        ("arcadedb_server", "arcadedb_server"),
+        ("neo4j", "neo4j"),
+        ("memgraph", "memgraph"),
+        ("ladybugdb", "ladybugdb"),
+        ("composed_qdrant_neo4j_sqlite", "composed_qdrant_neo4j_sqlite"),
+        ("composed_sqlite_lance_ladybug", "composed_sqlite_lance_ladybug"),
+        ("mongodb", "mongodb"),
+        ("reference", "sqlite,duckdb"),
+    ]
     assert all("@sha256:" in j["pull_image"] and "latest" not in j["pull_image"] for j in jobs[:3])  # the embedded job has no image
     jobs, _ = ci.build_matrix(["experiments/cross_model_lane/cross_model_cells.py"])
     assert {j["lane"] for j in jobs} == {"cross_model"}
@@ -280,6 +320,7 @@ def test_the_lane_is_registered_in_the_adapter_smoke():
 
 def test_run_ab_names_every_phase_and_parses():
     import subprocess
+
     sh = os.path.join(CM, "run_ab.sh")
     assert subprocess.run(["bash", "-n", sh]).returncode == 0
     text = open(sh).read()
@@ -289,6 +330,7 @@ def test_run_ab_names_every_phase_and_parses():
 
 
 # ---------------------------------------------------------------- PostgreSQL with pgvector (the text and the pin; the container runs in the adapter smoke)
+
 
 def test_postgres_statements_have_one_parameter_per_placeholder_in_the_order_of_the_text():
     e = ce.CmPostgres(cpus="0", mem_gb=1, durability=bc.BOUNDED)
@@ -314,7 +356,23 @@ def test_the_arangodb_class_keeps_the_record_and_its_vector_in_one_document_and_
     assert ce.CmArango.MODELS == {"vector": "built in", "graph": "built in", "record": "document"}
     assert ce.CmArango.FORMS["CM07"] == ["cm07", "cm07_update_only"] and ce.CmArango.KIND_OF["cm07_update_only"] == "glue"
     assert ce.CmArango.IMAGE.split("@")[-1] in open(os.path.join(HERE, "COMPARATORS.md")).read()
-    for m in ("cm01", "cm02", "cm03", "cm04", "cm06", "cm07", "cm07_update_only", "cm08", "cm09", "state_of", "totals", "state_digests", "trial_atomicity", "load", "open"):
+    for m in (
+        "cm01",
+        "cm02",
+        "cm03",
+        "cm04",
+        "cm06",
+        "cm07",
+        "cm07_update_only",
+        "cm08",
+        "cm09",
+        "state_of",
+        "totals",
+        "state_digests",
+        "trial_atomicity",
+        "load",
+        "open",
+    ):
         assert callable(getattr(ce.CmArango, m)), m
 
 
@@ -336,7 +394,10 @@ def test_the_neo4j_class_keeps_papers_and_citations_and_is_flagged_stricter():
 def test_the_memgraph_class_sets_the_wal_flush_in_both_classes_and_reads_it_back():
     mem = ce.ENGINES["memgraph"]
     assert mem.klass == "served" and "@sha256:" in mem.IMAGE and "vector_search.search" in mem.TOP and bc.flag_of(mem.DESIGN_ROW) is None
-    assert mem.CLASS_SETTINGS[bc.BOUNDED]["storage_wal_file_flush_every_n_tx"] == "100000" and mem.CLASS_SETTINGS[bc.STRICT]["storage_wal_file_flush_every_n_tx"] == "1"
+    assert (
+        mem.CLASS_SETTINGS[bc.BOUNDED]["storage_wal_file_flush_every_n_tx"] == "100000"
+        and mem.CLASS_SETTINGS[bc.STRICT]["storage_wal_file_flush_every_n_tx"] == "1"
+    )
     assert "--storage-wal-file-flush-every-n-tx=100000" in mem(cpus="0", mem_gb=1, durability=bc.BOUNDED).server_flags()
     assert "--storage-wal-file-flush-every-n-tx=1" in mem(cpus="0", mem_gb=1, durability=bc.STRICT).server_flags()
     assert mem(cpus="0", mem_gb=1, durability=bc.BOUNDED).expected_settings()["storage_wal_enabled"] == "true"
@@ -344,8 +405,17 @@ def test_the_memgraph_class_sets_the_wal_flush_in_both_classes_and_reads_it_back
 
 def test_mongodb_is_a_real_class_with_the_search_process_and_a_glue_form_for_cm07():
     cls = ce.ENGINES["mongodb"]
-    assert "mongodb" not in ce.STUBS and cls.klass == "served" and cls.DESIGN_ROW == "mongodb" and cls.BUILD == ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")
-    assert cls.FORMS["CM07"] == ["cm07", "cm07_update_only"] and cls.KIND_OF["cm07_update_only"] == "glue" and cls.MODELS["vector"].startswith("separate process (")
+    assert (
+        "mongodb" not in ce.STUBS
+        and cls.klass == "served"
+        and cls.DESIGN_ROW == "mongodb"
+        and cls.BUILD == ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")
+    )
+    assert (
+        cls.FORMS["CM07"] == ["cm07", "cm07_update_only"]
+        and cls.KIND_OF["cm07_update_only"] == "glue"
+        and cls.MODELS["vector"].startswith("separate process (")
+    )
     assert cls.CLASS_SETTINGS["bounded"]["write_concern_j"] is False and cls.CLASS_SETTINGS["strict"]["write_concern_j"] is True
     e = cls()
     st = e._vs({"q": [1, 2], "year": [1990, 2000]}, exact=True, filt=True)["$vectorSearch"]
@@ -355,9 +425,11 @@ def test_mongodb_is_a_real_class_with_the_search_process_and_a_glue_form_for_cm0
 
 def test_the_ladybugdb_class_is_real_embedded_and_stricter_than_the_class():
     import cross_model_engines as cm
+
     cls = cm.ENGINES["ladybugdb"]
     assert "ladybugdb" not in cm.STUBS and cls.klass == "in-process" and cls.OWN_JOB and cls.DESIGN_ROW == "ladybugdb"
     import bounded_class as bc
+
     assert bc.flag_of("ladybugdb") == "stricter" and not cls.has_check_cell()
     assert cls.KIND_OF["cm04"] == "glue" and cls.FORMS == {"CM07": ["cm07", "cm07_outside"]}
 
@@ -365,6 +437,7 @@ def test_the_ladybugdb_class_is_real_embedded_and_stricter_than_the_class():
 def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
     import cross_model_composed as cmp_
     import cross_model_engines as cm
+
     assert not ({"composed_qdrant_neo4j_sqlite", "composed_sqlite_lance_ladybug"} & set(cm.STUBS))
     served, emb = cm.ENGINES["composed_qdrant_neo4j_sqlite"], cm.ENGINES["composed_sqlite_lance_ladybug"]
     assert served.BUILD == ("dbbench:composed", "experiments/Dockerfile.composed") and not hasattr(served, "IMAGE") and emb.OWN_JOB and served.OWN_JOB
@@ -383,6 +456,7 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
         def get(self, ids, cols=None):
             time.sleep(0.02)
             return {i: [i, "t", 2000, "c", 0] for i in ids}
+
     e.vec, e.rec = Vec(), Rec()
     e.clock.wrap(e.vec, Vec.PUBLIC)
     e.clock.wrap(e.rec, ("get",))
@@ -392,7 +466,7 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
     time.sleep(0.04)
     e.clock.depth = 0
     e.clock.total += time.perf_counter() - t0
-    e.vec.top([0.0], 1)      # a call outside an operation (a check, the state read) is not counted
+    e.vec.top([0.0], 1)  # a call outside an operation (a check, the state read) is not counted
     assert out["seeds"] == [2, 1] and [r[0] for r in out["rows"]] == [2, 1]
     st = e.run_stats()
     assert st["op_s"] >= 0.08 and 0.4 < st["glue_share"] < 0.6 and st["glue_s"] == pytest.approx(st["op_s"] - e.clock.inside)
@@ -401,6 +475,7 @@ def test_the_composed_stacks_share_one_glue_and_print_their_glue_share():
 def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_or_the_glue_share():
     import cross_model_composed as cmp_
     import cross_model_engines as cm
+
     emb = cm.ENGINES["composed_sqlite_lance_ladybug"]
     e = emb.__new__(emb)
     e.clock = cmp_.Clock()
@@ -424,6 +499,7 @@ def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_
 
     class Graph:
         pass
+
     for n in cmp_.Records.PUBLIC:
         if not hasattr(Rec, n):
             setattr(Rec, n, slow)
@@ -439,6 +515,7 @@ def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_
     e.cm01({"q": [0.0]})
     assert e.clock.total > once[0]
     import cross_model_cells as cc
+
     src = open(cc.__file__, encoding="utf-8").read()
     assert src.count("with quiet():") == 2
 
@@ -446,6 +523,7 @@ def test_the_validation_reads_after_cm08_and_cm09_are_not_in_the_operation_time_
 def test_both_composed_stacks_get_the_strict_cm06_check_cell_and_the_stack_footprint_is_never_sqlite_only(tmp_path):
     import cross_model_cells as cc
     import cross_model_composed as cmp_
+
     scale = sorted(cc.CHECK_SCALES)[0]
     assert all(cc.check_cell_applies(b, scale) for b in cc.COMPOSED) and not cc.check_cell_applies("neo4j", "nope")
     f = tmp_path / "r.sqlite"

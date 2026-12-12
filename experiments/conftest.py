@@ -5,6 +5,7 @@ run log from results/, which a clean checkout does not have. Unless a run names 
 reads a copy of the 2026-11 fixture (fixtures/publish_2611, pin 261100fix) instead of the developer's results/, so the suite
 gives the same answer on a laptop, on mini and in CI.
 """
+
 import atexit
 import gzip
 import os
@@ -40,10 +41,12 @@ def _clean_pin_freshness_report(request, monkeypatch, tmp_path_factory):
     tests the gate itself with its own reports."""
     import datetime
     import json
+
     report = tmp_path_factory.mktemp("pinfresh") / "pin_freshness.json"
     report.write_text(json.dumps({"read_on": datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "pins": []}))
     monkeypatch.setenv("BENCH_PIN_FRESHNESS_REPORT", str(report))
-    import pin_freshness      # some landing tests clear every BENCH_ variable, so the default path is patched too
+    import pin_freshness  # some landing tests clear every BENCH_ variable, so the default path is patched too
+
     monkeypatch.setattr(pin_freshness, "LANDING_REPORT", report)
 
 
@@ -52,4 +55,5 @@ def _no_cap_rule_data(request, monkeypatch):
     if request.module.__name__ == "test_cap_rule":
         return
     import cap_rule
+
     monkeypatch.setitem(cap_rule._CACHE, cap_rule.RULE_JSON, None)

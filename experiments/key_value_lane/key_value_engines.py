@@ -27,6 +27,7 @@ The durability class (design 3.0, 6.6, #354) is `bounded` by default and `strict
 reads it back from the running engine (a session reads back its own connection), and puts the class, the setting, the read-back, the loss window and the flag on the row.
 Engines of the roster that this harness does not run are stubs: their cells are rows with outcome `not run` and the reason, never a missing row.
 """
+
 import csv
 import importlib.util
 import json
@@ -58,7 +59,7 @@ def read_spec(data_dir):
         return json.load(fh)
 
 
-SYNCHRONOUS = {"bounded": "NORMAL", "strict": "FULL"}       # the SQLite setting of each class, WAL mode (design 6.6)
+SYNCHRONOUS = {"bounded": "NORMAL", "strict": "FULL"}  # the SQLite setting of each class, WAL mode (design 6.6)
 SYNC_NAMES = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
 
 
@@ -66,8 +67,12 @@ def sqlite_session(path, ro, durability=kd.DEFAULT_CLASS):
     """The session of one SQLite client (in the process that calls it). `synchronous` is a setting of the connection, so the client that commits sets it and reads it back: a
     client that did not get the class of its cell raises, and the run is an error row, never a number at another class."""
     import sqlite3
-    cx = (sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120) if ro else
-          sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120))
+
+    cx = (
+        sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120)
+        if ro
+        else sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120)
+    )
     if not ro:
         cx.execute(f"PRAGMA synchronous={SYNCHRONOUS[kd.require_class(durability)]}")
         got = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchone()[0]]
@@ -79,20 +84,23 @@ def sqlite_session(path, ro, durability=kd.DEFAULT_CLASS):
 def duckdb_session(path, ro, memory_limit):
     """The session of one DuckDB client that has its own database instance (a process of its own)."""
     import duckdb
+
     return SQLSession(duckdb.connect(path, read_only=ro, config={"memory_limit": memory_limit}), retry=(duckdb.TransactionException,))
 
 
 def redis_session(url):
     import redis
+
     return RedisSession(redis.Redis.from_url(url))
 
 
 class SQLSession:
     """One client of an SQL engine: `cx` is a connection or cursor with `execute(sql, params)` that returns an object with `fetchall`. `retry` lists the
     exceptions that mean a conflict with another client and are retried (DuckDB's write-write conflict)."""
+
     COLS = ", ".join(data.FIELDS)
 
-    PH = "?"        # the placeholder of the driver (`%s` for psycopg)
+    PH = "?"  # the placeholder of the driver (`%s` for psycopg)
 
     def __init__(self, cx, retry=()):
         self.cx, self.retry, self._upd = cx, retry, {}
@@ -144,11 +152,12 @@ class SQLSession:
 
 class KVMixin:
     """What the engines share: the forms, the load path, the digest of a loaded store, the count."""
+
     FORMS = {}
     SCAN_CELLS = set()
     STUB = False
-    CLIENT_MODE = None                # None: the global client mode (`key_value_cells.client_mode`); an engine class may fix its own
-    MULTI_PROCESS_WRITERS = True      # False: the engine lets one process write to the store, so several writing clients cannot be separate processes
+    CLIENT_MODE = None  # None: the global client mode (`key_value_cells.client_mode`); an engine class may fix its own
+    MULTI_PROCESS_WRITERS = True  # False: the engine lets one process write to the store, so several writing clients cannot be separate processes
     INGEST_PATH = ""
     TABLE_DDL = f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})"
 
@@ -180,7 +189,7 @@ class KVMixin:
         """The class, the setting, the read-back, the loss window and the flag of this run, for the row (design 3.0, 6.6)."""
         try:
             back = self.settings()
-        except Exception as e:      # a read-back that cannot be taken is on the row, never silence
+        except Exception as e:  # a read-back that cannot be taken is on the row, never silence
             back = {"error": f"{type(e).__name__}: {e}"[:200]}
         return kd.row_fields(self.name, self.durability, back)
 
@@ -211,6 +220,7 @@ class KVMixin:
 
 # ---------------------------------------------------------------- SQLite
 
+
 class KVSQLite(KVMixin, tl.SQLiteEngine):
     name = "sqlite"
     FILE = "usertable.sqlite"
@@ -221,14 +231,21 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
 
     def _connect(self, path, ro=False):
         import sqlite3
-        cx = (sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120) if ro else
-              sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120))
+
+        cx = (
+            sqlite3.connect(f"file:{path}?mode=ro", uri=True, isolation_level=None, check_same_thread=False, timeout=120)
+            if ro
+            else sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=120)
+        )
         return cx
 
-    INGEST_PATH = "executemany in batches of 5,000 inside one transaction (SQLite has no bulk loader in its Python client), `synchronous` of the class set explicitly"
+    INGEST_PATH = (
+        "executemany in batches of 5,000 inside one transaction (SQLite has no bulk loader in its Python client), `synchronous` of the class set explicitly"
+    )
 
     def load(self, data_dir, store):
         import sqlite3
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
@@ -237,7 +254,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
                 os.remove(path + suffix)
         cx = sqlite3.connect(path, isolation_level=None)
         cx.execute("PRAGMA journal_mode=WAL")
-        cx.execute(f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}")    # the class's setting, set explicitly and read back below
+        cx.execute(f"PRAGMA synchronous={SYNCHRONOUS[self.durability]}")  # the class's setting, set explicitly and read back below
         t0, n, batch = time.time(), 0, []
         cx.execute(self.TABLE_DDL)
         sql = f"INSERT INTO {data.TABLE} VALUES ({', '.join('?' * (1 + data.FIELD_COUNT))})"
@@ -257,9 +274,16 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         build = time.time() - t0
         self.path = path
         dig = self.digest_of(path)
-        return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "synchronous": read_back},
-                "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": build,
+            "rows": {data.TABLE: n},
+            "store_bytes": os.path.getsize(path),
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "synchronous": read_back},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def digest_of(self, path):
         cx = self._connect(path, ro=True)
@@ -271,6 +295,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
 
     def open(self, store, run_dir, writable):
         import sqlite3
+
         self.sqlite3 = sqlite3
         src = os.path.join(store, self.FILE)
         if writable:
@@ -280,15 +305,18 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
         else:
             self.path = src
         self.writable = writable
-        self.cx = sqlite_session(self.path, not writable, self.durability).cx      # the engine's own connection takes the class too, and reads it back below
+        self.cx = sqlite_session(self.path, not writable, self.durability).cx  # the engine's own connection takes the class too, and reads it back below
 
     def settings(self):
         c = self.cx
-        return {"synchronous": SYNC_NAMES[c.execute("PRAGMA synchronous").fetchone()[0]], "journal_mode": c.execute("PRAGMA journal_mode").fetchone()[0].upper(),
-                "cache_size": c.execute("PRAGMA cache_size").fetchone()[0]}
+        return {
+            "synchronous": SYNC_NAMES[c.execute("PRAGMA synchronous").fetchone()[0]],
+            "journal_mode": c.execute("PRAGMA journal_mode").fetchone()[0].upper(),
+            "cache_size": c.execute("PRAGMA cache_size").fetchone()[0],
+        }
 
     def expected_settings(self):
-        return {"synchronous": SYNCHRONOUS[self.durability]} if self.writable else {}      # a read-only connection has no commit to sync
+        return {"synchronous": SYNCHRONOUS[self.durability]} if self.writable else {}  # a read-only connection has no commit to sync
 
     def client_spec(self):
         return sqlite_session, {"path": self.path, "ro": not self.writable, "durability": self.durability}
@@ -302,6 +330,7 @@ class KVSQLite(KVMixin, tl.SQLiteEngine):
 
 
 # ---------------------------------------------------------------- DuckDB
+
 
 class KVDuckDB(KVMixin, tl.DuckDBEngine):
     name = "duckdb"
@@ -320,6 +349,7 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
 
     def load(self, data_dir, store):
         import duckdb
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
@@ -330,7 +360,7 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
         t0, n = time.time(), 0
         cx.execute(self.TABLE_DDL)
         csv_path = os.path.join(store, "load.csv")
-        with open(csv_path, "w", newline="") as fh:        # the documented bulk path: COPY from a CSV file (no value has a comma, a quote or a newline)
+        with open(csv_path, "w", newline="") as fh:  # the documented bulk path: COPY from a CSV file (no value has a comma, a quote or a newline)
             w = csv.writer(fh)
             for _, k, v in data.iter_records(spec["recordcount"]):
                 w.writerow([k, *v])
@@ -342,11 +372,18 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
         cols = ", ".join(data.FIELDS)
         dig = data.table_digest((r[0], r[1:]) for r in cx.execute(f"SELECT {data.KEY_COLUMN}, {cols} FROM {data.TABLE}").fetchall())
         cx.close()
-        return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "fsync": "at commit, not configurable"},
-                "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": build,
+            "rows": {data.TABLE: n},
+            "store_bytes": os.path.getsize(path),
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "fsync": "at commit, not configurable"},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
-    MULTI_PROCESS_WRITERS = False     # one process opens a DuckDB file for writing; processes may open it read-only side by side
+    MULTI_PROCESS_WRITERS = False  # one process opens a DuckDB file for writing; processes may open it read-only side by side
 
     def open(self, store, run_dir, writable):
         super().open(store, run_dir, writable)
@@ -358,7 +395,7 @@ class KVDuckDB(KVMixin, tl.DuckDBEngine):
 
     def release_for_clients(self, mode):
         if mode == "processes" and self.writable and self.cx is not None:
-            self.cx.close()           # the clients' process opens the file for writing; this one reads it back afterwards
+            self.cx.close()  # the clients' process opens the file for writing; this one reads it back afterwards
             self.cx = None
 
     def reclaim_after_clients(self, mode):
@@ -374,6 +411,7 @@ class KVDuckDBThreads(KVDuckDB):
     """DuckDB with its clients as threads of one process, each with its own cursor of one database instance. This is how DuckDB is used in process, and DuckDB
     releases the GIL while a statement runs. It is its own row set (backend `duckdb_threads`, `client_mode` threads on every row): its rows are never merged
     with the process-mode rows of `duckdb` or ranked against them or against another engine's process-mode rows."""
+
     name = "duckdb_threads"
     CLIENT_MODE = "threads"
 
@@ -381,9 +419,28 @@ class KVDuckDBThreads(KVDuckDB):
 def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=()):
     """Start one server container of this run: the harness labels, the run's cpuset and memory, a private loopback port. Returns `(name, host_port)`."""
     import uuid
+
     cname = f"{prefix}-{uuid.uuid4().hex[:10]}"
-    args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", cpus, "--memory", tl.docker_memory(mem_gb),
-            *run_args, "-p", f"127.0.0.1::{container_port}", image]
+    args = [
+        "docker",
+        "run",
+        *tl.JOB_LABEL,
+        "-d",
+        "--name",
+        cname,
+        "--label",
+        tl.LABEL,
+        "--label",
+        tl.RUN_LABEL,
+        "--cpuset-cpus",
+        cpus,
+        "--memory",
+        tl.docker_memory(mem_gb),
+        *run_args,
+        "-p",
+        f"127.0.0.1::{container_port}",
+        image,
+    ]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
@@ -396,9 +453,11 @@ def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=()):
 
 # ---------------------------------------------------------------- Redis (an adapter: one container per run, or the server at KV_REDIS_URL)
 
+
 class RedisSession:
     """One client of Redis: a hash per record (`usertable:<key>`) and one sorted set `usertable:idx` whose members all have score 0, so that ZRANGEBYLEX is the
     ordered range read."""
+
     IDX = f"{data.TABLE}:idx"
 
     def __init__(self, r):
@@ -433,9 +492,9 @@ class RedisSession:
         keys = [k.decode() for k in self.r.zrange(self.IDX, 0, -1)]
         for i in range(0, len(keys), 1000):
             p = self.r.pipeline(transaction=False)
-            for k in keys[i:i + 1000]:
+            for k in keys[i : i + 1000]:
                 p.hgetall(f"{data.TABLE}:{k}")
-            for k, h in zip(keys[i:i + 1000], p.execute()):
+            for k, h in zip(keys[i : i + 1000], p.execute()):
                 yield k, {a.decode(): b.decode() for a, b in h.items()}
 
     def close(self):
@@ -448,10 +507,10 @@ def without_credentials(url):
     malformed = "<KV_REDIS_URL, unparsable>"
     try:
         u = urllib.parse.urlsplit(url)
-        host, port = u.hostname or "", u.port          # port is checked lazily: reading it here sends a bad authority (e.g. a raw '#' in a password) to the constant
+        host, port = u.hostname or "", u.port  # port is checked lazily: reading it here sends a bad authority (e.g. a raw '#' in a password) to the constant
     except ValueError:
         return malformed
-    if "@" in u.path + u.query + u.fragment:          # a raw '/', '?' or '#' in a password ends the authority early; a valid one encodes '@' as %40
+    if "@" in u.path + u.query + u.fragment:  # a raw '/', '?' or '#' in a password ends the authority early; a valid one encodes '@' as %40
         return malformed
     host = f"[{host}]" if ":" in host else host
     return f"{u.scheme}://{host}{'' if port is None else f':{port}'}"
@@ -460,6 +519,7 @@ def without_credentials(url):
 def probe_client(url):
     """A client for the availability probe. redis-py lets the URL query override keyword arguments, so the probe sets its 1 s timeouts on the pool after parsing: a silent server then fails in 1 s whatever the URL says."""
     import redis
+
     r = redis.Redis.from_url(url)
     r.connection_pool.connection_kwargs.update(socket_connect_timeout=1, socket_timeout=1)
     return r
@@ -472,11 +532,14 @@ class KVRedis(tl.Engine):
     cannot be cloned the way a store file is. The class is set explicitly with
     CONFIG SET and read back: `bounded` is `appendonly yes` with `appendfsync everysec`, `strict` is `appendfsync always` (design 6.6; the default, `appendonly no` with RDB
     snapshots, is not timed)."""
+
     name = "redis"
     klass = "served"
     FORMS, SCAN_CELLS, STUB = {}, set(), False
     URL_ENV = "KV_REDIS_URL"
-    IMAGE = os.environ.get("KV_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5")        # 8.12.0, the pin of COMPARATORS.md
+    IMAGE = os.environ.get(
+        "KV_REDIS_IMAGE", "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+    )  # 8.12.0, the pin of COMPARATORS.md
 
     INGEST_PATH = "a pipeline of HSET and ZADD commands, 1,000 records per execute, into a flushed server"
 
@@ -508,6 +571,7 @@ class KVRedis(tl.Engine):
         self.cname, port = docker_start("kv-redis", self.IMAGE, self.cpus, self.mem_gb, 6379)
         self.url_ = f"redis://127.0.0.1:{port}/0"
         import redis
+
         deadline = time.time() + 60
         while True:
             try:
@@ -535,6 +599,7 @@ class KVRedis(tl.Engine):
 
     def _connect(self):
         import redis
+
         return redis.Redis.from_url(self.url_)
 
     def load(self, data_dir, store):
@@ -549,8 +614,15 @@ class KVRedis(tl.Engine):
             dig = self.digest()
         finally:
             self._stop()
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: dig["rows"]}, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "appendonly": "set to yes with the appendfsync of the class at `open`, read back in `settings`"}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: dig["rows"]},
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "appendonly": "set to yes with the appendfsync of the class at `open`, read back in `settings`"},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def _fill(self, r, n):
         r.flushall()
@@ -573,7 +645,7 @@ class KVRedis(tl.Engine):
             self.client.config_set("appendonly", want["appendonly"])
             self.client.config_set("appendfsync", want["appendfsync"])
         except BaseException:
-            self._stop()                                        # a failed start leaves no container behind (a server at KV_REDIS_URL is not ours: nothing is removed)
+            self._stop()  # a failed start leaves no container behind (a server at KV_REDIS_URL is not ours: nothing is removed)
             raise
         self.cx = self.client
 
@@ -626,10 +698,12 @@ class KVRedis(tl.Engine):
 
 # ---------------------------------------------------------------- HumemDB (an embedded SQL database on SQLite's file format)
 
+
 def humemdb_session(path, durability=kd.DEFAULT_CLASS):
     """One client of HumemDB: `humemdb.connect(path, durability=...)`, whose `durability` is the class (`relaxed` for `bounded`, `strict` for `strict`). `synchronous` is read
     back from the connection that commits, and a client that did not get its class raises."""
     import humemdb
+
     cx = humemdb.connect(path, durability=kd.HUMEMDB_DURABILITY[kd.require_class(durability)])
     got = SYNC_NAMES[cx.execute("PRAGMA synchronous").fetchall()[0][0]]
     if got != SYNCHRONOUS[durability]:
@@ -640,6 +714,7 @@ def humemdb_session(path, durability=kd.DEFAULT_CLASS):
 class KVHumemDB(KVMixin, tl.Engine):
     """HumemDB 0.2.0 through `humemdb.connect(path)`: the same keyed table as SQLite, declared `WITHOUT ROWID` as the library's own tables are, the same SQL, one connection per
     client process. The store is always copied for a run (the library has no read-only open)."""
+
     name = "humemdb"
     klass = "in-process"
     FILE = "usertable.humemdb"
@@ -659,6 +734,7 @@ class KVHumemDB(KVMixin, tl.Engine):
 
     def load(self, data_dir, store):
         import humemdb
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
@@ -674,7 +750,7 @@ class KVHumemDB(KVMixin, tl.Engine):
             batch.append((k, *v))
             n += 1
             if len(batch) >= BULK_BATCH:
-                cx.executemany(sql, batch)                 # one transaction per call (the library refuses a BEGIN statement)
+                cx.executemany(sql, batch)  # one transaction per call (the library refuses a BEGIN statement)
                 batch = []
         if batch:
             cx.executemany(sql, batch)
@@ -688,11 +764,20 @@ class KVHumemDB(KVMixin, tl.Engine):
             dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in s.all_rows())
         finally:
             s.close()
-        return {"build_s": build, "rows": {data.TABLE: n}, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "synchronous": read_back}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": build,
+            "rows": {data.TABLE: n},
+            "store_bytes": os.path.getsize(path),
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "synchronous": read_back},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def open(self, store, run_dir, writable):
         import humemdb
+
         self.humemdb = humemdb
         os.makedirs(run_dir, exist_ok=True)
         self.path = os.path.join(run_dir, self.FILE)
@@ -710,7 +795,10 @@ class KVHumemDB(KVMixin, tl.Engine):
 
     def settings(self):
         c = self.cx
-        return {"journal_mode": c.execute("PRAGMA journal_mode").fetchall()[0][0].upper(), "synchronous": SYNC_NAMES[c.execute("PRAGMA synchronous").fetchall()[0][0]]}
+        return {
+            "journal_mode": c.execute("PRAGMA journal_mode").fetchall()[0][0].upper(),
+            "synchronous": SYNC_NAMES[c.execute("PRAGMA synchronous").fetchall()[0][0]],
+        }
 
     def client_spec(self):
         return humemdb_session, {"path": self.path, "durability": self.durability}
@@ -742,6 +830,7 @@ def arcade_wal_flush(settings):
 class ArcadeSession:
     """One client of an ArcadeDB database through SQL. `run(sql, params)` returns a list of row dicts; `write(sql, params)` runs one statement as one transaction, so that a
     commit is what the class's setting acts on. A read goes by the unique index. Used by the embedded and the server engines, which only differ in `run` and `write`."""
+
     COLS = ", ".join(data.FIELDS)
     PAGE = 5000
 
@@ -751,13 +840,20 @@ class ArcadeSession:
 
     def update(self, key, fields):
         names = tuple(fields)
-        self.write(f"UPDATE {data.TABLE} SET {', '.join(f'{f} = :{f}' for f in names)} WHERE {data.KEY_COLUMN} = :k", {**{f: fields[f] for f in names}, "k": key})
+        self.write(
+            f"UPDATE {data.TABLE} SET {', '.join(f'{f} = :{f}' for f in names)} WHERE {data.KEY_COLUMN} = :k", {**{f: fields[f] for f in names}, "k": key}
+        )
 
     def insert(self, key, fields):
-        self.write(f"INSERT INTO {data.TABLE} SET {data.KEY_COLUMN} = :k, {', '.join(f'{f} = :{f}' for f in data.FIELDS)}", {**{f: fields[f] for f in data.FIELDS}, "k": key})
+        self.write(
+            f"INSERT INTO {data.TABLE} SET {data.KEY_COLUMN} = :k, {', '.join(f'{f} = :{f}' for f in data.FIELDS)}",
+            {**{f: fields[f] for f in data.FIELDS}, "k": key},
+        )
 
     def scan(self, start, n):
-        rows = self.run(f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} >= :s ORDER BY {data.KEY_COLUMN} LIMIT {int(n)}", {"s": start})
+        rows = self.run(
+            f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} >= :s ORDER BY {data.KEY_COLUMN} LIMIT {int(n)}", {"s": start}
+        )
         return [(r[data.KEY_COLUMN], {f: r[f] for f in data.FIELDS}) for r in rows]
 
     def rmw(self, key, field, text):
@@ -768,7 +864,10 @@ class ArcadeSession:
     def all_rows(self):
         last = ""
         while True:
-            rows = self.run(f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > :k ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}", {"k": last})
+            rows = self.run(
+                f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > :k ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}",
+                {"k": last},
+            )
             for r in rows:
                 yield r[data.KEY_COLUMN], {f: r[f] for f in data.FIELDS}
             if len(rows) < self.PAGE:
@@ -802,6 +901,7 @@ def retry_conflict(fn, attempts=100):
 def sql_positional(sql, params):
     """`:name` parameters to `?` in order of appearance, for the embedded engine's positional binding."""
     import re
+
     names = re.findall(r":([A-Za-z_][A-Za-z0-9_]*)", sql)
     return re.sub(r":[A-Za-z_][A-Za-z0-9_]*", "?", sql), [params[n] for n in names]
 
@@ -813,7 +913,7 @@ class ArcadeEmbeddedSession(ArcadeSession):
         self.db = db
 
     def read(self, key):
-        d = self.db.lookup_by_key(data.TABLE, [data.KEY_COLUMN], [key])        # the embedded engine's lookup by a unique index
+        d = self.db.lookup_by_key(data.TABLE, [data.KEY_COLUMN], [key])  # the embedded engine's lookup by a unique index
         return {f: d.get(f) for f in data.FIELDS} if d is not None else None
 
     def read_sql(self, key):
@@ -829,6 +929,7 @@ class ArcadeEmbeddedSession(ArcadeSession):
         def once():
             with self.db.transaction():
                 self.db.command("sql", q, *args)
+
         retry_conflict(once)
 
 
@@ -841,6 +942,7 @@ class ArcadeServerSession(ArcadeSession):
 
     def __init__(self, url, db, auth):
         import requests
+
         self.http, self.url = requests.Session(), f"{url}/api/v1/command/{db}"
         self.http.auth = auth
 
@@ -850,6 +952,7 @@ class ArcadeServerSession(ArcadeSession):
             if r.status_code >= 300:
                 raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
             return r.json().get("result", [])
+
         return retry_conflict(once)
 
     write = run
@@ -863,6 +966,7 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
     the process: it is passed at start (the isolate arguments of the native build, the JVM arguments of arcadedb-jvm) and read back from the open database. `ALTER DATABASE`
     reads back at once but takes effect only after a close and reopen, so this class never uses it as the setting and a read-back is never taken as proof (a sync count
     is, `key_value_cli.py sync-check`). One engine, one process per run: the clients are threads."""
+
     name = "arcadedb"
     klass = "in-process"
     DIST = "arcadedb"
@@ -880,6 +984,7 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
     @classmethod
     def unavailable_reason(cls):
         import importlib.metadata as md
+
         try:
             md.version(cls.DIST)
         except md.PackageNotFoundError:
@@ -888,6 +993,7 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
 
     def _lib(self):
         import _arcadedb_import
+
         self.ai = _arcadedb_import
         return _arcadedb_import.load()
 
@@ -926,15 +1032,22 @@ class KVArcadeEmbedded(KVMixin, tl.Engine):
         back = arcade_wal_flush(db.query("sql", "SELECT FROM schema:database").first().to_dict()["settings"])
         dig = data.table_digest((k, [r[f] for f in data.FIELDS]) for k, r in ArcadeEmbeddedSession(db).all_rows())
         db.close()
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "txWalFlush": back}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: stored},
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "txWalFlush": back},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def open(self, store, run_dir, writable):
         arcadedb = self._lib()
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, "db")
         shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(os.path.join(store, "db"), dst)       # one JVM per database directory: every run has its own copy
+        shutil.copytree(os.path.join(store, "db"), dst)  # one JVM per database directory: every run has its own copy
         self.db = arcadedb.open_database(dst, **self._kw())
         self.cx = self.db
         self.writable = writable
@@ -990,6 +1103,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
     """The ArcadeDB server in a container (`KV_ARCADEDB_IMAGE`, pinned by digest), SQL over HTTP. `txWalFlush` goes into `JAVA_OPTS` at the start of the container, one container
     per run on a clone of the loaded volume, so the setting is a start-up setting and is read back through `SELECT FROM schema:database`. The Redis plugin is not the client path:
     its `SET` and `GET` are memory only."""
+
     name = "arcadedb_server"
     klass = "served"
     IMAGE = os.environ.get("KV_ARCADEDB_IMAGE", "arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035")
@@ -1015,14 +1129,24 @@ class KVArcadeServer(KVMixin, tl.Engine):
         return [f"{data.TABLE}({data.KEY_COLUMN}) UNIQUE (LSM tree)"]
 
     def java_opts(self):
-        return (f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={self.PASSWORD} "
-                f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}")
+        return (
+            f"-Xmx{max(1, int(self.mem_gb * 0.75))}g -Darcadedb.server.rootPassword={self.PASSWORD} "
+            f"-Darcadedb.txWalFlush={kd.ARCADE_TX_WAL_FLUSH[self.durability]}"
+        )
 
     def _start(self, volume):
-        self.cname, port = docker_start("kv-adb", self.IMAGE, self.cpus, self.mem_gb, 2480, ["-e", f"JAVA_OPTS={self.java_opts()}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:/home/arcadedb/databases"])
+        self.cname, port = docker_start(
+            "kv-adb",
+            self.IMAGE,
+            self.cpus,
+            self.mem_gb,
+            2480,
+            ["-e", f"JAVA_OPTS={self.java_opts()}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:/home/arcadedb/databases"],
+        )
         cname = self.cname
         self.url_ = f"http://127.0.0.1:{port}"
         import requests
+
         deadline = time.time() + 180
         while True:
             try:
@@ -1039,12 +1163,14 @@ class KVArcadeServer(KVMixin, tl.Engine):
 
     def server_command(self, command):
         import requests
+
         r = requests.post(self.url_ + "/api/v1/server", json={"command": command}, auth=(self.USER, self.PASSWORD))
         if r.status_code >= 300:
             raise RuntimeError(f"{command}: HTTP {r.status_code} {r.text[:200]}")
 
     def load(self, data_dir, store):
         import uuid
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         vol = f"kv_adb_golden_{uuid.uuid4().hex[:8]}"
@@ -1061,6 +1187,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
         def flush(rows):
             script = "BEGIN;\n" + "\n".join(f"INSERT INTO {data.TABLE} CONTENT {json.dumps(r)};" for r in rows) + "\nCOMMIT;"
             s.run(script, language="sqlscript")
+
         for _, k, v in data.iter_records(spec["recordcount"]):
             batch.append({data.KEY_COLUMN: k, **dict(zip(data.FIELDS, v))})
             n += 1
@@ -1081,17 +1208,49 @@ class KVArcadeServer(KVMixin, tl.Engine):
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "txWalFlush": back}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: stored},
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "txWalFlush": back},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def open(self, store, run_dir, writable):
         import uuid
+
         with open(os.path.join(store, "store.json")) as fh:
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_adb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{vol}:/from:ro",
-                            "-v", f"{self.run_vol}:/to", self.IMAGE, "-c", "cp -a /from/. /to/ && chown --reference=/from /to"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--user",
+                "root",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "sh",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                self.IMAGE,
+                "-c",
+                "cp -a /from/. /to/ && chown --reference=/from /to",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -1161,6 +1320,7 @@ def pg_session(host, port, dbname, durability=kd.DEFAULT_CLASS):
     """One client of PostgreSQL (psycopg, autocommit: one statement is one transaction). `synchronous_commit` is a setting that the session sees, so the client that commits reads it
     back, and a client that did not get the class of its cell raises, as the SQLite client does."""
     import psycopg
+
     cx = psycopg.connect(host=host, port=int(port), user="postgres", password="bench", dbname=dbname, autocommit=True)
     want = kd.expectation("postgresql", durability)["synchronous_commit"]
     got = cx.execute("SHOW synchronous_commit").fetchone()[0]
@@ -1176,7 +1336,9 @@ class PGSession(SQLSession):
     def all_rows(self):
         last = ""
         while True:
-            rows = self._run(f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > %s ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}", (last,)).fetchall()
+            rows = self._run(
+                f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > %s ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}", (last,)
+            ).fetchall()
             for r in rows:
                 yield r[0], dict(zip(data.FIELDS, r[1:]))
             if len(rows) < self.PAGE:
@@ -1189,14 +1351,18 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
     one connection per client process. The key column has the `C` collation, so that the ordered range read is byte order, the order of the oracle's keys (the image's default
     collation is a locale's). `synchronous_commit` of the class is a server flag at the start of the container (one container per run on a clone of the loaded volume), read
     back with `SHOW` through the engine's connection and by every client through its own; `fsync` stays on at both classes (design 6.6)."""
+
     name = "postgresql"
     klass = "served"
     DBNAME = PG_DB
-    IMAGE = tl.PG_IMAGE          # `unavailable_reason` wants it on the host: the smoke job pulls the digest first (`adapter_ci.py` reads this attribute)
+    IMAGE = tl.PG_IMAGE  # `unavailable_reason` wants it on the host: the smoke job pulls the digest first (`adapter_ci.py` reads this attribute)
     MULTI_PROCESS_WRITERS = True
-    TABLE_DDL = (f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT COLLATE \"C\" PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})")
+    TABLE_DDL = f'CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT COLLATE "C" PRIMARY KEY, {", ".join(f + " TEXT" for f in data.FIELDS)})'
     INGEST_PATH = "`COPY FROM STDIN` (PostgreSQL's documented bulk-load path), the primary key built by the table's own index during the load"
-    CLASS_SETTINGS = {kd.CLASSES[0]: {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"}, kd.CLASSES[1]: {"synchronous_commit": "on", "fsync": "on"}}
+    CLASS_SETTINGS = {
+        kd.CLASSES[0]: {"synchronous_commit": "off", "fsync": "on", "wal_writer_delay": "200ms"},
+        kd.CLASSES[1]: {"synchronous_commit": "on", "fsync": "on"},
+    }
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
@@ -1212,10 +1378,11 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
         return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
     def index_plan(self):
-        return [f"{data.TABLE}({data.KEY_COLUMN}) primary key (COLLATE \"C\")"]
+        return [f'{data.TABLE}({data.KEY_COLUMN}) primary key (COLLATE "C")']
 
     def load(self, data_dir, store):
         import psycopg
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         vol = f"kv_pg_golden_{tl.uuid.uuid4().hex[:8]}"
@@ -1244,8 +1411,16 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
         self.cname = None
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": tl.PG_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "synchronous_commit": read_back}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: stored},
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "synchronous_commit": read_back},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def expected_settings(self):
         sb, ec = self.memory_mb()
@@ -1267,7 +1442,9 @@ class KVPostgres(KVMixin, tl.PostgresEngine):
 
 # ---------------------------------------------------------------- MongoDB (a container; the collection `usertable`, the key as `_id`)
 
-MONGO_IMAGE = os.environ.get("KV_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d")       # mongo:9.0.8, the pin of COMPARATORS.md (the document lanes' pin)
+MONGO_IMAGE = os.environ.get(
+    "KV_MONGO_IMAGE", "mongo@sha256:e5964383224061a512e9a886a4beaf6ed299f0237b7239dbf9876cbc7882910d"
+)  # mongo:9.0.8, the pin of COMPARATORS.md (the document lanes' pin)
 MONGO_DB = "kvbench"
 MONGO_JOURNAL_MS = 100
 MONGO_WRITE_CONCERN = {"bounded": {"w": 1, "j": False}, "strict": {"w": 1, "j": True}}
@@ -1278,6 +1455,7 @@ def mongo_session(port, durability=kd.DEFAULT_CLASS):
     so a client that did not get the class of its cell raises."""
     import pymongo
     from pymongo import WriteConcern
+
     cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{int(port)}/?directConnection=true", serverSelectionTimeoutMS=60000)
     want = MONGO_WRITE_CONCERN[kd.require_class(durability)]
     coll = cl[MONGO_DB].get_collection(data.TABLE, write_concern=WriteConcern(**want))
@@ -1288,6 +1466,7 @@ def mongo_session(port, durability=kd.DEFAULT_CLASS):
 
 class MongoSession:
     """One client of MongoDB: one document per record, `_id` is the key (the `_id` index is the ordered index of the range read; strings compare by bytes without a collation)."""
+
     PAGE = 5000
 
     def __init__(self, cl, coll):
@@ -1333,11 +1512,14 @@ class KVMongoDB(KVMixin, tl.Engine):
     the write concern of the collection handle (`{w: 1, j: false}` for `bounded`, `{w: 1, j: true}` for `strict`) with the journal interval fixed at 100 ms at the start of the
     server (design 6.6); both are read back, the write concern from the handle of the engine's client and of every session, the interval from `getParameter`. One container per run on
     a clone of the loaded volume."""
+
     name = "mongodb"
     klass = "served"
     IMAGE = MONGO_IMAGE
     MULTI_PROCESS_WRITERS = True
-    INGEST_PATH = "`mongoimport` (database tools of the pinned image) streaming JSON lines into one collection, `_id` is the key, write concern {w: 1, j: false}"
+    INGEST_PATH = (
+        "`mongoimport` (database tools of the pinned image) streaming JSON lines into one collection, `_id` is the key, write concern {w: 1, j: false}"
+    )
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
@@ -1361,16 +1543,45 @@ class KVMongoDB(KVMixin, tl.Engine):
 
     def _start(self, volume):
         import uuid
+
         cname = f"kv-mongo-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", self.IMAGE, "mongod", "--bind_ip_all", "--nounixsocket",
-                "--wiredTigerCacheSizeGB", str(self.cache_gb()), "--journalCommitInterval", str(MONGO_JOURNAL_MS)]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "-v",
+            f"{volume}:/data/db",
+            "--tmpfs",
+            "/data/configdb",
+            "-p",
+            "127.0.0.1::27017",
+            self.IMAGE,
+            "mongod",
+            "--bind_ip_all",
+            "--nounixsocket",
+            "--wiredTigerCacheSizeGB",
+            str(self.cache_gb()),
+            "--journalCommitInterval",
+            str(MONGO_JOURNAL_MS),
+        ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.cname = cname
         self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
         import pymongo
+
         cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000)
         deadline = time.time() + 180
         while True:
@@ -1384,6 +1595,7 @@ class KVMongoDB(KVMixin, tl.Engine):
 
     def load(self, data_dir, store):
         import uuid
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         vol = f"kv_mongo_golden_{uuid.uuid4().hex[:8]}"
@@ -1393,8 +1605,26 @@ class KVMongoDB(KVMixin, tl.Engine):
         try:
             tool = tl._sh("docker", "exec", self.cname, "mongoimport", "--version").stdout.splitlines()[0].strip()
             log = open(os.path.join(store, "mongoimport.log"), "wb")
-            p = subprocess.Popen(["docker", "exec", "-i", self.cname, "mongoimport", "--db", MONGO_DB, "--collection", data.TABLE, "--numInsertionWorkers", "1",
-                                  "--writeConcern", "{w: 1, j: false}"], stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+            p = subprocess.Popen(
+                [
+                    "docker",
+                    "exec",
+                    "-i",
+                    self.cname,
+                    "mongoimport",
+                    "--db",
+                    MONGO_DB,
+                    "--collection",
+                    data.TABLE,
+                    "--numInsertionWorkers",
+                    "1",
+                    "--writeConcern",
+                    "{w: 1, j: false}",
+                ],
+                stdin=subprocess.PIPE,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
             n = 0
             for _, k, v in data.iter_records(spec["recordcount"]):
                 p.stdin.write((json.dumps({"_id": k, **dict(zip(data.FIELDS, v))}) + "\n").encode())
@@ -1422,18 +1652,49 @@ class KVMongoDB(KVMixin, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": f"{self.INGEST_PATH} ({tool})",
-                "server_version": version, "load_durability": {"requested": self.durability, "write_concern": "{w: 1, j: false} of mongoimport at both classes (the load is untimed)"},
-                "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: stored},
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "ingest_path": f"{self.INGEST_PATH} ({tool})",
+            "server_version": version,
+            "load_durability": {"requested": self.durability, "write_concern": "{w: 1, j: false} of mongoimport at both classes (the load is untimed)"},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def open(self, store, run_dir, writable):
         import uuid
+
         with open(os.path.join(store, "store.json")) as fh:
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                self.IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self.cl = self._start(self.run_vol)
@@ -1462,10 +1723,15 @@ class KVMongoDB(KVMixin, tl.Engine):
         wc = MONGO_WRITE_CONCERN[self.durability]
         got = self.coll.write_concern.document
         ss = self.cl.admin.command("serverStatus")
-        return {"write_concern_w": got.get("w"), "write_concern_j": got.get("j"),
-                "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
-                "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2 ** 30, 3), "storage_engine": ss["storageEngine"]["name"],
-                "replica_set": self.cl.admin.command("hello").get("setName"), "write_concern_asked": wc}
+        return {
+            "write_concern_w": got.get("w"),
+            "write_concern_j": got.get("j"),
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2**30, 3),
+            "storage_engine": ss["storageEngine"]["name"],
+            "replica_set": self.cl.admin.command("hello").get("setName"),
+            "write_concern_asked": wc,
+        }
 
     def expected_settings(self):
         wc = MONGO_WRITE_CONCERN[self.durability]
@@ -1490,17 +1756,19 @@ class KVMongoDB(KVMixin, tl.Engine):
         return {**self.durability_fields(), **self.run_stats_cgroup(), "ingest_path": self.INGEST_PATH}
 
     def is_syntax_error(self, exc):
-        return getattr(exc, "code", None) in (2, 9, 168, 40324)        # BadValue, FailedToParse, InvalidPipelineOperator, an unrecognized pipeline stage
+        return getattr(exc, "code", None) in (2, 9, 168, 40324)  # BadValue, FailedToParse, InvalidPipelineOperator, an unrecognized pipeline stage
 
 
 # ---------------------------------------------------------------- SurrealDB (a container; the schemaless table `usertable`, the key is the record id)
 
-SURREAL_IMAGE = os.environ.get("KV_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3")       # v3.2.6, the document lanes' pin
+SURREAL_IMAGE = os.environ.get(
+    "KV_SURREALDB_IMAGE", "surrealdb/surrealdb@sha256:516880cf27ee605f026cbd4f9381d154bc6d7c46a7d1d128205c9686ef234ff3"
+)  # v3.2.6, the document lanes' pin
 SURREAL_NS, SURREAL_DB = "bench", "kv"
-SURREAL_SYNC = {"bounded": "1s", "strict": "every"}                    # the RocksDB path option `sync` of `surreal start` (design 6.6)
-SURREAL_NONROOT = "65532:65532"                                       # the user the image runs as; a new volume is owned by root
-SURREAL_CONFLICT_MARKS = ("transaction conflict", "try again")        # the storage layer's retryable write conflict, the statement was rolled back
-SURREAL_KEY = re.compile(r"^[A-Za-z0-9_]+$")           # the keys of the lane; the record range of `scan` has the key in the statement text, so it is checked
+SURREAL_SYNC = {"bounded": "1s", "strict": "every"}  # the RocksDB path option `sync` of `surreal start` (design 6.6)
+SURREAL_NONROOT = "65532:65532"  # the user the image runs as; a new volume is owned by root
+SURREAL_CONFLICT_MARKS = ("transaction conflict", "try again")  # the storage layer's retryable write conflict, the statement was rolled back
+SURREAL_KEY = re.compile(r"^[A-Za-z0-9_]+$")  # the keys of the lane; the record range of `scan` has the key in the statement text, so it is checked
 
 
 def surreal_connect(url):
@@ -1509,6 +1777,7 @@ def surreal_connect(url):
     if exp not in sys.path:
         sys.path.append(exp)
     import surreal_common
+
     return surreal_common.served_client(url=url, ns=SURREAL_NS, db=SURREAL_DB)
 
 
@@ -1520,6 +1789,7 @@ class SurrealSession:
     """One client of SurrealDB over its WebSocket RPC. One record per key: the record id `usertable:<key>`, the ten fields as stored fields. Every statement takes its values as `$` variables;
     `scan` is the record range `usertable:<start>..`, the ordered read by id of the key-value store under the table (the key is in the statement text, so it is checked against the lane's alphabet).
     A write the storage layer rejected as a retryable conflict is sent again (the statement was rolled back)."""
+
     COLS = ", ".join(data.FIELDS)
     PAGE = 5000
 
@@ -1528,6 +1798,7 @@ class SurrealSession:
 
     def rid(self, key):
         from surrealdb import RecordID
+
         return RecordID(data.TABLE, key)
 
     def _q(self, sql, vars=None):
@@ -1595,13 +1866,17 @@ class KVSurrealDB(KVMixin, tl.Engine):
     statement. The class is the RocksDB path option `sync` of `surreal start`: `1s` (a background flush of the write-ahead log every second) for `bounded`, `every` (a sync at every
     commit) for `strict`; both are read back from the server's startup log (`Sync mode: ...`, `Background write-ahead-log flushing: enabled (interval=...)`). One container per run on a
     clone of the loaded volume."""
+
     name = "surrealdb"
     klass = "served"
     IMAGE = SURREAL_IMAGE
     FORMS = {"scan": ["scan", "scan_where"]}
     MULTI_PROCESS_WRITERS = True
     LOAD_BATCH = 1000
-    CLASS_SETTINGS = {"bounded": {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000}, "strict": {"sync_mode": "every transaction commit"}}
+    CLASS_SETTINGS = {
+        "bounded": {"sync_mode": "background syncing on interval", "wal_flush_interval_ms": 1000},
+        "strict": {"sync_mode": "every transaction commit"},
+    }
     INGEST_PATH = f"`INSERT INTO usertable $docs RETURN NONE`, {LOAD_BATCH} records per statement over the WebSocket RPC (the bulk form of INSERT); no index is defined (the key is the record id)"
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
@@ -1626,10 +1901,39 @@ class KVSurrealDB(KVMixin, tl.Engine):
 
     def _start(self, volume):
         import uuid
+
         cname = f"kv-sdb-{uuid.uuid4().hex[:10]}"
         path = f"rocksdb:/store/db?sync={SURREAL_SYNC[self.durability]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", self.IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "-v",
+            f"{volume}:/store",
+            "-p",
+            "127.0.0.1::8000",
+            self.IMAGE,
+            "start",
+            "--user",
+            "root",
+            "--pass",
+            "root",
+            "--log",
+            "info",
+            "--no-banner",
+            path,
+        ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
@@ -1653,6 +1957,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
 
     def load(self, data_dir, store):
         import uuid
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         vol = f"kv_sdb_golden_{uuid.uuid4().hex[:8]}"
@@ -1689,17 +1994,48 @@ class KVSurrealDB(KVMixin, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH,
-                "load_durability": {"requested": self.durability, "sync": SURREAL_SYNC[self.durability], "sync_mode": back.get("sync_mode")}, "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: stored},
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "load_durability": {"requested": self.durability, "sync": SURREAL_SYNC[self.durability], "sync_mode": back.get("sync_mode")},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def open(self, store, run_dir, writable):
         import uuid
+
         with open(os.path.join(store, "store.json")) as fh:
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_sdb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            tl.PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                tl.PG_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -1755,11 +2091,13 @@ class KVSurrealDB(KVMixin, tl.Engine):
 
 # ---------------------------------------------------------------- ArangoDB (a container; the collection `usertable`, the key is `_key`)
 
-ARANGO_IMAGE = os.environ.get("KV_ARANGODB_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899")       # 3.12.14, the document lanes' pin
-ARANGO_PASSWORD = "dbbenchpass"                                        # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
+ARANGO_IMAGE = os.environ.get(
+    "KV_ARANGODB_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"
+)  # 3.12.14, the document lanes' pin
+ARANGO_PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
 ARANGO_DB = "kvbench"
-ARANGO_SYNC = {"bounded": False, "strict": True}                        # `waitForSync` of the collection (design 6.6)
-ARANGO_SYNC_INTERVAL_MS = 100                                           # `rocksdb.sync-interval`, the server default, read back and not set
+ARANGO_SYNC = {"bounded": False, "strict": True}  # `waitForSync` of the collection (design 6.6)
+ARANGO_SYNC_INTERVAL_MS = 100  # `rocksdb.sync-interval`, the server default, read back and not set
 
 
 def arango_cpu_count(spec):
@@ -1775,6 +2113,7 @@ def arango_session(port, durability=kd.DEFAULT_CLASS):
     """One client of ArangoDB (python-arango, an HTTP client), in the process that calls it. The class is the `waitForSync` property of the collection; the client reads it back from the
     server, so a client whose collection does not have the class of its cell raises."""
     from arango import ArangoClient
+
     client = ArangoClient(hosts=f"http://127.0.0.1:{int(port)}", request_timeout=None)
     db = client.db(ARANGO_DB, username="root", password=ARANGO_PASSWORD, verify=True)
     col = db.collection(data.TABLE)
@@ -1789,6 +2128,7 @@ def arango_session(port, durability=kd.DEFAULT_CLASS):
 class ArangoSession:
     """One client of ArangoDB: one document per record, `_key` is the key (the primary index is the ordered index of the range read; the engine's own `_key`, `_id` and `_rev` are not returned).
     `scan` is an AQL range on `_key` with a sort and a limit, which the optimizer serves from the primary index (the plan is checked by `plan_of_scan`)."""
+
     PAGE = 5000
     SCAN_AQL = f"FOR d IN {data.TABLE} FILTER d._key >= @start SORT d._key LIMIT @n RETURN d"
 
@@ -1822,8 +2162,11 @@ class ArangoSession:
         plan = self.db.aql.explain(self.SCAN_AQL, bind_vars={"start": "user0", "n": 10})
         plan = plan[0] if isinstance(plan, list) else plan
         nodes = plan["nodes"]
-        return {"indexes": [i["type"] for n in nodes if n["type"] == "IndexNode" for i in n["indexes"]], "scan": any(n["type"] == "EnumerateCollectionNode" for n in nodes),
-                "sort": any(n["type"] == "SortNode" for n in nodes)}
+        return {
+            "indexes": [i["type"] for n in nodes if n["type"] == "IndexNode" for i in n["indexes"]],
+            "scan": any(n["type"] == "EnumerateCollectionNode" for n in nodes),
+            "sort": any(n["type"] == "SortNode" for n in nodes),
+        }
 
     def rmw(self, key, field, text):
         rec = self.read(key)
@@ -1856,6 +2199,7 @@ class KVArangoDB(KVMixin, tl.Engine):
     `waitForSync=false`, no index but the primary one. The class is the `waitForSync` property of the collection (`false` for `bounded`, `true` for `strict`) with `rocksdb.sync-interval` at its default
     of 100 ms; the property is read back from the server by the engine and by every client, the interval from `/_admin/options`. One container per run on a clone of the loaded volume, the memory
     budget of the cell given to the server through its documented override variable (as the document lanes do)."""
+
     name = "arangodb"
     klass = "served"
     IMAGE = ARANGO_IMAGE
@@ -1883,11 +2227,38 @@ class KVArangoDB(KVMixin, tl.Engine):
     def _start(self, volume):
         import uuid
         from arango import ArangoClient
+
         cname = f"kv-arango-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-e", f"ARANGO_ROOT_PASSWORD={ARANGO_PASSWORD}", "-e", f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024 ** 3}",
-                "-e", f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={arango_cpu_count(self.cpus)}", "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529",
-                self.IMAGE, "arangod", "--server.options-api", "admin"]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "-e",
+            f"ARANGO_ROOT_PASSWORD={ARANGO_PASSWORD}",
+            "-e",
+            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
+            "-e",
+            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={arango_cpu_count(self.cpus)}",
+            "-v",
+            f"{volume}:/var/lib/arangodb3",
+            "-p",
+            "127.0.0.1::8529",
+            self.IMAGE,
+            "arangod",
+            "--server.options-api",
+            "admin",
+        ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
@@ -1916,6 +2287,7 @@ class KVArangoDB(KVMixin, tl.Engine):
 
     def load(self, data_dir, store):
         import uuid
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         vol = f"kv_arango_golden_{uuid.uuid4().hex[:8]}"
@@ -1951,9 +2323,21 @@ class KVArangoDB(KVMixin, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE}, fh)
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": self.INGEST_PATH, "server_version": version,
-                "load_durability": {"requested": self.durability, "waitForSync": ARANGO_SYNC[kd.DEFAULT_CLASS], "note": "the load is untimed and runs at waitForSync=false at both classes"},
-                "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: stored},
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "ingest_path": self.INGEST_PATH,
+            "server_version": version,
+            "load_durability": {
+                "requested": self.durability,
+                "waitForSync": ARANGO_SYNC[kd.DEFAULT_CLASS],
+                "note": "the load is untimed and runs at waitForSync=false at both classes",
+            },
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     @staticmethod
     def _import(col, batch):
@@ -1963,17 +2347,40 @@ class KVArangoDB(KVMixin, tl.Engine):
 
     def open(self, store, run_dir, writable):
         import uuid
+
         with open(os.path.join(store, "store.json")) as fh:
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_arango_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                self.IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._connect()
-        self.col.configure(sync=ARANGO_SYNC[self.durability])          # the class of the run, set explicitly on the collection and read back in `settings`
+        self.col.configure(sync=ARANGO_SYNC[self.durability])  # the class of the run, set explicitly on the collection and read back in `settings`
         self.writable = writable
 
     def close(self):
@@ -1995,6 +2402,7 @@ class KVArangoDB(KVMixin, tl.Engine):
     def settings(self):
         """Asked from the collection and from the server's option page, never assumed."""
         import requests
+
         r = requests.get(f"http://127.0.0.1:{self.port}/_admin/options", auth=("root", ARANGO_PASSWORD), timeout=30)
         r.raise_for_status()
         o = r.json()
@@ -2019,17 +2427,21 @@ class KVArangoDB(KVMixin, tl.Engine):
         return {**self.durability_fields(), **self.run_stats_cgroup(), "ingest_path": self.INGEST_PATH}
 
     def is_syntax_error(self, exc):
-        return getattr(exc, "error_code", None) in (1501, 1540, 1541, 1542)        # AQL syntax error, unknown function or function arity
+        return getattr(exc, "error_code", None) in (1501, 1540, 1541, 1542)  # AQL syntax error, unknown function or function arity
 
 
 # ---------------------------------------------------------------- CrateDB (a container; the table `usertable`, the key is the primary key)
 
-CRATE_IMAGE = "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8"       # 6.4.7, the pin of COMPARATORS.md (the table and document lanes' pin)
+CRATE_IMAGE = (
+    "crate@sha256:978bd9be5585eef8dc11d29043c858278ef25fb0ec3b160c2c18bea0da9115b8"  # 6.4.7, the pin of COMPARATORS.md (the table and document lanes' pin)
+)
 CRATE_SYNC_INTERVAL_MS = 1000
-CRATE_TRANSLOG = {"bounded": "ASYNC", "strict": "REQUEST"}               # `translog.durability` of the table (design 6.6)
+CRATE_TRANSLOG = {"bounded": "ASYNC", "strict": "REQUEST"}  # `translog.durability` of the table (design 6.6)
 CRATE_IMPORT = "/import"
-CRATE_TABLE_SETTINGS = ("SELECT settings['translog']['durability'], settings['translog']['sync_interval'] FROM information_schema.tables "
-                        f"WHERE table_schema = 'doc' AND table_name = '{data.TABLE}'")
+CRATE_TABLE_SETTINGS = (
+    "SELECT settings['translog']['durability'], settings['translog']['sync_interval'] FROM information_schema.tables "
+    f"WHERE table_schema = 'doc' AND table_name = '{data.TABLE}'"
+)
 
 
 def crate_settings(cur):
@@ -2041,6 +2453,7 @@ def crate_settings(cur):
 
 def crate_connect(url):
     from crate import client
+
     return client.connect(url, timeout=600)
 
 
@@ -2061,6 +2474,7 @@ class CrateSession(SQLSession):
     """One client of CrateDB: one row per record, `ycsb_key` the primary key. A read or an update by primary key is realtime (a get on the shard); a range read is a search and sees only what a
     refresh has made visible, so `insert` refreshes the table after the write (the documented way to make a record visible to a search: "invoke the REFRESH statement or wait for an automatic
     background refresh"), and the refresh is inside the clock of the insert. An update lost to a version conflict is sent again (the engine reports it when two clients write one row)."""
+
     PAGE = 5000
     CONFLICT_MARKS = ("versionconflict", "version conflict")
 
@@ -2092,7 +2506,9 @@ class CrateSession(SQLSession):
         self._run(f"REFRESH TABLE {data.TABLE}")
         last = ""
         while True:
-            rows = self._run(f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > ? ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}", (last,)).fetchall()
+            rows = self._run(
+                f"SELECT {data.KEY_COLUMN}, {self.COLS} FROM {data.TABLE} WHERE {data.KEY_COLUMN} > ? ORDER BY {data.KEY_COLUMN} LIMIT {self.PAGE}", (last,)
+            ).fetchall()
             for r in rows:
                 yield r[0], dict(zip(data.FIELDS, r[1:]))
             if len(rows) < self.PAGE:
@@ -2116,13 +2532,17 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
     Load: `COPY FROM` (the vendor's bulk path) of a JSON lines file of the data root, mounted read-only in the container, then `REFRESH TABLE`. The class is the `translog.durability` of the table:
     `ASYNC` with `translog.sync_interval` 1 s for `bounded`, `REQUEST` for `strict`; set with `ALTER TABLE` at open and read back from `information_schema.tables` by the engine and by every client.
     The range read of workload E is `WHERE ycsb_key >= ? ORDER BY ycsb_key LIMIT ?` (a search, which sees what a refresh has made visible, so the insert refreshes: see `CrateSession`)."""
+
     name = "cratedb"
     klass = "served"
     IMAGE = CRATE_IMAGE
     MULTI_PROCESS_WRITERS = True
     TABLE_DDL = f"CREATE TABLE {data.TABLE} ({data.KEY_COLUMN} TEXT PRIMARY KEY, {', '.join(f + ' TEXT' for f in data.FIELDS)})"
     INGEST_PATH = "`COPY FROM` of a JSON lines file mounted read-only in the container (the vendor's bulk path), then `REFRESH TABLE`; one shard per cpu, 0 replicas, translog ASYNC with a 1 s interval while loading"
-    CLASS_SETTINGS = {"bounded": {"translog.durability": "ASYNC", "translog.sync_interval_ms": CRATE_SYNC_INTERVAL_MS}, "strict": {"translog.durability": "REQUEST"}}
+    CLASS_SETTINGS = {
+        "bounded": {"translog.durability": "ASYNC", "translog.sync_interval_ms": CRATE_SYNC_INTERVAL_MS},
+        "strict": {"translog.durability": "REQUEST"},
+    }
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=kd.DEFAULT_CLASS):
         kd.init_engine(self, cpus, mem_gb, durability)
@@ -2140,10 +2560,13 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
         return None if r.returncode == 0 else f"the image {cls.IMAGE} is not present (docker pull it)"
 
     def index_plan(self):
-        return [f"{data.TABLE}({data.KEY_COLUMN}) primary key; every column has the engine's default index (inverted index and doc values), the range read is served by the key's index"]
+        return [
+            f"{data.TABLE}({data.KEY_COLUMN}) primary key; every column has the engine's default index (inverted index and doc values), the range read is served by the key's index"
+        ]
 
     def load(self, data_dir, store):
         import uuid
+
         spec = read_spec(data_dir)
         os.makedirs(store, exist_ok=True)
         stage = os.path.join(store, "import")
@@ -2161,8 +2584,10 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
         t0, ok = time.time(), False
         try:
             self._start(vol, stage)
-            self.cur.execute(f"{self.TABLE_DDL} CLUSTERED INTO {shards} SHARDS WITH (number_of_replicas = 0, \"translog.durability\" = 'ASYNC', "
-                             f"\"translog.sync_interval\" = '{CRATE_SYNC_INTERVAL_MS}ms')")
+            self.cur.execute(
+                f"{self.TABLE_DDL} CLUSTERED INTO {shards} SHARDS WITH (number_of_replicas = 0, \"translog.durability\" = 'ASYNC', "
+                f"\"translog.sync_interval\" = '{CRATE_SYNC_INTERVAL_MS}ms')"
+            )
             self._wait_green()
             self.cur.execute(f"COPY {data.TABLE} FROM 'file://{CRATE_IMPORT}/{data.TABLE}.json' WITH (format = 'json') RETURN SUMMARY")
             failed = sum(int(r[3] or 0) for r in self.cur.fetchall())
@@ -2192,19 +2617,50 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
             shutil.rmtree(stage, ignore_errors=True)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": self.IMAGE, "shards": shards, "replicas": 0}, fh)
-        return {"build_s": time.time() - t0, "rows": {data.TABLE: stored}, "volume": vol, "indexes": self.index_plan(), "ingest_path": f"{self.INGEST_PATH}; CRATE_HEAP_SIZE={self.heap()}",
-                "server_version": version, "load_durability": {"requested": self.durability, "translog": back, "note": "the load is untimed and runs at ASYNC at both classes"},
-                "digest": dig["digest"], "digest_rows": dig["rows"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": {data.TABLE: stored},
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "ingest_path": f"{self.INGEST_PATH}; CRATE_HEAP_SIZE={self.heap()}",
+            "server_version": version,
+            "load_durability": {"requested": self.durability, "translog": back, "note": "the load is untimed and runs at ASYNC at both classes"},
+            "digest": dig["digest"],
+            "digest_rows": dig["rows"],
+        }
 
     def open(self, store, run_dir, writable):
         import uuid
+
         with open(os.path.join(store, "store.json")) as fh:
             rec = json.load(fh)
         self.layout = rec
         self.run_vol = f"kv_crate_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{rec['volume']}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{rec['volume']}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                self.IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -2245,8 +2701,10 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
 
 # ---------------------------------------------------------------- stubs
 
+
 class StubEngine(tl.Engine):
     """An engine of the design's roster whose class is not written yet. Every cell ends `not run` with this reason (a result, not a missing row)."""
+
     STUB = True
     reason = "the engine class is a stub: not implemented in this harness"
     FORMS, SCAN_CELLS = {}, set()
@@ -2265,5 +2723,22 @@ def _stub(name, klass):
     return type("Stub_" + name, (StubEngine,), {"name": name, "klass": klass})
 
 
-ENGINES = {c.name: c for c in (KVSQLite, KVDuckDB, KVDuckDBThreads, KVRedis, KVHumemDB, KVArcadeEmbedded, KVArcadeJVM, KVArcadeServer, KVPostgres, KVMongoDB, KVSurrealDB, KVArangoDB, KVCrateDB)}
-STUBS = {n: _stub(n, k) for n, k in ()}                  # every engine of the roster has a class
+ENGINES = {
+    c.name: c
+    for c in (
+        KVSQLite,
+        KVDuckDB,
+        KVDuckDBThreads,
+        KVRedis,
+        KVHumemDB,
+        KVArcadeEmbedded,
+        KVArcadeJVM,
+        KVArcadeServer,
+        KVPostgres,
+        KVMongoDB,
+        KVSurrealDB,
+        KVArangoDB,
+        KVCrateDB,
+    )
+}
+STUBS = {n: _stub(n, k) for n, k in ()}  # every engine of the roster has a class

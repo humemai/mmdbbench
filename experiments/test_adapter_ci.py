@@ -1,4 +1,5 @@
 """The matrix and the verdict of the adapter smoke (experiments/adapter_ci.py, .github/workflows/adapter-smoke.yml). No docker and no engine runs here."""
+
 import json
 import os
 import sys
@@ -16,8 +17,25 @@ def names(jobs):
 def test_full_matrix_has_the_served_adapters_of_every_lane():
     jobs, skipped = ci.build_matrix()
     n = names(jobs)
-    for want in ("document/postgresql", "document/arangodb", "document/mongodb", "document/elasticsearch", "document/cratedb", "document/surrealdb",
-                 "key_value/redis", "key_value/arcadedb_server", "document/reference", "key_value/reference", "table/postgresql", "table/cratedb", "table/mongodb", "table/arangodb", "table/surrealdb", "table/reference", "time_series/reference"):
+    for want in (
+        "document/postgresql",
+        "document/arangodb",
+        "document/mongodb",
+        "document/elasticsearch",
+        "document/cratedb",
+        "document/surrealdb",
+        "key_value/redis",
+        "key_value/arcadedb_server",
+        "document/reference",
+        "key_value/reference",
+        "table/postgresql",
+        "table/cratedb",
+        "table/mongodb",
+        "table/arangodb",
+        "table/surrealdb",
+        "table/reference",
+        "time_series/reference",
+    ):
         assert want in n, want
     assert skipped == []
 
@@ -25,14 +43,14 @@ def test_full_matrix_has_the_served_adapters_of_every_lane():
 def test_stub_engines_get_no_job():
     n = names(ci.build_matrix()[0])
     ci.registry("key_value")
-    stubs = sys.modules["key_value_engines"].STUBS            # whatever is still a stub in the lane's kit
+    stubs = sys.modules["key_value_engines"].STUBS  # whatever is still a stub in the lane's kit
     assert not {f"key_value/{x}" for x in stubs} & n and "document/couchbase" not in n
 
 
 def test_redis_job_pulls_the_pinned_digest_and_the_adapter_starts_it():
     job = next(j for j in ci.build_matrix()[0] if j["lane"] == "key_value" and j["name"] == "redis")
     assert "@sha256:" in job["pull_image"] and "latest" not in job["pull_image"] and job["pull_image"] == ci.REDIS_IMAGE
-    assert "service_image" not in job and "service_port" not in job        # no job starts a server: every adapter starts its own container
+    assert "service_image" not in job and "service_port" not in job  # no job starts a server: every adapter starts its own container
     kv = open(os.path.join(HERE, "key_value_lane", "key_value_engines.py")).read()
     assert 'docker_start("kv-redis", self.IMAGE' in kv
 
@@ -59,6 +77,7 @@ def test_the_expected_red_list_marks_jobs_and_a_typo_fails(monkeypatch, capsys):
 
     class A:
         changed_from, lanes, backends = "", "", ""
+
     assert ci.cmd_matrix(A) == 1
     assert "do not exist" in capsys.readouterr().err
 
@@ -89,6 +108,7 @@ def test_judge_fails_a_wrong_answer_and_allows_declared_cannot_express():
 def test_matrix_json_is_valid(capsys):
     class A:
         changed_from, lanes, backends = "", "document", "postgresql"
+
     assert ci.cmd_matrix(A) == 0
     out = json.loads(capsys.readouterr().out)
     assert len(out["include"]) == 1 and out["include"][0]["name"] == "postgresql"
@@ -102,9 +122,22 @@ def test_the_key_value_arcadedb_server_image_is_pulled_by_digest():
 
 def test_table_lane_has_a_job_for_the_served_class_and_one_for_the_reference_engines():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "table"]
-    assert {j["name"] for j in jobs} == {"postgresql", "cratedb", "mongodb", "arangodb", "surrealdb", "surrealdb_embedded", "arcadedb_embedded", "arcadedb_server", "humemdb", "reference"}
+    assert {j["name"] for j in jobs} == {
+        "postgresql",
+        "cratedb",
+        "mongodb",
+        "arangodb",
+        "surrealdb",
+        "surrealdb_embedded",
+        "arcadedb_embedded",
+        "arcadedb_server",
+        "humemdb",
+        "reference",
+    }
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
-    assert {j["name"]: j["java"] for j in jobs if j["java"]} == {"arcadedb_embedded": "21"} and "@sha256:" in next(j for j in jobs if j["name"] == "arcadedb_server")["pull_image"]
+    assert {j["name"]: j["java"] for j in jobs if j["java"]} == {"arcadedb_embedded": "21"} and "@sha256:" in next(
+        j for j in jobs if j["name"] == "arcadedb_server"
+    )["pull_image"]
     # the table lane's own files bring it into a pull request's matrix
     assert "table" in {j["lane"] for j in ci.build_matrix(["experiments/table_lanes/table_standin.py"])[0]}
 
@@ -120,6 +153,7 @@ def test_the_vector_lane_list_matches_the_kit():
     """adapter_ci.py cannot import the kit (it needs numpy), so its list of arms, packages and images is checked here against `vector_lane`."""
     from vector_lane import __main__ as vm
     from vector_lane import engines as ve
+
     listed = {a for arms in ci.VECTOR_JOBS.values() for a in arms}
     assert listed <= set(ve.ENGINES) and set(ve.SCHEDULED) <= listed
     assert listed == set(ci.VECTOR_ARMS)
@@ -133,8 +167,15 @@ def test_the_vector_lane_list_matches_the_kit():
 
 
 def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed():
-    ok = {"backend": "qdrant", "dataset": "caselaw1536", "outcome": "reached", "recall10": 0.97, "gt_source": "bruteforce-smoke", "durability_class_engine": "bounded",
-          "durability_readback": {"flush_interval_sec": 5}}
+    ok = {
+        "backend": "qdrant",
+        "dataset": "caselaw1536",
+        "outcome": "reached",
+        "recall10": 0.97,
+        "gt_source": "bruteforce-smoke",
+        "durability_class_engine": "bounded",
+        "durability_readback": {"flush_interval_sec": 5},
+    }
     assert ci.judge_vector([ok], "bounded") == ([], [])
     cannot = {"backend": "sqlite_vec", "dataset": "wiki768", "outcome": "cannot express", "reason": "no ip distance"}
     assert ci.judge_vector([cannot], "bounded") == ([], [("sqlite_vec/wiki768@bounded", "no ip distance")])
@@ -144,9 +185,15 @@ def test_judge_vector_fails_low_recall_a_wrong_class_and_a_read_back_that_failed
     assert len(ci.judge_vector([{**ok, "durability_readback": {"error": "boom"}}], "bounded")[0]) == 1
     assert len(ci.judge_vector([{**ok, "outcome": "error", "error": "x"}], "bounded")[0]) == 1
     assert ci.judge_vector([], "bounded")[0] == ["no cell was run (no smoke rows)"]
-    near = {**ok, "outcome": "not reached", "recall10": 0.949, "best_recall10": 0.949}      # a fresh graph index a few points under the target: the smoke passes it (#500)
+    near = {
+        **ok,
+        "outcome": "not reached",
+        "recall10": 0.949,
+        "best_recall10": 0.949,
+    }  # a fresh graph index a few points under the target: the smoke passes it (#500)
     assert ci.judge_vector([near], "bounded") == ([], [])
     from vector_lane import scoring
+
     assert scoring.SMOKE_BEST_FLOOR == ci.SMOKE_BEST_FLOOR
     assert len(ci.judge_vector([{**near, "best_recall10": 0.8}], "bounded")[0]) == 1
     assert len(ci.judge_vector([{**near, "durability_readback": {"error": "boom"}}], "bounded")[0]) == 1
@@ -181,9 +228,26 @@ def test_the_two_arcadedb_arms_have_a_job_each_and_only_the_jvm_one_sets_up_java
     assert jobs["arcadedb_jvm"]["java"] == "21" and all(j["java"] == "" for n, j in jobs.items() if n != "arcadedb_jvm")
     assert "arcadedb==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_native"]["deps"] and "arcadedb-jvm==26.11.1.post4" in ci.VECTOR_ARMS["arcadedb_jvm"]["deps"]
 
+
 def test_lifecycle_lane_has_a_job_for_each_served_class_and_one_for_the_reference_engines():
     jobs = [j for j in ci.build_matrix()[0] if j["lane"] == "lifecycle"]
-    assert {j["name"] for j in jobs} == {"postgresql", "redis", "mongodb", "surrealdb_served", "surrealdb_embedded", "neo4j", "memgraph", "arangodb", "cratedb", "arcadedb", "qdrant", "lancedb", "chroma", "ladybugdb", "reference"}
+    assert {j["name"] for j in jobs} == {
+        "postgresql",
+        "redis",
+        "mongodb",
+        "surrealdb_served",
+        "surrealdb_embedded",
+        "neo4j",
+        "memgraph",
+        "arangodb",
+        "cratedb",
+        "arcadedb",
+        "qdrant",
+        "lancedb",
+        "chroma",
+        "ladybugdb",
+        "reference",
+    }
     assert next(j for j in jobs if j["name"] == "reference")["backends"] == "sqlite,duckdb"
     assert all("@sha256:" in j["pull_image"] for j in jobs if j["name"] not in ("reference", "surrealdb_embedded", "lancedb", "chroma", "ladybugdb"))
     assert next(j for j in jobs if j["name"] == "redis")["pull_image"] == ci.REDIS_IMAGE
@@ -197,25 +261,43 @@ def test_the_chroma_lifecycle_job_installs_its_wheel_and_no_other_lifecycle_job_
 
 def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
     def row(b, w, k, **kw):
-        return {"backend": b, "workload": w, "durability_class": k, "outcome": "answered", "settings_ok": True, "completed": True, "kills_done": 10, "failures": [], **kw}
-    both = lambda b: ("bounded", "strict")
+        return {
+            "backend": b,
+            "workload": w,
+            "durability_class": k,
+            "outcome": "answered",
+            "settings_ok": True,
+            "completed": True,
+            "kills_done": 10,
+            "failures": [],
+            **kw,
+        }
+
+    def both(b):
+        return ("bounded", "strict")
+
     ok = [row("postgresql", "growth", "bounded"), row("postgresql", "kill", "bounded"), row("postgresql", "kill", "strict")]
     assert ci.judge_lifecycle(ok, ["postgresql"], both) == ([], [])
-    assert len(ci.judge_lifecycle(ok[:2], ["postgresql"], both)[0]) == 1                                   # the strict check cell has no row
+    assert len(ci.judge_lifecycle(ok[:2], ["postgresql"], both)[0]) == 1  # the strict check cell has no row
     assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", outcome="wrong")], ["postgresql"], both)[0]) == 1
     assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", failures=["INV2"])], ["postgresql"], both)[0]) == 1
     assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", completed=False)], ["postgresql"], both)[0]) == 1
     assert len(ci.judge_lifecycle([*ok[:2], row("postgresql", "kill", "strict", settings_ok=False)], ["postgresql"], both)[0]) == 1
     assert ci.judge_lifecycle([], ["postgresql"], both)[0][0] == "no cell was run (no rows)"
-    only_bounded = lambda b: ("bounded",)
+
+    def only_bounded(b):
+        return ("bounded",)
+
     assert ci.judge_lifecycle([row("duckdb", "growth", "bounded"), row("duckdb", "kill", "bounded")], ["duckdb"], only_bounded) == ([], [])
 
 
 def test_an_engine_class_adds_its_own_packages_and_java_to_its_job():
     ci.registry("time_series")
+
     class Fake:
         EXTRA_DEPS = ["arcadedb-jvm==26.11.1"]
         JAVA = "21"
+
     real = ci.registry
     ci.registry = lambda lane: {"fake": Fake}
     try:

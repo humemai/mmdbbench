@@ -10,6 +10,7 @@ Light tests (temporary files, no network, no pytest fixture; run with pytest or 
   * `main()` with `--max-rep 3 --dry-run` on a pulled file of reps 1 to 5 writes a filtered file that holds reps 1 to 3 only, and
     says on stdout how many rows the cap removed.
 """
+
 import contextlib
 import io
 import json
@@ -57,9 +58,16 @@ def _run_main(rows, flags):
         argv = ["land_stage.py", "--pin", "abc123def"] + flags + ["--dry-run", "--message", "m"]
         out = io.StringIO()
         env = {**__import__("os").environ, "BENCH_LAND_PULLED_FILE": str(pulled)}
-        with mock.patch.object(sys, "argv", argv), mock.patch.object(L, "SCRATCH", scratch), mock.patch.object(L.os, "environ", env), \
-                mock.patch.object(L, "RESULTS", root / "results"), mock.patch.object(L, "sh", lambda *a, **k: None), mock.patch.object(L.os, "execv", lambda *a, **k: None), \
-                mock.patch.object(L, "pull_pycost", lambda *a, **k: None), contextlib.redirect_stdout(out):
+        with (
+            mock.patch.object(sys, "argv", argv),
+            mock.patch.object(L, "SCRATCH", scratch),
+            mock.patch.object(L.os, "environ", env),
+            mock.patch.object(L, "RESULTS", root / "results"),
+            mock.patch.object(L, "sh", lambda *a, **k: None),
+            mock.patch.object(L.os, "execv", lambda *a, **k: None),
+            mock.patch.object(L, "pull_pycost", lambda *a, **k: None),
+            contextlib.redirect_stdout(out),
+        ):
             try:
                 rc = L.main()
             except SystemExit as e:

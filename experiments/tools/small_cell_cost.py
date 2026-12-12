@@ -12,6 +12,7 @@ Reads `experiments/results/runs_paper.csv` (three repetitions per cell, the rela
 Nothing here is typed by hand: the guide pastes this output, and `--check` exits 1 when a row of the guide's table differs
 from what the CSV gives. Run it with `uv run --no-project --with pandas python tools/small_cell_cost.py` from `experiments/`.
 """
+
 import argparse
 import os
 import sys
@@ -44,7 +45,7 @@ def peak_gib(row):
 
 def load(path=CSV):
     d = pd.read_csv(path, low_memory=False)
-    d = d[(d["rc"] == 0) & (d["durability_class"] == "relaxed")].copy()   # the guide runs the default class
+    d = d[(d["rc"] == 0) & (d["durability_class"] == "relaxed")].copy()  # the guide runs the default class
     elapsed = [c for c in ("q1_elapsed_s", "q6_elapsed_s", "top_parts_elapsed_s", "ship_mode_elapsed_s", "by_month_elapsed_s") if c in d.columns]
     d["cell_s"] = d["build_s"].fillna(0) + d["oltp_total_s"].fillna(0) + d[elapsed].fillna(0).sum(axis=1)
     d["peak_gib"] = d.apply(peak_gib, axis=1)
@@ -60,20 +61,21 @@ def table(d=None):
             s = s[s["workload"] == workload]
         if build:
             s = s[s["engine_backend"].fillna("jvm") == build]
-        if "gav" in s.columns:                       # graph analytics has an arm without the analytical view; the guide runs the default
+        if "gav" in s.columns:  # graph analytics has an arm without the analytical view; the guide runs the default
             s = s[s["gav"].astype(str) != "False"]
         if s.empty:
             rows.append((lane, scale, backend, workload or "", what, 0, float("nan"), float("nan"), float("nan"), ""))
             continue
         cap = ",".join(sorted(set(str(x) for x in s["mem_cap"].dropna())))
-        rows.append((lane, scale, backend, workload or "", what, len(s), s["cell_s"].median(), s["peak_gib"].median(),
-                     s["peak_gib"].max(), cap))
+        rows.append((lane, scale, backend, workload or "", what, len(s), s["cell_s"].median(), s["peak_gib"].median(), s["peak_gib"].max(), cap))
     return rows
 
 
 def render(rows):
-    out = ["| lane | scale | backend id | workload | rows | cell time, median (s) | peak memory, median / max (GiB) | cap in the rows |",
-           "|---|---|---|---|---|---|---|---|"]
+    out = [
+        "| lane | scale | backend id | workload | rows | cell time, median (s) | peak memory, median / max (GiB) | cap in the rows |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
     for lane, scale, backend, workload, what, n, cell_s, med, mx, cap in rows:
         out.append(f"| `{lane}` | `{scale}` | `{backend}` | {workload or 'all'} | {n} | {cell_s:.0f} | {med:.1f} / {mx:.1f} | {cap or 'none'} |")
     return "\n".join(out)

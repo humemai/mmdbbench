@@ -1,4 +1,5 @@
 """check_beir.py on a small zip built here (humemai/mmdbbench#338): no network, no real data. The real zips are checked weekly by the workflow Verify Datasets."""
+
 import hashlib
 import json
 import os
@@ -23,8 +24,17 @@ def _zip(path, test_queries):
 
 def _entry(path, members, md5):
     raw = open(path, "rb").read()
-    return {"files": [{"kind": "download", "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(), "md5": md5,
-                       "members": [{"name": k, "bytes": len(v), "lines": v.count("\n"), "sha256": hashlib.sha256(v.encode()).hexdigest()} for k, v in members.items()]}]}
+    return {
+        "files": [
+            {
+                "kind": "download",
+                "bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "md5": md5,
+                "members": [{"name": k, "bytes": len(v), "lines": v.count("\n"), "sha256": hashlib.sha256(v.encode()).hexdigest()} for k, v in members.items()],
+            }
+        ]
+    }
 
 
 def test_beir_checker_passes_a_zip_that_equals_its_pin_and_fails_a_changed_one(tmp_path, monkeypatch, capsys):
@@ -35,10 +45,10 @@ def test_beir_checker_passes_a_zip_that_equals_its_pin_and_fails_a_changed_one(t
     check_beir.FAILURES.clear()
     check_beir.check("nq", _entry(p, members, md5), p)
     assert check_beir.FAILURES == []
-    check_beir.check("nq", _entry(p, members, "0" * 32), p)     # a wrong README md5
+    check_beir.check("nq", _entry(p, members, "0" * 32), p)  # a wrong README md5
     assert any("MD5" in f for f in check_beir.FAILURES)
     check_beir.FAILURES.clear()
-    monkeypatch.setitem(check_beir.TEST_QUERIES, "nq", 4)      # a different number of test queries than the README says
+    monkeypatch.setitem(check_beir.TEST_QUERIES, "nq", 4)  # a different number of test queries than the README says
     check_beir.check("nq", _entry(p, members, md5), p)
     assert any("test qrels name 3 queries" in f for f in check_beir.FAILURES)
     check_beir.FAILURES.clear()

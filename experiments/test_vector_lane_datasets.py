@@ -1,4 +1,5 @@
 """vector_lane: the published-file readers (humemai/mmdbbench#265). The prefix files are not header-patched: the size gives the row count."""
+
 import dataclasses
 import json
 import os
@@ -87,11 +88,11 @@ def test_load_dataset_published_path_checks_manifest_and_answers(tmp_path, monke
     write_bin(str(tmp_path / "d/base.bin"), base, header_count=999_999)
     write_bin(str(tmp_path / "d/q.bin"), q)
     from vector_lane.scoring import exact_scores_matrix
+
     sc = np.array([np.sort(exact_scores_matrix("l2sq", base, x))[:10] for x in q])
     ids = np.array([np.argsort(exact_scores_matrix("l2sq", base, x), kind="stable")[:10] for x in q])
     write_gt(str(tmp_path / "d/gt"), ids, sc)
-    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], id="toy", dim=8, base="d/base.bin", queries="d/q.bin", gt="d/gt",
-                               n_base=60, n_queries=5)
+    spec = dataclasses.replace(datasets.SPECS["caselaw1536"], id="toy", dim=8, base="d/base.bin", queries="d/q.bin", gt="d/gt", n_base=60, n_queries=5)
     monkeypatch.setitem(datasets.SPECS, "toy", spec)
     size = os.path.getsize(tmp_path / "d/base.bin")
     entries = [{"file": f, "bytes": os.path.getsize(tmp_path / f), "sha256": "0" * 64} for f in ("d/base.bin", "d/q.bin", "d/gt")]

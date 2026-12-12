@@ -8,6 +8,7 @@ names the vendor's driver, a twin or the PostgreSQL wire (DECISIONS #268, #285).
 In-process: nothing is started and nothing is read from results/ except the one fixture build at the end.
 Run with `python -m pytest test_page_disclosures.py -q` from this directory (needs numpy and pandas, as the exporter does).
 """
+
 import json
 import sys
 from pathlib import Path
@@ -95,15 +96,14 @@ def test_the_global_conditions_carry_it_only_with_the_field(monkeypatch):
 # ------------------------------------------------------------------------------------------------ (2) which client each served row used
 def _client_note(monkeypatch, *, client=LEAN):
     entry = {"backend_key": "arcadedb_server"}
-    monkeypatch.setattr(E, "_FROZEN_ROWS", [{"backend": "arcadedb_server", "arcadedb_http_client": client,
-                                             "arcadedb_http_client_role": "sensitivity"}])
+    monkeypatch.setattr(E, "_FROZEN_ROWS", [{"backend": "arcadedb_server", "arcadedb_http_client": client, "arcadedb_http_client_role": "sensitivity"}])
     return E._arcadedb_client_note({"entries": [entry]})
 
 
 def test_the_client_sentence_names_the_benchmarks_own_client_and_no_other(monkeypatch):
     note = _client_note(monkeypatch)
     assert LEAN in note and "vendors' own Python clients" in note and E._SERVED_CLIENT_SOURCE in note
-    assert PC._check_banned_terms({"conditions": [note]}) == 0       # the banned-term gate of DECISIONS #285
+    assert PC._check_banned_terms({"conditions": [note]}) == 0  # the banned-term gate of DECISIONS #285
     assert "PostgreSQL wire" not in note and "sensitivity" not in note
 
 
@@ -126,6 +126,7 @@ def test_no_number_in_the_client_sentence_is_unsourced(monkeypatch, capsys):
 def test_the_fixture_build_has_no_equivalence_sentence_and_still_names_the_client(tmp_path):
     """The fixture rows carry no `server_engine_commit_equiv`, so the page they build says nothing about it (the fixture itself is unchanged)."""
     import test_publish_2611_e2e as E2E
+
     results = E2E._stage(tmp_path / "results")
     assert E2E._run("make_paper_tables.py", results).returncode == 0
     done = E2E._run("export_web.py", results)

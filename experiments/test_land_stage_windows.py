@@ -5,6 +5,7 @@ Run with `python -m pytest test_land_stage_windows.py -q` from this directory.
 The bench host's results file is append-only: a stage re-run adds new rows next to the old ones. A window drops the old rows at landing,
 by their ts_utc, start inclusive and end exclusive.
 """
+
 import json
 import sys
 from pathlib import Path

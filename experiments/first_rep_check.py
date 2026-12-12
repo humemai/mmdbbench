@@ -8,6 +8,7 @@ A cell is one arm of one engine on one suite at one size (the key columns below)
 repetitions 1, 2 and 3, the ratio is the value of repetition 1 over the median of repetitions 2 and 3. A ratio above the threshold (2, T9) marks
 the cell "first repetition slower". The script prints the share of marked cell-metrics overall and per backend. It reads rows only and is the same for every engine.
 """
+
 import argparse
 import sys
 
@@ -37,10 +38,18 @@ def first_rep_ratios(df, metric_suffix="_p50_ms"):
 def summary(r, threshold=THRESHOLD):
     """Share of cell-metrics above the threshold, overall and per backend (largest share first)."""
     r = r.assign(marked=r["ratio"] > threshold)
-    per_backend = r.groupby("backend").agg(cell_metrics=("ratio", "size"), marked=("marked", "sum"),
-                                           share=("marked", "mean"), median_ratio=("ratio", "median")).sort_values(["share", "cell_metrics"], ascending=False)
-    return {"cell_metrics": int(len(r)), "marked": int(r["marked"].sum()), "share": float(r["marked"].mean()) if len(r) else 0.0,
-            "backends_with_a_mark": int((per_backend["marked"] > 0).sum()), "backends": int(len(per_backend))}, per_backend
+    per_backend = (
+        r.groupby("backend")
+        .agg(cell_metrics=("ratio", "size"), marked=("marked", "sum"), share=("marked", "mean"), median_ratio=("ratio", "median"))
+        .sort_values(["share", "cell_metrics"], ascending=False)
+    )
+    return {
+        "cell_metrics": int(len(r)),
+        "marked": int(r["marked"].sum()),
+        "share": float(r["marked"].mean()) if len(r) else 0.0,
+        "backends_with_a_mark": int((per_backend["marked"] > 0).sum()),
+        "backends": int(len(per_backend)),
+    }, per_backend
 
 
 def main(argv=None):

@@ -4,7 +4,6 @@
 Staged text: HANDOFF.md section "Staged for the 26.10.1 BINDINGS release notes" (lines 16 to 74), edited only where
 a claim became untrue or points at something readers cannot open; every edit is recorded in release-body-changes.md.
 """
-import re
 
 R = "$BUILD_SCRATCH/release-rehearsal-26101"
 staged = open(f"{R}/artifacts/staged-notes.raw.md", encoding="utf-8").read().strip("\n")
@@ -21,22 +20,37 @@ def edit(old, new, why):
 
 PRIV = "private filing number (BUGS.md is in the private notes, readers cannot open it)"
 edit(" A result set read to its end still reads as empty (BUGS F157).", " A result set read to its end still reads as empty.", PRIV)
-edit(" (Lands with the first sync that carries the engine fix; the bindings test and the graphs/graph_batch docs change with it.)", "",
-     "became untrue: the sync that carries the engine fix has landed; the bindings test and docs changed with it (tests/test_graph_batch.py::test_graph_batch_refuses_one_way_edges_in_a_two_way_type passes on the official wheel)")
-edit("**(Only if PR #59 merges before the cut.) `Decimal`, `date`, and `datetime` SQL parameters.**", "**`Decimal`, `date`, and `datetime` SQL parameters.**",
-     "condition met: PR #59 merged 2026-10-02 (596d5a66b9); tests/test_parameter_binding.py passes on the official wheel")
-edit("**(Only if upstream PR #8894 is in the release.) Rebuild every `BY ITEM` index on a typed list after upgrading.**", "**Rebuild every `BY ITEM` index on a typed list after upgrading.**",
-     "condition met: upstream PR #8894 (merge 5db916d822) is an ancestor of the release commit f8cd5c03647c; see probe by_item_contains_8890")
-edit("(ArcadeData/arcadedb#8890; measured with `repros/list-index-matrix/run-upgrade.sh`: 10 of 44 lookups wrong before the rebuild, 0 after)",
-     "(ArcadeData/arcadedb#8890; measured: 10 of 44 lookups wrong before the rebuild, 0 after)",
-     "private path (repros/ lives in the private notes); the measurement itself is kept")
+edit(
+    " (Lands with the first sync that carries the engine fix; the bindings test and the graphs/graph_batch docs change with it.)",
+    "",
+    "became untrue: the sync that carries the engine fix has landed; the bindings test and docs changed with it (tests/test_graph_batch.py::test_graph_batch_refuses_one_way_edges_in_a_two_way_type passes on the official wheel)",
+)
+edit(
+    "**(Only if PR #59 merges before the cut.) `Decimal`, `date`, and `datetime` SQL parameters.**",
+    "**`Decimal`, `date`, and `datetime` SQL parameters.**",
+    "condition met: PR #59 merged 2026-10-02 (596d5a66b9); tests/test_parameter_binding.py passes on the official wheel",
+)
+edit(
+    "**(Only if upstream PR #8894 is in the release.) Rebuild every `BY ITEM` index on a typed list after upgrading.**",
+    "**Rebuild every `BY ITEM` index on a typed list after upgrading.**",
+    "condition met: upstream PR #8894 (merge 5db916d822) is an ancestor of the release commit f8cd5c03647c; see probe by_item_contains_8890",
+)
+edit(
+    "(ArcadeData/arcadedb#8890; measured with `repros/list-index-matrix/run-upgrade.sh`: 10 of 44 lookups wrong before the rebuild, 0 after)",
+    "(ArcadeData/arcadedb#8890; measured: 10 of 44 lookups wrong before the rebuild, 0 after)",
+    "private path (repros/ lives in the private notes); the measurement itself is kept",
+)
 edit(" (BUGS F137, 2026-09-27).", ".", PRIV)
 edit(" (BUGS F140).", ".", PRIV)
 edit(" (BUGS F139).", ".", PRIV)
 edit(" (BUGS F153).", ".", PRIV)
 edit("(BUGS F154, ArcadeData/arcadedb#8594)", "(ArcadeData/arcadedb#8594)", PRIV + "; the upstream issue is kept")
 edit(" asks you to match (BUGS F156).", " asks you to match.", PRIV)
-edit(" where it used to fall through to a generic \"Database export failed\" (BUGS F156).", " where it used to fall through to a generic \"Database export failed\".", PRIV)
+edit(
+    ' where it used to fall through to a generic "Database export failed" (BUGS F156).',
+    ' where it used to fall through to a generic "Database export failed".',
+    PRIV,
+)
 edit(" no longer cached (BUGS F157).", " no longer cached.", PRIV)
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -65,6 +79,7 @@ ADDED_FIXES = """- **Columnar readers keep every column.** `to_columns()`, `to_d
 ADDED_DOCS = """- Engine practices from the maintainers' answers in the last week of the cycle: an id that is only read, updated, and deleted by equality gets a `UNIQUE_HASH` index (ArcadeData/arcadedb#9169; examples 04, 21, and 26 use it), and `COMPACTION_INTERVAL` on a time-series type whose queries all use one bucket size (#9166; example 17); the memory-planning page states the page-cache share and the new default index page size (#9168, #9175).
 """
 
+
 # Where the additions go: Changed, Fixes, Documentation (staged order kept; additions appended to each group)
 def append_to_group(text, group_header, next_header, block):
     i = text.index(group_header)
@@ -76,8 +91,16 @@ def append_to_group(text, group_header, next_header, block):
 staged = append_to_group(staged, "**Changed**", "**Fixes**", ADDED_CHANGED)
 staged = append_to_group(staged, "**Fixes**", "**New**", ADDED_FIXES)
 staged = append_to_group(staged, "**Documentation**", None, ADDED_DOCS)
-changes.append(("(end of Changed)", ADDED_CHANGED, "ADDED by the rehearsal: user-visible bindings change merged after the notes were staged; strike if unwanted"))
-changes.append(("(end of Fixes)", ADDED_FIXES, "ADDED by the rehearsal: fixes merged after the notes were staged (#110 to #127, #173, #98, #102 of this repository); strike if unwanted"))
+changes.append(
+    ("(end of Changed)", ADDED_CHANGED, "ADDED by the rehearsal: user-visible bindings change merged after the notes were staged; strike if unwanted")
+)
+changes.append(
+    (
+        "(end of Fixes)",
+        ADDED_FIXES,
+        "ADDED by the rehearsal: fixes merged after the notes were staged (#110 to #127, #173, #98, #102 of this repository); strike if unwanted",
+    )
+)
 changes.append(("(end of Documentation)", ADDED_DOCS, "ADDED by the rehearsal: documentation merged after the notes were staged; strike if unwanted"))
 
 parts = dict(
@@ -97,7 +120,9 @@ open(f"{R}/release-body.md", "w", encoding="utf-8").write(tpl)
 
 with open(f"{R}/release-body-changes.md", "w", encoding="utf-8") as f:
     f.write("# Changes made to the staged release notes (HANDOFF.md lines 16 to 74)\n\n")
-    f.write("Source: `.notes/bench/HANDOFF.md`, section \"Staged for the 26.10.1 BINDINGS release notes (decided 2026-09-23)\", sha256 starting 5dc58bdac934 when read.\n\n")
+    f.write(
+        'Source: `.notes/bench/HANDOFF.md`, section "Staged for the 26.10.1 BINDINGS release notes (decided 2026-09-23)", sha256 starting 5dc58bdac934 when read.\n\n'
+    )
     f.write("## Edits to your wording (each one, in order)\n\n")
     n = 0
     for old, new, why in changes:
@@ -105,7 +130,9 @@ with open(f"{R}/release-body-changes.md", "w", encoding="utf-8") as f:
             continue
         n += 1
         f.write(f"{n}. Removed or replaced `{old[:110]}`" + (f" with `{new[:110]}`" if new else "") + f". Reason: {why}.\n")
-    f.write("\nLeft as you wrote it: the two double hyphens in the `java/` folder bullet (they are not em or en dashes, but they read as one; replace them with commas if you prefer), and every performance number.\n")
+    f.write(
+        "\nLeft as you wrote it: the two double hyphens in the `java/` folder bullet (they are not em or en dashes, but they read as one; replace them with commas if you prefer), and every performance number.\n"
+    )
     f.write("\n## Additions proposed by the rehearsal (not your wording; strike what you do not want)\n\n")
     for old, new, why in changes:
         if old.startswith("(end of"):

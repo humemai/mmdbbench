@@ -13,6 +13,7 @@ the Python-API ingest stored. Exits nonzero on any failed assertion, so a queue 
   l5  the row says engine_backend and carries the cold row: import_ms, engine_load_ms, first_open_ms, cold_process_ms,
       cold_first_query_ms, cold_query_process_ms all positive; jvm_start_ms is null on native and equals engine_load_ms on the JVM.
 """
+
 import json
 import os
 import shutil
@@ -44,6 +45,7 @@ def check_l3(row, expected):
     ok(f"ingested {row['n_docs_ingested']} documents")
     import sparse_common as sc
     import _arcadedb_import
+
     if _arcadedb_import.backend() != expected:
         fail(f"this process runs the {_arcadedb_import.backend()} build, the row says {expected}")
     arcadedb = _arcadedb_import.load()
@@ -60,6 +62,7 @@ def check_l3(row, expected):
         if int(cnt) != n:
             fail(f"count(*) = {cnt}, expected {n}")
         import numpy as np
+
         for i in (0, 7, n // 2, n - 1):
             r = db.query("sql", "SELECT tokens, weights FROM Doc WHERE id = ?", i).to_json_list()[0]
             _, idx, vals = docs[i]
@@ -104,8 +107,13 @@ def check_l5(row, expected):
             fail(f"jvm_start_ms = {row['jvm_start_ms']!r} on native, expected null")
     elif row.get("jvm_start_ms") != row.get("engine_load_ms"):
         fail(f"jvm_start_ms {row.get('jvm_start_ms')!r} != engine_load_ms {row.get('engine_load_ms')!r} on the JVM build")
-    ok("cold row: " + ", ".join(f"{k}={row.get(k)}" for k in ("import_ms", "jvm_start_ms", "engine_load_ms", "first_open_ms",
-                                                              "cold_process_ms", "cold_first_query_ms", "cold_query_process_ms")))
+    ok(
+        "cold row: "
+        + ", ".join(
+            f"{k}={row.get(k)}"
+            for k in ("import_ms", "jvm_start_ms", "engine_load_ms", "first_open_ms", "cold_process_ms", "cold_first_query_ms", "cold_query_process_ms")
+        )
+    )
     for k in ("cold_open_ms", "cold_close_ms", "clean_open_ms", "read_session_ms"):
         if not isinstance(row.get(k), (int, float)):
             fail(f"{k} missing from the row")

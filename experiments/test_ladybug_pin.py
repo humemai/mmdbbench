@@ -8,6 +8,7 @@ while the image is built and checked against a sha256 written in build_images.sh
 and dense images, the documents say the same number, the sha256 pin is well formed and reaches only the client image, the Dockerfile
 runs the bake step, and the bake script refuses a binary that is not the pinned one (run here against a fake `ladybug`, no network).
 """
+
 import hashlib
 import re
 import subprocess
@@ -35,10 +36,10 @@ def test_client_and_dense_images_pin_the_same_ladybug_with_a_hard_equals():
 
 def test_the_documents_name_the_pin_and_no_other_current_one():
     for name in ("COMPARATORS.md", "CAMPAIGN.md", "QUANTIZATION.md"):
-        if not (HERE / name).exists():     # a document that is not in this checkout is skipped
+        if not (HERE / name).exists():  # a document that is not in this checkout is skipped
             continue
         text = (HERE / name).read_text()
-        stale = [l[:100] for l in text.splitlines() if re.search(r"ladybug==0\.2[01]\.\d+", l) and "0.22.0" not in l and PIN not in l]
+        stale = [ln[:100] for ln in text.splitlines() if re.search(r"ladybug==0\.2[01]\.\d+", ln) and "0.22.0" not in ln and PIN not in ln]
         assert not stale, (name, stale)
     assert f"`ladybug=={PIN}`" in (HERE / "COMPARATORS.md").read_text()
 
@@ -60,7 +61,7 @@ def test_the_dockerfile_runs_the_bake_step_only_when_given_a_pin():
     assert BAKE.exists()
 
 
-FAKE_LADYBUG = textwrap.dedent('''
+FAKE_LADYBUG = textwrap.dedent("""
     import os
     __version__ = "0.22.0"
     class Database:
@@ -75,7 +76,7 @@ FAKE_LADYBUG = textwrap.dedent('''
                 open(f"{d}/lib{name}.lbug_extension", "wb").write(b"the vendor's bytes")
             elif op == "LOAD" and os.environ.get("FAKE_LOAD_FAILS"):
                 raise RuntimeError("undefined symbol: Transaction::getMinUncommittedNodeOffset")
-''')
+""")
 
 
 def _bake(tmp_path, pin, **env):
@@ -83,10 +84,8 @@ def _bake(tmp_path, pin, **env):
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     # -I ignores PYTHONPATH, so the fake module's directory goes on sys.path inside the child before the script runs
-    code = (f"import sys, runpy; sys.path.insert(0, {str(tmp_path)!r}); sys.argv = [{str(BAKE)!r}, {pin!r}]; "
-            f"runpy.run_path({str(BAKE)!r}, run_name='__main__')")
-    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
-                       env={"HOME": str(home), "PATH": "/usr/bin:/bin", **env})
+    code = f"import sys, runpy; sys.path.insert(0, {str(tmp_path)!r}); sys.argv = [{str(BAKE)!r}, {pin!r}]; runpy.run_path({str(BAKE)!r}, run_name='__main__')"
+    r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, env={"HOME": str(home), "PATH": "/usr/bin:/bin", **env})
     return r, home / ".lbdb/extension/0.22.0/linux_amd64/vector/libvector.lbug_extension"
 
 

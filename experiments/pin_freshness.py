@@ -27,6 +27,7 @@ not name the latest release was decided before that release (or without it), so 
 
 Exit status: 1 when a pin is behind, else 2 when a source is unread, else 0.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -46,8 +47,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SOURCES = HERE / "pin_sources.json"
 CONSTRAINTS = HERE / "comparator_constraints.json"
-PIN_FILES = ("runner.py", "build_images.sh", "Dockerfile.bench", "Dockerfile.client-arcadedb", "Dockerfile.composed", "Dockerfile.mongosearch",
-             "Dockerfile.pgage")
+PIN_FILES = (
+    "runner.py",
+    "build_images.sh",
+    "Dockerfile.bench",
+    "Dockerfile.client-arcadedb",
+    "Dockerfile.composed",
+    "Dockerfile.mongosearch",
+    "Dockerfile.pgage",
+)
 
 IMAGE_RE = re.compile(r"(?P<name>[a-z0-9][a-z0-9._/-]*)(?::[A-Za-z0-9._-]+)?@sha256:(?P<digest>[0-9a-f]{64})")
 PACKAGE_RE = re.compile(r"(?<![\w$.-])(?P<name>[A-Za-z][A-Za-z0-9_.-]*)(?:\[[a-z0-9_,-]+\])?==(?P<version>[0-9][0-9A-Za-z.]*)")
@@ -56,7 +64,7 @@ JPYPE_RE = re.compile(r"^ARG JPYPE_VERSION=(?P<version>[0-9][0-9.]*)")
 FROM_RE = re.compile(r"^FROM\s+(?P<name>[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+)(?:\s|$)")
 PYPI_STABLE = re.compile(r"^\d+(\.\d+)*(\.post\d+)?$")
 
-DOCKERHUB_PAGES = 5          # of 100 tags, newest push first; an entry may ask for more
+DOCKERHUB_PAGES = 5  # of 100 tags, newest push first; an entry may ask for more
 GITHUB_PAGES = 2
 TIMEOUT_S = 60
 ATTEMPTS = 3
@@ -65,9 +73,9 @@ RETRY_WAIT_S = 5
 
 @dataclasses.dataclass(frozen=True)
 class Pin:
-    kind: str                # pypi, image, apt, floating
+    kind: str  # pypi, image, apt, floating
     name: str
-    version: str | None      # None for an image: the files carry a digest, pin_sources.json the version
+    version: str | None  # None for an image: the files carry a digest, pin_sources.json the version
     digest: str | None
     files: tuple
 
@@ -79,7 +87,7 @@ def collect_pins(root: Path = HERE) -> list:
         for line in (root / name).read_text(encoding="utf-8").splitlines():
             code = re.split(r"(?:^|\s)#", line, maxsplit=1)[0]
             hits = [("image", m["name"], None, m["digest"]) for m in IMAGE_RE.finditer(code)]
-            if name != "runner.py":        # in Python source `==` is a comparison
+            if name != "runner.py":  # in Python source `==` is a comparison
                 hits += [("pypi", m["name"].lower(), m["version"], None) for m in PACKAGE_RE.finditer(code)]
             if name.startswith("Dockerfile"):
                 hits += [("apt", m["name"], m["version"], None) for m in APT_RE.finditer(code)]
@@ -98,9 +106,12 @@ def collect_pins(root: Path = HERE) -> list:
 
 def version_key(version: str) -> tuple:
     """Order two versions of ONE source: the numbers, in order. A Debian pre-release ("1.8.0~rc0-2") sorts before its release."""
-    version = re.sub(r"^\D+", "", version)     # "v3.2.6" and "RELEASE.2024-..." compare by their numbers
+    version = re.sub(r"^\D+", "", version)  # "v3.2.6" and "RELEASE.2024-..." compare by their numbers
     head, tilde, tail = version.partition("~")
-    numbers = lambda text: tuple(int(n) for n in re.findall(r"\d+", text))
+
+    def numbers(text):
+        return tuple(int(n) for n in re.findall(r"\d+", text))
+
     if tilde:
         return (numbers(head), 0, numbers(tail))
     upstream, _, revision = version.partition("-") if re.match(r"^[0-9.]+-\d", version) else (version, "", "")
@@ -117,7 +128,7 @@ def http_fetch(url: str) -> bytes:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT_S) as response:
                 return response.read()
         except urllib.error.HTTPError:
-            raise                                  # the source answered: asking again changes nothing
+            raise  # the source answered: asking again changes nothing
         except OSError:
             if attempt == ATTEMPTS:
                 raise
@@ -131,8 +142,7 @@ def source_url(spec: dict, name: str) -> str:
         return f"https://pypi.org/project/{name}/"
     if source == "dockerhub":
         repo = spec["repository"]
-        return (f"https://hub.docker.com/_/{repo.split('/', 1)[1]}/tags" if repo.startswith("library/")
-                else f"https://hub.docker.com/r/{repo}/tags")
+        return f"https://hub.docker.com/_/{repo.split('/', 1)[1]}/tags" if repo.startswith("library/") else f"https://hub.docker.com/r/{repo}/tags"
     if source == "github":
         return f"https://github.com/{spec['repository']}/releases"
     return spec["url"]
@@ -143,8 +153,7 @@ def releases(spec: dict, name: str, fetch) -> list:
     source = spec["source"]
     if source == "pypi":
         data = json.loads(fetch(f"https://pypi.org/pypi/{urllib.parse.quote(name)}/json"))
-        return [(v, v) for v, files in data["releases"].items()
-                if PYPI_STABLE.match(v) and any(not f.get("yanked") for f in files)]
+        return [(v, v) for v, files in data["releases"].items() if PYPI_STABLE.match(v) and any(not f.get("yanked") for f in files)]
     if source == "apt":
         out, package = [], None
         for line in gzip.decompress(fetch(spec["url"])).decode("utf-8", "replace").splitlines():
@@ -178,8 +187,19 @@ def releases(spec: dict, name: str, fetch) -> list:
 
 
 def _row(pin, status, pinned=None, latest=None, compatible=None, note="", url="", newer=(), unnamed=None):
-    return {"name": pin.name, "kind": pin.kind, "files": list(pin.files), "pinned": pinned or pin.version, "latest_stable": latest,
-            "latest_compatible": compatible, "status": status, "note": note, "source": url, "newer": list(newer), "unnamed_by_hold": unnamed}
+    return {
+        "name": pin.name,
+        "kind": pin.kind,
+        "files": list(pin.files),
+        "pinned": pinned or pin.version,
+        "latest_stable": latest,
+        "latest_compatible": compatible,
+        "status": status,
+        "note": note,
+        "source": url,
+        "newer": list(newer),
+        "unnamed_by_hold": unnamed,
+    }
 
 
 def names_version(text: str, version: str) -> bool:
@@ -210,8 +230,11 @@ def judge(pin: Pin, sources: dict, constraints: dict, fetch, cache: dict) -> dic
         if spec is None:
             return _row(pin, "unread", note="no entry in pin_sources.json")
         if pin.kind == "image" and spec.get("digest") != pin.digest and not spec.get("own"):
-            return _row(pin, "unread", note=f"the files pin digest {pin.digest[:12]}, pin_sources.json names {str(spec.get('digest'))[:12]}: "
-                                            f"say which version the new digest is")
+            return _row(
+                pin,
+                "unread",
+                note=f"the files pin digest {pin.digest[:12]}, pin_sources.json names {str(spec.get('digest'))[:12]}: say which version the new digest is",
+            )
     pinned = pin.version or spec.get("version")
     if spec.get("own"):
         return _row(pin, "own", pinned=pinned or (pin.digest or "")[:12], note=spec["own"])
@@ -227,13 +250,11 @@ def judge(pin: Pin, sources: dict, constraints: dict, fetch, cache: dict) -> dic
     usable = [(v, tag) for v, tag in listed if not rule or re.search(rule["tags"], tag)]
     mine = version_key(pinned)
     if not usable or max(version_key(v) for v, _ in usable) < mine:
-        return _row(pin, "unread", pinned=pinned, url=url,
-                    note=f"the listing read ({len(listed)} stable releases) does not reach the pinned version")
+        return _row(pin, "unread", pinned=pinned, url=url, note=f"the listing read ({len(listed)} stable releases) does not reach the pinned version")
     latest = max(listed, key=lambda r: version_key(r[0]))[0]
     compatible = max(usable, key=lambda r: version_key(r[0]))[0]
     line = _exception(constraints, spec.get("exception"))
-    blocker = (f"{rule['because']} (comparator_constraints.json: {rule['constraint']})"
-               if rule and version_key(compatible) < version_key(latest) else "")
+    blocker = f"{rule['because']} (comparator_constraints.json: {rule['constraint']})" if rule and version_key(compatible) < version_key(latest) else ""
     newer = sorted({v for v, _ in listed if version_key(v) > mine}, key=version_key)
     unnamed = None
     if mine < version_key(compatible):
@@ -257,7 +278,7 @@ def report(fetch=http_fetch, root: Path = HERE, sources: dict | None = None, con
 
 
 LANDING_MAX_AGE_DAYS = 7
-LANDING_REPORT = HERE / "results" / "pin_freshness.json"      # written by `pin_freshness.py --json`, read by the landing gate
+LANDING_REPORT = HERE / "results" / "pin_freshness.json"  # written by `pin_freshness.py --json`, read by the landing gate
 
 
 def landing_problems(result, today: str | None = None, max_age_days: int = LANDING_MAX_AGE_DAYS) -> list:
@@ -274,8 +295,11 @@ def landing_problems(result, today: str | None = None, max_age_days: int = LANDI
         problems.append("the report carries no read_on date")
     elif age > max_age_days or age < 0:
         problems.append(f"the report was read on {result['read_on']}, {age} days before {today_d.isoformat()} (the limit is {max_age_days})")
-    problems += [f"{r['name']} is pinned at {r['pinned']}, the latest compatible release is {r['latest_compatible']}, and no exception line says why: {r['note']}"
-                 for r in result.get("pins", []) if r["status"] == "behind"]
+    problems += [
+        f"{r['name']} is pinned at {r['pinned']}, the latest compatible release is {r['latest_compatible']}, and no exception line says why: {r['note']}"
+        for r in result.get("pins", [])
+        if r["status"] == "behind"
+    ]
     return problems
 
 
@@ -295,16 +319,25 @@ def exit_status(result: dict) -> int:
 
 
 def markdown(result: dict) -> str:
-    cell = lambda value: str(value if value not in (None, "") else "-").replace("|", "\\|")
+    def cell(value):
+        return str(value if value not in (None, "") else "-").replace("|", "\\|")
+
     rows = result["pins"]
     counts = {s: sum(r["status"] == s for r in rows) for s in sorted({r["status"] for r in rows})}
-    out = [f"# Pin freshness, read on {result['read_on']} (UTC)", "",
-           f"{len(rows)} pins: " + ", ".join(f"{n} {s}" for s, n in counts.items()) + ". No pin was changed.", ""]
+    out = [
+        f"# Pin freshness, read on {result['read_on']} (UTC)",
+        "",
+        f"{len(rows)} pins: " + ", ".join(f"{n} {s}" for s, n in counts.items()) + ". No pin was changed.",
+        "",
+    ]
     for status, title in (("behind", "Behind the latest compatible release with no exception line"), ("unread", "Not read")):
         hit = [r for r in rows if r["status"] == status]
         if hit:
-            out += [f"## {title}", ""] + [f"- `{r['name']}` {cell(r['pinned'])} (latest compatible {cell(r['latest_compatible'])}): {r['note']}"
-                                          for r in hit] + [""]
+            out += (
+                [f"## {title}", ""]
+                + [f"- `{r['name']}` {cell(r['pinned'])} (latest compatible {cell(r['latest_compatible'])}): {r['note']}" for r in hit]
+                + [""]
+            )
     stale = [r for r in rows if r.get("unnamed_by_hold")]
     if stale:
         out += ["## Holds whose exception line does not name the latest release", ""]
@@ -312,10 +345,16 @@ def markdown(result: dict) -> str:
     moved = [r for r in rows if r.get("newer")]
     if moved:
         out += ["## Releases newer than the pin (read their notes before a pass)", ""]
-        out += [f"- `{r['name']}` {cell(r['pinned'])} ({r['status']}): {', '.join(r['newer'])}. {r['source']}"
-                for r in sorted(moved, key=lambda r: (r["status"], r["name"]))] + [""]
-    out += ["## Every pin", "", "| Pin | Pinned | Latest stable | Latest compatible | Status | Blocker, exception, or note | Source |",
-            "|---|---|---|---|---|---|---|"]
+        out += [
+            f"- `{r['name']}` {cell(r['pinned'])} ({r['status']}): {', '.join(r['newer'])}. {r['source']}"
+            for r in sorted(moved, key=lambda r: (r["status"], r["name"]))
+        ] + [""]
+    out += [
+        "## Every pin",
+        "",
+        "| Pin | Pinned | Latest stable | Latest compatible | Status | Blocker, exception, or note | Source |",
+        "|---|---|---|---|---|---|---|",
+    ]
     order = ("behind", "unread", "held", "blocked", "current", "floating", "own")
     for r in sorted(rows, key=lambda r: (order.index(r["status"]), r["name"])):
         out.append("| " + " | ".join(cell(r[k]) for k in ("name", "pinned", "latest_stable", "latest_compatible", "status", "note", "source")) + " |")

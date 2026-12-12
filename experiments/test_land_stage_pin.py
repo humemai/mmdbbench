@@ -5,6 +5,7 @@ Run with `python -m pytest test_land_stage_pin.py -q` from this directory.
 A landing pulls `runs_page_<pin>.jsonl` by exact name, so a guessed pin fetches another build's rows. The default comes from the
 payload; a payload with no commit, or with several, has no pin to offer and the landing refuses.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -56,7 +57,7 @@ def test_a_payload_that_names_two_commits_gives_no_default_pin_and_every_later_l
     with pytest.raises(SystemExit) as exc:
         L.main()
     assert "no --pin" in str(exc.value) and "exactly one engine commit" in str(exc.value) and "Pass --pin" in str(exc.value)
-    monkeypatch.setenv("BENCH_INSTRUMENT", "2026-10")      # the check after the pin check: a named pin gets past it, and is stopped here
+    monkeypatch.setenv("BENCH_INSTRUMENT", "2026-10")  # the check after the pin check: a named pin gets past it, and is stopped here
     monkeypatch.setattr(sys, "argv", ["land_stage.py", "--pin", "d1ce4d8c0", "--message", "x"])
     with pytest.raises(SystemExit) as exc:
         L.main()

@@ -6,13 +6,14 @@ directory with the real pin, which the site links, and that directory is not in 
 
 The site prints a path that holds `<` as text and links every other one. Run under the suite, from this directory (numpy and pandas are needed).
 """
+
 import subprocess
 from pathlib import Path
 
 from test_sparse_large_overlay_by_release import _landing, _page
 
 ROOT = Path(__file__).resolve().parent.parent
-OTHER_REPO = "benchmarks/python-bindings/"   # export_web._source_url links these in the retired repository
+OTHER_REPO = "benchmarks/python-bindings/"  # export_web._source_url links these in the retired repository
 
 
 def test_every_linked_source_is_a_file_the_repository_holds():

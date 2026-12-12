@@ -6,6 +6,7 @@ warm-up and temperature-gate readings were measured fields that nothing printed 
 Every family has a pattern with a reason; a name that is a column or a result is not swallowed (the peak memory and the latency fields stay printable).
 Light: no files. Run with pytest, or as plain functions from this directory.
 """
+
 import re
 import sys
 from pathlib import Path
@@ -15,10 +16,30 @@ sys.path.insert(0, str(HERE))
 import page_check as PC  # noqa: E402
 
 FAMILIES = [
-    "build_window_cpu_usec_sum", "build_window_disk_index_build_wal_mib", "mem_idle_anon_mib", "mem_queries_owned_mib", "jvm_load_used_after_gc_mib",
-    "proc_index_build_rss_mib", "disk_close_data_mib", "io_load_read_mib", "arangodb_ivf_calibration_recall", "arangodb_ivf_recall_target",
-    "cratedb_shards", "cratedb_translog_sync_interval_ms", "redis_maxmemory", "redis_search_workers", "server_cpus", "server_max_heap_bytes",
-    "mem_probe_gc_s", "oltp_warmup", "oltp_warmup_s", "phase_probe_s", "precell_gate_wait_s", "recall_target", "vector_ef", "vector_ef_lane",
+    "build_window_cpu_usec_sum",
+    "build_window_disk_index_build_wal_mib",
+    "mem_idle_anon_mib",
+    "mem_queries_owned_mib",
+    "jvm_load_used_after_gc_mib",
+    "proc_index_build_rss_mib",
+    "disk_close_data_mib",
+    "io_load_read_mib",
+    "arangodb_ivf_calibration_recall",
+    "arangodb_ivf_recall_target",
+    "cratedb_shards",
+    "cratedb_translog_sync_interval_ms",
+    "redis_maxmemory",
+    "redis_search_workers",
+    "server_cpus",
+    "server_max_heap_bytes",
+    "mem_probe_gc_s",
+    "oltp_warmup",
+    "oltp_warmup_s",
+    "phase_probe_s",
+    "precell_gate_wait_s",
+    "recall_target",
+    "vector_ef",
+    "vector_ef_lane",
 ]
 RESULTS = ["warm_point_p50_ms", "hop3f_p99_ms", "build_s", "peak_rss_mb", "recall_at_10", "insert_p50_ms", "ingest_s"]
 

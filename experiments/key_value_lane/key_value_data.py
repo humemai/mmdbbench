@@ -12,6 +12,7 @@ up to the field length. YCSB writes that same text on an update, so a lost updat
 over the prefix `<key>:<field>:s<seed>v<n>`, n being the position of the operation in the trace plus one. A value is therefore a function of the seed, the key,
 the field and the version, and the checker can tell which write it comes from.
 """
+
 import array
 import bisect
 import functools
@@ -31,7 +32,7 @@ FIELD_LENGTH = 100
 FIELDS = [f"field{i}" for i in range(FIELD_COUNT)]
 KEY_COLUMN = "ycsb_key"
 WARM_SHARE = 0.10
-STATE_SAMPLE = 20000          # loaded records that the end-of-run state check verifies in full (all of them in the small test profiles)
+STATE_SAMPLE = 20000  # loaded records that the end-of-run state check verifies in full (all of them in the small test profiles)
 
 # Sizes. `small` is the registered size of the design (3.9); `smoke` is the smoke and the tests, and its rows are never data of a study.
 PROFILES = {
@@ -42,7 +43,7 @@ PROFILES = {
 
 READ, UPDATE, INSERT, SCAN, RMW = 0, 1, 2, 3, 4
 OP_NAMES = {READ: "read", UPDATE: "update", INSERT: "insert", SCAN: "scan", RMW: "rmw"}
-OP_ORDER = ["read", "update", "insert", "scan", "rmw"]       # the order of `CoreWorkload.createOperationGenerator`, which the chooser walks
+OP_ORDER = ["read", "update", "insert", "scan", "rmw"]  # the order of `CoreWorkload.createOperationGenerator`, which the chooser walks
 
 # The workload files of 0.17.0 (workloads/workloada ... workloadf) as the design table of 3.9 states them. Stock `workloade` sets `maxscanlength=100`.
 WORKLOADS = {
@@ -53,7 +54,7 @@ WORKLOADS = {
     "E": {"scan": 0.95, "insert": 0.05, "distribution": "zipfian", "maxscanlength": 100},
     "F": {"read": 0.5, "rmw": 0.5, "distribution": "zipfian"},
 }
-RUN_ORDER = ["A", "B", "C", "F", "D", "E"]       # the order of the YCSB wiki (design 3.9, to verify before the run)
+RUN_ORDER = ["A", "B", "C", "F", "D", "E"]  # the order of the YCSB wiki (design 3.9, to verify before the run)
 MIN_SCAN_LENGTH = 1
 
 
@@ -114,8 +115,8 @@ def template(prefix, size=FIELD_LENGTH):
     characters, then cut. The running hash is carried from one step to the next, so the cost is the length of what is appended, not of the text."""
     parts, length, h = [prefix], len(prefix), java_hash32(prefix)
     while length < size:
-        h = (h * 31 + 58) & 0xFFFFFFFF                    # append ':'
-        digits = str(h - (1 << 32) if h >> 31 else h)     # `sb.append(int)` of the signed hash
+        h = (h * 31 + 58) & 0xFFFFFFFF  # append ':'
+        digits = str(h - (1 << 32) if h >> 31 else h)  # `sb.append(int)` of the signed hash
         parts.append(":" + digits)
         length += 1 + len(digits)
         h = (h * _POW31[len(digits)] + java_hash32(digits)) & 0xFFFFFFFF
@@ -144,9 +145,11 @@ def iter_records(recordcount):
 
 # ---------------------------------------------------------------- generators (0.17.0)
 
+
 class Zipfian:
     """`ZipfianGenerator(min, max, 0.99[, zetan])`: the next number in [base, base + itemcount) by the rejection-free inversion of Gray et al. `next_long`
     takes the current item count and extends zeta term by term when it has grown, as the Java class does (eta keeps the item count of the constructor)."""
+
     THETA = 0.99
 
     def __init__(self, items, rng, base=0, zetan=None):
@@ -180,12 +183,13 @@ class Zipfian:
 
 class ScrambledZipfian:
     """`ScrambledZipfianGenerator(min, max)`: a Zipfian over 10,000,000,000 items (zeta precomputed, as in the source) spread over [min, max] by FNV hashing."""
+
     ZETAN = 26.46902820178302
     ITEM_COUNT = 10_000_000_000
 
     def __init__(self, lo, hi, rng):
         self.lo, self.itemcount = lo, hi - lo + 1
-        self.gen = Zipfian(self.ITEM_COUNT + 1, rng, 0, self.ZETAN)    # ZipfianGenerator(0, ITEM_COUNT, ...) holds ITEM_COUNT + 1 items
+        self.gen = Zipfian(self.ITEM_COUNT + 1, rng, 0, self.ZETAN)  # ZipfianGenerator(0, ITEM_COUNT, ...) holds ITEM_COUNT + 1 items
 
     def next_value(self):
         return self.lo + java_mod(fnvhash64(self.gen.next_long()), self.itemcount)
@@ -228,6 +232,7 @@ def choose_op(mix, total, rng):
 
 # ---------------------------------------------------------------- the trace
 
+
 class Trace:
     """Parallel arrays: the operation, the key number (the start key of a scan), the argument (field index of an update or read-modify-write, length of a
     scan), and the version an update or read-modify-write writes (its position + 1; 0 for the others)."""
@@ -264,23 +269,42 @@ def generate_trace(workload, recordcount, operations, seed=SEED, warm=None):
     dist = spec["distribution"]
     maxscan = spec.get("maxscanlength", 1000)
     if dist == "zipfian":
-        expectednew = int(total * insert_p * 2.0)                       # CoreWorkload: 2 is the fudge factor
-        chooser = ScrambledZipfian(0, recordcount + expectednew, rng)   # insertstart + insertcount + expectednewkeys, as in 0.17.0
-        pick = lambda last: chooser.next_value()
+        expectednew = int(total * insert_p * 2.0)  # CoreWorkload: 2 is the fudge factor
+        chooser = ScrambledZipfian(0, recordcount + expectednew, rng)  # insertstart + insertcount + expectednewkeys, as in 0.17.0
+
+        def pick(last):
+            return chooser.next_value()
     elif dist == "latest":
         chooser = SkewedLatest(recordcount - 1, rng)
-        pick = lambda last: chooser.next_value(last)
+
+        def pick(last):
+            return chooser.next_value(last)
     elif dist == "uniform":
         chooser = Uniform(0, recordcount - 1, rng)
-        pick = lambda last: chooser.next_value()
+
+        def pick(last):
+            return chooser.next_value()
     else:
         raise ValueError(f"unknown request distribution {dist!r}")
     fields, scanlen = Uniform(0, FIELD_COUNT - 1, rng), Uniform(MIN_SCAN_LENGTH, maxscan, rng)
-    hdr = {"format": "kvtrace/1", "generator": GENERATOR, "workload": workload, "seed": seed, "recordcount": recordcount, "operationcount": operations,
-           "warm": warm, "length": total, "distribution": dist, "mix": {k: w for k, w in mix}, "maxscanlength": maxscan if "scan" in spec else None,
-           "fieldcount": FIELD_COUNT, "fieldlength": FIELD_LENGTH, "insertorder": "hashed"}
+    hdr = {
+        "format": "kvtrace/1",
+        "generator": GENERATOR,
+        "workload": workload,
+        "seed": seed,
+        "recordcount": recordcount,
+        "operationcount": operations,
+        "warm": warm,
+        "length": total,
+        "distribution": dist,
+        "mix": {k: w for k, w in mix},
+        "maxscanlength": maxscan if "scan" in spec else None,
+        "fieldcount": FIELD_COUNT,
+        "fieldlength": FIELD_LENGTH,
+        "insertorder": "hashed",
+    }
     t = Trace(hdr)
-    last, nxt = recordcount - 1, recordcount      # the last acknowledged key number; the next insert key (inserts are acknowledged at once in one thread)
+    last, nxt = recordcount - 1, recordcount  # the last acknowledged key number; the next insert key (inserts are acknowledged at once in one thread)
     for i in range(total):
         name = choose_op(mix, wsum, rng)
         if name == "insert":
@@ -348,15 +372,26 @@ def write_inputs(root, profile, seed=SEED, workloads=RUN_ORDER, log=print):
         write_trace(path, generate_trace(w, p["recordcount"], p["operationcount"], seed))
         files[os.path.relpath(path, root)] = {"bytes": os.path.getsize(path), "sha256": sha256_file(path)}
         log(f"trace {w}: {files[os.path.relpath(path, root)]['bytes']} bytes")
-    man = {"dataset": "ycsb-0.17.0-core", "generator": GENERATOR, "profile": profile, "seed": seed, "recordcount": p["recordcount"],
-           "operationcount": p["operationcount"], "warm": warm_of(p["operationcount"]), "fieldcount": FIELD_COUNT, "fieldlength": FIELD_LENGTH,
-           "workloads": list(workloads), "files": files}
+    man = {
+        "dataset": "ycsb-0.17.0-core",
+        "generator": GENERATOR,
+        "profile": profile,
+        "seed": seed,
+        "recordcount": p["recordcount"],
+        "operationcount": p["operationcount"],
+        "warm": warm_of(p["operationcount"]),
+        "fieldcount": FIELD_COUNT,
+        "fieldlength": FIELD_LENGTH,
+        "workloads": list(workloads),
+        "files": files,
+    }
     with open(os.path.join(root, "inputs.json"), "w") as fh:
         json.dump(man, fh, indent=1, sort_keys=True)
     return man
 
 
 # ---------------------------------------------------------------- the oracle
+
 
 def insert_positions(trace):
     """{key number: trace position of its insert}: an operation on such a key has to wait until that insert is acknowledged."""
@@ -385,11 +420,12 @@ def op_counts(trace, start=0, stop=None):
 
 # ---------------------------------------------------------------- the data-integrity checker
 
+
 def parse_version(key, field, v, seed=SEED):
     """The version a returned value claims to be: 0 for the load template, n for the update `n`, None when it carries neither prefix."""
     pre = f"{key}:{field}:s{seed}v"
     if v.startswith(pre):
-        digits = v[len(pre):].split(":", 1)[0]
+        digits = v[len(pre) :].split(":", 1)[0]
         return int(digits) if digits.isdigit() else None
     if v.startswith(f"{key}:{field}:"):
         return 0
@@ -488,8 +524,13 @@ class Oracle:
             if kn is None:
                 bad.append(f"{key}: not a key of the trace")
             elif kn >= rc or kn in self.sample:
-                ok, why = check_record(key, fields, self.seed, lambda f, kn=kn: self.final_allowed(kn, FIELDS.index(f)),
-                                       (lambda f, kn=kn: self.last(kn, FIELDS.index(f))) if single_client else None)
+                ok, why = check_record(
+                    key,
+                    fields,
+                    self.seed,
+                    lambda f, kn=kn: self.final_allowed(kn, FIELDS.index(f)),
+                    (lambda f, kn=kn: self.last(kn, FIELDS.index(f))) if single_client else None,
+                )
                 if not ok:
                     bad.append(f"{key}: {why}")
             elif kn in self.written:
@@ -508,4 +549,4 @@ class Oracle:
 
     def scan_expected(self, live_sorted, start, length):
         i = bisect.bisect_left(live_sorted, start)
-        return live_sorted[i:i + length]
+        return live_sorted[i : i + length]

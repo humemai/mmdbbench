@@ -3,6 +3,7 @@
 The driver never imports an engine. It starts children, reads the one row each prints, judges the run valid or not (PREREG section 10),
 appends the row and tops up an invalid run at most twice. A run it cannot read is a row with `valid: false`, never a silent gap.
 """
+
 import json
 import math
 import os
@@ -13,7 +14,7 @@ import sys
 import time
 import uuid
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # experiments/: shared_queue.py
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import memory_peak  # noqa: E402
 import shared_queue as sq  # noqa: E402
 import table_core as core  # noqa: E402
@@ -77,6 +78,7 @@ def cleanup_run(run_id):
 def temp_gate(max_c=70.0, wait_s=900):
     """Wait until the package is at most max_c, at most wait_s. Returns (gate_ok, temperature). No sensor: ok, None."""
     import table_cells as cells
+
     t0 = time.time()
     while True:
         t = cells.package_temp_c()
@@ -103,16 +105,35 @@ class Run:
         self.limit_mb = self.extra.get("need_mb") if self.extra.get("cgroup") else None
         if self.limit_mb:
             cmd = sq.cgroup_prefix(self.limit_mb, "mmdb-" + self.run_id) + cmd
-        cmd += [sys.executable, CLI, "run-one", "--cell-json", json.dumps(cell), "--work", ctx["work"], "--data-root", ctx["data_root"],
-                "--cpus", cpus, "--claim-cpus", claim, "--mem-gb", str(ctx["mem_gb"]), "--run-dir", os.path.join(ctx["work"], "run", self.run_id)]
+        cmd += [
+            sys.executable,
+            CLI,
+            "run-one",
+            "--cell-json",
+            json.dumps(cell),
+            "--work",
+            ctx["work"],
+            "--data-root",
+            ctx["data_root"],
+            "--cpus",
+            cpus,
+            "--claim-cpus",
+            claim,
+            "--mem-gb",
+            str(ctx["mem_gb"]),
+            "--run-dir",
+            os.path.join(ctx["work"], "run", self.run_id),
+        ]
         env = dict(os.environ, TABLELANES_RUN_ID=self.run_id)
-        if self.extra.get("need_mb"):       # a served engine's container gets the run's need as its `--memory` (table_engines.docker_memory), never above the cap
+        if self.extra.get("need_mb"):  # a served engine's container gets the run's need as its `--memory` (table_engines.docker_memory), never above the cap
             env["TABLELANES_MEM_LIMIT_MB"] = str(int(self.extra["need_mb"]))
         self.foreign0 = foreign_containers() if not ctx.get("allow_foreign") else []
         self.t0 = time.time()
         self.p = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=open(self.err, "w"), env=env)
         self.t1 = None
-        self.watch = memory_peak.Watch(self.p.pid) if self.limit_mb else None      # only a run in its own scope has a cgroup of its own to read (the pid of systemd-run is the scope's)
+        self.watch = (
+            memory_peak.Watch(self.p.pid) if self.limit_mb else None
+        )  # only a run in its own scope has a cgroup of its own to read (the pid of systemd-run is the scope's)
 
     def poll(self):
         if self.t1 is None and self.p.poll() is not None:
@@ -149,9 +170,27 @@ class Run:
                 tail = open(self.err).read()[-300:]
             except OSError:
                 pass
-            row = dict(self.cell, harness=core.HARNESS, outcome="error", metrics={}, valid=False, invalid_reason="no row", error=f"child exit {self.p.returncode}: {tail}")
-        row.update({"mode": self.mode, "role": self.role, "cpus": self.cpus, "t0": self.t0, "t1": self.t1, "run_id": self.run_id,
-                    "run": ctx.get("run_name"), "foreign_containers": len(self.foreign0) + (0 if ctx.get("allow_foreign") else len(foreign_containers()))})
+            row = dict(
+                self.cell,
+                harness=core.HARNESS,
+                outcome="error",
+                metrics={},
+                valid=False,
+                invalid_reason="no row",
+                error=f"child exit {self.p.returncode}: {tail}",
+            )
+        row.update(
+            {
+                "mode": self.mode,
+                "role": self.role,
+                "cpus": self.cpus,
+                "t0": self.t0,
+                "t1": self.t1,
+                "run_id": self.run_id,
+                "run": ctx.get("run_name"),
+                "foreign_containers": len(self.foreign0) + (0 if ctx.get("allow_foreign") else len(foreign_containers())),
+            }
+        )
         row.update(self.extra)
         row["cgroup_peak_mib"] = self.watch.peak_mib if self.watch else None
         return row
@@ -182,6 +221,7 @@ def record(ctx, row, reason):
 
 
 # ---------------------------------------------------------------- solo
+
 
 def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print, check_reps=None):
     """cells: [(cell, has_form)]. Repetition-major; engine order shuffled per repetition. A `@strict` check cell runs `check_reps` times when it is given
@@ -214,12 +254,24 @@ def solo_pass(ctx, cells, reps=core.N_RUNS, seed=core.SEED, log=print, check_rep
 def static_rows(ctx, cells_with_forms):
     """One row for each cell that has no form: its result is the recorded error, never a missing row."""
     for cell, f in cells_with_forms:
-        row = dict(cell, harness=core.HARNESS, mode="static", role="static", valid=True, metrics={}, ts_utc=core.now_utc(), run=ctx.get("run_name"),
-                   outcome=f.get("outcome", "not run"), error=f.get("error"), tried=f.get("tried"))
+        row = dict(
+            cell,
+            harness=core.HARNESS,
+            mode="static",
+            role="static",
+            valid=True,
+            metrics={},
+            ts_utc=core.now_utc(),
+            run=ctx.get("run_name"),
+            outcome=f.get("outcome", "not run"),
+            error=f.get("error"),
+            tried=f.get("tried"),
+        )
         core.append_row(os.path.join(ctx["work"], "rows.jsonl"), row)
 
 
 # ---------------------------------------------------------------- parallel
+
 
 def _cell_by_id(cells):
     return {core.cell_id(c): c for c in cells}
@@ -251,7 +303,14 @@ def have_valid(ctx, cells):
     """Valid parallel data runs of this run name already in rows.jsonl, per cell: a restart of the pass does not repeat them."""
     out = {}
     for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
-        if r.get("mode") == "parallel" and r.get("role") == "data" and r.get("valid") and not r.get("extra_run") and r.get("run") == ctx.get("run_name") and core.row_key(r) in cells:
+        if (
+            r.get("mode") == "parallel"
+            and r.get("role") == "data"
+            and r.get("valid")
+            and not r.get("extra_run")
+            and r.get("run") == ctx.get("run_name")
+            and core.row_key(r) in cells
+        ):
             out[core.row_key(r)] = out.get(core.row_key(r), 0) + 1
     return out
 
@@ -270,9 +329,26 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
     def start(job, cpus, need):
         sweep_ended()
         c = cells_by_id[job["cell"]]
-        return _Proc(Run(c, cpus, claim, ctx, role or "data", mode or "parallel",
-                         {"queue_job": job["job"], "queue_rep": job["rep"], "queue_block": job["block"], "need_mb": need, "cgroup": cgroup,
-                          "peak_mb": peaks[job["cell"]], "cell_class": classes.get(job["cell"]), "aa_copy": job["cell"].endswith(core.AA_SUFFIX)}))
+        return _Proc(
+            Run(
+                c,
+                cpus,
+                claim,
+                ctx,
+                role or "data",
+                mode or "parallel",
+                {
+                    "queue_job": job["job"],
+                    "queue_rep": job["rep"],
+                    "queue_block": job["block"],
+                    "need_mb": need,
+                    "cgroup": cgroup,
+                    "peak_mb": peaks[job["cell"]],
+                    "cell_class": classes.get(job["cell"]),
+                    "aa_copy": job["cell"].endswith(core.AA_SUFFIX),
+                },
+            )
+        )
 
     def finish(job, proc, rec):
         row = proc.run.finish(ctx)
@@ -280,19 +356,31 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
         ov, busy = (rec["overlaps"], rec["busy_fraction"])
         if row.get("exec_t0") is not None and row.get("exec_t1") is not None:
             ov, busy = rec["window"](row["exec_t0"], row["exec_t1"])
-        row.update({"worker": rec["worker"], "extra_run": rec["extra"], "overlaps": ov, "busy_fraction": round(busy, 4),
-                    "n_workers": cfg.n, "cgroup_limit_mb": proc.run.limit_mb})
-        reason = judge(row, ctx) or rec.get("throttle_reason")      # the throttle bound is decided before the row is persisted (#596)
+        row.update(
+            {
+                "worker": rec["worker"],
+                "extra_run": rec["extra"],
+                "overlaps": ov,
+                "busy_fraction": round(busy, 4),
+                "n_workers": cfg.n,
+                "cgroup_limit_mb": proc.run.limit_mb,
+            }
+        )
+        reason = judge(row, ctx) or rec.get("throttle_reason")  # the throttle bound is decided before the row is persisted (#596)
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
         record(ctx, row, reason)
         return reason
 
-    have = {} if calibration else have_valid(ctx, set(queue["needed"]))      # the jobs are read from the logged records, never the first queue: top-up jobs (`t1-000`) are not in it
-    return sq.run_queue(cfg, queue, peaks, start, finish, clock=time.time, sleep=time.sleep, poll_s=QUEUE_POLL_S, log=log, have=have, throttle_read=sq.sysfs_throttle_ms)
+    have = (
+        {} if calibration else have_valid(ctx, set(queue["needed"]))
+    )  # the jobs are read from the logged records, never the first queue: top-up jobs (`t1-000`) are not in it
+    return sq.run_queue(
+        cfg, queue, peaks, start, finish, clock=time.time, sleep=time.sleep, poll_s=QUEUE_POLL_S, log=log, have=have, throttle_read=sq.sysfs_throttle_ms
+    )
 
 
-PEAK_FACTOR = 1.2       # the need of a cell in the timed queue is 1.2 times its learned peak, never above the cap (PREREG-vector-lane.md section 12)
+PEAK_FACTOR = 1.2  # the need of a cell in the timed queue is 1.2 times its learned peak, never above the cap (PREREG-vector-lane.md section 12)
 
 
 def run_peak_mib(row):
@@ -311,7 +399,7 @@ def timed_needs(schedule, peaks):
     schedule); a cell with a measured solo peak keeps it; the A/A copy takes the figure of its original."""
     out = dict(schedule["peaks_mb"])
     for c, src in schedule["peak_source"].items():
-        orig = c[:-len(core.AA_SUFFIX)] if c.endswith(core.AA_SUFFIX) else c
+        orig = c[: -len(core.AA_SUFFIX)] if c.endswith(core.AA_SUFFIX) else c
         if src == "cap" and orig in peaks:
             out[c] = min(schedule["peaks_mb"][c], math.ceil(PEAK_FACTOR * peaks[orig]))
     return out
@@ -321,8 +409,11 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
     """The calibration block: every queued cell whose peak is only the lane's cap runs once at the cap, never as data (rows of mode `calibration`), and its
     real peak is written to peaks.json. A cell that is not in peaks.json is calibrated; a restart skips the ones that are. Returns the peaks."""
     peaks = read_peaks(ctx)
-    todo = sorted(c for c, src in schedule["peak_source"].items()
-                  if src == "cap" and c in schedule["needed"] and c in cbid and not c.endswith(core.AA_SUFFIX) and c not in peaks and schedule["peaks_mb"][c] > 0)
+    todo = sorted(
+        c
+        for c, src in schedule["peak_source"].items()
+        if src == "cap" and c in schedule["needed"] and c in cbid and not c.endswith(core.AA_SUFFIX) and c not in peaks and schedule["peaks_mb"][c] > 0
+    )
     if not todo:
         log("calibration: every cell has a peak, nothing to calibrate")
         return peaks
@@ -334,7 +425,9 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
     with open(path, "w") as fh:
         json.dump(dict(q, config=cfg.as_dict(), calibration=True, peak_factor=PEAK_FACTOR), fh, indent=1)
     log(f"calibration block (never data): {len(q['jobs'])} runs of {len(todo)} cells at the cap on {cfg.n} workers")
-    res = queue_pass(dict(ctx, claim_cpus=",".join(cfg.workers)), cfg, q, schedule, cbid, log, calibration=True, peaks={c: schedule["peaks_mb"][c] for c in todo})
+    res = queue_pass(
+        dict(ctx, claim_cpus=",".join(cfg.workers)), cfg, q, schedule, cbid, log, calibration=True, peaks={c: schedule["peaks_mb"][c] for c in todo}
+    )
     learned = {}
     for r in core.read_rows(os.path.join(ctx["work"], "rows.jsonl")):
         if r.get("mode") == "calibration" and r.get("valid") and r.get("run") == ctx.get("run_name") and r.get("calibration_peak_mib"):
@@ -345,7 +438,9 @@ def calibrate(ctx, cfg, schedule, cbid, log=print):
         json.dump(peaks, fh, indent=1, sort_keys=True)
     os.replace(tmp, os.path.join(ctx["work"], "peaks.json"))
     lost = sorted(c for c in todo if c not in peaks)
-    log(f"calibration done: peaks of {len(learned)} cells written to peaks.json; none read for {lost or 'none'} (these cells keep the cap); broken {sorted(res.get('broken', {}))}")
+    log(
+        f"calibration done: peaks of {len(learned)} cells written to peaks.json; none read for {lost or 'none'} (these cells keep the cap); broken {sorted(res.get('broken', {}))}"
+    )
     return peaks
 
 
@@ -362,20 +457,23 @@ def parallel_pass(ctx, schedule, cells, log=print):
     queued, solo_only = sq.split_by_peak([c for c in schedule["needed"] if c in cbid], peaks, cfg)
     solo_only = dict(schedule.get("solo_only", {}), **solo_only)
     wall = {c: v["wall"] for c, v in schedule["cells"].items()}
-    queue = sq.build_queue(queued, cfg.n, needed={c: schedule["needed"][c] for c in queued}, seed=schedule["seed"], durations=wall,
-                           classes=schedule["classes"])
+    queue = sq.build_queue(queued, cfg.n, needed={c: schedule["needed"][c] for c in queued}, seed=schedule["seed"], durations=wall, classes=schedule["classes"])
     probs = sq.check_queue(queue)
     path = os.path.join(ctx["work"], "queue.json")
     with open(path, "w") as fh:
         json.dump(dict(queue, config=cfg.as_dict(), solo_only=solo_only, problems=probs), fh, indent=1)
-    log(f"queue: {len(queue['jobs'])} runs of {len(queued)} cells on {cfg.n} workers {cfg.workers}, score {queue['score']} (variant {queue['variant']}), "
-        f"{len(solo_only)} cells stay solo, queue sha256 {core.sha256_file(path)[:16]}")
+    log(
+        f"queue: {len(queue['jobs'])} runs of {len(queued)} cells on {cfg.n} workers {cfg.workers}, score {queue['score']} (variant {queue['variant']}), "
+        f"{len(solo_only)} cells stay solo, queue sha256 {core.sha256_file(path)[:16]}"
+    )
     if probs:
         raise SystemExit("QUEUE_PROBLEMS: " + "; ".join(probs[:5]))
     ctx = dict(ctx, claim_cpus=",".join(cfg.workers))
     res = queue_pass(ctx, cfg, queue, schedule, cbid, log, peaks=peaks)
-    log(f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, broken {sorted(res.get('broken', {}))}, stopped {sorted(res.get('stopped', {}))}, "
-        f"never started {len(res['dropped'])}, top-up runs {len(res.get('topups', []))}")
+    log(
+        f"queue done: {sum(res['valid'].values())} valid runs, cells short {res['short']}, broken {sorted(res.get('broken', {}))}, stopped {sorted(res.get('stopped', {}))}, "
+        f"never started {len(res['dropped'])}, top-up runs {len(res.get('topups', []))}"
+    )
     with open(os.path.join(ctx["work"], "queue_result.json"), "w") as fh:
         json.dump({k: res.get(k) for k in ("valid", "short", "broken", "stopped", "dropped", "topups")}, fh, indent=1)
     return res

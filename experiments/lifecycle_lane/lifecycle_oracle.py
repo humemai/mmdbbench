@@ -4,12 +4,13 @@ The client appends the operation number to a side file with one unbuffered `os.w
 Nothing here is buffered by Python, and nothing is synced: a process kill leaves the operating system's file cache intact, which is the property the log needs. After a
 restart the engine's state is read back as {id: version} and `diagnose` finds which prefix of the issued order it equals.
 """
+
 import os
 
 import lifecycle_data as data
 
-TORN_WINDOW = 8          # a torn operation is looked for among the last operations issued
-INV6_RECALL_FLOOR = 0.90   # decided 2026-12-07 (PREREG section 5): the tolerance "fixed beforehand" of INV6 (recall of the filtered top-10 against the exact answer over the present set)
+TORN_WINDOW = 8  # a torn operation is looked for among the last operations issued
+INV6_RECALL_FLOOR = 0.90  # decided 2026-12-07 (PREREG section 5): the tolerance "fixed beforehand" of INV6 (recall of the filtered top-10 against the exact answer over the present set)
 
 
 class AckLog:
@@ -73,8 +74,15 @@ def diagnose(model, state, acked, issued):
             p = min(k for k in ks if k > acked)
         else:
             p = max(ks)
-        out.update({"prefix": p, "lost_ops": max(0, acked - p), "lost_writes": max(0, model.writes_after[acked] - model.writes_after[p]),
-                    "unacked_present": max(0, p - acked), "equal_prefixes": len(ks)})
+        out.update(
+            {
+                "prefix": p,
+                "lost_ops": max(0, acked - p),
+                "lost_writes": max(0, model.writes_after[acked] - model.writes_after[p]),
+                "unacked_present": max(0, p - acked),
+                "equal_prefixes": len(ks),
+            }
+        )
         return out
     for j in range(issued - 1, max(-1, acked - TORN_WINDOW - 1), -1):
         eff = model.effect(j)
@@ -95,7 +103,7 @@ def diagnose(model, state, acked, issued):
     return out
 
 
-WINDOW_SLACK_MS = 100.0      # the engine's flush clock starts at its commit and the harness's at the acknowledgement it reads afterwards: a lost operation may be this much older than the window
+WINDOW_SLACK_MS = 100.0  # the engine's flush clock starts at its commit and the harness's at the acknowledgement it reads afterwards: a lost operation may be this much older than the window
 
 
 def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None):
@@ -119,8 +127,10 @@ def judge_inv2(klass, lost, lost_ops, prefix, window=None, ages_ms=None):
         elif kind == "count" and lost_ops is not None:
             fits = lost_ops <= value
         elif kind == "none":
-            fits = False                 # an engine that syncs at every commit has no window: any lost acknowledged operation is a failure
-    out.update({"window": [kind, value], "window_fits": fits, "lost_age_ms_max": max(ages_ms) if ages_ms else None, "status": "fail" if fits is False else "pass"})
+            fits = False  # an engine that syncs at every commit has no window: any lost acknowledged operation is a failure
+    out.update(
+        {"window": [kind, value], "window_fits": fits, "lost_age_ms_max": max(ages_ms) if ages_ms else None, "status": "fail" if fits is False else "pass"}
+    )
     return out
 
 
@@ -133,14 +143,22 @@ def check_invariants(model, state, content_bad, ledger, acked, issued, klass, op
     d = diagnose(model, state, acked, issued)
     p = d["prefix"]
     r = {}
-    r["INV1"] = {"status": "pass" if opened["ok"] and not opened.get("manual") else "fail", "open_s": opened.get("s"),
-               "note": "" if opened["ok"] else "needs manual step: " + str(opened.get("error", ""))[:200]}
+    r["INV1"] = {
+        "status": "pass" if opened["ok"] and not opened.get("manual") else "fail",
+        "open_s": opened.get("s"),
+        "note": "" if opened["ok"] else "needs manual step: " + str(opened.get("error", ""))[:200],
+    }
     lost_ops = d.get("lost_ops")
     lost = d["lost_writes"] if p is not None else d["lost_rows"]
     ages = [ack_ages_ms[j] for j in range(p, acked) if j in ack_ages_ms] if (p is not None and ack_ages_ms) else None
     r["INV2"] = judge_inv2(klass, lost, lost_ops, p, window, ages)
-    r["INV3"] = {"status": "pass" if p is not None else "fail", "prefix": p, "note": "" if p is not None else
-               ("torn at operation %d" % d["torn_op"] if "torn_op" in d else f"not a prefix: {d['missing']} missing, {d['extra']} extra, {d['stale']} stale")}
+    r["INV3"] = {
+        "status": "pass" if p is not None else "fail",
+        "prefix": p,
+        "note": ""
+        if p is not None
+        else ("torn at operation %d" % d["torn_op"] if "torn_op" in d else f"not a prefix: {d['missing']} missing, {d['extra']} extra, {d['stale']} stale"),
+    }
     a, b = ledger
     ledger_ok = a + b == data.LEDGER_TOTAL and (p is None or a == model.ledger_a(p))
     torn = len(content_bad) + (1 if "torn_op" in d else 0) + (0 if ledger_ok else 1)
@@ -159,8 +177,11 @@ def check_invariants(model, state, content_bad, ledger, acked, issued, klass, op
         r["INV6"] = {"status": "does not apply", "note": "no vector model"}
     else:
         r["INV6"] = {"status": "pass" if vector["ok"] else "fail", **vector}
-    r["INV7"] = ({"status": "no check", "note": "the engine has no native integrity check and no scan was run"} if native is None else
-               {"status": {"ok": "pass", "fail": "fail"}.get(native["status"], native["status"]), "form": native.get("form"), "detail": native.get("detail")})
+    r["INV7"] = (
+        {"status": "no check", "note": "the engine has no native integrity check and no scan was run"}
+        if native is None
+        else {"status": {"ok": "pass", "fail": "fail"}.get(native["status"], native["status"]), "form": native.get("form"), "detail": native.get("detail")}
+    )
     r["INV8"] = {"status": "result", "unacked_present": d.get("unacked_present") if p is not None else None}
     return {"invariants": r, "diagnosis": d}
 

@@ -5,6 +5,7 @@ engine failed at open with `ModuleNotFoundError: No module named 'psycopg'` afte
 list (`*_BACKENDS`), and checks that every third-party module that an engine class of the registry imports (its own source and its base classes', function-level imports included) is declared.
 It reads source only: no Docker, no engine, no client package needed.
 """
+
 import ast
 import inspect
 import re
@@ -20,8 +21,8 @@ import adapter_ci
 HERE = Path(__file__).resolve().parent
 STDLIB = set(sys.stdlib_module_names)
 LOCAL = {f.stem for f in HERE.rglob("*.py")} | {d.name for d in HERE.iterdir() if d.is_dir()}
-DIST = {"arango": "python-arango", "qdrant_client": "qdrant-client", "arcadedb": "arcadedb-jvm"}      # import name -> package, where they differ
-IMPLIED = {"python-arango": {"requests"}}      # a package that installs another one the engines import
+DIST = {"arango": "python-arango", "qdrant_client": "qdrant-client", "arcadedb": "arcadedb-jvm"}  # import name -> package, where they differ
+IMPLIED = {"python-arango": {"requests"}}  # a package that installs another one the engines import
 
 # What a class needs: the imports in its own source and its base classes' (function-level ones included), `find_spec("pkg")` guards, the classes and functions of its own module that it uses by name,
 # and, from the first-party helper modules it imports, the functions and classes it names there plus the helper's module-level imports (one level: further reaches the shared harness, which imports every client lazily).
@@ -45,7 +46,13 @@ def _names(tree):
             found |= {a.name.split(".")[0] for a in n.names}
         elif isinstance(n, ast.ImportFrom) and n.level == 0 and n.module:
             found.add(n.module.split(".")[0])
-        elif isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("find_spec", "import_module") and n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
+        elif (
+            isinstance(n, ast.Call)
+            and getattr(n.func, "attr", getattr(n.func, "id", "")) in ("find_spec", "import_module")
+            and n.args
+            and isinstance(n.args[0], ast.Constant)
+            and isinstance(n.args[0].value, str)
+        ):
             found.add(n.args[0].value.split(".")[0])
     return found
 
@@ -57,7 +64,7 @@ def _first_party(path):
 
 def _used_helpers(module, scope, seen):
     """Third-party names that the first-party helper modules need for what `scope` takes from them: the functions and classes it names (`alias.name` or `from helper import name`) with what those use in their module, and the helper's module-level imports."""
-    attrs = {}      # local name -> attributes taken from it
+    attrs = {}  # local name -> attributes taken from it
     for n in ast.walk(scope):
         if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
             attrs.setdefault(n.value.id, set()).add(n.attr)
@@ -101,7 +108,7 @@ def imported(cls):
     for c in cls.__mro__:
         if c is object:
             continue
-        try:    # only a class without Python source (built in, or made at run time) is skipped: an error in the scan itself fails the test
+        try:  # only a class without Python source (built in, or made at run time) is skipped: an error in the scan itself fails the test
             scope = ast.parse(textwrap.dedent(inspect.getsource(c)))
             module = ast.parse(inspect.getsource(sys.modules[c.__module__]))
         except (OSError, TypeError, KeyError):
@@ -134,7 +141,9 @@ def missing_extra(lane):
     have = declared(script)
     backends = re.search(r"^BACKENDS=\$\{\w+:-([^}]+)\}", script, re.M).group(1).split(",")
     engines = adapter_ci.registry(lane)
-    return {d for b in backends if b in engines for d in getattr(engines[b], "EXTRA_DEPS", []) if re.split(r"[=<>\[]", d)[0].lower().replace("_", "-") not in have}
+    return {
+        d for b in backends if b in engines for d in getattr(engines[b], "EXTRA_DEPS", []) if re.split(r"[=<>\[]", d)[0].lower().replace("_", "-") not in have
+    }
 
 
 @pytest.mark.parametrize("lane", lane_ids())

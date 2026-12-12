@@ -28,8 +28,8 @@ line-item table is STREAMED from the parquet one batch at a time into each
 engine's own batch-insert path (LineItems below), so the tpch10 tier's 60M
 rows never sit in the client's memory whole; SF1 goes through the same path.
 """
+
 import argparse
-import contextlib
 import json
 import os
 import random
@@ -60,6 +60,7 @@ def pg_durability(cx):
         return bench_common.pg_durability_string(v)
     except Exception as e:  # noqa: BLE001
         return f"synchronous_commit=unknown ({e.__class__.__name__})"
+
 
 DATA = os.environ.get("BENCH_TPC_DATA", "/data/tpch")
 SF = os.environ.get("BENCH_TPC_SF", "1")
@@ -119,8 +120,8 @@ BATCH = 10_000
 # sum_charge, avg_qty, avg_price, avg_disc, n); every documents analytics row records `tpch_q1` = full. The answer is
 # checked against DuckDB's bundled official SF1 answer (tpch_answers()) on the laptop (test_tpch_q1_full.py's
 # reference, and the smoke in REPIN-REHEARSAL).
-TPCH_Q1_FIELD = "tpch_q1"      # the row field that says which Q1 ran
-TPCH_Q1 = "full"               # all ten of TPC-H Q1's output columns
+TPCH_Q1_FIELD = "tpch_q1"  # the row field that says which Q1 ran
+TPCH_Q1 = "full"  # all ten of TPC-H Q1's output columns
 Q1_DUCK = """
 SELECT l_returnflag, l_linestatus, sum(l_quantity) AS sum_qty,
        sum(l_extendedprice) AS sum_base,
@@ -142,13 +143,10 @@ WHERE l_shipdate >= DATE '1994-01-01' AND l_shipdate < DATE '1995-01-01'
 # unlikely here, but the graph lane's analytics showed what an ambiguous
 # ORDER BY ... LIMIT does across engines, and the same rule applies to every
 # limited query in the instrument (2026-09-14).
-TOP_PARTS_SQL = ("SELECT l_partkey, sum(l_extendedprice * (1 - l_discount)) AS rev "
-                 "FROM lineitem GROUP BY l_partkey ORDER BY rev DESC, l_partkey ASC LIMIT 10")
+TOP_PARTS_SQL = "SELECT l_partkey, sum(l_extendedprice * (1 - l_discount)) AS rev FROM lineitem GROUP BY l_partkey ORDER BY rev DESC, l_partkey ASC LIMIT 10"
 SHIP_MODE_SQL = "SELECT l_shipmode, count(*) AS n FROM lineitem GROUP BY l_shipmode ORDER BY l_shipmode"
-BY_MONTH_DUCK = ("SELECT date_trunc('month', l_shipdate) AS m, sum(l_extendedprice * (1 - l_discount)) AS rev, "
-                 "count(*) AS n FROM lineitem GROUP BY m ORDER BY m")
-BY_MONTH_TEXT = ("SELECT substr(l_shipdate, 1, 7) AS m, sum(l_extendedprice * (1 - l_discount)) AS rev, "
-                 "count(*) AS n FROM lineitem GROUP BY m ORDER BY m")
+BY_MONTH_DUCK = "SELECT date_trunc('month', l_shipdate) AS m, sum(l_extendedprice * (1 - l_discount)) AS rev, count(*) AS n FROM lineitem GROUP BY m ORDER BY m"
+BY_MONTH_TEXT = "SELECT substr(l_shipdate, 1, 7) AS m, sum(l_extendedprice * (1 - l_discount)) AS rev, count(*) AS n FROM lineitem GROUP BY m ORDER BY m"
 # ArcadeDB SQL: same semantics on the LineItem document type; dates stored
 # as ISO strings (lexicographic order == chronological for ISO-8601).
 # sum_disc WAS MISSING HERE, AND ONLY HERE (found 2026-09-14 while declaring
@@ -159,14 +157,16 @@ BY_MONTH_TEXT = ("SELECT substr(l_shipdate, 1, 7) AS m, sum(l_extendedprice * (1
 # engine they were printed beside, from the first TPC-H row in August to the
 # September freeze on the live page. The digest would have caught it on the
 # first comparison; the point of #88 is that nothing did for six weeks.
-Q1_ARCADE = ("SELECT l_returnflag, l_linestatus, sum(l_quantity) AS sum_qty, "
-             "sum(l_extendedprice) AS sum_base, "
-             "sum(l_extendedprice * (1 - l_discount)) AS sum_disc, "
-             "sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge, "
-             "avg(l_quantity) AS avg_qty, avg(l_extendedprice) AS avg_price, avg(l_discount) AS avg_disc, "
-             "count(*) AS n FROM LineItem WHERE l_shipdate <= '1998-09-02' "
-             "GROUP BY l_returnflag, l_linestatus "
-             "ORDER BY l_returnflag, l_linestatus")
+Q1_ARCADE = (
+    "SELECT l_returnflag, l_linestatus, sum(l_quantity) AS sum_qty, "
+    "sum(l_extendedprice) AS sum_base, "
+    "sum(l_extendedprice * (1 - l_discount)) AS sum_disc, "
+    "sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge, "
+    "avg(l_quantity) AS avg_qty, avg(l_extendedprice) AS avg_price, avg(l_discount) AS avg_disc, "
+    "count(*) AS n FROM LineItem WHERE l_shipdate <= '1998-09-02' "
+    "GROUP BY l_returnflag, l_linestatus "
+    "ORDER BY l_returnflag, l_linestatus"
+)
 # BETWEEN, NOT >= AND <=, AND THE REASON IS AN ENGINE DEFECT (found 2026-09-14
 # by the #88 digest, on its first cross-engine comparison). ArcadeDB SQL parses
 # a decimal literal in a comparison at single precision, so a literal 0.05 is
@@ -189,32 +189,45 @@ Q1_ARCADE = ("SELECT l_returnflag, l_linestatus, sum(l_quantity) AS sum_qty, "
 # texts now say the same thing in the same shape. The defect itself is an
 # upstream matter (a Java repro against the engine's SQL parser), not a harness
 # one, and the published September Q6 cell for ArcadeDB is wrong.
-Q6_ARCADE = ("SELECT sum(l_extendedprice * l_discount) AS revenue, count(*) AS n FROM LineItem "
-             "WHERE l_shipdate >= '1994-01-01' AND l_shipdate < '1995-01-01' "
-             "AND l_discount BETWEEN 0.05 AND 0.07 AND l_quantity < 24")
+Q6_ARCADE = (
+    "SELECT sum(l_extendedprice * l_discount) AS revenue, count(*) AS n FROM LineItem "
+    "WHERE l_shipdate >= '1994-01-01' AND l_shipdate < '1995-01-01' "
+    "AND l_discount BETWEEN 0.05 AND 0.07 AND l_quantity < 24"
+)
 ARCADE_OLAP = {
-    "q1": Q1_ARCADE, "q6": Q6_ARCADE,
-    "top_parts": ("SELECT l_partkey, sum(l_extendedprice * (1 - l_discount)) AS rev FROM LineItem "
-                  "GROUP BY l_partkey ORDER BY rev DESC, l_partkey ASC LIMIT 10"),
+    "q1": Q1_ARCADE,
+    "q6": Q6_ARCADE,
+    "top_parts": (
+        "SELECT l_partkey, sum(l_extendedprice * (1 - l_discount)) AS rev FROM LineItem GROUP BY l_partkey ORDER BY rev DESC, l_partkey ASC LIMIT 10"
+    ),
     "ship_mode": "SELECT l_shipmode, count(*) AS n FROM LineItem GROUP BY l_shipmode ORDER BY l_shipmode",
-    "by_month": ("SELECT l_shipdate.substring(0, 7) AS m, sum(l_extendedprice * (1 - l_discount)) AS rev, "
-                 "count(*) AS n FROM LineItem GROUP BY m ORDER BY m"),
+    "by_month": ("SELECT l_shipdate.substring(0, 7) AS m, sum(l_extendedprice * (1 - l_discount)) AS rev, count(*) AS n FROM LineItem GROUP BY m ORDER BY m"),
 }
 # CrateDB's dialect: no DATE type (the ship date is a TIMESTAMP, compared with the ISO literal), date_trunc for the month. The
 # remaining text is the DuckDB text.
 CRATE_OLAP = {
     "q1": Q1_DUCK.replace("DATE '1998-09-02'", "'1998-09-02'"),
     "q6": Q6_DUCK.replace("DATE '1994-01-01'", "'1994-01-01'").replace("DATE '1995-01-01'", "'1995-01-01'"),
-    "top_parts": TOP_PARTS_SQL, "ship_mode": SHIP_MODE_SQL,
-    "by_month": ("SELECT date_trunc('month', l_shipdate) AS m, sum(l_extendedprice * (1 - l_discount)) AS rev, "
-                 "count(*) AS n FROM lineitem GROUP BY m ORDER BY m"),
+    "top_parts": TOP_PARTS_SQL,
+    "ship_mode": SHIP_MODE_SQL,
+    "by_month": (
+        "SELECT date_trunc('month', l_shipdate) AS m, sum(l_extendedprice * (1 - l_discount)) AS rev, count(*) AS n FROM lineitem GROUP BY m ORDER BY m"
+    ),
 }
 DUCK_OLAP = {"q1": Q1_DUCK, "q6": Q6_DUCK, "top_parts": TOP_PARTS_SQL, "ship_mode": SHIP_MODE_SQL, "by_month": BY_MONTH_DUCK}
 
-LI_COLS = ["l_orderkey", "l_partkey", "l_quantity", "l_extendedprice",
-           "l_discount", "l_returnflag", "l_linestatus", "l_shipdate",
-           "l_shipmode",   # l_shipmode joined for the 2026-10 ship-mode query
-           "l_tax"]        # l_tax joined for the full TPC-H Q1 (row 57); LAST, so every positional table keeps its order
+LI_COLS = [
+    "l_orderkey",
+    "l_partkey",
+    "l_quantity",
+    "l_extendedprice",
+    "l_discount",
+    "l_returnflag",
+    "l_linestatus",
+    "l_shipdate",
+    "l_shipmode",  # l_shipmode joined for the 2026-10 ship-mode query
+    "l_tax",
+]  # l_tax joined for the full TPC-H Q1 (row 57); LAST, so every positional table keeps its order
 # Rows per streamed batch. DuckDB's COPY writes 122,880-row row groups (both
 # the SF1 and the SF10 files, DuckDB 1.5.4), so this reads one row group per
 # batch; a batch is one pandas frame of the nine LI_COLS, about 17 MB, and it
@@ -273,10 +286,21 @@ OLAP_QUERIES = ("q1", "q6", "top_parts", "ship_mode", "by_month")
 # one engine's answer match another's. Verified across all eight engines that
 # produced a clean SF1 row (tpc_rounding_audit.py).
 OLAP_DIGEST = {
-    "q1": dict(columns=(("l_returnflag", "_id.f", "f"), ("l_linestatus", "_id.s", "s"),
-                        "sum_qty", "sum_base", "sum_disc", "sum_charge", "avg_qty", "avg_price", "avg_disc", "n"),
-               coerce={"sum_qty": "num", "sum_base": "num", "sum_disc": "num", "sum_charge": "num",
-                       "avg_qty": "num", "avg_price": "num", "avg_disc": "num"}),
+    "q1": dict(
+        columns=(
+            ("l_returnflag", "_id.f", "f"),
+            ("l_linestatus", "_id.s", "s"),
+            "sum_qty",
+            "sum_base",
+            "sum_disc",
+            "sum_charge",
+            "avg_qty",
+            "avg_price",
+            "avg_disc",
+            "n",
+        ),
+        coerce={"sum_qty": "num", "sum_base": "num", "sum_disc": "num", "sum_charge": "num", "avg_qty": "num", "avg_price": "num", "avg_disc": "num"},
+    ),
     # THE COUNT IS PART OF THE ANSWER (DECISIONS #94). `revenue` is one large
     # float, so at SF1 and above a single lost row falls inside six significant
     # digits and the digest does not move: measured, the revenue total detected
@@ -291,13 +315,10 @@ OLAP_DIGEST = {
     # ORDER BY rev DESC LIMIT 10: the membership of the top ten is the answer,
     # and two engines may break a revenue tie differently, so the canonical
     # form sorts on rev with the part key as tie-break.
-    "top_parts": dict(columns=(("l_partkey", "_id", "k"), "rev"),
-                      order_matters=True, order_key="rev", id_key="l_partkey",
-                      coerce={"rev": "num"}),
+    "top_parts": dict(columns=(("l_partkey", "_id", "k"), "rev"), order_matters=True, order_key="rev", id_key="l_partkey", coerce={"rev": "num"}),
     # No measure here: the only value column is a count.
     "ship_mode": dict(columns=(("l_shipmode", "_id", "m"), "n")),
-    "by_month": dict(columns=(("m", "_id"), "rev", "n"),
-                     coerce={"m": "month", "rev": "num"}),
+    "by_month": dict(columns=(("m", "_id"), "rev", "n"), coerce={"m": "month", "rev": "num"}),
 }
 
 # ---------------------------------------------------------------------------
@@ -379,11 +400,12 @@ class LineItems:
 
     def __init__(self, path):
         import pyarrow.parquet as pq
+
         self.path = path
         self._pf = pq.ParquetFile(path)
-        self.n_rows = self._pf.metadata.num_rows          # the file's own count
+        self.n_rows = self._pf.metadata.num_rows  # the file's own count
         self.n_row_groups = self._pf.metadata.num_row_groups
-        self.n_streamed = 0                               # what build() consumed
+        self.n_streamed = 0  # what build() consumed
         self.n_batches = 0
 
     def __len__(self):
@@ -415,8 +437,8 @@ def load_lineitems():
 def load_part():
     """The part table stays a frame: 200k rows at SF1, 2M at SF10, two columns."""
     import pyarrow.parquet as pq
-    part = pq.read_table(os.path.join(DATA, f"sf{SF}_part.parquet"),
-                         columns=["p_partkey", "p_retailprice"]).to_pandas()
+
+    part = pq.read_table(os.path.join(DATA, f"sf{SF}_part.parquet"), columns=["p_partkey", "p_retailprice"]).to_pandas()
     part["p_retailprice"] = part["p_retailprice"].astype("float64")
     return part
 
@@ -430,6 +452,7 @@ class DuckTPC:
 
     def connect(self):
         import duckdb
+
         self.cx = duckdb.connect(bench_common.workdir_path("tpc_duck.db"))
         # F6: DuckDB sizes its pool from the host (20 threads) under the 12-thread
         # cpuset; only sched_getaffinity sees the cpuset. Same fix as l1_tabular.
@@ -469,11 +492,9 @@ class DuckTPC:
 
     def new_order(self, i, pkey):
         self.cx.execute("BEGIN")
-        self.cx.execute("SELECT p_retailprice, stock FROM part WHERE p_partkey=?",
-                        [pkey]).fetchone()
+        self.cx.execute("SELECT p_retailprice, stock FROM part WHERE p_partkey=?", [pkey]).fetchone()
         self.cx.execute("INSERT INTO orders_new VALUES (?, ?, ?, 0)", [i, pkey, 1])
-        self.cx.execute("UPDATE part SET stock = stock - 1 WHERE p_partkey=?",
-                        [pkey])
+        self.cx.execute("UPDATE part SET stock = stock - 1 WHERE p_partkey=?", [pkey])
         self.cx.execute("COMMIT")
 
     def payment(self, okey):
@@ -522,6 +543,7 @@ class SQLiteTPC:
     """SQLite in WAL mode with synchronous=NORMAL (DECISIONS #70, disclosed);
     dates as ISO text like the ArcadeDB arm, so the comparisons are
     lexicographic and equal to chronological (2026-09-11)."""
+
     name = "sqlite"
     # DECISIONS #81. Every string, and the evidence for the default it
     # names, is in bench_common (one per engine, so two lanes cannot
@@ -530,8 +552,9 @@ class SQLiteTPC:
 
     def connect(self):
         import sqlite3
+
         self.cx = sqlite3.connect(bench_common.workdir_path("tpc_sqlite.db"))
-        self.cx.execute("PRAGMA foreign_keys=ON")   # no schema here declares one; stated for completeness
+        self.cx.execute("PRAGMA foreign_keys=ON")  # no schema here declares one; stated for completeness
         self.cx.execute("PRAGMA journal_mode=WAL")
         # NORMAL at the relaxed class, FULL at the strict one (DECISIONS #90).
         self.cx.execute(f"PRAGMA synchronous={bench_common.sqlite_synchronous()}")
@@ -539,9 +562,11 @@ class SQLiteTPC:
         self.version = f"sqlite {sqlite3.sqlite_version}"
 
     def build(self, li, part):
-        self.cx.execute("CREATE TABLE lineitem (l_orderkey INTEGER, l_partkey INTEGER, "
-                        "l_quantity REAL, l_extendedprice REAL, l_discount REAL, "
-                        "l_returnflag TEXT, l_linestatus TEXT, l_shipdate TEXT, l_shipmode TEXT, l_tax REAL)")
+        self.cx.execute(
+            "CREATE TABLE lineitem (l_orderkey INTEGER, l_partkey INTEGER, "
+            "l_quantity REAL, l_extendedprice REAL, l_discount REAL, "
+            "l_returnflag TEXT, l_linestatus TEXT, l_shipdate TEXT, l_shipmode TEXT, l_tax REAL)"
+        )
         self.cx.execute("CREATE TABLE part (p_partkey INTEGER PRIMARY KEY, p_retailprice REAL, stock INTEGER)")
         self.cx.execute("CREATE TABLE orders_new (okey INTEGER PRIMARY KEY, pkey INTEGER, qty INTEGER, paid INTEGER DEFAULT 0)")
         self.cx.execute("CREATE TABLE payments (okey INTEGER, pkey INTEGER, amount REAL)")
@@ -551,12 +576,12 @@ class SQLiteTPC:
             buf.append(r)
             if len(buf) >= 50_000:
                 self.cx.executemany("INSERT INTO lineitem VALUES (?,?,?,?,?,?,?,?,?,?)", buf)
-                self.cx.commit(); buf = []
+                self.cx.commit()
+                buf = []
         if buf:
             self.cx.executemany("INSERT INTO lineitem VALUES (?,?,?,?,?,?,?,?,?,?)", buf)
             self.cx.commit()
-        self.cx.executemany("INSERT INTO part VALUES (?,?,100)",
-                            list(part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None)))
+        self.cx.executemany("INSERT INTO part VALUES (?,?,100)", list(part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None)))
         self.cx.commit()
         # NO li_shipdate INDEX HERE, and that is a measurement rather than an
         # omission (BUGS F98). SQLite had one since the lane was written, and
@@ -619,6 +644,7 @@ class MongoTPC:
     ArcadeDB and SQLite arms, Q1/Q6 as aggregation pipelines, new-order as
     one multi-document transaction (which is why the server runs as a
     single-node replica set) (2026-09-11)."""
+
     name = "mongodb"
     # DECISIONS #81. Every string, and the evidence for the default it
     # names, is in bench_common (one per engine, so two lanes cannot
@@ -627,9 +653,9 @@ class MongoTPC:
 
     def connect(self):
         import pymongo
+
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
-        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true",
-                                      serverSelectionTimeoutMS=60000)
+        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true", serverSelectionTimeoutMS=60000)
         try:
             self.cl.admin.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": f"{host}:27017"}]})
         except pymongo.errors.OperationFailure:
@@ -649,8 +675,7 @@ class MongoTPC:
         # client discovers the primary as such; wait until it reports session
         # support before handing the connection to the workload.
         self.cl.close()
-        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true",
-                                      serverSelectionTimeoutMS=60000)
+        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true", serverSelectionTimeoutMS=60000)
         for _ in range(120):
             try:
                 self.cl.admin.command("ping")
@@ -662,6 +687,7 @@ class MongoTPC:
         self.version = f"mongodb {self.cl.server_info()['version']}"
         self.db = self.cl["bench"]
         from pymongo import WriteConcern
+
         # j=false at the relaxed class, j=true at the strict one, which is what
         # makes the ack wait for the journal sync (DECISIONS #90).
         self._wc = WriteConcern(w=1, j=bench_common.journal_ack())
@@ -669,17 +695,24 @@ class MongoTPC:
 
     def build(self, li, part):
         lc, pc, oc = self.db["lineitem"], self.db["part"], self.db["orders_new"]
-        lc.drop(); pc.drop(); oc.drop()
+        lc.drop()
+        pc.drop()
+        oc.drop()
         buf = []
         for t in li.rows():
             buf.append(dict(zip(LI_COLS, t)))
             if len(buf) >= 50_000:
-                lc.insert_many(buf, ordered=False); buf = []
+                lc.insert_many(buf, ordered=False)
+                buf = []
         if buf:
             lc.insert_many(buf, ordered=False)
-        pc.insert_many([{"p_partkey": int(k), "p_retailprice": float(v), "stock": 100}
-                        for k, v in part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None)],
-                       ordered=False)
+        pc.insert_many(
+            [
+                {"p_partkey": int(k), "p_retailprice": float(v), "stock": 100}
+                for k, v in part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None)
+            ],
+            ordered=False,
+        )
         with index_timer(self):
             pc.create_index("p_partkey", unique=True)
             lc.create_index("l_shipdate")
@@ -691,28 +724,33 @@ class MongoTPC:
             self._crud.create_index("ckey", unique=True)
 
     _REV = {"$sum": {"$multiply": ["$l_extendedprice", {"$subtract": [1, "$l_discount"]}]}}
-    TOP_PARTS = [{"$group": {"_id": "$l_partkey", "rev": _REV}},
-                 {"$sort": {"rev": -1, "_id": 1}}, {"$limit": 10}]
+    TOP_PARTS = [{"$group": {"_id": "$l_partkey", "rev": _REV}}, {"$sort": {"rev": -1, "_id": 1}}, {"$limit": 10}]
     SHIP_MODE = [{"$group": {"_id": "$l_shipmode", "n": {"$sum": 1}}}, {"$sort": {"_id": 1}}]
-    BY_MONTH = [{"$group": {"_id": {"$substr": ["$l_shipdate", 0, 7]}, "rev": _REV, "n": {"$sum": 1}}},
-                {"$sort": {"_id": 1}}]
-    Q1 = [{"$match": {"l_shipdate": {"$lte": "1998-09-02"}}},
-          {"$group": {"_id": {"f": "$l_returnflag", "s": "$l_linestatus"},
-                      "sum_qty": {"$sum": "$l_quantity"}, "sum_base": {"$sum": "$l_extendedprice"},
-                      "sum_disc": {"$sum": {"$multiply": ["$l_extendedprice", {"$subtract": [1, "$l_discount"]}]}},
-                      "sum_charge": {"$sum": {"$multiply": ["$l_extendedprice", {"$subtract": [1, "$l_discount"]},
-                                                            {"$add": [1, "$l_tax"]}]}},
-                      "avg_qty": {"$avg": "$l_quantity"}, "avg_price": {"$avg": "$l_extendedprice"},
-                      "avg_disc": {"$avg": "$l_discount"}, "n": {"$sum": 1}}},
-          {"$sort": {"_id.f": 1, "_id.s": 1}}]
-    Q6 = [{"$match": {"l_shipdate": {"$gte": "1994-01-01", "$lt": "1995-01-01"},
-                      "l_discount": {"$gte": 0.05, "$lte": 0.07}, "l_quantity": {"$lt": 24}}},
-          {"$group": {"_id": None, "revenue": {"$sum": {"$multiply": ["$l_extendedprice", "$l_discount"]}},
-                      "n": {"$sum": 1}}}]
+    BY_MONTH = [{"$group": {"_id": {"$substr": ["$l_shipdate", 0, 7]}, "rev": _REV, "n": {"$sum": 1}}}, {"$sort": {"_id": 1}}]
+    Q1 = [
+        {"$match": {"l_shipdate": {"$lte": "1998-09-02"}}},
+        {
+            "$group": {
+                "_id": {"f": "$l_returnflag", "s": "$l_linestatus"},
+                "sum_qty": {"$sum": "$l_quantity"},
+                "sum_base": {"$sum": "$l_extendedprice"},
+                "sum_disc": {"$sum": {"$multiply": ["$l_extendedprice", {"$subtract": [1, "$l_discount"]}]}},
+                "sum_charge": {"$sum": {"$multiply": ["$l_extendedprice", {"$subtract": [1, "$l_discount"]}, {"$add": [1, "$l_tax"]}]}},
+                "avg_qty": {"$avg": "$l_quantity"},
+                "avg_price": {"$avg": "$l_extendedprice"},
+                "avg_disc": {"$avg": "$l_discount"},
+                "n": {"$sum": 1},
+            }
+        },
+        {"$sort": {"_id.f": 1, "_id.s": 1}},
+    ]
+    Q6 = [
+        {"$match": {"l_shipdate": {"$gte": "1994-01-01", "$lt": "1995-01-01"}, "l_discount": {"$gte": 0.05, "$lte": 0.07}, "l_quantity": {"$lt": 24}}},
+        {"$group": {"_id": None, "revenue": {"$sum": {"$multiply": ["$l_extendedprice", "$l_discount"]}}, "n": {"$sum": 1}}},
+    ]
 
     def olap(self, which):
-        q = {"q1": self.Q1, "q6": self.Q6, "top_parts": self.TOP_PARTS,
-             "ship_mode": self.SHIP_MODE, "by_month": self.BY_MONTH}[which]
+        q = {"q1": self.Q1, "q6": self.Q6, "top_parts": self.TOP_PARTS, "ship_mode": self.SHIP_MODE, "by_month": self.BY_MONTH}[which]
         return list(self.db["lineitem"].aggregate(q, allowDiskUse=True))
 
     def new_order(self, i, pkey):
@@ -765,7 +803,8 @@ class SurrealTPC:
     lineitem and part as tables, part keyed by record id, dates as ISO text,
     Q1/Q6 in SurrealQL, new-order as one BEGIN/COMMIT transaction
     (2026-09-11). The served twin runs the 3.2.4 server on RocksDB."""
-    name = "surrealdb_tpc"   # not "surrealdb": that is the cross-model lane's old row name
+
+    name = "surrealdb_tpc"  # not "surrealdb": that is the cross-model lane's old row name
     URL = "surrealkv://" + bench_common.workdir_path("tpc_surrealkv")
     # DECISIONS #81. Every string, and the evidence for the default it
     # names, is in bench_common (one per engine, so two lanes cannot
@@ -777,16 +816,19 @@ class SurrealTPC:
         self.durability = bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED)
         import shutil
         from surrealdb import Surreal
+
         shutil.rmtree(bench_common.workdir_path("tpc_surrealkv"), ignore_errors=True)
         self.db = Surreal(surreal_common.with_sync(self.URL))
         self.db.use("bench", "bench")
-        self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
+        self.version = surreal_common.engine_stamp(self.db)  # core version, not the SDK's (F39)
 
     def connect(self):
         self._open()
-        self.db.query("REMOVE TABLE IF EXISTS lineitem; REMOVE TABLE IF EXISTS part; "
-                      "REMOVE TABLE IF EXISTS orders_new; REMOVE TABLE IF EXISTS payments; "
-                      "REMOVE TABLE IF EXISTS crud").execute()[-1]
+        self.db.query(
+            "REMOVE TABLE IF EXISTS lineitem; REMOVE TABLE IF EXISTS part; "
+            "REMOVE TABLE IF EXISTS orders_new; REMOVE TABLE IF EXISTS payments; "
+            "REMOVE TABLE IF EXISTS crud"
+        ).execute()[-1]
 
     def build(self, li, part):
         # Index BEFORE the load (2026-09-13): on the SDK's SurrealKV store a
@@ -800,33 +842,45 @@ class SurrealTPC:
         for t in li.rows():
             buf.append(dict(zip(LI_COLS, t)))
             if len(buf) >= BATCH:
-                self.db.insert("lineitem", buf); buf = []
+                self.db.insert("lineitem", buf)
+                buf = []
         if buf:
             self.db.insert("lineitem", buf)
-        from surrealdb import RecordID   # a string id would become a string key
-        pr = [{"id": RecordID("part", int(k)), "p_partkey": int(k), "p_retailprice": float(v), "stock": 100}
-              for k, v in part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None)]
-        for s0 in range(0, len(pr), BATCH):
-            self.db.insert("part", pr[s0:s0 + BATCH])
+        from surrealdb import RecordID  # a string id would become a string key
 
-    Q1 = ("SELECT l_returnflag, l_linestatus, math::sum(l_quantity) AS sum_qty, math::sum(l_extendedprice) AS sum_base, "
-          "math::sum(l_extendedprice * (1 - l_discount)) AS sum_disc, "
-          "math::sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge, "
-          "math::mean(l_quantity) AS avg_qty, math::mean(l_extendedprice) AS avg_price, "
-          "math::mean(l_discount) AS avg_disc, count() AS n "
-          "FROM lineitem WHERE l_shipdate <= '1998-09-02' GROUP BY l_returnflag, l_linestatus ORDER BY l_returnflag, l_linestatus")
-    Q6 = ("SELECT math::sum(l_extendedprice * l_discount) AS revenue, count() AS n FROM lineitem "
-          "WHERE l_shipdate >= '1994-01-01' "
-          "AND l_shipdate < '1995-01-01' AND l_discount >= 0.05 AND l_discount <= 0.07 AND l_quantity < 24 GROUP ALL")
+        pr = [
+            {"id": RecordID("part", int(k)), "p_partkey": int(k), "p_retailprice": float(v), "stock": 100}
+            for k, v in part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None)
+        ]
+        for s0 in range(0, len(pr), BATCH):
+            self.db.insert("part", pr[s0 : s0 + BATCH])
+
+    Q1 = (
+        "SELECT l_returnflag, l_linestatus, math::sum(l_quantity) AS sum_qty, math::sum(l_extendedprice) AS sum_base, "
+        "math::sum(l_extendedprice * (1 - l_discount)) AS sum_disc, "
+        "math::sum(l_extendedprice * (1 - l_discount) * (1 + l_tax)) AS sum_charge, "
+        "math::mean(l_quantity) AS avg_qty, math::mean(l_extendedprice) AS avg_price, "
+        "math::mean(l_discount) AS avg_disc, count() AS n "
+        "FROM lineitem WHERE l_shipdate <= '1998-09-02' GROUP BY l_returnflag, l_linestatus ORDER BY l_returnflag, l_linestatus"
+    )
+    Q6 = (
+        "SELECT math::sum(l_extendedprice * l_discount) AS revenue, count() AS n FROM lineitem "
+        "WHERE l_shipdate >= '1994-01-01' "
+        "AND l_shipdate < '1995-01-01' AND l_discount >= 0.05 AND l_discount <= 0.07 AND l_quantity < 24 GROUP ALL"
+    )
     # Subquery form for the ordered group-bys: core 2.3.10 sorts by the group
     # key after GROUP BY (the l2 finding of 2026-09-11); 3.2.4 accepts both.
     OLAP = {
-        "top_parts": ("SELECT * FROM (SELECT l_partkey, math::sum(l_extendedprice * (1 - l_discount)) AS rev "
-                      "FROM lineitem GROUP BY l_partkey) ORDER BY rev DESC, l_partkey ASC LIMIT 10"),
+        "top_parts": (
+            "SELECT * FROM (SELECT l_partkey, math::sum(l_extendedprice * (1 - l_discount)) AS rev "
+            "FROM lineitem GROUP BY l_partkey) ORDER BY rev DESC, l_partkey ASC LIMIT 10"
+        ),
         "ship_mode": "SELECT l_shipmode, count() AS n FROM lineitem GROUP BY l_shipmode ORDER BY l_shipmode",
-        "by_month": ("SELECT * FROM (SELECT string::slice(l_shipdate, 0, 7) AS m, "
-                     "math::sum(l_extendedprice * (1 - l_discount)) AS rev, count() AS n "
-                     "FROM lineitem GROUP BY m) ORDER BY m"),
+        "by_month": (
+            "SELECT * FROM (SELECT string::slice(l_shipdate, 0, 7) AS m, "
+            "math::sum(l_extendedprice * (1 - l_discount)) AS rev, count() AS n "
+            "FROM lineitem GROUP BY m) ORDER BY m"
+        ),
     }
 
     @staticmethod
@@ -849,35 +903,41 @@ class SurrealTPC:
     # reliable range; mini measures it at the re-pin. The served arm inherits these.
     def new_order(self, i, pkey):
         from surrealdb import RecordID
-        self.db.query("BEGIN; SELECT p_retailprice, stock FROM ONLY $part; "
-                      "CREATE $order SET okey = $o, pkey = $pk, qty = 1, paid = 0; "
-                      "UPDATE $part SET stock -= 1; COMMIT;",
-                      {"part": RecordID("part", int(pkey)), "order": RecordID("orders_new", int(i)),
-                       "o": int(i), "pk": int(pkey)}).execute()[-1]
+
+        self.db.query(
+            "BEGIN; SELECT p_retailprice, stock FROM ONLY $part; "
+            "CREATE $order SET okey = $o, pkey = $pk, qty = 1, paid = 0; "
+            "UPDATE $part SET stock -= 1; COMMIT;",
+            {"part": RecordID("part", int(pkey)), "order": RecordID("orders_new", int(i)), "o": int(i), "pk": int(pkey)},
+        ).execute()[-1]
 
     def payment(self, okey):
         from surrealdb import RecordID
-        self.db.query("BEGIN; SELECT pkey, qty FROM ONLY $order; "
-                      "UPDATE $order SET paid = 1; "
-                      "CREATE payments SET okey = $o, amount = 1.0; COMMIT;",
-                      {"order": RecordID("orders_new", int(okey)), "o": int(okey)}).execute()[-1]
+
+        self.db.query(
+            "BEGIN; SELECT pkey, qty FROM ONLY $order; UPDATE $order SET paid = 1; CREATE payments SET okey = $o, amount = 1.0; COMMIT;",
+            {"order": RecordID("orders_new", int(okey)), "o": int(okey)},
+        ).execute()[-1]
 
     # The four single-record operations (#82a), by record id.
     def crud_insert(self, i, pkey):
         from surrealdb import RecordID
-        self.db.query("CREATE $r SET ckey = $c, pkey = $pk, qty = 1, price = 9.99",
-                      {"r": RecordID("crud", int(i)), "c": int(i), "pk": int(pkey)}).execute()[-1]
+
+        self.db.query("CREATE $r SET ckey = $c, pkey = $pk, qty = 1, price = 9.99", {"r": RecordID("crud", int(i)), "c": int(i), "pk": int(pkey)}).execute()[-1]
 
     def crud_read(self, i):
         from surrealdb import RecordID
+
         return self._rows(self.db.query("SELECT ckey, pkey, qty FROM $r", {"r": RecordID("crud", int(i))}).execute()[-1])
 
     def crud_update(self, i):
         from surrealdb import RecordID
+
         self.db.query("UPDATE $r SET qty = 2", {"r": RecordID("crud", int(i))}).execute()
 
     def crud_delete(self, i):
         from surrealdb import RecordID
+
         self.db.query("DELETE $r", {"r": RecordID("crud", int(i))}).execute()
 
     def crud_scan(self):
@@ -924,10 +984,9 @@ class PostgresTPC:
         # WHICH #174 CLIENT PATH THIS ARM RAN (issue #261): stamped so a row says it, not only the code.
         self.row_extra = {**(getattr(self, "row_extra", None) or {}), "pg_client_path": "autocommit"}
         import psycopg
+
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
-        self.cx = psycopg.connect(
-            f"host={host} dbname=bench user=postgres password=dbbenchpass",
-            autocommit=False)
+        self.cx = psycopg.connect(f"host={host} dbname=bench user=postgres password=dbbenchpass", autocommit=False)
         # READ, not asserted: the server was started with synchronous_commit=off
         # (runner.BACKENDS, #81); the row records what the server answers.
         self.durability = pg_durability(self.cx)
@@ -944,15 +1003,16 @@ class PostgresTPC:
 
     def build(self, li, part):
         cur = self.cx.cursor()
-        cur.execute("CREATE TABLE lineitem (l_orderkey BIGINT, l_partkey BIGINT, "
-                    "l_quantity DOUBLE PRECISION, l_extendedprice DOUBLE PRECISION, "
-                    "l_discount DOUBLE PRECISION, l_returnflag TEXT, "
-                    "l_linestatus TEXT, l_shipdate DATE, l_shipmode TEXT, l_tax DOUBLE PRECISION)")
+        cur.execute(
+            "CREATE TABLE lineitem (l_orderkey BIGINT, l_partkey BIGINT, "
+            "l_quantity DOUBLE PRECISION, l_extendedprice DOUBLE PRECISION, "
+            "l_discount DOUBLE PRECISION, l_returnflag TEXT, "
+            "l_linestatus TEXT, l_shipdate DATE, l_shipmode TEXT, l_tax DOUBLE PRECISION)"
+        )
         with cur.copy("COPY lineitem FROM STDIN") as cp:
             for t in li.rows():
                 cp.write_row(t)
-        cur.execute("CREATE TABLE part (p_partkey BIGINT PRIMARY KEY, "
-                    "p_retailprice DOUBLE PRECISION, stock INT DEFAULT 100)")
+        cur.execute("CREATE TABLE part (p_partkey BIGINT PRIMARY KEY, p_retailprice DOUBLE PRECISION, stock INT DEFAULT 100)")
         with cur.copy("COPY part (p_partkey, p_retailprice) FROM STDIN") as cp:
             for t in part.itertuples(index=False):
                 cp.write_row(tuple(t))
@@ -990,12 +1050,10 @@ class PostgresTPC:
         # new-order is a transaction: BEGIN, three statements, COMMIT (five sends, the same as before autocommit)
         with self.cx.transaction():
             cur = self.cx.cursor()
-            cur.execute("SELECT p_retailprice, stock FROM part WHERE p_partkey=%s",
-                        (pkey,))
+            cur.execute("SELECT p_retailprice, stock FROM part WHERE p_partkey=%s", (pkey,))
             cur.fetchone()
             cur.execute("INSERT INTO orders_new VALUES (%s, %s, %s, 0)", (i, pkey, 1))
-            cur.execute("UPDATE part SET stock = stock - 1 WHERE p_partkey=%s",
-                        (pkey,))
+            cur.execute("UPDATE part SET stock = stock - 1 WHERE p_partkey=%s", (pkey,))
 
     def payment(self, okey):
         with self.cx.transaction():
@@ -1046,8 +1104,7 @@ class ArcadeTPC:
     # (CAMPAIGN 7 row 68): the row's `index_kinds`. The lane calls this once the build timer
     # has stopped; a served arm overrides it with its HTTP query.
     def index_readback(self):
-        return bench_common.arcadedb_index_readback(
-            lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
+        return bench_common.arcadedb_index_readback(lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
 
     name = "arcadedb_embedded"
     # DECISIONS #81. Every string, and the evidence for the default it
@@ -1057,21 +1114,23 @@ class ArcadeTPC:
 
     def connect(self):
         import _arcadedb_import
+
         arcadedb = _arcadedb_import.load()
         self._a = arcadedb
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
-        self.db = arcadedb.create_database(bench_common.workdir_path("tpc_arcade"),
-                                           # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
-                                           # txWalFlush passed EXPLICITLY at both classes
-                                           # (DECISIONS #90): 0 relaxed, 2 strict, so the
-                                           # row's claim is a flag this process set rather
-                                           # than a default someone remembered.
-                                           jvm_kwargs={"heap_size": heap,
-                                                       "jvm_args": bench_common.arcade_jvm_args()})
+        self.db = arcadedb.create_database(
+            bench_common.workdir_path("tpc_arcade"),
+            # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
+            # txWalFlush passed EXPLICITLY at both classes
+            # (DECISIONS #90): 0 relaxed, 2 strict, so the
+            # row's claim is a flag this process set rather
+            # than a default someone remembered.
+            jvm_kwargs={"heap_size": heap, "jvm_args": bench_common.arcade_jvm_args()},
+        )
         self.version = _arcadedb_import.dist_version()
         # ASKED, not asserted (#81's standard, doubled by #90's second class).
         self.durability = bench_common.arcade_durability_readback(db=self.db)
-        qr = bench_common.arcade_query_ram_readback()      # {} unless the query heap budget override is on (DECISIONS #175)
+        qr = bench_common.arcade_query_ram_readback()  # {} unless the query heap budget override is on (DECISIONS #175)
         if qr:
             self.row_extra = {**(getattr(self, "row_extra", None) or {}), **qr}
 
@@ -1095,8 +1154,7 @@ class ArcadeTPC:
         #     the executor would have used anyway.
         ex = db.async_executor()
         self.async_writers = ex.get_parallel_level()
-        self.lineitem_buckets = self.async_writers * int(
-            os.environ.get("BENCH_ARCADE_BUCKETS_PER_WRITER") or 1)
+        self.lineitem_buckets = self.async_writers * int(os.environ.get("BENCH_ARCADE_BUCKETS_PER_WRITER") or 1)
         # An explicit count overrides the rule, for the control runs only
         # (the row records what was used).
         if os.environ.get("BENCH_ARCADE_LINEITEM_BUCKETS"):
@@ -1106,8 +1164,7 @@ class ArcadeTPC:
         self.load_call_rows = self.async_writers * ex.get_commit_every()
         db.command("sql", f"CREATE DOCUMENT TYPE LineItem BUCKETS {self.lineitem_buckets}")
         for c in LI_COLS:
-            t = ("STRING" if c in ("l_returnflag", "l_linestatus", "l_shipdate", "l_shipmode")
-                 else ("LONG" if c.endswith("key") else "DOUBLE"))
+            t = "STRING" if c in ("l_returnflag", "l_linestatus", "l_shipdate", "l_shipmode") else ("LONG" if c.endswith("key") else "DOUBLE")
             db.command("sql", f"CREATE PROPERTY LineItem.{c} {t}")
         # THE THREE ID INDEXES ARE HASH INDEXES: this lane reads, updates, and
         # deletes by these ids with equality and nothing else, which is the use
@@ -1164,17 +1221,23 @@ class ArcadeTPC:
         else:
             buf = []
             for t in li.records():
-                buf.append({"l_orderkey": int(t.l_orderkey), "l_partkey": int(t.l_partkey),
-                            "l_quantity": float(t.l_quantity),
-                            "l_extendedprice": float(t.l_extendedprice),
-                            "l_discount": float(t.l_discount),
-                            "l_returnflag": str(t.l_returnflag),
-                            "l_linestatus": str(t.l_linestatus),
-                            "l_shipdate": str(t.l_shipdate),
-                            "l_shipmode": str(t.l_shipmode),
-                            "l_tax": float(t.l_tax)})
+                buf.append(
+                    {
+                        "l_orderkey": int(t.l_orderkey),
+                        "l_partkey": int(t.l_partkey),
+                        "l_quantity": float(t.l_quantity),
+                        "l_extendedprice": float(t.l_extendedprice),
+                        "l_discount": float(t.l_discount),
+                        "l_returnflag": str(t.l_returnflag),
+                        "l_linestatus": str(t.l_linestatus),
+                        "l_shipdate": str(t.l_shipdate),
+                        "l_shipmode": str(t.l_shipmode),
+                        "l_tax": float(t.l_tax),
+                    }
+                )
                 if len(buf) >= self.load_call_rows:
-                    db.insert_many("LineItem", buf, parallel=True); buf = []
+                    db.insert_many("LineItem", buf, parallel=True)
+                    buf = []
             if buf:
                 db.insert_many("LineItem", buf, parallel=True)
         # STORED, not submitted: a record the async writers reject is reported
@@ -1183,14 +1246,14 @@ class ArcadeTPC:
         # type count is a per-bucket read, not a scan.
         stored = int(db.query("sql", "SELECT count(*) AS n FROM LineItem").to_list()[0]["n"])
         if stored != li.n_streamed:
-            raise SystemExit(f"LineItem stored {stored:,} of {li.n_streamed:,} streamed rows "
-                             f"through the async writers: the load lost records.")
+            raise SystemExit(f"LineItem stored {stored:,} of {li.n_streamed:,} streamed rows through the async writers: the load lost records.")
         for start in range(0, len(part), BATCH):
-            chunk = part.iloc[start:start + BATCH]
-            db.insert_many("Part", [
-                {"p_partkey": int(t.p_partkey),
-                 "p_retailprice": float(t.p_retailprice), "stock": 100}
-                for t in chunk.itertuples(index=False)], commit_every=BATCH)
+            chunk = part.iloc[start : start + BATCH]
+            db.insert_many(
+                "Part",
+                [{"p_partkey": int(t.p_partkey), "p_retailprice": float(t.p_retailprice), "stock": 100} for t in chunk.itertuples(index=False)],
+                commit_every=BATCH,
+            )
         # aggregate columns indexed so Q1/Q6 filters avoid full scans
         with index_timer(self):
             db.command("sql", "CREATE INDEX ON LineItem (l_shipdate) NOTUNIQUE")
@@ -1201,12 +1264,9 @@ class ArcadeTPC:
     def new_order(self, i, pkey):
         db = self.db
         db.begin()
-        db.query("sql", "SELECT p_retailprice, stock FROM Part WHERE p_partkey=:k",
-                 {"k": pkey}).to_list()
-        db.command("sql", "INSERT INTO OrderNew SET okey=:o, pkey=:p, qty=1, paid=0",
-                   {"o": i, "p": pkey})
-        db.command("sql", "UPDATE Part SET stock = stock - 1 WHERE p_partkey=:k",
-                   {"k": pkey})
+        db.query("sql", "SELECT p_retailprice, stock FROM Part WHERE p_partkey=:k", {"k": pkey}).to_list()
+        db.command("sql", "INSERT INTO OrderNew SET okey=:o, pkey=:p, qty=1, paid=0", {"o": i, "p": pkey})
+        db.command("sql", "UPDATE Part SET stock = stock - 1 WHERE p_partkey=:k", {"k": pkey})
         db.commit()
 
     def payment(self, okey):
@@ -1214,8 +1274,7 @@ class ArcadeTPC:
         db.begin()
         r = db.query("sql", "SELECT pkey, qty FROM OrderNew WHERE okey=:o", {"o": okey}).to_list()
         db.command("sql", "UPDATE OrderNew SET paid = 1 WHERE okey=:o", {"o": okey})
-        db.command("sql", "INSERT INTO Payment SET okey=:o, pkey=:p, amount=1.0",
-                   {"o": okey, "p": (r[0].get("pkey") if r else 0)})
+        db.command("sql", "INSERT INTO Payment SET okey=:o, pkey=:p, amount=1.0", {"o": okey, "p": (r[0].get("pkey") if r else 0)})
         db.commit()
 
     # The four single-record operations (#82a), each in its own transaction so
@@ -1223,13 +1282,11 @@ class ArcadeTPC:
     def crud_insert(self, i, pkey):
         db = self.db
         db.begin()
-        db.command("sql", "INSERT INTO Crud SET ckey=:c, pkey=:p, qty=1, price=9.99",
-                   {"c": i, "p": pkey})
+        db.command("sql", "INSERT INTO Crud SET ckey=:c, pkey=:p, qty=1, price=9.99", {"c": i, "p": pkey})
         db.commit()
 
     def crud_read(self, i):
-        return self.db.query("sql", "SELECT ckey, pkey, qty FROM Crud WHERE ckey=:c",
-                             {"c": i}).to_list()
+        return self.db.query("sql", "SELECT ckey, pkey, qty FROM Crud WHERE ckey=:c", {"c": i}).to_list()
 
     def crud_update(self, i):
         db = self.db
@@ -1272,9 +1329,9 @@ class ArcadeServerTPC(ArcadeTPC):
     durability = bench_common.DURABILITY_ARCADEDB
 
     def connect(self):
-        self.durability = (bench_common.at_class(bench_common.DURABILITY_ARCADEDB)
-                           + bench_common.ARCADE_SERVER_DURABILITY_NOTE)
+        self.durability = bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE
         import lean_http
+
         self.rq = lean_http.Session()
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
         self.base = f"http://{host}:2480/api/v1"
@@ -1302,27 +1359,29 @@ class ArcadeServerTPC(ArcadeTPC):
     def build(self, li, part):
         # Hash indexes on the three equality-only ids, as the embedded arm
         # (CAMPAIGN 7 row 68); l_shipdate is created below and stays sorted.
-        for ddl in ("CREATE DOCUMENT TYPE LineItem",
-                    "CREATE PROPERTY LineItem.l_shipdate STRING",
-                    "CREATE PROPERTY LineItem.l_returnflag STRING",
-                    "CREATE PROPERTY LineItem.l_linestatus STRING",
-                    "CREATE PROPERTY LineItem.l_orderkey LONG",
-                    "CREATE PROPERTY LineItem.l_partkey LONG",
-                    "CREATE PROPERTY LineItem.l_quantity DOUBLE",
-                    "CREATE PROPERTY LineItem.l_extendedprice DOUBLE",
-                    "CREATE PROPERTY LineItem.l_discount DOUBLE",
-                    "CREATE PROPERTY LineItem.l_shipmode STRING",
-                    "CREATE PROPERTY LineItem.l_tax DOUBLE",
-                    "CREATE DOCUMENT TYPE Part",
-                    "CREATE PROPERTY Part.p_partkey LONG",
-                    "CREATE INDEX ON Part (p_partkey) UNIQUE_HASH",
-                    "CREATE DOCUMENT TYPE OrderNew",
-                    "CREATE PROPERTY OrderNew.okey LONG",
-                    "CREATE INDEX ON OrderNew (okey) UNIQUE_HASH",
-                    "CREATE DOCUMENT TYPE Payment",
-                    "CREATE DOCUMENT TYPE Crud",
-                    "CREATE PROPERTY Crud.ckey LONG",
-                    "CREATE INDEX ON Crud (ckey) UNIQUE_HASH"):
+        for ddl in (
+            "CREATE DOCUMENT TYPE LineItem",
+            "CREATE PROPERTY LineItem.l_shipdate STRING",
+            "CREATE PROPERTY LineItem.l_returnflag STRING",
+            "CREATE PROPERTY LineItem.l_linestatus STRING",
+            "CREATE PROPERTY LineItem.l_orderkey LONG",
+            "CREATE PROPERTY LineItem.l_partkey LONG",
+            "CREATE PROPERTY LineItem.l_quantity DOUBLE",
+            "CREATE PROPERTY LineItem.l_extendedprice DOUBLE",
+            "CREATE PROPERTY LineItem.l_discount DOUBLE",
+            "CREATE PROPERTY LineItem.l_shipmode STRING",
+            "CREATE PROPERTY LineItem.l_tax DOUBLE",
+            "CREATE DOCUMENT TYPE Part",
+            "CREATE PROPERTY Part.p_partkey LONG",
+            "CREATE INDEX ON Part (p_partkey) UNIQUE_HASH",
+            "CREATE DOCUMENT TYPE OrderNew",
+            "CREATE PROPERTY OrderNew.okey LONG",
+            "CREATE INDEX ON OrderNew (okey) UNIQUE_HASH",
+            "CREATE DOCUMENT TYPE Payment",
+            "CREATE DOCUMENT TYPE Crud",
+            "CREATE PROPERTY Crud.ckey LONG",
+            "CREATE INDEX ON Crud (ckey) UNIQUE_HASH",
+        ):
             self._cmd(ddl)
         # THE SERVED BULK PATH THE MAINTAINERS RECOMMEND (ArcadeData/arcadedb#8337,
         # DECISIONS #116): one `INSERT ... CONTENT :rows` per batch with the rows
@@ -1333,15 +1392,26 @@ class ArcadeServerTPC(ArcadeTPC):
         # batch size is swept 2k/5k/10k on the bench host at the re-pin and the
         # best kept; the row records which one ran.
         batch = self.load_batch
+
         def _flush(type_name, rows):
             self._cmd(f"INSERT INTO {type_name} CONTENT :rows", params={"rows": rows})
+
         rows = []
         for t in li.records():
-            rows.append({"l_orderkey": int(t.l_orderkey), "l_partkey": int(t.l_partkey),
-                         "l_quantity": float(t.l_quantity), "l_extendedprice": float(t.l_extendedprice),
-                         "l_discount": float(t.l_discount), "l_returnflag": str(t.l_returnflag),
-                         "l_linestatus": str(t.l_linestatus), "l_shipdate": str(t.l_shipdate),
-                         "l_shipmode": str(t.l_shipmode), "l_tax": float(t.l_tax)})
+            rows.append(
+                {
+                    "l_orderkey": int(t.l_orderkey),
+                    "l_partkey": int(t.l_partkey),
+                    "l_quantity": float(t.l_quantity),
+                    "l_extendedprice": float(t.l_extendedprice),
+                    "l_discount": float(t.l_discount),
+                    "l_returnflag": str(t.l_returnflag),
+                    "l_linestatus": str(t.l_linestatus),
+                    "l_shipdate": str(t.l_shipdate),
+                    "l_shipmode": str(t.l_shipmode),
+                    "l_tax": float(t.l_tax),
+                }
+            )
             if len(rows) >= batch:
                 _flush("LineItem", rows)
                 rows = []
@@ -1349,8 +1419,7 @@ class ArcadeServerTPC(ArcadeTPC):
             _flush("LineItem", rows)
         rows = []
         for t in part.itertuples(index=False):
-            rows.append({"p_partkey": int(t.p_partkey), "p_retailprice": float(t.p_retailprice),
-                         "stock": 100})
+            rows.append({"p_partkey": int(t.p_partkey), "p_retailprice": float(t.p_retailprice), "stock": 100})
             if len(rows) >= batch:
                 _flush("Part", rows)
                 rows = []
@@ -1387,25 +1456,28 @@ class ArcadeServerTPC(ArcadeTPC):
     # the script (verified on the laptop: one :pk used by all three statements,
     # stock and orders updated as with literals).
     def new_order(self, i, pkey):
-        self._cmd("SELECT p_retailprice, stock FROM Part WHERE p_partkey = :pk;"
-                  "INSERT INTO OrderNew SET okey = :o, pkey = :pk, qty = 1, paid = 0;"
-                  "UPDATE Part SET stock = stock - 1 WHERE p_partkey = :pk",
-                  language="sqlscript", params={"pk": int(pkey), "o": int(i)})
+        self._cmd(
+            "SELECT p_retailprice, stock FROM Part WHERE p_partkey = :pk;"
+            "INSERT INTO OrderNew SET okey = :o, pkey = :pk, qty = 1, paid = 0;"
+            "UPDATE Part SET stock = stock - 1 WHERE p_partkey = :pk",
+            language="sqlscript",
+            params={"pk": int(pkey), "o": int(i)},
+        )
 
     def payment(self, okey):
         # The UPDATE goes last: the server appends "limit 20001" to a script
         # that opens with SELECT, and an INSERT ... SET as the final statement
         # cannot parse it (laptop, 2026-09-14); new-order ends with UPDATE too.
-        self._cmd("SELECT pkey, qty FROM OrderNew WHERE okey = :o;"
-                  "INSERT INTO Payment SET okey = :o, amount = 1.0;"
-                  "UPDATE OrderNew SET paid = 1 WHERE okey = :o",
-                  language="sqlscript", params={"o": int(okey)})
+        self._cmd(
+            "SELECT pkey, qty FROM OrderNew WHERE okey = :o;INSERT INTO Payment SET okey = :o, amount = 1.0;UPDATE OrderNew SET paid = 1 WHERE okey = :o",
+            language="sqlscript",
+            params={"o": int(okey)},
+        )
 
     # The four single-record operations (#82a), one HTTP command each, which
     # on this server is one transaction each.
     def crud_insert(self, i, pkey):
-        self._cmd("INSERT INTO Crud SET ckey = :c, pkey = :pk, qty = 1, price = 9.99",
-                  params={"c": int(i), "pk": int(pkey)})
+        self._cmd("INSERT INTO Crud SET ckey = :c, pkey = :pk, qty = 1, price = 9.99", params={"c": int(i), "pk": int(pkey)})
 
     def crud_read(self, i):
         # /query, as olap above (F163): the embedded twin reads with no transaction.
@@ -1462,12 +1534,14 @@ class CrateTPC:
     (`index_before_load`); the decision, and the measurement it still owes, are in fairness_check.INDEX_DECISIONS. The engine's own ANALYZE (table statistics for its planner) is the counterpart of the
     PostgreSQL arm's ANALYZE and is in the build timer too.
     """
+
     name = "cratedb_tpc"
     index_before_load = True
 
     def connect(self):
         self.row_extra = {**(getattr(self, "row_extra", None) or {}), "pg_client_path": "unnest_insert"}
         import cratedb_common
+
         self.cc = cratedb_common
         self.cx = cratedb_common.connect()
         with self.cx.cursor() as c:
@@ -1485,23 +1559,20 @@ class CrateTPC:
         cur = self.cx.cursor()
         n = self.cc.ncpu()
         self._shards = n
-        cur.execute("CREATE TABLE lineitem (l_orderkey BIGINT, l_partkey BIGINT, l_quantity DOUBLE PRECISION, "
-                    "l_extendedprice DOUBLE PRECISION, l_discount DOUBLE PRECISION, l_returnflag TEXT, l_linestatus TEXT, "
-                    "l_shipdate TIMESTAMP WITHOUT TIME ZONE, l_shipmode TEXT, l_tax DOUBLE PRECISION) "
-                    + self.cc.with_clause(n))
-        cols = ["l_orderkey", "l_partkey", "l_quantity", "l_extendedprice", "l_discount", "l_returnflag", "l_linestatus",
-                "l_shipdate", "l_shipmode", "l_tax"]
-        types = ["bigint", "bigint", "double precision", "double precision", "double precision", "text", "text", "text",
-                 "text", "double precision"]
+        cur.execute(
+            "CREATE TABLE lineitem (l_orderkey BIGINT, l_partkey BIGINT, l_quantity DOUBLE PRECISION, "
+            "l_extendedprice DOUBLE PRECISION, l_discount DOUBLE PRECISION, l_returnflag TEXT, l_linestatus TEXT, "
+            "l_shipdate TIMESTAMP WITHOUT TIME ZONE, l_shipmode TEXT, l_tax DOUBLE PRECISION) " + self.cc.with_clause(n)
+        )
+        cols = ["l_orderkey", "l_partkey", "l_quantity", "l_extendedprice", "l_discount", "l_returnflag", "l_linestatus", "l_shipdate", "l_shipmode", "l_tax"]
+        types = ["bigint", "bigint", "double precision", "double precision", "double precision", "text", "text", "text", "text", "double precision"]
         casts = {7: "CAST(c7 AS TIMESTAMP WITHOUT TIME ZONE)"}
         for df in li.frames():
             self._unnest(cur, "lineitem", cols, types, [df[c].tolist() for c in cols], casts)
-        cur.execute("CREATE TABLE part (p_partkey BIGINT PRIMARY KEY, p_retailprice DOUBLE PRECISION, stock INT DEFAULT 100) "
-                    + self.cc.with_clause(1))
+        cur.execute("CREATE TABLE part (p_partkey BIGINT PRIMARY KEY, p_retailprice DOUBLE PRECISION, stock INT DEFAULT 100) " + self.cc.with_clause(1))
         for i in range(0, len(part), BATCH):
-            ch = part.iloc[i:i + BATCH]
-            self._unnest(cur, "part", ["p_partkey", "p_retailprice"], ["bigint", "double precision"],
-                         [ch["p_partkey"].tolist(), ch["p_retailprice"].tolist()])
+            ch = part.iloc[i : i + BATCH]
+            self._unnest(cur, "part", ["p_partkey", "p_retailprice"], ["bigint", "double precision"], [ch["p_partkey"].tolist(), ch["p_retailprice"].tolist()])
         # the vendor's settle step: every row visible, then the planner's statistics (the PostgreSQL arm's ANALYZE)
         self.cc.refresh(self.cx, "lineitem")
         self.cc.refresh(self.cx, "part")
@@ -1525,6 +1596,7 @@ class ArangoTPC:
     the MongoDB arm, Q1/Q6 in AQL, new-order as one stream transaction (read
     the part, insert the order, decrement the stock). Server only: the
     driver is an HTTP client and the engine has no in-process mode."""
+
     name = "arangodb_tpc"
     durability = arango_common.DURABILITY
 
@@ -1545,11 +1617,16 @@ class ArangoTPC:
         for t in li.rows():
             buf.append(dict(zip(LI_COLS, t)))
             if len(buf) >= 50_000:
-                lc.import_bulk(buf); buf = []
+                lc.import_bulk(buf)
+                buf = []
         if buf:
             lc.import_bulk(buf)
-        pc.import_bulk([{"_key": str(int(k)), "p_partkey": int(k), "p_retailprice": float(v), "stock": 100}
-                        for k, v in part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None)])
+        pc.import_bulk(
+            [
+                {"_key": str(int(k)), "p_partkey": int(k), "p_retailprice": float(v), "stock": 100}
+                for k, v in part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None)
+            ]
+        )
         # NO l_shipdate INDEX HERE, and like SQLite's this is a measurement
         # rather than an omission (BUGS F98). ArangoDB had a persistent index
         # on that field, and its planner takes it: the plan goes from an
@@ -1569,26 +1646,34 @@ class ArangoTPC:
         # Read back from the collection the timed writes touch (#90).
         self.durability = arango_common.durability_readback(self.db, "orders_new")
 
-    Q1 = ("FOR l IN lineitem FILTER l.l_shipdate <= '1998-09-02' "
-          "COLLECT f = l.l_returnflag, s = l.l_linestatus "
-          "AGGREGATE sum_qty = SUM(l.l_quantity), sum_base = SUM(l.l_extendedprice), "
-          "sum_disc = SUM(l.l_extendedprice * (1 - l.l_discount)), "
-          "sum_charge = SUM(l.l_extendedprice * (1 - l.l_discount) * (1 + l.l_tax)), "
-          "avg_qty = AVG(l.l_quantity), avg_price = AVG(l.l_extendedprice), avg_disc = AVG(l.l_discount), n = COUNT(1) "
-          "SORT f, s RETURN {f, s, sum_qty, sum_base, sum_disc, sum_charge, avg_qty, avg_price, avg_disc, n}")
-    Q6 = ("FOR l IN lineitem FILTER l.l_shipdate >= '1994-01-01' AND l.l_shipdate < '1995-01-01' "
-          "AND l.l_discount >= 0.05 AND l.l_discount <= 0.07 AND l.l_quantity < 24 "
-          "COLLECT AGGREGATE revenue = SUM(l.l_extendedprice * l.l_discount), n = COUNT(1) "
-          "RETURN {revenue, n}")
+    Q1 = (
+        "FOR l IN lineitem FILTER l.l_shipdate <= '1998-09-02' "
+        "COLLECT f = l.l_returnflag, s = l.l_linestatus "
+        "AGGREGATE sum_qty = SUM(l.l_quantity), sum_base = SUM(l.l_extendedprice), "
+        "sum_disc = SUM(l.l_extendedprice * (1 - l.l_discount)), "
+        "sum_charge = SUM(l.l_extendedprice * (1 - l.l_discount) * (1 + l.l_tax)), "
+        "avg_qty = AVG(l.l_quantity), avg_price = AVG(l.l_extendedprice), avg_disc = AVG(l.l_discount), n = COUNT(1) "
+        "SORT f, s RETURN {f, s, sum_qty, sum_base, sum_disc, sum_charge, avg_qty, avg_price, avg_disc, n}"
+    )
+    Q6 = (
+        "FOR l IN lineitem FILTER l.l_shipdate >= '1994-01-01' AND l.l_shipdate < '1995-01-01' "
+        "AND l.l_discount >= 0.05 AND l.l_discount <= 0.07 AND l.l_quantity < 24 "
+        "COLLECT AGGREGATE revenue = SUM(l.l_extendedprice * l.l_discount), n = COUNT(1) "
+        "RETURN {revenue, n}"
+    )
 
     OLAP = {
-        "top_parts": ("FOR l IN lineitem COLLECT k = l.l_partkey "
-                      "AGGREGATE rev = SUM(l.l_extendedprice * (1 - l.l_discount)) "
-                      "SORT rev DESC, k ASC LIMIT 10 RETURN {k, rev}"),
+        "top_parts": (
+            "FOR l IN lineitem COLLECT k = l.l_partkey "
+            "AGGREGATE rev = SUM(l.l_extendedprice * (1 - l.l_discount)) "
+            "SORT rev DESC, k ASC LIMIT 10 RETURN {k, rev}"
+        ),
         "ship_mode": "FOR l IN lineitem COLLECT m = l.l_shipmode WITH COUNT INTO n SORT m RETURN {m, n}",
-        "by_month": ("FOR l IN lineitem COLLECT m = SUBSTRING(l.l_shipdate, 0, 7) "
-                     "AGGREGATE rev = SUM(l.l_extendedprice * (1 - l.l_discount)), n = COUNT(1) "
-                     "SORT m RETURN {m, rev, n}"),
+        "by_month": (
+            "FOR l IN lineitem COLLECT m = SUBSTRING(l.l_shipdate, 0, 7) "
+            "AGGREGATE rev = SUM(l.l_extendedprice * (1 - l.l_discount)), n = COUNT(1) "
+            "SORT m RETURN {m, rev, n}"
+        ),
     }
 
     def olap(self, which):
@@ -1600,8 +1685,7 @@ class ArangoTPC:
         try:
             txn.collection("part").get(str(pkey))
             txn.collection("orders_new").insert({"_key": str(i), "okey": i, "pkey": pkey, "qty": 1, "paid": 0})
-            txn.aql.execute("LET p = DOCUMENT('part', @k) UPDATE p WITH {stock: p.stock - 1} IN part",
-                            bind_vars={"k": str(pkey)})
+            txn.aql.execute("LET p = DOCUMENT('part', @k) UPDATE p WITH {stock: p.stock - 1} IN part", bind_vars={"k": str(pkey)})
             txn.commit_transaction()
         except Exception:
             txn.abort_transaction()
@@ -1611,8 +1695,7 @@ class ArangoTPC:
         txn = self.db.begin_transaction(write=["orders_new", "payments"])
         try:
             o = txn.collection("orders_new").get(str(okey)) or {}
-            txn.aql.execute("LET o = DOCUMENT('orders_new', @k) UPDATE o WITH {paid: 1} IN orders_new",
-                            bind_vars={"k": str(okey)})
+            txn.aql.execute("LET o = DOCUMENT('orders_new', @k) UPDATE o WITH {paid: 1} IN orders_new", bind_vars={"k": str(okey)})
             txn.collection("payments").insert({"okey": okey, "pkey": o.get("pkey", 0), "amount": 1.0})
             txn.commit_transaction()
         except Exception:
@@ -1622,8 +1705,7 @@ class ArangoTPC:
     # The four single-record operations (#82a). One document operation is one
     # transaction in ArangoDB, so no stream transaction is opened around it.
     def crud_insert(self, i, pkey):
-        self.db.collection("crud").insert(
-            {"_key": str(i), "ckey": i, "pkey": pkey, "qty": 1, "price": 9.99})
+        self.db.collection("crud").insert({"_key": str(i), "ckey": i, "pkey": pkey, "qty": 1, "price": 9.99})
 
     def crud_read(self, i):
         doc = self.db.collection("crud").get(str(i))
@@ -1636,18 +1718,13 @@ class ArangoTPC:
         self.db.collection("crud").delete(str(i))
 
     def crud_scan(self):
-        return list(self.db.aql.execute(
-            "FOR c IN crud RETURN {ckey: c.ckey, pkey: c.pkey, qty: c.qty}", batch_size=10_000))
+        return list(self.db.aql.execute("FOR c IN crud RETURN {ckey: c.ckey, pkey: c.pkey, qty: c.qty}", batch_size=10_000))
 
     def oltp_scan(self):
-        return list(self.db.aql.execute(
-            "FOR o IN orders_new RETURN {okey: o.okey, pkey: o.pkey, qty: o.qty, paid: o.paid}",
-            batch_size=10_000))
+        return list(self.db.aql.execute("FOR o IN orders_new RETURN {okey: o.okey, pkey: o.pkey, qty: o.qty, paid: o.paid}", batch_size=10_000))
 
     def stock_scan(self):
-        return list(self.db.aql.execute(
-            "FOR p IN part FILTER p.stock != 100 RETURN {p_partkey: p.p_partkey, stock: p.stock}",
-            batch_size=10_000))
+        return list(self.db.aql.execute("FOR p IN part FILTER p.stock != 100 RETURN {p_partkey: p.p_partkey, stock: p.stock}", batch_size=10_000))
 
     def payments_n(self):
         return self.db.collection("payments").count()
@@ -1692,23 +1769,25 @@ class RedisTPC:
     has no abort path (every transaction commits), so rollback is never exercised, and the row says so in `redis_txn_model`.
     The single-record operations are single commands, atomic by themselves.
     """
+
     name = "redis_tpc"
     durability = bench_common.DURABILITY_REDIS
     index_before_load = False
     INDEX = "li"
-    LOAD_BATCH = 50_000           # MongoDB's insert_many batch: the closest document arm
+    LOAD_BATCH = 50_000  # MongoDB's insert_many batch: the closest document arm
     TXN_MODEL = "WATCH + MULTI/EXEC: atomic and isolated, no rollback; the workload has no abort path"
 
     def connect(self):
         import redis
         import importlib.metadata as _md
-        self.r = redis.Redis(host=os.environ["BENCH_SERVER_HOST"], port=int(os.environ.get("BENCH_SERVER_PORT", "6379")),
-                             socket_timeout=3600, protocol=2)
+
+        self.r = redis.Redis(host=os.environ["BENCH_SERVER_HOST"], port=int(os.environ.get("BENCH_SERVER_PORT", "6379")), socket_timeout=3600, protocol=2)
         self.version = "redis:" + self.r.info("server")["redis_version"]
 
         def _cfg(name):
             v = self.r.config_get(name)
             return v.get(name) if isinstance(v, dict) else v
+
         mods = {}
         for m in self.r.module_list():
             m = {(k.decode() if isinstance(k, bytes) else k): v for k, v in m.items()}
@@ -1756,25 +1835,71 @@ class RedisTPC:
         pipe = r.pipeline(transaction=False)
         n = 0
         for k, v in part[["p_partkey", "p_retailprice"]].itertuples(index=False, name=None):
-            pipe.execute_command("JSON.SET", f"part:{int(k)}", "$",
-                                 enc({"p_partkey": int(k), "p_retailprice": float(v), "stock": STOCK_START}))
+            pipe.execute_command("JSON.SET", f"part:{int(k)}", "$", enc({"p_partkey": int(k), "p_retailprice": float(v), "stock": STOCK_START}))
             n += 1
             if n % self.LOAD_BATCH == 0:
                 pipe.execute()
         pipe.execute()
         with index_timer(self):
             r.execute_command(
-                "FT.CREATE", self.INDEX, "ON", "JSON", "PREFIX", "1", "li:", "SCHEMA",
-                "$.l_shipdate_n", "AS", "ship", "NUMERIC",
-                "$.l_discount", "AS", "disc", "NUMERIC", "SORTABLE",
-                "$.l_quantity", "AS", "qty", "NUMERIC", "SORTABLE",
-                "$.l_extendedprice", "AS", "price", "NUMERIC", "SORTABLE",
-                "$.l_tax", "AS", "tax", "NUMERIC", "SORTABLE",
-                "$.l_partkey", "AS", "partkey", "NUMERIC", "SORTABLE",
-                "$.l_returnflag", "AS", "rflag", "TAG", "SORTABLE",
-                "$.l_linestatus", "AS", "lstatus", "TAG", "SORTABLE",
-                "$.l_shipmode", "AS", "smode", "TAG", "SORTABLE",
-                "$.l_shipdate", "AS", "sdate", "TAG", "SORTABLE")
+                "FT.CREATE",
+                self.INDEX,
+                "ON",
+                "JSON",
+                "PREFIX",
+                "1",
+                "li:",
+                "SCHEMA",
+                "$.l_shipdate_n",
+                "AS",
+                "ship",
+                "NUMERIC",
+                "$.l_discount",
+                "AS",
+                "disc",
+                "NUMERIC",
+                "SORTABLE",
+                "$.l_quantity",
+                "AS",
+                "qty",
+                "NUMERIC",
+                "SORTABLE",
+                "$.l_extendedprice",
+                "AS",
+                "price",
+                "NUMERIC",
+                "SORTABLE",
+                "$.l_tax",
+                "AS",
+                "tax",
+                "NUMERIC",
+                "SORTABLE",
+                "$.l_partkey",
+                "AS",
+                "partkey",
+                "NUMERIC",
+                "SORTABLE",
+                "$.l_returnflag",
+                "AS",
+                "rflag",
+                "TAG",
+                "SORTABLE",
+                "$.l_linestatus",
+                "AS",
+                "lstatus",
+                "TAG",
+                "SORTABLE",
+                "$.l_shipmode",
+                "AS",
+                "smode",
+                "TAG",
+                "SORTABLE",
+                "$.l_shipdate",
+                "AS",
+                "sdate",
+                "TAG",
+                "SORTABLE",
+            )
             self._await_indexed()
 
     def _await_indexed(self, timeout_s=36000):
@@ -1784,9 +1909,11 @@ class RedisTPC:
             raw = self.r.execute_command("FT.INFO", self.INDEX)
             raw = raw if isinstance(raw, dict) else {raw[i]: raw[i + 1] for i in range(0, len(raw), 2)}
             info = {(k.decode() if isinstance(k, bytes) else k): v for k, v in raw.items()}
-            if (int(s.get("search_total_active_write_threads", 0) or 0) == 0
-                    and int(s.get("search_number_of_active_indexes_indexing", 0) or 0) == 0
-                    and float(info.get("percent_indexed", 1) or 1) >= 1.0):
+            if (
+                int(s.get("search_total_active_write_threads", 0) or 0) == 0
+                and int(s.get("search_number_of_active_indexes_indexing", 0) or 0) == 0
+                and float(info.get("percent_indexed", 1) or 1) >= 1.0
+            ):
                 self.index_docs = int(float(info.get("num_docs", 0) or 0))
                 return
             if time.perf_counter() - t > timeout_s:
@@ -1796,7 +1923,8 @@ class RedisTPC:
     def _readback(self):
         """The count the engine indexed, read back after the build: it must equal the rows the stream delivered."""
         return {"redis_index_docs": self.index_docs}
-    index_readback = _readback    # the lane's main stamps what an arm read back through this name
+
+    index_readback = _readback  # the lane's main stamps what an arm read back through this name
 
     # --- the five analytics queries -------------------------------------------------------------------------------------
     _DISC = "@price*(1-@disc)"
@@ -1816,46 +1944,180 @@ class RedisTPC:
     def _q1(self):
         rows = self._agg(
             "@ship:[-inf 19980902]",
-            "APPLY", self._DISC, "AS", "dp", "APPLY", f"{self._DISC}*(1+@tax)", "AS", "ch",
-            "GROUPBY", "2", "@rflag", "@lstatus",
-            "REDUCE", "SUM", "1", "@qty", "AS", "sum_qty", "REDUCE", "SUM", "1", "@price", "AS", "sum_base",
-            "REDUCE", "SUM", "1", "@dp", "AS", "sum_disc", "REDUCE", "SUM", "1", "@ch", "AS", "sum_charge",
-            "REDUCE", "AVG", "1", "@qty", "AS", "avg_qty", "REDUCE", "AVG", "1", "@price", "AS", "avg_price",
-            "REDUCE", "AVG", "1", "@disc", "AS", "avg_disc", "REDUCE", "COUNT", "0", "AS", "n",
-            "SORTBY", "4", "@rflag", "ASC", "@lstatus", "ASC", "MAX", "100")
-        return [(self._s(d["rflag"]), self._s(d["lstatus"]), float(d["sum_qty"]), float(d["sum_base"]), float(d["sum_disc"]),
-                 float(d["sum_charge"]), float(d["avg_qty"]), float(d["avg_price"]), float(d["avg_disc"]), int(d["n"]))
-                for d in rows]
+            "APPLY",
+            self._DISC,
+            "AS",
+            "dp",
+            "APPLY",
+            f"{self._DISC}*(1+@tax)",
+            "AS",
+            "ch",
+            "GROUPBY",
+            "2",
+            "@rflag",
+            "@lstatus",
+            "REDUCE",
+            "SUM",
+            "1",
+            "@qty",
+            "AS",
+            "sum_qty",
+            "REDUCE",
+            "SUM",
+            "1",
+            "@price",
+            "AS",
+            "sum_base",
+            "REDUCE",
+            "SUM",
+            "1",
+            "@dp",
+            "AS",
+            "sum_disc",
+            "REDUCE",
+            "SUM",
+            "1",
+            "@ch",
+            "AS",
+            "sum_charge",
+            "REDUCE",
+            "AVG",
+            "1",
+            "@qty",
+            "AS",
+            "avg_qty",
+            "REDUCE",
+            "AVG",
+            "1",
+            "@price",
+            "AS",
+            "avg_price",
+            "REDUCE",
+            "AVG",
+            "1",
+            "@disc",
+            "AS",
+            "avg_disc",
+            "REDUCE",
+            "COUNT",
+            "0",
+            "AS",
+            "n",
+            "SORTBY",
+            "4",
+            "@rflag",
+            "ASC",
+            "@lstatus",
+            "ASC",
+            "MAX",
+            "100",
+        )
+        return [
+            (
+                self._s(d["rflag"]),
+                self._s(d["lstatus"]),
+                float(d["sum_qty"]),
+                float(d["sum_base"]),
+                float(d["sum_disc"]),
+                float(d["sum_charge"]),
+                float(d["avg_qty"]),
+                float(d["avg_price"]),
+                float(d["avg_disc"]),
+                int(d["n"]),
+            )
+            for d in rows
+        ]
 
     def _q6(self):
         rows = self._agg(
             "@ship:[19940101 19941231] @disc:[0.05 0.07] @qty:[-inf (24]",
-            "APPLY", "@price*@disc", "AS", "rv",
-            "GROUPBY", "0", "REDUCE", "SUM", "1", "@rv", "AS", "revenue", "REDUCE", "COUNT", "0", "AS", "n")
+            "APPLY",
+            "@price*@disc",
+            "AS",
+            "rv",
+            "GROUPBY",
+            "0",
+            "REDUCE",
+            "SUM",
+            "1",
+            "@rv",
+            "AS",
+            "revenue",
+            "REDUCE",
+            "COUNT",
+            "0",
+            "AS",
+            "n",
+        )
         return [(float(d["revenue"]), int(d["n"])) for d in rows]
 
     def _top_parts(self):
         rows = self._agg(
-            "*", "APPLY", self._DISC, "AS", "dp",
-            "GROUPBY", "1", "@partkey", "REDUCE", "SUM", "1", "@dp", "AS", "rev",
-            "SORTBY", "4", "@rev", "DESC", "@partkey", "ASC", "MAX", "10")
+            "*",
+            "APPLY",
+            self._DISC,
+            "AS",
+            "dp",
+            "GROUPBY",
+            "1",
+            "@partkey",
+            "REDUCE",
+            "SUM",
+            "1",
+            "@dp",
+            "AS",
+            "rev",
+            "SORTBY",
+            "4",
+            "@rev",
+            "DESC",
+            "@partkey",
+            "ASC",
+            "MAX",
+            "10",
+        )
         return [(int(float(d["partkey"])), float(d["rev"])) for d in rows]
 
     def _ship_mode(self):
-        rows = self._agg("*", "GROUPBY", "1", "@smode", "REDUCE", "COUNT", "0", "AS", "n",
-                         "SORTBY", "2", "@smode", "ASC", "MAX", "100")
+        rows = self._agg("*", "GROUPBY", "1", "@smode", "REDUCE", "COUNT", "0", "AS", "n", "SORTBY", "2", "@smode", "ASC", "MAX", "100")
         return [(self._s(d["smode"]), int(d["n"])) for d in rows]
 
     def _by_month(self):
         rows = self._agg(
-            "*", "APPLY", self._DISC, "AS", "dp", "APPLY", "substr(@sdate,0,7)", "AS", "m",
-            "GROUPBY", "1", "@m", "REDUCE", "SUM", "1", "@dp", "AS", "rev", "REDUCE", "COUNT", "0", "AS", "n",
-            "SORTBY", "2", "@m", "ASC", "MAX", "1000")
+            "*",
+            "APPLY",
+            self._DISC,
+            "AS",
+            "dp",
+            "APPLY",
+            "substr(@sdate,0,7)",
+            "AS",
+            "m",
+            "GROUPBY",
+            "1",
+            "@m",
+            "REDUCE",
+            "SUM",
+            "1",
+            "@dp",
+            "AS",
+            "rev",
+            "REDUCE",
+            "COUNT",
+            "0",
+            "AS",
+            "n",
+            "SORTBY",
+            "2",
+            "@m",
+            "ASC",
+            "MAX",
+            "1000",
+        )
         return [(self._s(d["m"]), float(d["rev"]), int(d["n"])) for d in rows]
 
     def olap(self, which):
-        return {"q1": self._q1, "q6": self._q6, "top_parts": self._top_parts,
-                "ship_mode": self._ship_mode, "by_month": self._by_month}[which]()
+        return {"q1": self._q1, "q6": self._q6, "top_parts": self._top_parts, "ship_mode": self._ship_mode, "by_month": self._by_month}[which]()
 
     # --- the two transactions (WATCH, read, MULTI, write, EXEC) --------------------------------------------------------
     def new_order(self, i, pkey):
@@ -1902,7 +2164,7 @@ class RedisTPC:
         keys = sorted(self.r.scan_iter(match=f"{prefix}*", count=10_000))
         out = []
         for lo in range(0, len(keys), 5_000):
-            chunk = keys[lo:lo + 5_000]
+            chunk = keys[lo : lo + 5_000]
             pipe = self.r.pipeline(transaction=False)
             for k in chunk:
                 pipe.execute_command("JSON.GET", k, *paths)
@@ -1915,12 +2177,10 @@ class RedisTPC:
         return [(d["$.ckey"][0], d["$.pkey"][0], d["$.qty"][0]) for d in self._scan("crud:", "$.ckey", "$.pkey", "$.qty")]
 
     def oltp_scan(self):
-        return [(d["$.okey"][0], d["$.pkey"][0], d["$.qty"][0], d["$.paid"][0])
-                for d in self._scan("ord:", "$.okey", "$.pkey", "$.qty", "$.paid")]
+        return [(d["$.okey"][0], d["$.pkey"][0], d["$.qty"][0], d["$.paid"][0]) for d in self._scan("ord:", "$.okey", "$.pkey", "$.qty", "$.paid")]
 
     def stock_scan(self):
-        return [(d["$.p_partkey"][0], d["$.stock"][0]) for d in self._scan("part:", "$.p_partkey", "$.stock")
-                if d["$.stock"][0] != STOCK_START]
+        return [(d["$.p_partkey"][0], d["$.stock"][0]) for d in self._scan("part:", "$.p_partkey", "$.stock") if d["$.stock"][0] != STOCK_START]
 
     def payments_n(self):
         return sum(1 for _ in self.r.scan_iter(match="pay:*", count=10_000))
@@ -1929,8 +2189,24 @@ class RedisTPC:
         self.r.close()
 
 
-BACKENDS = {c.name: c for c in (DuckTPC, SQLiteTPC, MongoTPC, SurrealTPC, SurrealServedTPC, ArangoTPC, PostgresTPC, PostgresTunedTPC, CrateTPC,
-                                ArcadeTPC, ArcadeServerTPC, ArcadeServerImgDefaultsTPC, RedisTPC)}
+BACKENDS = {
+    c.name: c
+    for c in (
+        DuckTPC,
+        SQLiteTPC,
+        MongoTPC,
+        SurrealTPC,
+        SurrealServedTPC,
+        ArangoTPC,
+        PostgresTPC,
+        PostgresTunedTPC,
+        CrateTPC,
+        ArcadeTPC,
+        ArcadeServerTPC,
+        ArcadeServerImgDefaultsTPC,
+        RedisTPC,
+    )
+}
 
 
 def main():
@@ -1948,8 +2224,7 @@ def main():
     _beat.mark("corpus-load-start", sf=SF, backend=args.backend)
     li, part = load_lineitems(), load_part()
     _beat.mark("corpus-loaded", n_lineitem=len(li), n_part=len(part))
-    out = {"n_lineitem": len(li), "n_part": len(part), "tpch_sf": SF,
-           "li_batch_rows": LI_BATCH_ROWS, "li_row_groups": li.n_row_groups}
+    out = {"n_lineitem": len(li), "n_part": len(part), "tpch_sf": SF, "li_batch_rows": LI_BATCH_ROWS, "li_row_groups": li.n_row_groups}
 
     b = BACKENDS[args.backend]()
     with _beat.phase("connect", backend=args.backend):
@@ -1968,8 +2243,7 @@ def main():
     # them. `index_before_load` marks the arm whose index cannot be timed as a
     # step because it exists before the first row lands, so the page can say
     # that instead of printing a near-zero that reads as free.
-    out["ingest_s"], out["index_s"], out["index_before_load"] = \
-        bench_common.index_split(b, out["build_s"])
+    out["ingest_s"], out["index_s"], out["index_before_load"] = bench_common.index_split(b, out["build_s"])
     # COUNTED, not asserted: the stream must have delivered every row the
     # file holds, or the row would publish a per-second figure over a partial
     # load under the tier's label (the l2 lane's shortfall rule).
@@ -1990,9 +2264,8 @@ def main():
             out[_k] = getattr(b, _k)
     if li.n_streamed != len(li):
         raise SystemExit(
-            f"streamed {li.n_streamed:,} line items against {len(li):,} in "
-            f"{li.path}: the load is short, so every per-second figure in this "
-            f"row is wrong.")
+            f"streamed {li.n_streamed:,} line items against {len(li):,} in {li.path}: the load is short, so every per-second figure in this row is wrong."
+        )
 
     # `durability` (what the engine runs), `durability_class` (what the cell
     # asked for), and `durability_no_setting` (this engine has no knob), all
@@ -2003,6 +2276,7 @@ def main():
     # marked row_kind=build_only. Unset by default, so nothing below changes for any run that does not ask for it.
     if os.environ.get("BENCH_BUILD_ONLY") == "1":
         import post1_rows
+
         post1_rows.finish_build_only(out, args.out, b)
     if args.workload == "olap":
         out["olap_iters"] = OLAP_ITER
@@ -2013,8 +2287,8 @@ def main():
             times = []
             ref = None
             _budget_s, _budget_src = budget_lookup.budget_for(
-                "l1tpc", args.scale, which, OLAP_BUDGET_S, "BENCH_DOCS_OLAP_BUDGET_S",
-                n_queries=len(OLAP_QUERIES))
+                "l1tpc", args.scale, which, OLAP_BUDGET_S, "BENCH_DOCS_OLAP_BUDGET_S", n_queries=len(OLAP_QUERIES)
+            )
             _beat.mark(f"query-{which}-start", iters=OLAP_ITER, budget_s=_budget_s)
             # THE BUDGET STARTS BEFORE THE COLD PASS (#82b, #100): the first
             # iteration IS the cold pass and always runs, so a censored query
@@ -2028,8 +2302,7 @@ def main():
                 # After the cold pass, abandon rather than spend the whole
                 # budget proving what it already showed (DECISIONS #107).
                 if _ran == 1:
-                    _a, _aband_why = budget_lookup.abandon(
-                        time.perf_counter() - _budget_t0, _budget_s, OLAP_ITER)
+                    _a, _aband_why = budget_lookup.abandon(time.perf_counter() - _budget_t0, _budget_s, OLAP_ITER)
                     if _a:
                         break
                 t = time.perf_counter()
@@ -2049,8 +2322,7 @@ def main():
             out[f"{which}_elapsed_s"] = round(time.perf_counter() - _budget_t0, 2)
             out[f"{which}_censored"] = _ran < OLAP_ITER
             if out[f"{which}_censored"]:
-                _beat.mark(f"query-{which}-censored", iters=_ran, budget_s=_budget_s,
-                           elapsed_s=out[f"{which}_elapsed_s"])
+                _beat.mark(f"query-{which}-censored", iters=_ran, budget_s=_budget_s, elapsed_s=out[f"{which}_elapsed_s"])
             out[f"{which}_ms"] = round(statistics.median(times), 2)
             _s = sorted(times)
             out[f"{which}_p99_ms"] = round(_s[max(0, int(0.99 * (len(_s) - 1)))], 2)
@@ -2080,9 +2352,7 @@ def main():
             # returned; re-running the query to digest it would digest a second
             # execution against a different cache state.
             bench_common.record_result(out, which, ref, **OLAP_DIGEST[which])
-            _beat.mark(f"query-{which}-done", p50=out[f"{which}_ms"],
-                       rows=out[f"{which}_rows"],
-                       digest=out[f"res_{which}_digest"])
+            _beat.mark(f"query-{which}-done", p50=out[f"{which}_ms"], rows=out[f"{which}_rows"], digest=out[f"res_{which}_digest"])
     else:
         rng = random.Random(SEED)
         keys = part["p_partkey"].tolist()
@@ -2223,12 +2493,12 @@ def main():
     _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
         if _v12:
-            _t = time.perf_counter()      # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
+            _t = time.perf_counter()  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         b.close()
         if _v12:
             out["close_s"] = round(time.perf_counter() - _t, 3)
     if not _v12:
-        out["close_s"] = round(time.perf_counter() - _t, 3)      # 2026-11: read after the mark's exit work, as every earlier row was
+        out["close_s"] = round(time.perf_counter() - _t, 3)  # 2026-11: read after the mark's exit work, as every earlier row was
     # `reconnects` on every SurrealDB row, zero when nothing happened
     # (DECISIONS #91): a dropped connection has to be visible as a number on
     # the row, not as a traceback in a log nobody reads until a cell dies.
@@ -2248,5 +2518,6 @@ if __name__ == "__main__":
         main()
     except Exception:
         import traceback
+
         traceback.print_exc()
         os._exit(1)  # guarantee container death on failure too

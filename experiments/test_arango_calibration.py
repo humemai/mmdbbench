@@ -8,6 +8,7 @@ finished "ok", and each repetition spent 1.5 h probing every list. `calibrate_np
 nProbe = nLists first, on a few held-out queries, and raises below a fixed floor of 0.5, so a broken index
 ends the cell in minutes. These tests run it against stand-in search functions, with no server.
 """
+
 import re
 import sys
 from pathlib import Path
@@ -34,6 +35,7 @@ def _fixed_list_search():
     def search(q, k, nprobe):
         calls.append((q, nprobe))
         return list(range(900_000, 900_000 + k))
+
     return search, calls
 
 
@@ -44,6 +46,7 @@ def _healthy_search(gt, needed):
     def search(q, k, nprobe):
         calls.append((q, nprobe))
         return list(gt[int(q[0])][:k]) if nprobe >= needed else []
+
     return search, calls
 
 
@@ -68,15 +71,16 @@ def test_a_healthy_index_calibrates_to_the_smallest_sufficient_nprobe():
     nprobe, recall = A.calibrate_nprobe(search, queries, gt, 0.9886, NLISTS, k=K)
     assert (nprobe, recall) == (167, 1.0)
     # the exhaustive check ran first and cost only its 20 queries
-    assert [n for _q, n in calls[:A.EXHAUSTIVE_CHECK_QUERIES]] == [NLISTS] * A.EXHAUSTIVE_CHECK_QUERIES
+    assert [n for _q, n in calls[: A.EXHAUSTIVE_CHECK_QUERIES]] == [NLISTS] * A.EXHAUSTIVE_CHECK_QUERIES
 
 
 def test_an_exhaustive_probe_under_the_target_but_over_the_floor_is_not_stopped():
     """A healthy exhaustive probe reads 0.995 against a 0.9886 target; the floor is not the target."""
     queries, gt = _queries(200)
 
-    def search(q, k, nprobe):          # 8 of 10 correct whatever the nProbe: recall 0.8, above 0.5, under the target
+    def search(q, k, nprobe):  # 8 of 10 correct whatever the nProbe: recall 0.8, above 0.5, under the target
         return list(gt[int(q[0])][:8]) + [-1, -2]
+
     nprobe, recall = A.calibrate_nprobe(search, queries, gt, 0.9886, 600, k=K)
     assert nprobe == 600 and recall == pytest.approx(0.8)
 
@@ -84,11 +88,12 @@ def test_an_exhaustive_probe_under_the_target_but_over_the_floor_is_not_stopped(
 def test_the_floor_is_strictly_below_half():
     queries, gt = _queries(40)
 
-    def half(q, k, nprobe):            # exactly 0.5: not below the floor
+    def half(q, k, nprobe):  # exactly 0.5: not below the floor
         return list(gt[int(q[0])][:5]) + [-1] * 5
 
-    def under(q, k, nprobe):           # 0.4: below it
+    def under(q, k, nprobe):  # 0.4: below it
         return list(gt[int(q[0])][:4]) + [-1] * 6
+
     assert A.calibrate_nprobe(half, queries, gt, 0.4, 100, k=K) == (1, pytest.approx(0.5))
     with pytest.raises(A.IndexNotAnswering):
         A.calibrate_nprobe(under, queries, gt, 0.4, 100, k=K)
@@ -109,7 +114,7 @@ def test_fewer_queries_than_the_check_size_still_check():
 def test_the_dense_arm_calibrates_through_this_function():
     """A reimplementation in the lane would bypass the check; the arm must call arango_common's."""
     src = (HERE / "l3d_dense.py").read_text()
-    body = src[src.index("class ArangoDense(Base):"):src.index("class ArangoDenseInt8")]
+    body = src[src.index("class ArangoDense(Base):") : src.index("class ArangoDenseInt8")]
     assert "arango_common.calibrate_nprobe(" in body
 
 
@@ -134,4 +139,4 @@ def test_the_comparator_table_names_the_same_digest():
     digest = _ARANGO_DIGEST.findall(runner)[0][0]
     doc = (HERE / "COMPARATORS.md").read_text()
     row = doc.split("| ArangoDB |")[1].splitlines()[0]
-    assert row.lstrip().startswith(f"`arangodb@sha256:{digest[:8]}")   # the current pin leads; the old one may follow as history
+    assert row.lstrip().startswith(f"`arangodb@sha256:{digest[:8]}")  # the current pin leads; the old one may follow as history

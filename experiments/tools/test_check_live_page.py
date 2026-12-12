@@ -1,4 +1,5 @@
 """Test of check_live_page.py with a fake network: a 404, a bad anchor and a rendered template fail; a bot-blocking outside site is only reported."""
+
 import sys
 from pathlib import Path
 
@@ -27,8 +28,11 @@ def test_parse_reads_links_with_their_text_and_ids():
 
 def test_judge_sorts_failures_from_reports():
     p = C.parse(HTML)
-    table = {"https://docs.humem.ai/mmdbbench/contribute/": (404, ""), "https://example.org/bot": (403, ""),
-             "https://github.com/humemai/mmdbbench/blob/main/x.py": (503, "")}
+    table = {
+        "https://docs.humem.ai/mmdbbench/contribute/": (404, ""),
+        "https://example.org/bot": (403, ""),
+        "https://github.com/humemai/mmdbbench/blob/main/x.py": (503, ""),
+    }
     fails, notes = C.judge(p.links, p.ids, PAGE, ask=fake(table))
     reasons = {h: r for h, _, r in fails}
     assert reasons["#gone"].startswith("no element with id `gone`")

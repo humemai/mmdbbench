@@ -13,6 +13,7 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
 
 The logical definitions below are the design page's own words; a definition the page leaves open is marked `question` and is listed in PREREG-text-search-lane.md.
 """
+
 import os
 import statistics
 import sys
@@ -35,39 +36,125 @@ import bounded_class as bc  # noqa: E402
 
 HARNESS = "text_search_lane/1"
 LANE_QUERY, LANE_LOAD, LANE_WRITE = "text_search_query", "text_search_load", "text_search_write"
-INGEST_CAP_S = 3600        # one load; the cap of one query execution is the shared 300 s. Equal for every engine; decided 2026-12-07 (PREREG section 6)
+INGEST_CAP_S = 3600  # one load; the cap of one query execution is the shared 300 s. Equal for every engine; decided 2026-12-07 (PREREG section 6)
 LOAD_BULK, INSERT_BATCH, T09 = "bulk-load", "insert-batch", "T09"
-BOUNDED, STRICT = bc.BOUNDED, bc.STRICT      # the class of every timed write, and the check cell's class (design 3.0)
-CHECK_CELL = T09           # the smallest write operation of the lane
-CHECK_REPS = 3             # the check cell runs solo, n=3
+BOUNDED, STRICT = bc.BOUNDED, bc.STRICT  # the class of every timed write, and the check cell's class (design 3.0)
+CHECK_CELL = T09  # the smallest write operation of the lane
+CHECK_REPS = 3  # the check cell runs solo, n=3
 CAPABILITIES = ["bm25_params", "analyzer_choice", "fusion"]
 
 # id, lane, kind, name, logical definition (design 3.7), how the answer is compared, evidence, question (None when the page is complete)
 CELLS = [
-    ("T01", LANE_QUERY, "read", "single term, top 10", "one term, top 10 by BM25, per document-frequency decile", "aligned: the match set equals the expected set; the top 10 is not compared",
-     "measured (shape only, web search), designed", "the decile cut is over the distinct tokens with at least 2 documents; terms per decile is a placeholder"),
-    ("T02", LANE_QUERY, "read", "multi-term OR, top 10 (the BEIR queries)", "every judged BEIR query as an OR of its distinct tokens, top 10 by BM25",
-     "scored: nDCG@10 and recall@100 from a top-100 run, by our own function; the OR count and set on a sample of the queries (aligned)", "code, designed",
-     "the timed figure is the top-10 request; the run file for the scores comes from an untimed top-100 pass"),
-    ("T03", LANE_QUERY, "read", "multi-term AND", "two terms, both required, top 10", "aligned: the match set equals the expected set", "designed",
-     "the pair is two tokens of one corpus passage in deciles 4 to 9 (the design gives no rule)"),
-    ("T04", LANE_QUERY, "read", "phrase", "two adjacent terms in order, top 10", "aligned: the match set equals the expected set", "designed",
-     "a phrase is two adjacent tokens of one corpus passage (the design gives no length)"),
-    ("T05", LANE_QUERY, "read", "top 10 with the exact total hit count", "two terms OR, top 10 and the exact number of matching documents", "aligned: the total equals the expected total", "designed",
-     "the terms are two tokens of one passage in deciles 6 to 10, so that the count is large"),
-    ("T06", LANE_QUERY, "read", "filtered text query", "one term and the synthetic attribute below a bound, top 10", "aligned: the match set equals the expected set", "code, designed",
-     "the attribute is a stand-in for the vector lane's `share_key` (a seeded 0 to 99 per id, labelled synthetic) and the bound is a placeholder"),
-    ("T07", LANE_QUERY, "read", "prefix of 3 letters", "the first 3 characters of a token, as a prefix on analyzed terms, top 10", "aligned: the match set equals the expected set", "designed, weak",
-     "the prefix is taken from a token of 4 or more characters of one passage"),
-    ("T08", LANE_QUERY, "read", "hybrid", "BM25 top 60 and vector top 60, fused by reciprocal rank fusion with k 60 in the client, top 10",
-     "scored: nDCG@10 and recall@100; the vector side equals brute force on a sample", "code",
-     "needs the published BGE-base-en-v1.5 vectors (not in this task) and an adapter with a vector top-k; otherwise `cannot express`"),
-    (LOAD_BULK, LANE_LOAD, "write", "load, bulk", "load the corpus through the engine's documented bulk path, the index build counted in the time",
-     "state: document count and an order-independent digest equal the oracle's", "designed", "the path of each engine is named on its row"),
-    (INSERT_BATCH, LANE_WRITE, "write", "insert in batches, index current", "insert new passages in batches, so that they are searchable when the call returns or after a rebuild",
-     "state: count is before plus inserted and every inserted marker is found once", "designed", "the new passages are copies of seeded corpus passages with a new id and a marker token (the scored corpus is never altered)"),
-    (T09, LANE_WRITE, "write", "insert, then time until searchable", "insert one passage, then poll for its marker until a search returns it",
-     "state: as insert-batch; the time is the insert plus the wait", "designed, design only", "the design says design only until a harness exists; this is the logic, never timed here"),
+    (
+        "T01",
+        LANE_QUERY,
+        "read",
+        "single term, top 10",
+        "one term, top 10 by BM25, per document-frequency decile",
+        "aligned: the match set equals the expected set; the top 10 is not compared",
+        "measured (shape only, web search), designed",
+        "the decile cut is over the distinct tokens with at least 2 documents; terms per decile is a placeholder",
+    ),
+    (
+        "T02",
+        LANE_QUERY,
+        "read",
+        "multi-term OR, top 10 (the BEIR queries)",
+        "every judged BEIR query as an OR of its distinct tokens, top 10 by BM25",
+        "scored: nDCG@10 and recall@100 from a top-100 run, by our own function; the OR count and set on a sample of the queries (aligned)",
+        "code, designed",
+        "the timed figure is the top-10 request; the run file for the scores comes from an untimed top-100 pass",
+    ),
+    (
+        "T03",
+        LANE_QUERY,
+        "read",
+        "multi-term AND",
+        "two terms, both required, top 10",
+        "aligned: the match set equals the expected set",
+        "designed",
+        "the pair is two tokens of one corpus passage in deciles 4 to 9 (the design gives no rule)",
+    ),
+    (
+        "T04",
+        LANE_QUERY,
+        "read",
+        "phrase",
+        "two adjacent terms in order, top 10",
+        "aligned: the match set equals the expected set",
+        "designed",
+        "a phrase is two adjacent tokens of one corpus passage (the design gives no length)",
+    ),
+    (
+        "T05",
+        LANE_QUERY,
+        "read",
+        "top 10 with the exact total hit count",
+        "two terms OR, top 10 and the exact number of matching documents",
+        "aligned: the total equals the expected total",
+        "designed",
+        "the terms are two tokens of one passage in deciles 6 to 10, so that the count is large",
+    ),
+    (
+        "T06",
+        LANE_QUERY,
+        "read",
+        "filtered text query",
+        "one term and the synthetic attribute below a bound, top 10",
+        "aligned: the match set equals the expected set",
+        "code, designed",
+        "the attribute is a stand-in for the vector lane's `share_key` (a seeded 0 to 99 per id, labelled synthetic) and the bound is a placeholder",
+    ),
+    (
+        "T07",
+        LANE_QUERY,
+        "read",
+        "prefix of 3 letters",
+        "the first 3 characters of a token, as a prefix on analyzed terms, top 10",
+        "aligned: the match set equals the expected set",
+        "designed, weak",
+        "the prefix is taken from a token of 4 or more characters of one passage",
+    ),
+    (
+        "T08",
+        LANE_QUERY,
+        "read",
+        "hybrid",
+        "BM25 top 60 and vector top 60, fused by reciprocal rank fusion with k 60 in the client, top 10",
+        "scored: nDCG@10 and recall@100; the vector side equals brute force on a sample",
+        "code",
+        "needs the published BGE-base-en-v1.5 vectors (not in this task) and an adapter with a vector top-k; otherwise `cannot express`",
+    ),
+    (
+        LOAD_BULK,
+        LANE_LOAD,
+        "write",
+        "load, bulk",
+        "load the corpus through the engine's documented bulk path, the index build counted in the time",
+        "state: document count and an order-independent digest equal the oracle's",
+        "designed",
+        "the path of each engine is named on its row",
+    ),
+    (
+        INSERT_BATCH,
+        LANE_WRITE,
+        "write",
+        "insert in batches, index current",
+        "insert new passages in batches, so that they are searchable when the call returns or after a rebuild",
+        "state: count is before plus inserted and every inserted marker is found once",
+        "designed",
+        "the new passages are copies of seeded corpus passages with a new id and a marker token (the scored corpus is never altered)",
+    ),
+    (
+        T09,
+        LANE_WRITE,
+        "write",
+        "insert, then time until searchable",
+        "insert one passage, then poll for its marker until a search returns it",
+        "state: as insert-batch; the time is the insert plus the wait",
+        "designed, design only",
+        "the design says design only until a harness exists; this is the logic, never timed here",
+    ),
 ]
 BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS}
 QUERY_CLASSES = [c for c in data.CLASS_OPS]
@@ -143,6 +230,7 @@ def percentile(xs, q):
 
 # ---------------------------------------------------------------- the checks of a query cell (after the clock has stopped)
 
+
 def check_sets(eng, cls, config, binds, results, exp, sample):
     """(ok, note, extra). Aligned configuration: the design's rules, sets and exact counts equal the expected ones (scores and order are never compared).
     Vendor idiom: the answer must be well formed (distinct ids, at most k), and the agreement of the counts with the aligned expectation is reported, not judged."""
@@ -163,7 +251,7 @@ def check_sets(eng, cls, config, binds, results, exp, sample):
                 bad.append(f"{b['op']} {b['terms']}: a returned id is not in the expected set")
             elif b["op"] == "count" and r["total"] != e["total"]:
                 bad.append(f"{b['terms']}: total {r['total']}, expected {e['total']}")
-    for i, b in enumerate(binds[:len(exp)]):
+    for i, b in enumerate(binds[: len(exp)]):
         total = eng.count_hits(b)
         n += 1
         agree += total == exp[i]["total"]
@@ -175,7 +263,7 @@ def check_sets(eng, cls, config, binds, results, exp, sample):
     return (not bad), "; ".join(bad[:3]), extra
 
 
-VECTOR_RECALL_FLOOR = 0.9      # an engine that searches an approximate index (`VECTOR_TARGET` set) passes the sample when its mean recall against brute force is at least this (0.05 below the target of 0.95, as INV6 of the lifecycle lane)
+VECTOR_RECALL_FLOOR = 0.9  # an engine that searches an approximate index (`VECTOR_TARGET` set) passes the sample when its mean recall against brute force is at least this (0.05 below the target of 0.95, as INV6 of the lifecycle lane)
 
 
 def check_vectors(eng, binds, qvecs, ids, matrix, sample):
@@ -191,11 +279,14 @@ def check_vectors(eng, binds, qvecs, ids, matrix, sample):
     if approx:
         eng.sample_recall = hits / total if total else None
         if eng.sample_recall is not None and eng.sample_recall < VECTOR_RECALL_FLOOR:
-            bad.append(f"the recall of the vector top {binds[0]['pool']} against brute force is {eng.sample_recall:.3f} on {min(sample, len(binds))} queries, below {VECTOR_RECALL_FLOOR}")
+            bad.append(
+                f"the recall of the vector top {binds[0]['pool']} against brute force is {eng.sample_recall:.3f} on {min(sample, len(binds))} queries, below {VECTOR_RECALL_FLOOR}"
+            )
     return not bad, "; ".join(bad[:3])
 
 
 # ---------------------------------------------------------------- the query cells
+
 
 def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap_s=core.CAP_S, w=core.W_TIMED):
     """One cold execution of every binding (the warm-up; answers kept, median printed as `cold_ms`), then W timed executions of every binding; the figure is the
@@ -222,10 +313,23 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
             times.append(dt * 1000)
             last.append(r)
     allt = sorted(times)
-    row.update({"iters": len(times), "bindings": len(binds), "w_reduced": reps != w, "cold_ms": statistics.median(cold) * 1000, "median_ms": statistics.median(times),
-                "p50_ms": percentile(allt, 0.50), "p95_ms": percentile(allt, 0.95), "p99_ms": percentile(allt, 0.99), "min_ms": allt[0], "max_ms": allt[-1],
-                "result_size_median": statistics.median(len(r["ids"]) for r in last), "hit_count_median": (statistics.median(r["total"] for r in last)
-                if all(r["total"] is not None for r in last) else None), "metrics": {"median_ms": statistics.median(times)}})
+    row.update(
+        {
+            "iters": len(times),
+            "bindings": len(binds),
+            "w_reduced": reps != w,
+            "cold_ms": statistics.median(cold) * 1000,
+            "median_ms": statistics.median(times),
+            "p50_ms": percentile(allt, 0.50),
+            "p95_ms": percentile(allt, 0.95),
+            "p99_ms": percentile(allt, 0.99),
+            "min_ms": allt[0],
+            "max_ms": allt[-1],
+            "result_size_median": statistics.median(len(r["ids"]) for r in last),
+            "hit_count_median": (statistics.median(r["total"] for r in last) if all(r["total"] is not None for r in last) else None),
+            "metrics": {"median_ms": statistics.median(times)},
+        }
+    )
     if cls == "T08":
         ok, note = check_vectors(eng, binds, eng.qvecs, eng.vec_ids, eng.vec_matrix, ds["profile_params"]["sample"])
         extra = {}
@@ -250,6 +354,7 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
 
 # ---------------------------------------------------------------- the load
 
+
 def run_load(eng, cell, ds, run_dir, row, emit):
     """One load into an empty database. The documents are read and prepared before the clock (as the time-series lane's load, and for a bulk path that reads a
     file, that file). The clock covers the bulk path and the index build. After it: the count and digest against the oracle's."""
@@ -258,8 +363,16 @@ def run_load(eng, cell, ds, run_dir, row, emit):
     row["exec_t0"] = time.time()
 
     def fire(now):
-        row.update({"outcome": "over cap", "cap_s": INGEST_CAP_S, "error": f"the load passed the cap of {INGEST_CAP_S} s; the run was stopped", "valid": True, "metrics": {},
-                    "lower_bound_s": INGEST_CAP_S})
+        row.update(
+            {
+                "outcome": "over cap",
+                "cap_s": INGEST_CAP_S,
+                "error": f"the load passed the cap of {INGEST_CAP_S} s; the run was stopped",
+                "valid": True,
+                "metrics": {},
+                "lower_bound_s": INGEST_CAP_S,
+            }
+        )
         emit(row, hard=True)
 
     with tcells.Watchdog(INGEST_CAP_S, lambda: fire(time.perf_counter())):
@@ -269,26 +382,42 @@ def run_load(eng, cell, ds, run_dir, row, emit):
     dig = eng.digest()
     want = ds["digest"]
     ok = dig == want
-    row.update({"docs": len(prep), "ingest_path": info["path"], "load_s": info["load_s"], "index_build_s": info["index_build_s"], "build_s": dt,
-                "docs_per_s": len(prep) / dt if dt > 0 else None, "answer_ok": bool(ok), "answer_note": "" if ok else f"count and digest {dig} differ from the oracle's {want}",
-                "metrics": {"build_s": dt}, "median_ms": dt * 1000, "load_durability": info["load_durability"], "durability_readback": eng.durability_readback()})
-    row["durability_note"] = f"the bulk path takes no durability class: the engine was configured `{eng.durability}`, the setting read back in `load_durability`"
+    row.update(
+        {
+            "docs": len(prep),
+            "ingest_path": info["path"],
+            "load_s": info["load_s"],
+            "index_build_s": info["index_build_s"],
+            "build_s": dt,
+            "docs_per_s": len(prep) / dt if dt > 0 else None,
+            "answer_ok": bool(ok),
+            "answer_note": "" if ok else f"count and digest {dig} differ from the oracle's {want}",
+            "metrics": {"build_s": dt},
+            "median_ms": dt * 1000,
+            "load_durability": info["load_durability"],
+            "durability_readback": eng.durability_readback(),
+        }
+    )
+    row["durability_note"] = (
+        f"the bulk path takes no durability class: the engine was configured `{eng.durability}`, the setting read back in `load_durability`"
+    )
     return row
 
 
 # ---------------------------------------------------------------- the write cells
+
 
 def insert_ops(cls, ds):
     docs = ds["insert_docs"]
     pp = ds["profile_params"]
     if cls == INSERT_BATCH:
         b = pp["insert_batch"]
-        return [docs[i:i + b] for i in range(0, len(docs), b)]
-    return docs[:pp["t09_ops"]]
+        return [docs[i : i + b] for i in range(0, len(docs), b)]
+    return docs[: pp["t09_ops"]]
 
 
 def visible(eng, docs):
-    eng.settle()      # outside the clock: an engine with a refresh interval makes its acknowledged writes searchable (T09 polls instead)
+    eng.settle()  # outside the clock: an engine with a refresh interval makes its acknowledged writes searchable (T09 polls instead)
     return [d["id"] for d in docs if eng.count_hits({"op": "and", "terms": [d["marker"]]}) != 1]
 
 
@@ -316,14 +445,26 @@ def run_insert(eng, cell, form, ds, row, on_cap, cap_s=core.CAP_S):
     ls = sorted(lat)
     docs_timed = sum(len(x) if cls == INSERT_BATCH else 1 for x in timed)
     med = statistics.median(lat)
-    row.update({"ops": len(timed), "warm_ops": len(warm), "docs_inserted": len(flat), "median_ms": med, "p95_ms": percentile(ls, 0.95), "p99_ms": percentile(ls, 0.99),
-                "total_s": wall, "docs_per_s": docs_timed / wall if wall > 0 else None, "answer_ok": bool(ok),
-                "answer_note": "" if ok else f"{len(missing)} inserted documents not found once; count {n_after} (before {before}, inserted {len(flat)})",
-                "metrics": {"median_ms": med, "ops_per_s": docs_timed / wall} if cls == INSERT_BATCH and wall > 0 else {"median_ms": med}})
+    row.update(
+        {
+            "ops": len(timed),
+            "warm_ops": len(warm),
+            "docs_inserted": len(flat),
+            "median_ms": med,
+            "p95_ms": percentile(ls, 0.95),
+            "p99_ms": percentile(ls, 0.99),
+            "total_s": wall,
+            "docs_per_s": docs_timed / wall if wall > 0 else None,
+            "answer_ok": bool(ok),
+            "answer_note": "" if ok else f"{len(missing)} inserted documents not found once; count {n_after} (before {before}, inserted {len(flat)})",
+            "metrics": {"median_ms": med, "ops_per_s": docs_timed / wall} if cls == INSERT_BATCH and wall > 0 else {"median_ms": med},
+        }
+    )
     return row
 
 
 # ---------------------------------------------------------------- one run
+
 
 def execute(cell, eng, store, run_dir, forms, ds, claim_cpus, emit, runs_dir=None):
     """Run one cell once; `emit(row, hard)` receives the finished row (also from the watchdog with an over-cap row). `ds` is the dataset's entry of params.json
@@ -370,6 +511,7 @@ def attach_vectors(eng, ds):
 
 # ---------------------------------------------------------------- qualify: pick the form of each class, untimed
 
+
 def qualify_class(eng, cls, ds, classify):
     """Try the engine's forms of one class in order on the first binding (a query class) or on documents outside the timed set (a write cell); the first with a
     right answer wins (`answered` for the first form, `rewrite` for a later one). Returns {"form", "outcome"} or {"outcome", "error", "tried"}.
@@ -382,7 +524,7 @@ def qualify_class(eng, cls, ds, classify):
                 raise NotImplementedError(f"the engine class has no form {form}")
             if cls in WRITE:
                 docs = ds["insert_docs"]
-                x = docs[-1 - k - 3 * WRITE.index(cls)]       # a document of its own per class, so that a marker is in the qualify copy once
+                x = docs[-1 - k - 3 * WRITE.index(cls)]  # a document of its own per class, so that a marker is in the qualify copy once
                 getattr(eng, form)([x] if cls == INSERT_BATCH else x)
                 ok, note = not visible(eng, [x]), ""
             else:

@@ -32,6 +32,7 @@ What differs between the packages, and what this module hides:
     backend() first, and this module does not paper over it.
   * loaded_backend(): backend() once load() has run, else None; it is what the `engine_backend` row field reads.
 """
+
 import importlib
 import importlib.metadata
 import os
@@ -81,8 +82,7 @@ def load():
             _wrap_native(mod)
             return mod
         errors.append(f"{name}: imported but is not the ArcadeDB package ({getattr(mod, '__file__', None)})")
-    raise ImportError("no ArcadeDB Python package: install arcadedb or arcadedb-jvm (or the older arcadedb-embedded); "
-                      + "; ".join(errors))
+    raise ImportError("no ArcadeDB Python package: install arcadedb or arcadedb-jvm (or the older arcadedb-embedded); " + "; ".join(errors))
 
 
 def module_name():
@@ -91,7 +91,7 @@ def module_name():
 
 
 def backend():
-    """"native" or "jvm": the engine this process runs. The old `arcadedb_embedded` package is always "jvm"."""
+    """ "native" or "jvm": the engine this process runs. The old `arcadedb_embedded` package is always "jvm"."""
     mod = load()
     return getattr(mod, "__backend__", None) or getattr(mod, "_DISTRIBUTION_BACKEND", None) or "jvm"
 
@@ -180,7 +180,7 @@ def _wrap_native(mod):
 
         def wrapped(*a, __fn=fn, **kw):
             global _isolate_created
-            if not _isolate_created:     # the isolate takes its arguments once; a later call cannot change them (the JVM cannot restart either)
+            if not _isolate_created:  # the isolate takes its arguments once; a later call cannot change them (the JVM cannot restart either)
                 apply_native(kw.get("jvm_kwargs"))
                 _isolate_created = True
             return __fn(*a, **kw)

@@ -11,6 +11,7 @@ has a base cell which is short of repetitions, or build-only rows that are thems
 
 Light: pure Python, temporary files, no network. Run with pytest, or as plain functions from this directory.
 """
+
 import contextlib
 import io
 import json
@@ -27,9 +28,23 @@ import post1_rows as P  # noqa: E402
 
 
 def _bo(rep, gav, label="26.11.1.post2"):
-    return {"lane": "l2", "scale": "sf1full", "workload": "olap", "backend": "arcadedb_graph_embedded", "rep": rep, "gav": gav,
-            "ts_utc": f"2026-11-1{rep}T00:00:00Z", "engine_version": label, "wheel_label": label, "engine_backend": "native", "rc": 0,
-            "durability_class": "relaxed", "build_s": 100.0 + rep, "peak_rss_mb": 400, P.ROW_KIND: P.KIND_BUILD_ONLY}
+    return {
+        "lane": "l2",
+        "scale": "sf1full",
+        "workload": "olap",
+        "backend": "arcadedb_graph_embedded",
+        "rep": rep,
+        "gav": gav,
+        "ts_utc": f"2026-11-1{rep}T00:00:00Z",
+        "engine_version": label,
+        "wheel_label": label,
+        "engine_backend": "native",
+        "rc": 0,
+        "durability_class": "relaxed",
+        "build_s": 100.0 + rep,
+        "peak_rss_mb": 400,
+        P.ROW_KIND: P.KIND_BUILD_ONLY,
+    }
 
 
 def _full(rep, gav):
@@ -67,6 +82,7 @@ def test_leave_out_does_not_hide_a_short_orphan_set_or_a_short_base():
 
 def test_land_stage_dry_run_passes_the_mode_through():
     import land_stage as L
+
     rows = [_full(i, False) for i in (1, 2, 3)]
     post = [_bo(i, False) for i in (1, 2, 3)] + [_bo(i, True) for i in (1, 2, 3)]
     for r in rows:
@@ -93,9 +109,16 @@ def test_land_stage_dry_run_passes_the_mode_through():
                 argv += ["--post1-orphans", "leave-out"]
             env = {**__import__("os").environ, "BENCH_LAND_PULLED_FILE": str(pulled)}
             out = io.StringIO()
-            with mock.patch.object(sys, "argv", argv), mock.patch.object(L, "SCRATCH", scratch), mock.patch.object(L.os, "environ", env), \
-                    mock.patch.object(L, "RESULTS", root / "results"), mock.patch.object(L, "sh", sh), mock.patch.object(L.os, "execv", lambda *a, **k: None), \
-                    mock.patch.object(L, "pull_pycost", lambda *a, **k: None), contextlib.redirect_stdout(out):
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(L, "SCRATCH", scratch),
+                mock.patch.object(L.os, "environ", env),
+                mock.patch.object(L, "RESULTS", root / "results"),
+                mock.patch.object(L, "sh", sh),
+                mock.patch.object(L.os, "execv", lambda *a, **k: None),
+                mock.patch.object(L, "pull_pycost", lambda *a, **k: None),
+                contextlib.redirect_stdout(out),
+            ):
                 try:
                     results[mode] = ("rc", L.main(), out.getvalue())
                 except SystemExit as e:

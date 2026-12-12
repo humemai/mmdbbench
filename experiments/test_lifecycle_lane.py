@@ -5,6 +5,7 @@ fault that the oracle must catch), the growth life and its measurements, the dur
 Offline and fast: no docker, no server, no JVM. The kills are SIGKILLs of worker processes that the test starts, by their pids. DuckDB runs only where the package
 is installed (CI has none; `lifecycle_cli.py smoke` covers it).
 """
+
 import argparse
 import importlib.util
 import json
@@ -35,7 +36,18 @@ import table_driver as driver  # noqa: E402
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
 PREREG = open(os.path.join(LL, "PREREG-lifecycle-lane.md"), encoding="utf-8").read()
 
-SMALL = data.Params(n=600, dim=8, batch=20, steps=3, mix=(10, 10, 5), expire_steps=(3,), maintain_steps=(1, 2, 3), checkpoint_steps=(1, 2, 3), restart_steps=(), timed_per_kind=5)
+SMALL = data.Params(
+    n=600,
+    dim=8,
+    batch=20,
+    steps=3,
+    mix=(10, 10, 5),
+    expire_steps=(3,),
+    maintain_steps=(1, 2, 3),
+    checkpoint_steps=(1, 2, 3),
+    restart_steps=(),
+    timed_per_kind=5,
+)
 
 
 @pytest.fixture
@@ -67,13 +79,23 @@ def reference_replay(sched, k):
 
 # ---------------------------------------------------------------- the design page and the parameters agree
 
+
 def test_parameters_match_the_design():
     p = data.Params(n=1)
     assert p.mix == (10, 2, 1) and p.steps == 10 and p.batch == 100 and p.timed_per_kind == 1000 and p.k == 10 and p.queries == 100
     assert p.expire_steps == (3, 6, 9) and p.maintain_steps == (5, 10) and p.restart_steps == (5, 10) and p.expire_share == 1
     assert data.PROFILES["small"]["n"] == 1_000_000 and data.PROFILES["large"]["n"] == 3_000_000
-    for needle in ("The ratio 10 : 2 : 1", "batches of 100", "1,000 single-row operations per kind per step", "at steps 3, 6 and 9", "after steps 5 and 10",
-                   "One life of the first three growth steps is killed at 10 seeded points", "INV8", "does not apply", "unbuffered `write()`"):
+    for needle in (
+        "The ratio 10 : 2 : 1",
+        "batches of 100",
+        "1,000 single-row operations per kind per step",
+        "at steps 3, 6 and 9",
+        "after steps 5 and 10",
+        "One life of the first three growth steps is killed at 10 seeded points",
+        "INV8",
+        "does not apply",
+        "unbuffered `write()`",
+    ):
         assert needle in DESIGN, needle
     assert core.SEED == data.SEED == 20261203
     assert data.WINDOWS == ("batch insert", "update", "delete batch", "maintenance", "index build or checkpoint")
@@ -91,9 +113,25 @@ def test_standin_is_labelled_everywhere(tmp_path):
 
 # ---------------------------------------------------------------- the schedule
 
+
 def test_schedule_is_seeded_and_the_file_is_the_same_bytes(tmp_path):
-    a, b, c = data.generate(SMALL), data.generate(SMALL), data.generate(data.Params(**{**SMALL.as_dict(), "seed": 7, "mix": (10, 10, 5), "expire_steps": (3,),
-                                                                                       "maintain_steps": (1, 2, 3), "checkpoint_steps": (1, 2, 3), "restart_steps": ()}))
+    a, b, c = (
+        data.generate(SMALL),
+        data.generate(SMALL),
+        data.generate(
+            data.Params(
+                **{
+                    **SMALL.as_dict(),
+                    "seed": 7,
+                    "mix": (10, 10, 5),
+                    "expire_steps": (3,),
+                    "maintain_steps": (1, 2, 3),
+                    "checkpoint_steps": (1, 2, 3),
+                    "restart_steps": (),
+                }
+            )
+        ),
+    )
     assert a.ops == b.ops and a.ops != c.ops
     for name, s in (("a", a), ("b", b)):
         s.write(str(tmp_path / name))
@@ -124,7 +162,10 @@ def test_schedule_follows_the_mix_and_the_step_plan():
 
 def test_the_mix_is_a_parameter():
     a, b = data.generate(data.Params(n=2000, steps=3, mix=(10, 2, 1))), data.generate(data.Params(n=2000, steps=3, mix=(10, 5, 5)))
-    count = lambda s, k: sum(1 for o in s.ops if o["k"] == k)
+
+    def count(s, k):
+        return sum(1 for o in s.ops if o["k"] == k)
+
     assert count(b, "update") > 2 * count(a, "update") and count(b, "delete") > 4 * count(a, "delete") and count(a, "insert") == count(b, "insert")
 
 
@@ -135,7 +176,7 @@ def test_timed_sample_is_a_seeded_subset_in_the_same_order():
     assert len(ups) > 1000 and sum(o["t"] for o in ups) == 1000
     small = [o for o in s.step_ops(1) if o["k"] == "delete"]
     assert sum(o["t"] for o in small) == min(1000, len(small))
-    assert [o["n"] for o in s.ops] == sorted(o["n"] for o in s.ops)      # timed or not, the order of the operations is one
+    assert [o["n"] for o in s.ops] == sorted(o["n"] for o in s.ops)  # timed or not, the order of the operations is one
     again = data.generate(p)
     assert [o["t"] for o in again.ops] == [o["t"] for o in s.ops]
 
@@ -151,11 +192,12 @@ def test_expire_cutoff_removes_about_one_percent_by_date():
 
 # ---------------------------------------------------------------- the model
 
+
 def test_model_equals_an_independent_replay_at_every_checked_number():
     s = data.generate(data.Params(n=1500, dim=8, batch=50, steps=6, mix=(17, 4, 3), expire_steps=(3, 6), maintain_steps=(5,)))
     m = data.Model(s)
     for k in sorted({0, 1, 7, len(s) // 3, len(s) // 2, len(s) - 1, len(s), 5, 3}):
-        assert m.after(k) == reference_replay(s, k), k       # forwards and backwards (the cursor rewinds)
+        assert m.after(k) == reference_replay(s, k), k  # forwards and backwards (the cursor rewinds)
         assert m.digest_of(m.after(k)) == m.digest_after[k]
     assert m.writes_after[len(s)] == sum(1 for o in s.ops if o["k"] in data.WRITE_KINDS)
     assert m.ledger_a(len(s)) == data.LEDGER_BASE + m.writes_after[len(s)]
@@ -169,14 +211,15 @@ def test_model_equals_an_independent_replay_at_every_checked_number():
 
 def test_rows_are_a_function_of_seed_id_and_version():
     r0, r1 = data.derive(1, 5, 0, 8), data.derive(1, 5, 1, 8)
-    assert r0 == data.derive(1, 5, 0, 8) and r0[5] == r1[5] and r0[6] != r1[6]       # the date never changes, the vector does
+    assert r0 == data.derive(1, 5, 0, 8) and r0[5] == r1[5] and r0[6] != r1[6]  # the date never changes, the vector does
     assert data.derive(2, 5, 0, 8) != r0
-    assert data.check_row(1, r0, 8) == [] and data.check_row(1, (5, 1, *r0[2:]), 8)       # a row that says version 1 with the attributes of version 0
+    assert data.check_row(1, r0, 8) == [] and data.check_row(1, (5, 1, *r0[2:]), 8)  # a row that says version 1 with the attributes of version 0
     assert "vector" in data.check_row(1, (*r1[:6], r0[6]), 8)
 
 
 def test_numpy_twin_of_the_vector_is_bit_equal():
     import numpy as np
+
     ids, vers = [0, 3, 99, 12345], [0, 1, 7, 2]
     m = data.vectors_np(5, ids, vers, 12)
     for k, (i, v) in enumerate(zip(ids, vers)):
@@ -195,21 +238,23 @@ def test_exact_topk_matches_a_brute_force_and_breaks_ties_by_id():
 
 def struct_vec(p, i, v):
     import struct
+
     return struct.unpack(f"<{p.dim}f", data.vector_of(p.seed, i, v, p.dim))
 
 
 # ---------------------------------------------------------------- the acknowledgement log
 
+
 def test_ack_log_is_unbuffered_and_counts_per_segment(tmp_path):
     path = str(tmp_path / "ack.log")
     log = oracle.AckLog(path)
     log.ack(0)
-    assert open(path).read() == "0\n"          # visible to another reader at once, with no close or flush
+    assert open(path).read() == "0\n"  # visible to another reader at once, with no close or flush
     log.ack(1)
     log.ack(2)
     assert oracle.acked_count(path) == 3 and oracle.contiguous(path)
-    log.restart(1)                               # the restart check found only the first operation present
-    assert oracle.acked_count(path) == 1          # a loss is counted once: the baseline is what the check found present
+    log.restart(1)  # the restart check found only the first operation present
+    assert oracle.acked_count(path) == 1  # a loss is counted once: the baseline is what the check found present
     log.ack(1)
     assert oracle.acked_count(path) == 2 and oracle.read_acks(path) == [(0, [0, 1, 2]), (1, [1])]
     log.close()
@@ -218,7 +263,7 @@ def test_ack_log_is_unbuffered_and_counts_per_segment(tmp_path):
 def test_an_operation_is_acknowledged_only_after_the_engine_returned_success(tmp_path):
     s = data.generate(SMALL)
     ops = [dict(o) for o in s.ops]
-    ops[1] = dict(ops[1], lo=ops[0]["lo"], hi=ops[0]["hi"])          # a second insert of the same ids: the engine refuses it
+    ops[1] = dict(ops[1], lo=ops[0]["lo"], hi=ops[0]["hi"])  # a second insert of the same ids: the engine refuses it
     bad = data.Schedule(SMALL, ops)
     with pytest.raises(RuntimeError):
         kill.run_life(bad, "sqlite", "strict", str(tmp_path / "life"), [], dim=8, model=data.Model(s))
@@ -227,6 +272,7 @@ def test_an_operation_is_acknowledged_only_after_the_engine_returned_success(tmp
 
 # ---------------------------------------------------------------- the invariants on constructed states
 
+
 @pytest.fixture(scope="module")
 def mdl():
     return data.Model(data.generate(SMALL))
@@ -234,7 +280,7 @@ def mdl():
 
 def test_a_torn_ledger_of_an_engine_with_no_transaction_is_a_counted_result_and_not_a_failure(mdl):
     p = 3
-    a = mdl.ledger_a(p) - 1                     # the record statement was applied and the ledger statement was not
+    a = mdl.ledger_a(p) - 1  # the record statement was applied and the ledger statement was not
     ledger = (a, data.LEDGER_TOTAL - a)
     opened = {"ok": True, "s": 0.1, "manual": False}
     for no_txn, status in ((False, "fail"), (True, "result")):
@@ -279,16 +325,16 @@ def test_a_gap_is_a_failure(mdl):
     k = next(j for j in range(30, len(mdl.ops)) if mdl.ops[j]["k"] == "update")
     state = dict(mdl.after(k + 6))
     victim = mdl.ops[k]["id"]
-    state[victim] = mdl.ops[k]["ver"] - 1            # one earlier update is missing while later operations are present
+    state[victim] = mdl.ops[k]["ver"] - 1  # one earlier update is missing while later operations are present
     r = check(mdl, state, k + 6, k + 6, "strict", ledger=mdl.ledger_a(k + 6))
     assert "INV3" in oracle.failures(r) and r["invariants"]["INV3"]["status"] == "fail"
 
 
 def test_a_partly_present_batch_is_torn(mdl):
-    j = 1                                              # the second insert batch: half of it present, its ledger move absent
+    j = 1  # the second insert batch: half of it present, its ledger move absent
     state = dict(mdl.after(j))
     eff = sorted(mdl.effect(j))
-    state.update({i: 0 for i in eff[:len(eff) // 2]})
+    state.update({i: 0 for i in eff[: len(eff) // 2]})
     r = check(mdl, state, j, j + 1, "strict", ledger=mdl.ledger_a(j))
     assert "INV4" in oracle.failures(r) and r["diagnosis"]["torn_op"] == j and r["diagnosis"]["torn_part"] == len(eff) // 2
 
@@ -312,7 +358,9 @@ def test_a_deleted_id_that_comes_back_fails_l5(mdl):
 
 def test_l1_l7_and_l8_rules(mdl):
     k = 20
-    r = oracle.check_invariants(mdl, dict(mdl.after(k)), [], (mdl.ledger_a(k), data.LEDGER_TOTAL - mdl.ledger_a(k)), k, k, "strict", {"ok": False, "error": "x"})
+    r = oracle.check_invariants(
+        mdl, dict(mdl.after(k)), [], (mdl.ledger_a(k), data.LEDGER_TOTAL - mdl.ledger_a(k)), k, k, "strict", {"ok": False, "error": "x"}
+    )
     assert r["invariants"]["INV1"]["status"] == "fail" and "needs manual step" in r["invariants"]["INV1"]["note"]
     r = check(mdl, dict(mdl.after(k)), k, k, native={"status": "fail", "form": "f", "detail": 1})
     assert r["invariants"]["INV7"]["status"] == "fail"
@@ -328,12 +376,15 @@ def test_vector_checks_name_a_deleted_id_that_returns_and_a_recall_below_the_flo
     assert not stale["ok"] and stale["deleted_returned"] == 1 and stale["not_live_returned"] == 1
     poor = oracle.check_vector(lambda q, k, f: [1, 3], live, qs, fl, lambda i: exact[i], 2)
     assert not poor["ok"] and poor["not_live_returned"] == 0 and poor["recall_at_10"] < oracle.INV6_RECALL_FLOOR
-    inv = oracle.check_invariants(data.Model(data.generate(SMALL)), {}, [], (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE), 0, 0, "strict", {"ok": True}, vector=stale)
+    inv = oracle.check_invariants(
+        data.Model(data.generate(SMALL)), {}, [], (data.LEDGER_BASE, data.LEDGER_TOTAL - data.LEDGER_BASE), 0, 0, "strict", {"ok": True}, vector=stale
+    )
     assert inv["invariants"]["INV6"]["status"] == "fail"
 
 
 class FakeWorker:
     """A stand-in for the worker of an engine with a vector model: it answers the probe from the exact top-k, with an optional stale deleted id."""
+
     def __init__(self, exact, stale=None):
         self.exact, self.stale = exact, stale
 
@@ -341,8 +392,12 @@ class FakeWorker:
         res = [list(e) for e in self.exact]
         if self.stale is not None:
             res[0] = [self.stale] + res[0][:-1]
-        return {"ok": True, "point": {"ms": [0.1] * len(msg["ids"]), "answers": [[i, self._ver(i), []] for i in msg["ids"]]}, "court": {"ms": [0.1], "answers": self.counts},
-                "vector": {"ms": [0.2] * len(res), "results": res}}
+        return {
+            "ok": True,
+            "point": {"ms": [0.1] * len(msg["ids"]), "answers": [[i, self._ver(i), []] for i in msg["ids"]]},
+            "court": {"ms": [0.1], "answers": self.counts},
+            "vector": {"ms": [0.2] * len(res), "results": res},
+        }
 
 
 def test_recall_drift_and_a_returned_deleted_id_through_the_probe():
@@ -357,7 +412,7 @@ def test_recall_drift_and_a_returned_deleted_id_through_the_probe():
     w.counts = {c: m.count_by_court(state, c) for c in data.probe_courts(p)}
     out, bad = lc.run_probes(w, m, state, 1, p, {"has_vector": True})
     assert out["recall_at_10"] == 1.0 and bad == 0 and out["deleted_returned"] == 0 and "outcome" not in out
-    dead = next(i for i in range(200) if i not in state) if len(state) < 200 else 10 ** 6
+    dead = next(i for i in range(200) if i not in state) if len(state) < 200 else 10**6
     w2 = FakeWorker([e[:5] for e in exact], stale=dead)
     w2._ver, w2.counts = w._ver, w.counts
     out2, _ = lc.run_probes(w2, m, state, 1, p, {"has_vector": True}, deleted_ids={dead})
@@ -365,6 +420,7 @@ def test_recall_drift_and_a_returned_deleted_id_through_the_probe():
 
 
 # ---------------------------------------------------------------- the kill points
+
 
 def test_kill_plan_is_seeded_and_covers_the_five_windows():
     s = data.generate(data.kill_life(data.params_of("micro")))
@@ -376,7 +432,7 @@ def test_kill_plan_is_seeded_and_covers_the_five_windows():
     assert {w: sum(1 for k in a if k.window == w) for w in data.WINDOWS} == {w: 2 for w in data.WINDOWS}
     assert all(data.WINDOW_OF[s.ops[k.op_no]["k"]] == k.window for k in a) and all(0 <= k.frac < 1 for k in a)
     few, sh = kill.plan_kills(s, 30, 1)
-    assert len(few) == 3 * 5 + 0 or sh                  # three maintenance and three checkpoint operations: the shortfall is reported and never padded
+    assert len(few) == 3 * 5 + 0 or sh  # three maintenance and three checkpoint operations: the shortfall is reported and never padded
     assert sh.get("maintenance") == 3 and sh.get("index build or checkpoint") == 3
 
 
@@ -388,6 +444,7 @@ def test_the_kill_life_has_all_five_windows_in_three_steps():
 
 # ---------------------------------------------------------------- real kills of a worker process holding SQLite
 
+
 @pytest.fixture
 def pids(monkeypatch):
     """The pids of the workers this test killed: only those, and none of them may be left running."""
@@ -397,6 +454,7 @@ def pids(monkeypatch):
     def rec(self):
         killed.append(self.pid)
         return orig(self)
+
     monkeypatch.setattr(kill.WorkerProc, "kill9", rec)
     return killed
 
@@ -425,7 +483,9 @@ def test_sqlite_survives_ten_seeded_kills_with_no_loss(tmp_path, pids):
     life = kill.run_life(s, "sqlite", klass, str(tmp_path / "life"), pts, dim=8, expect=le.SQLiteLife.expected_settings(klass))
     ks = life["kills"]
     assert life["completed"] and len(ks) == 10 and life["final"] == {"state_equal": True, "bad_rows": 0, "ledger_ok": True, "rows": life["final"]["rows"]}
-    assert all(k["failures"] == [] and k["invariants"]["INV2"]["lost_writes"] == 0 and k["invariants"]["INV7"]["status"] == "pass" and k["settings_ok"] for k in ks)
+    assert all(
+        k["failures"] == [] and k["invariants"]["INV2"]["lost_writes"] == 0 and k["invariants"]["INV7"]["status"] == "pass" and k["settings_ok"] for k in ks
+    )
     assert {k["window"] for k in ks} == set(data.WINDOWS) and {k["landed"] for k in ks} <= {"in flight", "after acknowledgement"}
     assert kill.summary(ks) == "no loss in 10 kills" and "durable" not in kill.summary(ks)
     assert len(pids) >= 10 and all(gone(p_) for p_ in pids)
@@ -478,6 +538,7 @@ def test_the_oracle_catches_a_torn_batch(tmp_path, pids, monkeypatch):
 
 # ---------------------------------------------------------------- the growth life and its measurements
 
+
 @pytest.fixture(scope="module")
 def study(tmp_path_factory):
     base = str(tmp_path_factory.mktemp("ll"))
@@ -502,14 +563,24 @@ def test_growth_life_on_sqlite_measures_every_column(study, lanes):
     assert row["settings"] == {"journal_mode": "wal", "synchronous": "FULL"} and row["settings_ok"] is True and row["engine_version"].startswith("sqlite ")
     for s in row["steps"]:
         assert s["live_rows"] > 0 and s["size_bytes"] > 0 and s["size_per_live_row"] == s["size_bytes"] / s["live_rows"] and s["load_rate_rows_s"] > 0
-        assert s["probe"]["point_get_wrong"] == 0 and s["probe"]["count_by_court_wrong"] == 0 and s["probe"]["vector"] == "does not apply" and s["probe"]["recall_at_10"] is None
+        assert (
+            s["probe"]["point_get_wrong"] == 0
+            and s["probe"]["count_by_court_wrong"] == 0
+            and s["probe"]["vector"] == "does not apply"
+            and s["probe"]["recall_at_10"] is None
+        )
         assert s["state_check"] == {"equal": True, "bad_rows": 0, "ledger_ok": True}
         assert ("maintain" in s) == (s["step"] in (5, 10)) and ("restart" in s) == (s["step"] in (5, 10))
     m = row["steps"][4]["maintain"]
     assert m["form"] == "VACUUM" and m["size_before"] > 0 and m["size_after"] > 0 and m["time_s"] >= 0
     r = row["steps"][9]["restart"]
     for mode in ("warm", "cold"):
-        assert r[mode]["answer_equal"] is True and r[mode]["first_answer_s"] > 0 and r[mode]["mem_after_first"]["RssAnon"] > 0 and r[mode]["mem_idle"]["RssAnon"] > 0
+        assert (
+            r[mode]["answer_equal"] is True
+            and r[mode]["first_answer_s"] > 0
+            and r[mode]["mem_after_first"]["RssAnon"] > 0
+            and r[mode]["mem_idle"]["RssAnon"] > 0
+        )
     assert r["cold"]["resident_fraction"] is not None and r["cold"]["verified_cold"] in (True, False) and r["mem_before"]["RssAnon"] > 0 and r["stop_s"] > 0
     assert row["metrics"]["ops_per_s"] > 0 and row["metrics"]["median_ms"] > 0
 
@@ -558,18 +629,22 @@ def test_page_cache_helpers_run_on_a_real_file(tmp_path):
 
 # ---------------------------------------------------------------- stubs, flags and the durability table of 6.6
 
+
 def test_stub_and_class_unreachable_rows(study, lanes):
     assert run_cell(study, "lancedb", "growth", "strict")["outcome"] == "class unreachable"
-    assert not le.STUBS      # every engine of the roster has a class
+    assert not le.STUBS  # every engine of the roster has a class
     assert run_cell(study, "neo4j", "kill", "strict")["class_flag"] == "stricter"
 
 
 # ---------------------------------------------------------------- the LanceDB class (embedded, no transaction over two tables, class unreachable, #336)
 
+
 def test_lancedb_is_an_embedded_class_with_a_vector_part_and_only_the_bounded_cells():
     cls = le.ENGINES["lancedb"]
     assert "lancedb" not in le.STUBS and cls.NO_TXN and cls.has_vector and not cls.served and cls.OWN_JOB
-    assert le.classes_of("lancedb") == ("bounded",) and le.class_flag("lancedb", "strict") == "class unreachable" and le.WINDOWS["lancedb"] == ("unverified", None)
+    assert (
+        le.classes_of("lancedb") == ("bounded",) and le.class_flag("lancedb", "strict") == "class unreachable" and le.WINDOWS["lancedb"] == ("unverified", None)
+    )
     assert cls.expected_settings("bounded") == cls.expected_settings("strict") and "not configurable" in cls.expected_settings()["sync_at_commit"]
     assert not any(c.NO_TXN for k, c in le.ENGINES.items() if k not in ("cratedb", "qdrant", "lancedb", "chroma"))
 
@@ -579,14 +654,25 @@ def test_lancedb_one_write_operation_is_the_record_write_then_the_ledger_write()
     cls = le.ENGINES["lancedb"]
     eng = cls.__new__(cls)
     eng.vdim, eng.formok = 2, {}
-    t = type("T", (), {"add": lambda s, tb: calls.append("add"), "delete": lambda s, w: calls.append("delete " + w),
-                       "update": lambda s, where, values: calls.append("update " + where)})()
+    t = type(
+        "T",
+        (),
+        {
+            "add": lambda s, tb: calls.append("add"),
+            "delete": lambda s, w: calls.append("delete " + w),
+            "update": lambda s, where, values: calls.append("update " + where),
+        },
+    )()
     eng.tbl = t
     eng._ledger_move = lambda: calls.append("ledger")
     import struct
+
     vec = struct.pack("<2f", 0.5, 1.5)
-    for op, payload, want in (({"k": "delete", "id": 7}, None, ["delete id = 7", "ledger"]), ({"k": "expire", "cutoff": "2000-01-01"}, None, ["delete date_filed < '2000-01-01'", "ledger"]),
-                              ({"k": "update"}, (3, 1, "a", "b", "c", "d", vec), ["update id = 3", "ledger"])):
+    for op, payload, want in (
+        ({"k": "delete", "id": 7}, None, ["delete id = 7", "ledger"]),
+        ({"k": "expire", "cutoff": "2000-01-01"}, None, ["delete date_filed < '2000-01-01'", "ledger"]),
+        ({"k": "update"}, (3, 1, "a", "b", "c", "d", vec), ["update id = 3", "ledger"]),
+    ):
         calls.clear()
         eng.apply(op, payload)
         assert calls == want
@@ -599,7 +685,12 @@ def test_lancedb_literals_double_the_quote():
 @pytest.mark.skipif(importlib.util.find_spec("lancedb") is None or importlib.util.find_spec("pyarrow") is None, reason="lancedb is not installed here")
 def test_lancedb_runs_its_bounded_cells_and_the_strict_cell_is_class_unreachable(study, lanes):
     g = run_cell(study, "lancedb", "growth", "bounded")
-    assert g["outcome"] == "answered" and g["transaction"] == "no multi-statement transaction" and g["vector"] == "present" and g["class_flag"] == "class unreachable"
+    assert (
+        g["outcome"] == "answered"
+        and g["transaction"] == "no multi-statement transaction"
+        and g["vector"] == "present"
+        and g["class_flag"] == "class unreachable"
+    )
     assert g["settings_ok"] is True and g["engine_version"].startswith("lancedb ") and g["forms"]["checkpoint"].startswith("cannot express")
     assert all(s["probe"]["recall_at_10"] >= 0.90 and s["probe"]["point_get_wrong"] == 0 for s in g["steps"])
     k = run_cell(study, "lancedb", "kill", "bounded")
@@ -612,13 +703,30 @@ def test_only_bounded_and_strict_are_registered(study, lanes):
         le.class_flag("sqlite", "relaxed")
     with pytest.raises(ValueError, match="bounded, strict"):
         le.SQLiteLife.expected_settings("relaxed")
-    assert lc.cell_list(["sqlite"], "smoke") == [{"backend": "sqlite", "lane": lc.LANE, "scale": "smoke", "workload": w, "durability_class": k}
-                                                 for w, k in (("growth", "bounded"), ("kill", "bounded"), ("kill", "strict"))]
+    assert lc.cell_list(["sqlite"], "smoke") == [
+        {"backend": "sqlite", "lane": lc.LANE, "scale": "smoke", "workload": w, "durability_class": k}
+        for w, k in (("growth", "bounded"), ("kill", "bounded"), ("kill", "strict"))
+    ]
     assert not hasattr(le, "LyingStrictDouble") and "double-buffered-lying" not in le.DOUBLES
 
 
 def test_every_engine_of_the_lifecycle_roster_has_a_class_or_a_stub_and_a_settings_row():
-    roster = ("arangodb", "arcadedb", "chroma", "cratedb", "duckdb", "ladybugdb", "lancedb", "memgraph", "mongodb", "neo4j", "postgresql", "redis", "sqlite", "qdrant")
+    roster = (
+        "arangodb",
+        "arcadedb",
+        "chroma",
+        "cratedb",
+        "duckdb",
+        "ladybugdb",
+        "lancedb",
+        "memgraph",
+        "mongodb",
+        "neo4j",
+        "postgresql",
+        "redis",
+        "sqlite",
+        "qdrant",
+    )
     for k in roster:
         assert k in le.ENGINES or k in le.STUBS, k
         assert k in le.BY_KEY, k
@@ -656,11 +764,17 @@ def test_ladybugdb_runs_a_write_a_ledger_move_and_a_reopen_where_the_package_is_
 def test_durability_settings_equal_the_table_of_design_66():
     # 6.6 opens with the generated `bounded` tables; the table of the strict settings follows them. It holds the strict setting of each check cell (the engine
     # default and the old note texts of the kit are no longer in it), so the test compares the engines in order and every strict setting the kit states in full.
-    sec = DESIGN[DESIGN.index("#### The `strict` setting of the check cells"):DESIGN.index("## 7.")]
-    rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in sec.splitlines() if ln.startswith("| ") and not ln.startswith("| Engine") and not ln.startswith("|---")]
-    rows = [r for r in rows if r[0] != "HumemDB"]    # HumemDB has a row on the page (design 6.6) but no lifecycle class: an engine we maintain (design 6.1)
+    sec = DESIGN[DESIGN.index("#### The `strict` setting of the check cells") : DESIGN.index("## 7.")]
+    rows = [
+        [c.strip() for c in ln.strip("|").split("|")]
+        for ln in sec.splitlines()
+        if ln.startswith("| ") and not ln.startswith("| Engine") and not ln.startswith("|---")
+    ]
+    rows = [r for r in rows if r[0] != "HumemDB"]  # HumemDB has a row on the page (design 6.6) but no lifecycle class: an engine we maintain (design 6.1)
     assert [r[0] for r in rows] == [e for e, _, _, _, _, _ in le.DURABILITY] and all(len(r) == 3 for r in rows)
-    assert [(r[0], r[1]) for r, k in zip(rows, le.DURABILITY) if k[3] != "the same"] == [(e, strict) for e, _, _, strict, _, _ in le.DURABILITY if strict != "the same"]
+    assert [(r[0], r[1]) for r, k in zip(rows, le.DURABILITY) if k[3] != "the same"] == [
+        (e, strict) for e, _, _, strict, _, _ in le.DURABILITY if strict != "the same"
+    ]
     assert "| Engine | Strict (check cell, timed) | Note |" in sec
     flags = {k: le.class_flag(k, "strict") for k in le.BY_KEY}
     assert flags["duckdb"] == "stricter" and flags["sqlite"] is None and flags["lancedb"] == "class unreachable"
@@ -669,19 +783,63 @@ def test_durability_settings_equal_the_table_of_design_66():
 
 # ---------------------------------------------------------------- series and tables
 
+
 def fake_growth(backend, klass, scale_load=1.0, vec=False):
     steps = []
     for s in range(1, 11):
-        steps.append({"step": s, "kind": "standin", "live_rows": 100 * s, "size_bytes": 1000 * s, "size_per_live_row": 10.0 + s, "load_rate_rows_s": 1000.0 * scale_load / (1 + s / 10),
-                      "probe": {"point_get_median_ms": 0.1 * (1 + s / 20), "count_by_court_median_ms": 0.2, "vector_topk_median_ms": 1.0 if vec else None,
-                                "recall_at_10": (0.99 - 0.01 * s) if vec else None},
-                      **({"maintain": {"form": "VACUUM", "size_before": 10, "size_after": 8, "time_s": 0.1}} if s in (5, 10) else {}),
-                      **({"restart": {"stop_s": 0.1, "mem_before": {"RssAnon": 2 ** 20}, "warm": {"first_answer_s": 0.1, "answer_equal": True, "mem_after_first": {"RssAnon": 2 ** 20, "RssFile": 2 ** 20},
-                                                                                                    "mem_idle": {"RssAnon": 2 ** 20}},
-                                      "cold": {"first_answer_s": 0.2, "answer_equal": True, "verified_cold": True, "resident_fraction": 0.01, "mem_after_first": {"RssAnon": 2 ** 20, "RssFile": 2 ** 20},
-                                               "mem_idle": {"RssAnon": 2 ** 20}}}} if s in (5, 10) else {})})
-    return {"backend": backend, "durability_class": klass, "workload": "growth", "kind": "standin", "vector": "present" if vec else "does not apply (x)", "class_flag": None, "steps": steps,
-            "mode": "solo", "role": "data", "valid": True}
+        steps.append(
+            {
+                "step": s,
+                "kind": "standin",
+                "live_rows": 100 * s,
+                "size_bytes": 1000 * s,
+                "size_per_live_row": 10.0 + s,
+                "load_rate_rows_s": 1000.0 * scale_load / (1 + s / 10),
+                "probe": {
+                    "point_get_median_ms": 0.1 * (1 + s / 20),
+                    "count_by_court_median_ms": 0.2,
+                    "vector_topk_median_ms": 1.0 if vec else None,
+                    "recall_at_10": (0.99 - 0.01 * s) if vec else None,
+                },
+                **({"maintain": {"form": "VACUUM", "size_before": 10, "size_after": 8, "time_s": 0.1}} if s in (5, 10) else {}),
+                **(
+                    {
+                        "restart": {
+                            "stop_s": 0.1,
+                            "mem_before": {"RssAnon": 2**20},
+                            "warm": {
+                                "first_answer_s": 0.1,
+                                "answer_equal": True,
+                                "mem_after_first": {"RssAnon": 2**20, "RssFile": 2**20},
+                                "mem_idle": {"RssAnon": 2**20},
+                            },
+                            "cold": {
+                                "first_answer_s": 0.2,
+                                "answer_equal": True,
+                                "verified_cold": True,
+                                "resident_fraction": 0.01,
+                                "mem_after_first": {"RssAnon": 2**20, "RssFile": 2**20},
+                                "mem_idle": {"RssAnon": 2**20},
+                            },
+                        }
+                    }
+                    if s in (5, 10)
+                    else {}
+                ),
+            }
+        )
+    return {
+        "backend": backend,
+        "durability_class": klass,
+        "workload": "growth",
+        "kind": "standin",
+        "vector": "present" if vec else "does not apply (x)",
+        "class_flag": None,
+        "steps": steps,
+        "mode": "solo",
+        "role": "data",
+        "valid": True,
+    }
 
 
 def test_series_has_intervals_drift_and_the_step_ratio():
@@ -694,7 +852,14 @@ def test_series_has_intervals_drift_and_the_step_ratio():
     m, lo, hi = series.step_ratio(rows, "sqlite", "strict", "load_rate_rows_s")
     assert m == pytest.approx((1 + 1 / 10) / (1 + 1)) and lo is not None
     md = series.measurements_md(rows)
-    for head in ("Per-step series", "Space after maintenance", "Clean restart and memory after restart", "Ratio of step 10 to step 1", "Kill and continue", "kind `standin`"):
+    for head in (
+        "Per-step series",
+        "Space after maintenance",
+        "Clean restart and memory after restart",
+        "Ratio of step 10 to step 1",
+        "Kill and continue",
+        "kind `standin`",
+    ):
         assert head in md, head
 
 
@@ -706,9 +871,23 @@ def test_series_cli_writes_csv_and_markdown(study, lanes, capsys):
 
 # ---------------------------------------------------------------- the passes are the table lanes' own
 
+
 def test_no_pass_logic_is_copied():
-    names = ("def build_schedule", "def schedule_check", "def parallel_pass", "def solo_pass", "def run_unit", "def verdicts", "def aa_control", "def welch", "def verdict(",
-             "def verdict_oltp", "def class_verdict", "def anchor_drift", "def filler_gap_gate")
+    names = (
+        "def build_schedule",
+        "def schedule_check",
+        "def parallel_pass",
+        "def solo_pass",
+        "def run_unit",
+        "def verdicts",
+        "def aa_control",
+        "def welch",
+        "def verdict(",
+        "def verdict_oltp",
+        "def class_verdict",
+        "def anchor_drift",
+        "def filler_gap_gate",
+    )
     for f in os.listdir(LL):
         if f.endswith(".py"):
             assert not any(n in open(os.path.join(LL, f), encoding="utf-8").read() for n in names), f
@@ -716,8 +895,13 @@ def test_no_pass_logic_is_copied():
 
 
 def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
-    cells = lc.cell_list(["sqlite", "duckdb", "neo4j", "chroma"], "smoke")      # four engines: sqlite has the kill workload at both classes, the three engines flagged `stricter` have the bounded cells only
-    stats = [{"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
+    cells = lc.cell_list(
+        ["sqlite", "duckdb", "neo4j", "chroma"], "smoke"
+    )  # four engines: sqlite has the kill workload at both classes, the three engines flagged `stricter` have the bounded cells only
+    stats = [
+        {"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5}
+        for i, c in enumerate(cells)
+    ]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == [] and len(cells) == 9
     rows, t = [], 0.0
@@ -725,10 +909,24 @@ def test_schedule_and_verdicts_over_lifecycle_cells(lanes):
         for mode, n in (("solo", 5), ("anchor", 6), ("parallel", 5)):
             for i in range(n):
                 t += 1
-                rows.append(dict(c, mode=mode, role="data", valid=True, outcome="answered", metrics={"median_ms": 0.1 + 0.0001 * i, "ops_per_s": 1000.0 - i}, t0=t, t1=t + .5, wall_s=1.0,
-                                 engine_version="v", exec_t0=t, exec_t1=t + .5))
+                rows.append(
+                    dict(
+                        c,
+                        mode=mode,
+                        role="data",
+                        valid=True,
+                        outcome="answered",
+                        metrics={"median_ms": 0.1 + 0.0001 * i, "ops_per_s": 1000.0 - i},
+                        t0=t,
+                        t1=t + 0.5,
+                        wall_s=1.0,
+                        engine_version="v",
+                        exec_t0=t,
+                        exec_t1=t + 0.5,
+                    )
+                )
     v = analyze.verdicts(rows, sched["classes"])
-    assert len(v["cells"]) == 9 and "/lifecycle/" in analyze.table(v)           # the strict check cell of the kill workload is one more cell
+    assert len(v["cells"]) == 9 and "/lifecycle/" in analyze.table(v)  # the strict check cell of the kill workload is one more cell
 
 
 def test_table_lanes_are_unchanged_without_setup():
@@ -736,22 +934,54 @@ def test_table_lanes_are_unchanged_without_setup():
 
 
 def test_setup_names_the_lane_and_the_driver(lanes):
-    assert core.HARNESS == "lifecycle_lane/1" and core.LANES == [lc.LANE] and core.is_oltp("x/lifecycle/s/kill@strict") and driver.CLI.endswith("lifecycle_cli.py")
+    assert (
+        core.HARNESS == "lifecycle_lane/1" and core.LANES == [lc.LANE] and core.is_oltp("x/lifecycle/s/kill@strict") and driver.CLI.endswith("lifecycle_cli.py")
+    )
 
 
 def test_shared_pieces_are_imported_not_copied():
     assert data.core is core and lc.tl.Engine is not None and issubclass(lc.LifeHandle, lc.tl.Engine) and data.SEED == core.SEED
-    assert "def sha256_file" not in open(os.path.join(LL, "lifecycle_data.py")).read() and "def append_row" not in open(os.path.join(LL, "lifecycle_cells.py")).read()
+    assert (
+        "def sha256_file" not in open(os.path.join(LL, "lifecycle_data.py")).read()
+        and "def append_row" not in open(os.path.join(LL, "lifecycle_cells.py")).read()
+    )
 
 
 # ---------------------------------------------------------------- the registration and the code agree
 
+
 def test_prereg_states_the_constants_and_the_kill_limit():
-    for needle in ("`kind: standin`", "decided 2026-12-07", "10 : 2 : 1", "batches of 100", "default class", "`strict`", "`stricter`", "`class unreachable`", "`does not apply`",
-                   "INV1", "INV2", "INV3", "INV4", "INV5", "INV6", "INV7", "INV8", "SIGKILL", "acknowledgement log", "no loss in N kills", "a process kill cannot show the fsync difference",
-                   "never `durable`", "`double-`", "10 seeded points", "five windows", "`W=3`", "bootstrap"):
+    for needle in (
+        "`kind: standin`",
+        "decided 2026-12-07",
+        "10 : 2 : 1",
+        "batches of 100",
+        "default class",
+        "`strict`",
+        "`stricter`",
+        "`class unreachable`",
+        "`does not apply`",
+        "INV1",
+        "INV2",
+        "INV3",
+        "INV4",
+        "INV5",
+        "INV6",
+        "INV7",
+        "INV8",
+        "SIGKILL",
+        "acknowledgement log",
+        "no loss in N kills",
+        "a process kill cannot show the fsync difference",
+        "never `durable`",
+        "`double-`",
+        "10 seeded points",
+        "five windows",
+        "`W=3`",
+        "bootstrap",
+    ):
         assert needle in PREREG, needle
-    assert "PLACEHOLDER" not in PREREG and "UNVERIFIED" not in PREREG      # the freeze: every open value is decided (#343)
+    assert "PLACEHOLDER" not in PREREG and "UNVERIFIED" not in PREREG  # the freeze: every open value is decided (#343)
     assert lc.KILLS_SMALL == 10 and oracle.TORN_WINDOW == 8 and f"{oracle.INV6_RECALL_FLOOR}" in PREREG and f"{lc.COLD_MAX_RESIDENT}" in PREREG
     for w in data.WINDOWS:
         assert w in PREREG, w
@@ -760,7 +990,9 @@ def test_prereg_states_the_constants_and_the_kill_limit():
 
 
 def test_prereg_has_no_results_and_neutral_wording():
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster|rows/s)\b", PREREG.replace("100 ms", "").replace("5 s", "").replace("600 ms", ""))     # the disclosed windows of design 6.6 are settings, not results
+    assert not re.search(
+        r"\d+(\.\d+)? ?(ms|percent faster|x faster|rows/s)\b", PREREG.replace("100 ms", "").replace("5 s", "").replace("600 ms", "")
+    )  # the disclosed windows of design 6.6 are settings, not results
     assert "—" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "PostgreSQL", "MongoDB", "SurrealDB", "ArangoDB", "CrateDB", "ArcadeDB", "Neo4j", "Redis", "LanceDB", "Qdrant"):
         assert name in PREREG, name
@@ -775,22 +1007,30 @@ def test_every_new_file_has_no_em_dash():
 
 def test_run_script_parses():
     import subprocess
+
     assert subprocess.run(["bash", "-n", os.path.join(LL, "run_ab.sh")]).returncode == 0
 
 
 # ---------------------------------------------------------------- the durability class (#354): bounded by default, INV2 per class, the kill workload at both
 
+
 def _design_bounded():
     blk = DESIGN.split("<!-- BEGIN GENERATED: bounded tables -->")[1].split("<!-- END GENERATED: bounded tables -->")[0]
     tabs = [t for t in blk.strip().split("\n\n") if t.startswith("|")]
-    rows = lambda t: {r[0]: r for r in ([c.strip() for c in ln.strip().strip("|").split(" | ")] for ln in t.splitlines()[2:])}
+
+    def rows(t):
+        return {r[0]: r for r in ([c.strip() for c in ln.strip().strip("|").split(" | ")] for ln in t.splitlines()[2:])}
+
     return rows(tabs[0]), rows(tabs[1])
 
 
 def test_bounded_table_equals_the_generated_tables_of_design_66():
     t1, t2 = _design_bounded()
-    strip = lambda x: x.replace("`", "")
-    assert [k for k, _ in le.BOUNDED] == [k for _, k, *_ in le.DURABILITY]            # the same engines, in the same order as the strict table
+
+    def strip(x):
+        return x.replace("`", "")
+
+    assert [k for k, _ in le.BOUNDED] == [k for _, k, *_ in le.DURABILITY]  # the same engines, in the same order as the strict table
     for key, (name, setting, window, fits, flag) in le.BOUNDED:
         assert (strip(t1[name][1]), strip(t2[name][1]), t2[name][2], t2[name][4]) == (setting, window, fits, flag), name
     # the window the harness can check is the one the page states
@@ -815,16 +1055,21 @@ def test_inv2_per_class():
     assert j("strict", 0, 0, 5)["status"] == "pass" and j("strict", 3, 2, 5)["status"] == "fail"
     assert j("bounded", 0, 0, 5, ("time", 600))["status"] == "pass"
     inside = j("bounded", 4, 2, 5, ("time", 600), [10.0, 450.0])
-    assert inside["status"] == "pass" and inside["window_fits"] is True and inside["lost_writes"] == 4 and inside["lost_age_ms_max"] == 450.0       # printed, and within the window
+    assert (
+        inside["status"] == "pass" and inside["window_fits"] is True and inside["lost_writes"] == 4 and inside["lost_age_ms_max"] == 450.0
+    )  # printed, and within the window
     outside = j("bounded", 4, 2, 5, ("time", 600), [10.0, 5000.0])
-    assert outside["status"] == "fail" and outside["window_fits"] is False                                                                   # lost from before the window
-    assert j("bounded", 4, 2, 5, ("time", 600), [600 + oracle.WINDOW_SLACK_MS])["status"] == "pass" and j("bounded", 4, 2, 5, ("time", 600), [600 + oracle.WINDOW_SLACK_MS + 1])["status"] == "fail"
+    assert outside["status"] == "fail" and outside["window_fits"] is False  # lost from before the window
+    assert (
+        j("bounded", 4, 2, 5, ("time", 600), [600 + oracle.WINDOW_SLACK_MS])["status"] == "pass"
+        and j("bounded", 4, 2, 5, ("time", 600), [600 + oracle.WINDOW_SLACK_MS + 1])["status"] == "fail"
+    )
     assert j("bounded", 9, 3, 5, ("count", 100000))["window_fits"] is True and j("bounded", 9, 300, 5, ("count", 100))["status"] == "fail"
     for kind in ("size", "unbounded", "unverified"):
         r = j("bounded", 7, 2, 5, (kind, None))
-        assert r["status"] == "pass" and r["window_fits"] is None and r["lost_writes"] == 7               # cannot be checked: the count is printed, the row says so
-    assert j("bounded", 2, None, None, ("time", 600))["status"] == "fail"                                 # not a prefix: something from before the window is gone
-    assert j("bounded", 1, 1, 5, ("none", None))["status"] == "fail"                                      # an engine that syncs at every commit has no window
+        assert r["status"] == "pass" and r["window_fits"] is None and r["lost_writes"] == 7  # cannot be checked: the count is printed, the row says so
+    assert j("bounded", 2, None, None, ("time", 600))["status"] == "fail"  # not a prefix: something from before the window is gone
+    assert j("bounded", 1, 1, 5, ("none", None))["status"] == "fail"  # an engine that syncs at every commit has no window
     with pytest.raises(ValueError, match="no rule"):
         j("relaxed", 0, 0, 0)
 
@@ -832,14 +1077,31 @@ def test_inv2_per_class():
 def test_a_lost_suffix_at_bounded_is_judged_against_the_window_and_printed(mdl):
     k, lost = 40, 6
     state = dict(mdl.after(k - lost))
-    run = lambda window, ages: oracle.check_invariants(mdl, state, [], (mdl.ledger_a(k - lost), data.LEDGER_TOTAL - mdl.ledger_a(k - lost)), k, k, "bounded", {"ok": True, "s": 0.01},
-                                                       window=window, ack_ages_ms={j: ages for j in range(k - lost, k)})
+
+    def run(window, ages):
+        return oracle.check_invariants(
+            mdl,
+            state,
+            [],
+            (mdl.ledger_a(k - lost), data.LEDGER_TOTAL - mdl.ledger_a(k - lost)),
+            k,
+            k,
+            "bounded",
+            {"ok": True, "s": 0.01},
+            window=window,
+            ack_ages_ms={j: ages for j in range(k - lost, k)},
+        )
+
     r = run(("time", 600), 200.0)
-    assert oracle.failures(r) == [] and r["invariants"]["INV2"]["lost_writes"] == mdl.writes_after[k] - mdl.writes_after[k - lost] > 0 and r["invariants"]["INV2"]["window_fits"] is True
+    assert (
+        oracle.failures(r) == []
+        and r["invariants"]["INV2"]["lost_writes"] == mdl.writes_after[k] - mdl.writes_after[k - lost] > 0
+        and r["invariants"]["INV2"]["window_fits"] is True
+    )
     r = run(("time", 600), 4000.0)
     assert oracle.failures(r) == ["INV2"] and r["invariants"]["INV3"]["status"] == "pass"
     r = oracle.check_invariants(mdl, state, [], (mdl.ledger_a(k - lost), data.LEDGER_TOTAL - mdl.ledger_a(k - lost)), k, k, "strict", {"ok": True, "s": 0.01})
-    assert oracle.failures(r) == ["INV2"]                                                                  # the same state at strict is a failure
+    assert oracle.failures(r) == ["INV2"]  # the same state at strict is a failure
 
 
 def test_a_real_sqlite_kill_runs_at_bounded_and_prints_its_window(tmp_path):
@@ -848,21 +1110,47 @@ def test_a_real_sqlite_kill_runs_at_bounded_and_prints_its_window(tmp_path):
     life = kill.run_life(s, "sqlite", "bounded", str(tmp_path / "l"), pts, dim=8, delay_floor_s=0.05, expect=le.SQLiteLife.expected_settings("bounded"))
     ks = life["kills"]
     assert life["completed"] and ks and all(k["failures"] == [] and k["settings_ok"] and k["invariants"]["INV2"]["class"] == "bounded" for k in ks)
-    assert all(k["invariants"]["INV2"]["window"] == ["size", None] and k["invariants"]["INV2"]["window_fits"] is None for k in ks)       # the SQLite window is a size: printed, not checkable
-    assert kill.summary(ks, "bounded") == "no loss in %d kills" % len(ks) and "lost" in kill.summary([dict(ks[0], invariants={"INV2": {"lost_writes": 3}, "INV1": {"status": "pass"}})], "bounded")
+    assert all(
+        k["invariants"]["INV2"]["window"] == ["size", None] and k["invariants"]["INV2"]["window_fits"] is None for k in ks
+    )  # the SQLite window is a size: printed, not checkable
+    assert kill.summary(ks, "bounded") == "no loss in %d kills" % len(ks) and "lost" in kill.summary(
+        [dict(ks[0], invariants={"INV2": {"lost_writes": 3}, "INV1": {"status": "pass"}})], "bounded"
+    )
 
 
 def test_the_buffered_double_is_a_failure_at_bounded_too(tmp_path):
     s = data.generate(SMALL)
-    life = kill.run_life(s, "double-buffered", "bounded", str(tmp_path / "life"), [kill.KillPoint("update", 10, 0.5), kill.KillPoint("update", 11, 0.5)], dim=8, delay_floor_s=0.05)
-    assert any(k["failures"] == ["INV2"] and k["invariants"]["INV2"]["window_fits"] is False for k in life["kills"])       # it has no disclosed window: 6.6 knows no such engine
+    life = kill.run_life(
+        s,
+        "double-buffered",
+        "bounded",
+        str(tmp_path / "life"),
+        [kill.KillPoint("update", 10, 0.5), kill.KillPoint("update", 11, 0.5)],
+        dim=8,
+        delay_floor_s=0.05,
+    )
+    assert any(
+        k["failures"] == ["INV2"] and k["invariants"]["INV2"]["window_fits"] is False for k in life["kills"]
+    )  # it has no disclosed window: 6.6 knows no such engine
 
 
 def test_bounded_cells_set_and_read_back_the_class_and_carry_the_window(study, lanes):
     b, k = run_cell(study, "sqlite", "growth", "bounded"), run_cell(study, "sqlite", "kill", "strict")
-    assert b["durability_class"] == "bounded" and b["settings"]["synchronous"] == "NORMAL" and b["settings_ok"] and b["durability_readback"]["synchronous"] == "NORMAL"
-    assert b["durability_setting"] == "WAL, synchronous=NORMAL" and b["loss_window"].startswith("until the next WAL checkpoint") and b["window_within_1s"] == "no"
-    assert k["durability_class"] == "strict" and k["settings"]["synchronous"] == "FULL" and k["settings_ok"] and k["durability_setting"] == "WAL, `synchronous=FULL`"
+    assert (
+        b["durability_class"] == "bounded"
+        and b["settings"]["synchronous"] == "NORMAL"
+        and b["settings_ok"]
+        and b["durability_readback"]["synchronous"] == "NORMAL"
+    )
+    assert (
+        b["durability_setting"] == "WAL, synchronous=NORMAL" and b["loss_window"].startswith("until the next WAL checkpoint") and b["window_within_1s"] == "no"
+    )
+    assert (
+        k["durability_class"] == "strict"
+        and k["settings"]["synchronous"] == "FULL"
+        and k["settings_ok"]
+        and k["durability_setting"] == "WAL, `synchronous=FULL`"
+    )
     assert k["window_within_1s"] == "not applicable" and k["outcome"] == "answered"
     assert run_cell(study, "lancedb", "kill", "strict")["outcome"] == "class unreachable"
     assert [c["durability_class"] for c in lc.cell_list(["duckdb"], "s") if c["workload"] == "kill"] == ["bounded"]
@@ -900,9 +1188,12 @@ def test_inv6_after_a_kill_checks_the_search_against_the_state_the_engine_holds(
         def call(self, msg, timeout):
             assert msg["cmd"] == "probe" and msg["ids"] == [] and len(msg["queries"]) == p.queries
             return {"ok": True, "vector": {"ms": [0.1] * p.queries, "results": self.results}}
+
     good = lc.vector_check(W([list(e) for e in exact]), state, p)
     assert good["ok"] and good["recall_at_10"] == 1.0 and good["not_live_returned"] == 0
-    dead = lc.vector_check(W([[*e[:-1], 999] for e in exact]), state, p)      # an id that the restarted engine does not hold
+    dead = lc.vector_check(W([[*e[:-1], 999] for e in exact]), state, p)  # an id that the restarted engine does not hold
     assert not dead["ok"] and dead["not_live_returned"] == p.queries
-    failed = lc.vector_check(type("F", (), {"call": lambda self, m, t: {"ok": False, "error": "boom"}})(), state, p)      # a failed search is an INV6 failure, not an exception that drops the kill rows
+    failed = lc.vector_check(
+        type("F", (), {"call": lambda self, m, t: {"ok": False, "error": "boom"}})(), state, p
+    )  # a failed search is an INV6 failure, not an exception that drops the kill rows
     assert failed["ok"] is False and "boom" in failed["error"]

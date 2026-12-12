@@ -5,6 +5,7 @@ Run with `python -m pytest test_out_path_without_directory.py -q` from this dire
 `os.path.dirname("row.json")` is the empty string, and `os.makedirs("")` raises, so a cell run by hand with `--out row.json` finished and then lost its row. The
 fix is `os.path.dirname(path) or "."`. This test reads every experiment script and fails on a `makedirs(os.path.dirname(...))` call that lacks the fallback.
 """
+
 import ast
 from pathlib import Path
 
@@ -26,4 +27,4 @@ def _unsafe_calls(path):
 def test_makedirs_of_a_dirname_has_a_current_directory_fallback():
     bad = {p.name: _unsafe_calls(p) for p in sorted(HERE.glob("*.py")) if p.name != Path(__file__).name}
     bad = {name: lines for name, lines in bad.items() if lines}
-    assert not bad, f"os.makedirs(os.path.dirname(x)) without `or \".\"`: {bad}"
+    assert not bad, f'os.makedirs(os.path.dirname(x)) without `or "."`: {bad}'

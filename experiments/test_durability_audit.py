@@ -2,6 +2,7 @@
 
 No engine runs here: the strace lines are copied in the shape that `strace -f -ttt -y -qq` prints.
 """
+
 import sys
 from pathlib import Path
 
@@ -19,7 +20,7 @@ def test_parse_fdatasync_with_path():
 def test_parse_unfinished_and_resumed_count_once():
     lines = [
         "10 100.000001 fsync(5</d/wal> <unfinished ...>",
-        "11 100.000002 write(2</dev/null>, \"x\", 1) = 1",
+        '11 100.000002 write(2</dev/null>, "x", 1) = 1',
         "10 100.000900 <... fsync resumed>) = 0",
     ]
     out = audit.summarize(lines, [("w", 99.0, 101.0)])["w"]
@@ -31,9 +32,9 @@ def test_parse_unfinished_and_resumed_count_once():
 def test_open_with_o_dsync_then_writes_count_as_syncs():
     lines = [
         '5 50.0 openat(AT_FDCWD, "/d/wal.log", O_WRONLY|O_CREAT|O_DSYNC, 0644) = 8</d/wal.log>',
-        "5 51.0 write(8</d/wal.log>, \"abc\"..., 3) = 3",
-        "5 51.1 pwrite64(8</d/wal.log>, \"abc\"..., 3, 0) = 3",
-        "5 51.2 write(9</d/other>, \"abc\"..., 3) = 3",
+        '5 51.0 write(8</d/wal.log>, "abc"..., 3) = 3',
+        '5 51.1 pwrite64(8</d/wal.log>, "abc"..., 3, 0) = 3',
+        '5 51.2 write(9</d/other>, "abc"..., 3) = 3',
     ]
     out = audit.summarize(lines, [("a", 40.0, 50.5), ("b", 50.5, 60.0)])
     assert out["a"]["dsync_opens"] == 1 and out["a"]["dsync_writes"] == 0
@@ -88,6 +89,7 @@ def test_norm_path():
 def test_registry_is_consistent():
     import engines
     import probes
+
     for name, spec in {**engines.SERVERS, **engines.EMBEDDED}.items():
         assert name in probes.PROBES, name
         assert spec["variants"], name
@@ -100,11 +102,22 @@ def test_registry_is_consistent():
 
 def test_report_table_and_summary_cover_a_result_file():
     import report
-    rows = [{"engine": "postgresql", "version_pinned": "18.7", "variant": "strict", "class": "strict", "deployment": "server, native under bwrap",
-             "calls_per_commit": 1.0, "windows": {"commits": {"counts": {"fdatasync": 1000}, "dsync_writes": 0,
-                                                              "synced_files": {"/data/db/pg_wal/N": {"fdatasync": 1000}}, "dsync_files": {}}},
-             "verdict": {"reading": "at least one per commit", "background_per_commit": 0.0, "calls_in_the_2s_after_the_last_commit": 0}},
-            {"engine": "redis", "version_pinned": "8.12.0", "variant": "default", "class": "default", "deployment": "server", "error": "boom | pipe"}]
+
+    rows = [
+        {
+            "engine": "postgresql",
+            "version_pinned": "18.7",
+            "variant": "strict",
+            "class": "strict",
+            "deployment": "server, native under bwrap",
+            "calls_per_commit": 1.0,
+            "windows": {
+                "commits": {"counts": {"fdatasync": 1000}, "dsync_writes": 0, "synced_files": {"/data/db/pg_wal/N": {"fdatasync": 1000}}, "dsync_files": {}}
+            },
+            "verdict": {"reading": "at least one per commit", "background_per_commit": 0.0, "calls_in_the_2s_after_the_last_commit": 0},
+        },
+        {"engine": "redis", "version_pinned": "8.12.0", "variant": "default", "class": "default", "deployment": "server", "error": "boom | pipe"},
+    ]
     t = report.table(rows)
     assert "fdatasync 1000" in t and "`/data/db/pg_wal/N` 1000" in t and "not measured" in t and "boom / pipe" in t
     s = report.summary(rows)
@@ -127,6 +140,7 @@ def test_result_files_use_the_engine_labels_and_the_registry_names():
     name of the deprecated wheel), the classes are `strict`, `bounded` or `default`, and every row of the two report tables finds its result."""
     import json
     import engines
+
     here = Path(__file__).resolve().parent / "durability_audit"
     registry = set(engines.SERVERS) | set(engines.EMBEDDED)
     assert "arcadedb-jvm" in registry and "arcadedb_embedded" not in registry
@@ -145,6 +159,7 @@ def test_result_files_use_the_engine_labels_and_the_registry_names():
 
 def test_the_cratedb_pin_names_the_right_digest():
     import engines
+
     spec = engines.SERVERS["cratedb"]
     assert "978bd9be" in spec["image"] and spec["version"].startswith("6.4.7") and "e7bded34" not in spec["version"]
     audit_doc = (Path(__file__).resolve().parent.parent / "docs" / "durability-audit.md").read_text(encoding="utf-8")

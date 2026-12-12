@@ -7,6 +7,7 @@ Before this, `export_web._censored_cells` marked a cell OOM only for a kernel ki
 No stage needs to change: classification happens here, at export time, from the `error` text and the `client_log` the runner already
 writes into every failed row.
 """
+
 import pytest
 
 import export_web as E
@@ -23,7 +24,7 @@ Possible solutions:
 See also https://duckdb.org/docs/stable/guides/performance/how_to_tune_workloads"""
 
 # The runner's own text for a kernel kill that printed nothing (runner.py, `detail`).
-KERNEL_KILL = ("container exited 137 with no output (cgroup OOM kill: raise the envelope or bound the harness's peak memory)")
+KERNEL_KILL = "container exited 137 with no output (cgroup OOM kill: raise the envelope or bound the harness's peak memory)"
 
 
 def _row(backend="duckpgq_graph", **kw):
@@ -38,13 +39,14 @@ def cells(monkeypatch, tmp_path):
     file can be put in `raw/` beside the rows."""
     (tmp_path / "raw").mkdir()
     monkeypatch.setattr(E, "RESULTS", tmp_path)
-    monkeypatch.setattr(E, "_rule_censored", lambda taken, clean: {})      # the cap rule is another test's business
+    monkeypatch.setattr(E, "_rule_censored", lambda taken, clean: {})  # the cap rule is another test's business
     monkeypatch.delenv("BENCH_ENGINE_COMMIT", raising=False)
 
     def run(rows):
         monkeypatch.setattr(E, "_run_log_rows", lambda: rows)
         monkeypatch.setattr(E, "_CENSORED_CACHE", None)
         return E._censored_cells()
+
     run.raw = tmp_path / "raw"
     return run
 
@@ -56,15 +58,18 @@ def _only(got):
 
 # ---- the cases the task names ---------------------------------------------------------------------------------------------
 
+
 def test_duckdb_own_out_of_memory_error_prints_oom(cells):
     secs = _only(cells([_row(error=DUCKDB_REAL)]))
     assert E._outcome_kind(secs) == ("envelope", "OOM")
-    assert secs[1] == "8g"                       # the envelope the cell had, off the row's mem_cap
+    assert secs[1] == "8g"  # the envelope the cell had, off the row's mem_cap
 
 
 def test_java_out_of_memory_error_prints_oom(cells):
-    text = ('Traceback (most recent call last):\n  File "l2_graph.py", line 1\njpype.JException: java.lang.OutOfMemoryError\n'
-            "\tat java.base/java.util.Arrays.copyOf(Arrays.java:3482)")
+    text = (
+        'Traceback (most recent call last):\n  File "l2_graph.py", line 1\njpype.JException: java.lang.OutOfMemoryError\n'
+        "\tat java.base/java.util.Arrays.copyOf(Arrays.java:3482)"
+    )
     assert E._outcome_kind(_only(cells([_row("arcadedb_graph", error=text)]))) == ("envelope", "OOM")
 
 
@@ -83,7 +88,7 @@ def test_the_kernel_kill_is_unchanged(cells):
     assert E._outcome_kind(secs) == ("envelope", "OOM")
     assert secs[:2] == ("envelope", "8g")
     served = _only(cells([_row(rc=1, server_oom_killed="True", error="Name or service not known")]))
-    assert E._outcome_kind(served) == ("envelope", "OOM")        # the served engine's own State.OOMKilled, as before
+    assert E._outcome_kind(served) == ("envelope", "OOM")  # the served engine's own State.OOMKilled, as before
 
 
 def test_a_timeout_is_still_a_timeout_whatever_the_log_says(cells):
@@ -93,10 +98,11 @@ def test_a_timeout_is_still_a_timeout_whatever_the_log_says(cells):
 
 
 def test_a_clean_row_clears_the_cell(cells):
-    assert cells([_row(error=DUCKDB_REAL), _row(rc=0, error=None)]) == {}      # same rule as for every other failure
+    assert cells([_row(error=DUCKDB_REAL), _row(rc=0, error=None)]) == {}  # same rule as for every other failure
 
 
 # ---- the signature list ---------------------------------------------------------------------------------------------------
+
 
 def test_every_signature_names_its_engine_and_cites_a_source():
     assert E.ENGINE_OOM_SIGNATURES
@@ -109,7 +115,7 @@ def test_every_signature_names_its_engine_and_cites_a_source():
 # One text per engine, each as the vendor prints it (see the sources in ENGINE_OOM_SIGNATURES).
 SAMPLES = [
     ("duckdb", DUCKDB_REAL),
-    ("java", "Exception in thread \"main\" java.lang.OutOfMemoryError"),
+    ("java", 'Exception in thread "main" java.lang.OutOfMemoryError'),
     ("postgresql", 'psycopg.errors.OutOfMemory: out of memory\nDETAIL:  Failed on request of size 1073741824 in memory context "ExecutorState".'),
     ("memgraph", "{neo4j_code: Memgraph.TransientError.MemgraphError.MemgraphError} {message: Memory limit exceeded!}"),
     ("memgraph", "Memory limit exceeded! Attempting to allocate a chunk of 1.00GiB which would put the current use to 9.00GiB"),
@@ -123,17 +129,26 @@ def test_each_engines_own_text_is_recognised(engine, text):
     assert E.engine_reported_oom(text) is not None
 
 
-@pytest.mark.parametrize("text", [
-    "", None, "ValueError: boom", "Increasing the memory limit (SET memory_limit='...GB')",
-    "image-defaults arm is not at the image's defaults: heap 8g != 6g", "server_not_ready", "driver_no_output",
-    # A MemoryError in the Python client is the HARNESS running out of memory, and a harness failure never gets an engine mark.
-    "MemoryError: Unable to allocate 8.0 GiB for an array",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        None,
+        "ValueError: boom",
+        "Increasing the memory limit (SET memory_limit='...GB')",
+        "image-defaults arm is not at the image's defaults: heap 8g != 6g",
+        "server_not_ready",
+        "driver_no_output",
+        # A MemoryError in the Python client is the HARNESS running out of memory, and a harness failure never gets an engine mark.
+        "MemoryError: Unable to allocate 8.0 GiB for an array",
+    ],
+)
 def test_text_that_is_not_an_engine_out_of_memory_error_is_not(text):
     assert E.engine_reported_oom(text) is None
 
 
 # ---- the client log, for an error field whose 800-character tail lost the exception line --------------------------------------
+
 
 def test_the_client_log_is_read_when_the_error_tail_lost_the_signature(cells):
     (cells.raw / "l2_x_r1.clientlog").write_text("java.lang.OutOfMemoryError\n" + "\tat a.b.C.d(C.java:1)\n" * 50)
@@ -149,6 +164,7 @@ def test_a_client_log_without_a_signature_and_a_missing_one_change_nothing(cells
 
 
 # ---- what the page says --------------------------------------------------------------------------------------------------
+
 
 def test_the_note_does_not_claim_a_kernel_kill_for_an_engine_that_stopped_itself(cells):
     cell = _only(cells([_row(error=DUCKDB_REAL, client_peak_mib=6500.0)]))

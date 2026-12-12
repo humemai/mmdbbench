@@ -6,14 +6,14 @@ Run ONCE per scale on the host (untimed, not a backend):
 Writes data/sparse/<scale>/gt.npy (n_queries x K doc ordinals, score-desc).
 Chunked over the corpus so 10M x 30k stays in memory budget.
 """
+
 import argparse
 import os
 
 import numpy as np
 from scipy import sparse
 
-from sparse_common import (DIMENSIONS, K, SCALE_DOCS, SCALE_QUERIES,
-                           gen_docs, gen_queries)
+from sparse_common import DIMENSIONS, K, SCALE_DOCS, SCALE_QUERIES, gen_docs, gen_queries
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHUNK = 500_000
@@ -42,14 +42,11 @@ def main():
 
     def flush_chunk(base_ordinal, n_rows):
         nonlocal best_scores, best_ids
-        m = sparse.csr_matrix(
-            (vals_l, (rows, cols)), shape=(n_rows, DIMENSIONS), dtype=np.float32)
+        m = sparse.csr_matrix((vals_l, (rows, cols)), shape=(n_rows, DIMENSIONS), dtype=np.float32)
         scores = np.asarray(m.dot(qm.T)).T  # (n_q, n_rows)
         for qi in range(len(queries)):
             merged_s = np.concatenate([best_scores[qi], scores[qi]])
-            merged_i = np.concatenate([
-                best_ids[qi],
-                np.arange(base_ordinal, base_ordinal + n_rows, dtype=np.int64)])
+            merged_i = np.concatenate([best_ids[qi], np.arange(base_ordinal, base_ordinal + n_rows, dtype=np.int64)])
             top = np.argsort(-merged_s, kind="stable")[:K]
             best_scores[qi], best_ids[qi] = merged_s[top], merged_i[top]
 

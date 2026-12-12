@@ -36,6 +36,7 @@ is itself reported: an ambiguous pin documents nothing.
 Usage:  python version_pin_check.py            # files agree with each other
         python version_pin_check.py --runtime  # ... and the images agree too
 """
+
 import os
 import re
 import subprocess  # nosec B404
@@ -44,6 +45,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
+
 CODE_FILES = ["runner.py", "build_images.sh", "Dockerfile.pgage", "Dockerfile.mongosearch", "Dockerfile.composed"]
 DOC = "COMPARATORS.md"
 _DIGEST = re.compile(r"sha256:([0-9a-f]{8,64})")
@@ -99,15 +101,18 @@ def _pkg_targets(build_images_text):
         pins = {p.group(1).lower(): p.group(2) for p in _PKG.finditer(spec)}
         out[target] = pins
         if not pins:
-            unresolved.append(f"PKGS[{target}] pins no explicit version "
-                              f"({spec.strip() or 'empty'}); nothing to check at runtime")
+            unresolved.append(f"PKGS[{target}] pins no explicit version ({spec.strip() or 'empty'}); nothing to check at runtime")
     return out, unresolved
 
 
 def _docker(args, timeout=120):
     try:
-        r = subprocess.run(["docker"] + args, capture_output=True,  # nosec B603 B607
-                           text=True, timeout=timeout)
+        r = subprocess.run(
+            ["docker"] + args,
+            capture_output=True,  # nosec B603 B607
+            text=True,
+            timeout=timeout,
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         return None, str(exc)
     if r.returncode != 0:
@@ -124,12 +129,8 @@ def _local_images():
 
 def _installed(target, dists):
     """Ask the image itself what it has. Returns {dist: version-or-ABSENT}."""
-    probe = ("import importlib.metadata as m\n"
-             "for p in %r:\n"
-             "    try: print(p, m.version(p))\n"
-             "    except Exception: print(p, 'ABSENT')\n" % (sorted(dists),))
-    out, err = _docker(["run", "--rm", *JOB_LABEL, "--entrypoint", "python3",
-                        f"dbbench:{target}", "-c", probe])
+    probe = "import importlib.metadata as m\nfor p in %r:\n    try: print(p, m.version(p))\n    except Exception: print(p, 'ABSENT')\n" % (sorted(dists),)
+    out, err = _docker(["run", "--rm", *JOB_LABEL, "--entrypoint", "python3", f"dbbench:{target}", "-c", probe])
     if out is None:
         return None, err
     got = {}
@@ -162,31 +163,37 @@ def check_runtime(code):
             # A MISSING IMAGE IS NOT A PASS. qOD ran two arms whose images
             # nobody built, and the cells recorded `server_not_ready`, which
             # reads like a slow engine rather than an absent one (F76).
-            notes.append(f"dbbench:{target} is not built on this host; "
-                         f"a stage naming it would run against nothing")
+            notes.append(f"dbbench:{target} is not built on this host; a stage naming it would run against nothing")
             continue
         if not pins:
             continue
         got, err = _installed(target, pins)
         if got is None:
-            bad.append(f"dbbench:{target} could not be read ({err}); an image that "
-                       f"cannot state its versions cannot be trusted to have them")
+            bad.append(f"dbbench:{target} could not be read ({err}); an image that cannot state its versions cannot be trusted to have them")
             continue
         for dist, want in sorted(pins.items()):
             have = got.get(dist, "ABSENT")
             checked += 1
             if have != want:
-                bad.append(f"dbbench:{target} carries {dist} {have}, pinned at {want} "
-                           f"in build_images.sh -- the image predates the pin")
+                bad.append(f"dbbench:{target} carries {dist} {have}, pinned at {want} in build_images.sh -- the image predates the pin")
 
     # dbbench:pg-age's pin is a Dockerfile apt package, not a PKGS line, and it
     # is the one that actually went stale, so it gets its own probe.
     dockerfile = code.get("Dockerfile.pgage", "")
     want_major = _PG_MAJOR.search(dockerfile)
     if want_major and "pg-age" in present:
-        out, err = _docker(["run", "--rm", *JOB_LABEL, "--entrypoint", "sh", "dbbench:pg-age",
-                            "-c", "postgres --version; dpkg-query -W -f='${Package}\n' "
-                                  "'postgresql-*-age' 2>/dev/null"])
+        out, err = _docker(
+            [
+                "run",
+                "--rm",
+                *JOB_LABEL,
+                "--entrypoint",
+                "sh",
+                "dbbench:pg-age",
+                "-c",
+                "postgres --version; dpkg-query -W -f='${Package}\n' 'postgresql-*-age' 2>/dev/null",
+            ]
+        )
         if out is None:
             bad.append(f"dbbench:pg-age could not be read ({err})")
         else:
@@ -195,10 +202,12 @@ def check_runtime(code):
             if not got_major:
                 bad.append(f"dbbench:pg-age did not report a PostgreSQL version: {out!r}")
             elif got_major.group(1) != want_major.group(1):
-                bad.append(f"dbbench:pg-age runs PostgreSQL {got_major.group(1)}, "
-                           f"Dockerfile.pgage pins {want_major.group(1)} -- this is the "
-                           f"shape of F90, where AGE 1.7.0 built edges 65x slower than "
-                           f"1.8.0 and censored a two-hour cell")
+                bad.append(
+                    f"dbbench:pg-age runs PostgreSQL {got_major.group(1)}, "
+                    f"Dockerfile.pgage pins {want_major.group(1)} -- this is the "
+                    f"shape of F90, where AGE 1.7.0 built edges 65x slower than "
+                    f"1.8.0 and censored a two-hour cell"
+                )
     elif want_major:
         notes.append("dbbench:pg-age is not built on this host")
 
@@ -224,6 +233,7 @@ def list_pins() -> int:
     makes reading the pin the easy thing to do.
     """
     import runner
+
     rows = []
     for name, spec in sorted(getattr(runner, "BACKENDS", {}).items()):
         img = None
@@ -240,8 +250,7 @@ def list_pins() -> int:
     for name, img in rows:
         repo, _, ref = img.partition("@")
         print(f"  {name:<{w}}  {repo}" + (f"\n  {'':<{w}}  {ref}" if ref else ""))
-    print("\nThis is the pin. A host's `docker images` is a cache and may hold "
-          "builds that are\nno longer pinned; never read a version from it.")
+    print("\nThis is the pin. A host's `docker images` is a cache and may hold builds that are\nno longer pinned; never read a version from it.")
     return 0
 
 
@@ -267,16 +276,18 @@ def main() -> int:
     for short in sorted(doc_digests):
         hits = [d for d in code_full if d.startswith(short)]
         if len(hits) > 1:
-            bad.append(f"COMPARATORS.md's sha256:{short}… matches {len(hits)} different "
-                       f"pins; truncate to more characters, an ambiguous digest "
-                       f"documents nothing")
+            bad.append(
+                f"COMPARATORS.md's sha256:{short}… matches {len(hits)} different pins; truncate to more characters, an ambiguous digest documents nothing"
+            )
 
     for full in sorted(code_full):
         if not any(full.startswith(s) for s in doc_digests):
             where = ", ".join(sorted(f for f, t in code.items() if full in t))
-            bad.append(f"{where} pins sha256:{full[:12]}… and COMPARATORS.md states no "
-                       f"digest with that prefix; a comparator moved without the page's "
-                       f"own record of it moving")
+            bad.append(
+                f"{where} pins sha256:{full[:12]}… and COMPARATORS.md states no "
+                f"digest with that prefix; a comparator moved without the page's "
+                f"own record of it moving"
+            )
 
     # client library pins: build_images.sh is the source, the doc must agree
     doc_pkgs = {}
@@ -286,11 +297,9 @@ def main() -> int:
         name, ver = m.group(1).lower(), m.group(2)
         stated = doc_pkgs.get(name)
         if stated and ver not in stated:
-            bad.append(f"build_images.sh pins {name}=={ver}; COMPARATORS.md says "
-                       f"{sorted(stated)} -- one of them is stale")
+            bad.append(f"build_images.sh pins {name}=={ver}; COMPARATORS.md says {sorted(stated)} -- one of them is stale")
 
-    print(f"{len(code_full)} image digest(s) in code, {len(doc_digests)} stated in "
-          f"{DOC}, {sum(len(v) for v in doc_pkgs.values())} package pin(s) stated")
+    print(f"{len(code_full)} image digest(s) in code, {len(doc_digests)} stated in {DOC}, {sum(len(v) for v in doc_pkgs.values())} package pin(s) stated")
     if "--runtime" in sys.argv:
         bad.extend(check_runtime(code))
 

@@ -1,11 +1,15 @@
 """Test of rep_state_audit.sh. The comparator section read only rep-state-2026-11-e85469273.tsv, so the PG+AGE cells that were rerun at n=3 (the ok reps are in the
 -comprerun file) printed as ok=0 (found in the 2026-11-14 landing rehearsal). The script is run with HOME pointed at a directory of tiny rep-state files."""
+
 import os
 import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-tsv = lambda cell, rs, st: "".join(f"{cell}\t{r}\t{st}\n" for r in rs)
+
+
+def tsv(cell, rs, st):
+    return "".join(f"{cell}\t{r}\t{st}\n" for r in rs)
 
 
 def _run(d, **env):
@@ -33,4 +37,4 @@ def test_n_and_the_directory_come_from_the_environment(tmp_path):
     assert done.returncode == 0, done.stderr
     assert "(cells with fewer than 4 ok reps)" in done.stdout
     section = done.stdout.split("== comparators and the original pin, e85469273", 1)[1].split("note:", 1)[0]
-    assert "l1/sf1/other/oltp" in section and "ok=3" in section, section      # three ok reps are fewer than four
+    assert "l1/sf1/other/oltp" in section and "ok=3" in section, section  # three ok reps are fewer than four

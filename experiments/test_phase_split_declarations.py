@@ -1,6 +1,7 @@
 """Fairness F14c: an arm that records no `index_s` declares why, and the declaration is true (humemai/mmdbbench#55).
 
 Redis is the case: its index is created before the load and built as each HSET arrives, so there is no index phase to time."""
+
 import io
 import re
 from contextlib import redirect_stdout

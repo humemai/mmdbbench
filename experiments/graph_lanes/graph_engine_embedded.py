@@ -12,6 +12,7 @@ so the integer ids are written into the text. `message` is both a vertex table a
 
 Analytics option (#272): see `graph_options.py` (LadybugDB: `PROJECT_GRAPH` is not materialized; DuckPGQ: no documented structure); every row says `default`.
 """
+
 import os
 import shutil
 import sys
@@ -34,16 +35,21 @@ DEPTH = data.MAX_DEPTH
 
 CYPHER_LB = {
     "G01": "MATCH (:Person {id: $p})-[k:KNOWS]->(f:Person) RETURN f.id, k.since ORDER BY k.since DESC, f.id",
-    "G02": ("MATCH path = (:Person {id: $p})-[:KNOWS*1..3]->(q:Person) WHERE q.first_name = $name AND q.id <> $p "
-            "RETURN q.id, min(length(path)) AS dist ORDER BY dist, q.id LIMIT 20"),
+    "G02": (
+        "MATCH path = (:Person {id: $p})-[:KNOWS*1..3]->(q:Person) WHERE q.first_name = $name AND q.id <> $p "
+        "RETURN q.id, min(length(path)) AS dist ORDER BY dist, q.id LIMIT 20"
+    ),
     "G03": f"MATCH path = (:Person {{id: $a}})-[:KNOWS* SHORTEST 1..{DEPTH}]->(:Person {{id: $b}}) RETURN length(path)",
     "G04": "MATCH (:Person {id: $p})-[:KNOWS*1..4]->(q:Person) WHERE q.id <> $p RETURN count(DISTINCT q)",
-    "G05": ("MATCH (:Person {id: $p})-[:KNOWS]->(f:Person) OPTIONAL MATCH (m:Message)-[:HAS_CREATOR]->(f) "
-            "RETURN f.id, count(m) AS c ORDER BY c DESC, f.id LIMIT 10"),
+    "G05": (
+        "MATCH (:Person {id: $p})-[:KNOWS]->(f:Person) OPTIONAL MATCH (m:Message)-[:HAS_CREATOR]->(f) RETURN f.id, count(m) AS c ORDER BY c DESC, f.id LIMIT 10"
+    ),
     "G06": "MATCH (x:Person)-[:KNOWS]->(y:Person)-[:KNOWS]->(z:Person), (x)-[:KNOWS]->(z) WHERE x.id < y.id AND y.id < z.id RETURN count(*)",
     "G07": "MATCH (a:Person)-[:KNOWS]->(:Person)-[:KNOWS]->(c:Person) WHERE a.id <> c.id RETURN count(*)",
-    "G08": ("MATCH (m:Message)-[:HAS_TAG]->(t1:Tag), (m)-[:HAS_TAG]->(t2:Tag) WHERE t1.id < t2.id "
-            "RETURN t1.id, t2.id, count(*) AS c ORDER BY c DESC, t1.id, t2.id LIMIT 10"),
+    "G08": (
+        "MATCH (m:Message)-[:HAS_TAG]->(t1:Tag), (m)-[:HAS_TAG]->(t2:Tag) WHERE t1.id < t2.id "
+        "RETURN t1.id, t2.id, count(*) AS c ORDER BY c DESC, t1.id, t2.id LIMIT 10"
+    ),
     "G09": "MATCH (p:Person) OPTIONAL MATCH (m:Message)-[:HAS_CREATOR]->(p) RETURN p.city, count(DISTINCT p), count(m) ORDER BY p.city",
 }
 
@@ -61,7 +67,7 @@ def lb_params(qid, b):
 class GraphLadybug(graph_base.GraphBase, tl.Engine):
     name = "ladybugdb"
     klass = "in-process"
-    OWN_JOB = True                  # an adapter smoke job of its own (adapter_ci.served_engines), not the reference job
+    OWN_JOB = True  # an adapter smoke job of its own (adapter_ci.served_engines), not the reference job
     DESIGN_ROW = "ladybugdb"
     ANALYTICS_KEY = "ladybugdb"
     FORMS = {q: ["cypher"] for q in CYPHER_LB}
@@ -69,15 +75,21 @@ class GraphLadybug(graph_base.GraphBase, tl.Engine):
     BULK_PATH = "`COPY <table> FROM '<csv>'` (the engine's CSV bulk path), one statement per node and rel table"
     CLASS_SETTINGS = {bc.BOUNDED: {}, bc.STRICT: {}}
     FILE = "graph_lanes.lbdb"
-    DDL = ["CREATE NODE TABLE Person(id INT64, first_name STRING, city INT64, PRIMARY KEY(id))", "CREATE NODE TABLE Message(id INT64, PRIMARY KEY(id))",
-           "CREATE NODE TABLE Tag(id INT64, PRIMARY KEY(id))", "CREATE REL TABLE KNOWS(FROM Person TO Person, since INT64)",
-           "CREATE REL TABLE HAS_CREATOR(FROM Message TO Person)", "CREATE REL TABLE HAS_TAG(FROM Message TO Tag)"]
+    DDL = [
+        "CREATE NODE TABLE Person(id INT64, first_name STRING, city INT64, PRIMARY KEY(id))",
+        "CREATE NODE TABLE Message(id INT64, PRIMARY KEY(id))",
+        "CREATE NODE TABLE Tag(id INT64, PRIMARY KEY(id))",
+        "CREATE REL TABLE KNOWS(FROM Person TO Person, since INT64)",
+        "CREATE REL TABLE HAS_CREATOR(FROM Message TO Person)",
+        "CREATE REL TABLE HAS_TAG(FROM Message TO Tag)",
+    ]
 
     def _threads(self):
         return len(tl_cpus(self.cpus))
 
     def _db(self, path, read_only=False):
         import ladybug
+
         self.lb = ladybug
         self.db = ladybug.Database(path, read_only=read_only, max_num_threads=self._threads(), buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8))
         self.cx = ladybug.Connection(self.db)
@@ -104,19 +116,35 @@ class GraphLadybug(graph_base.GraphBase, tl.Engine):
         self._db(path)
         for s in self.DDL:
             self.cx.execute(s)
-        for s in (f"COPY Person FROM '{d}/person.csv' (header=true)", f"COPY Message FROM '{ids}' (header=false)", f"COPY Tag FROM '{d}/tag.csv' (header=true)",
-                  f"COPY KNOWS FROM '{d}/knows.csv' (header=true)", f"COPY HAS_CREATOR FROM '{d}/message.csv' (header=true)", f"COPY HAS_TAG FROM '{d}/has_tag.csv' (header=true)"):
+        for s in (
+            f"COPY Person FROM '{d}/person.csv' (header=true)",
+            f"COPY Message FROM '{ids}' (header=false)",
+            f"COPY Tag FROM '{d}/tag.csv' (header=true)",
+            f"COPY KNOWS FROM '{d}/knows.csv' (header=true)",
+            f"COPY HAS_CREATOR FROM '{d}/message.csv' (header=true)",
+            f"COPY HAS_TAG FROM '{d}/has_tag.csv' (header=true)",
+        ):
             self.cx.execute(s)
         counts = self.counts()
         self.close()
         os.remove(ids)
-        return {"build_s": time.time() - t0, "rows": counts, "store_bytes": os.path.getsize(path), "bulk_path": self.BULK_PATH,
-                "indexes": ["the primary key of each node table"]}
+        return {
+            "build_s": time.time() - t0,
+            "rows": counts,
+            "store_bytes": os.path.getsize(path),
+            "bulk_path": self.BULK_PATH,
+            "indexes": ["the primary key of each node table"],
+        }
 
     def counts(self):
-        one = lambda q: int(self._rows(q)[0][0])        # noqa: E731
-        return {"person": one("MATCH (n:Person) RETURN count(n)"), "knows": one("MATCH ()-[r:KNOWS]->() RETURN count(r)"), "message": one("MATCH (n:Message) RETURN count(n)"),
-                "tag": one("MATCH (n:Tag) RETURN count(n)"), "has_tag": one("MATCH ()-[r:HAS_TAG]->() RETURN count(r)")}
+        one = lambda q: int(self._rows(q)[0][0])  # noqa: E731
+        return {
+            "person": one("MATCH (n:Person) RETURN count(n)"),
+            "knows": one("MATCH ()-[r:KNOWS]->() RETURN count(r)"),
+            "message": one("MATCH (n:Message) RETURN count(n)"),
+            "tag": one("MATCH (n:Tag) RETURN count(n)"),
+            "has_tag": one("MATCH ()-[r:HAS_TAG]->() RETURN count(r)"),
+        }
 
     def open(self, store, run_dir, writable):
         src = os.path.join(store, self.FILE)
@@ -134,6 +162,7 @@ class GraphLadybug(graph_base.GraphBase, tl.Engine):
 
     def version(self):
         import ladybug
+
         return f"ladybug {getattr(ladybug, '__version__', '?')}"
 
     def settings(self):
@@ -170,33 +199,49 @@ GRAPH_DDL = """CREATE PROPERTY GRAPH g VERTEX TABLES (person, message, tag) EDGE
 def pgq_text(qid, b):
     """SQL/PGQ text of a cell. A graph query binds no parameter, so the integers are written into the text and a name is quoted."""
     if qid == "G01":
-        return (f"SELECT f, since FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->(f:person) COLUMNS (f.id AS f, k.since AS since)) "
-                "ORDER BY since DESC, f")
+        return (
+            f"SELECT f, since FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->(f:person) COLUMNS (f.id AS f, k.since AS since)) "
+            "ORDER BY since DESC, f"
+        )
     if qid == "G02":
         name = str(b[1]).replace("'", "''")
-        return (f"SELECT x, min(d) AS dist FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,3}}(f:person) "
-                f"COLUMNS (f.id AS x, f.first_name AS n, path_length(p) AS d)) WHERE n = '{name}' AND x <> {int(b[0])} GROUP BY x ORDER BY dist, x LIMIT 20")
+        return (
+            f"SELECT x, min(d) AS dist FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,3}}(f:person) "
+            f"COLUMNS (f.id AS x, f.first_name AS n, path_length(p) AS d)) WHERE n = '{name}' AND x <> {int(b[0])} GROUP BY x ORDER BY dist, x LIMIT 20"
+        )
     if qid == "G03":
-        return (f"SELECT min(d) FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,{DEPTH}}}(f:person WHERE f.id = {int(b[1])}) "
-                "COLUMNS (path_length(p) AS d))")
+        return (
+            f"SELECT min(d) FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,{DEPTH}}}(f:person WHERE f.id = {int(b[1])}) "
+            "COLUMNS (path_length(p) AS d))"
+        )
     if qid == "G04":
-        return (f"SELECT count(DISTINCT x) FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,4}}(f:person) COLUMNS (f.id AS x)) "
-                f"WHERE x <> {int(b[0])}")
+        return (
+            f"SELECT count(DISTINCT x) FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->{{1,4}}(f:person) COLUMNS (f.id AS x)) "
+            f"WHERE x <> {int(b[0])}"
+        )
     if qid == "G05":
-        return (f"SELECT f, count(m) AS c FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->(f:person) COLUMNS (f.id AS f)) "
-                "LEFT JOIN (SELECT m, creator FROM GRAPH_TABLE (g MATCH (m0:message)-[h:has_creator]->(c:person) COLUMNS (m0.id AS m, c.id AS creator))) ON creator = f "
-                "GROUP BY f ORDER BY c DESC, f LIMIT 10")
+        return (
+            f"SELECT f, count(m) AS c FROM GRAPH_TABLE (g MATCH (a:person WHERE a.id = {int(b[0])})-[k:knows]->(f:person) COLUMNS (f.id AS f)) "
+            "LEFT JOIN (SELECT m, creator FROM GRAPH_TABLE (g MATCH (m0:message)-[h:has_creator]->(c:person) COLUMNS (m0.id AS m, c.id AS creator))) ON creator = f "
+            "GROUP BY f ORDER BY c DESC, f LIMIT 10"
+        )
     if qid == "G06":
-        return ("SELECT count(*) FROM GRAPH_TABLE (g MATCH (a:person)-[k:knows]->(b:person)-[k2:knows]->(c:person), (a:person)-[k3:knows]->(c:person) "
-                "COLUMNS (a.id AS x, b.id AS y, c.id AS z)) WHERE x < y AND y < z")
+        return (
+            "SELECT count(*) FROM GRAPH_TABLE (g MATCH (a:person)-[k:knows]->(b:person)-[k2:knows]->(c:person), (a:person)-[k3:knows]->(c:person) "
+            "COLUMNS (a.id AS x, b.id AS y, c.id AS z)) WHERE x < y AND y < z"
+        )
     if qid == "G07":
         return "SELECT count(*) FROM GRAPH_TABLE (g MATCH (a:person)-[k:knows]->(b:person)-[k2:knows]->(c:person) COLUMNS (a.id AS x, c.id AS z)) WHERE x <> z"
     if qid == "G08":
-        return ("SELECT t1, t2, count(*) AS c FROM GRAPH_TABLE (g MATCH (a:tag)<-[h1:has_tag]-(m:message)-[h2:has_tag]->(b:tag) COLUMNS (a.id AS t1, b.id AS t2)) "
-                "WHERE t1 < t2 GROUP BY t1, t2 ORDER BY c DESC, t1, t2 LIMIT 10")
+        return (
+            "SELECT t1, t2, count(*) AS c FROM GRAPH_TABLE (g MATCH (a:tag)<-[h1:has_tag]-(m:message)-[h2:has_tag]->(b:tag) COLUMNS (a.id AS t1, b.id AS t2)) "
+            "WHERE t1 < t2 GROUP BY t1, t2 ORDER BY c DESC, t1, t2 LIMIT 10"
+        )
     if qid == "G09":
-        return ("SELECT p.city, count(DISTINCT p.id), count(m.m) FROM person p LEFT JOIN GRAPH_TABLE (g MATCH (q:person)<-[h:has_creator]-(m0:message) "
-                "COLUMNS (q.id AS pid, m0.id AS m)) m ON m.pid = p.id GROUP BY p.city ORDER BY p.city")
+        return (
+            "SELECT p.city, count(DISTINCT p.id), count(m.m) FROM person p LEFT JOIN GRAPH_TABLE (g MATCH (q:person)<-[h:has_creator]-(m0:message) "
+            "COLUMNS (q.id AS pid, m0.id AS m)) m ON m.pid = p.id GROUP BY p.city ORDER BY p.city"
+        )
     raise KeyError(qid)
 
 
@@ -209,10 +254,13 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
     FORMS = {q: ["pgq"] for q in CYPHER_LB}
     SCAN_CELLS = set()
     BULK_PATH = "`INSERT ... SELECT FROM read_csv` (DuckDB's CSV bulk path), then `CREATE PROPERTY GRAPH` over the tables"
-    TABLES_DDL = ["CREATE TABLE person (id BIGINT PRIMARY KEY, first_name TEXT NOT NULL, city BIGINT NOT NULL)",
-                  "CREATE TABLE knows (src BIGINT NOT NULL, dst BIGINT NOT NULL, since BIGINT NOT NULL)",
-                  "CREATE TABLE message (id BIGINT PRIMARY KEY, creator BIGINT NOT NULL)", "CREATE TABLE tag (id BIGINT PRIMARY KEY)",
-                  "CREATE TABLE has_tag (message BIGINT NOT NULL, tag BIGINT NOT NULL)"]
+    TABLES_DDL = [
+        "CREATE TABLE person (id BIGINT PRIMARY KEY, first_name TEXT NOT NULL, city BIGINT NOT NULL)",
+        "CREATE TABLE knows (src BIGINT NOT NULL, dst BIGINT NOT NULL, since BIGINT NOT NULL)",
+        "CREATE TABLE message (id BIGINT PRIMARY KEY, creator BIGINT NOT NULL)",
+        "CREATE TABLE tag (id BIGINT PRIMARY KEY)",
+        "CREATE TABLE has_tag (message BIGINT NOT NULL, tag BIGINT NOT NULL)",
+    ]
 
     def _pgq(self, cx):
         cx.execute("INSTALL duckpgq FROM community; LOAD duckpgq;")
@@ -221,6 +269,7 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
 
     def load(self, data_dir, store):
         import duckdb
+
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, self.FILE)
         for suffix in ("", ".wal"):
@@ -241,10 +290,11 @@ class GraphDuckPGQ(graph_base.GraphBase, tl.DuckDBEngine):
 
     def open(self, store, run_dir, writable):
         import duckdb
+
         self.duckdb = duckdb
         os.makedirs(run_dir, exist_ok=True)
         dst = os.path.join(run_dir, self.FILE)
-        shutil.copyfile(os.path.join(store, self.FILE), dst)      # the property graph is created in the copy (the catalog entry is a write)
+        shutil.copyfile(os.path.join(store, self.FILE), dst)  # the property graph is created in the copy (the catalog entry is a write)
         self.cx = duckdb.connect(dst, config={"memory_limit": self.duckdb_memory_limit()})
         self._pgq(self.cx)
 

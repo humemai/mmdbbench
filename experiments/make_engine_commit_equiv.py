@@ -28,6 +28,7 @@ not A.B.C and for a failing git command (a traceback); nothing is written then. 
 
 example: make_engine_commit_equiv.py --repo DIR --base SHA --head SHA --release 26.11.1 --old-release 26.10.2 --status STATUS.txt --out-md F [--out-json F]
 """
+
 import argparse
 import json
 import re
@@ -38,8 +39,19 @@ from pathlib import Path
 
 # The options of every diff call: nothing the classification reads depends on a git configuration (diff.noprefix, diff.renames, diff.algorithm,
 # diff.interHunkContext, diff.external, diff.submodule, diff.ignoreSubmodules, textconv drivers, colour).
-DIFF_OPTS = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "--submodule=short",
-             "--diff-algorithm=myers", "--indent-heuristic", "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/"]
+DIFF_OPTS = [
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-renames",
+    "--ignore-submodules=none",
+    "--submodule=short",
+    "--diff-algorithm=myers",
+    "--indent-heuristic",
+    "--inter-hunk-context=0",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+]
 
 
 def git(repo, *a):
@@ -128,7 +140,7 @@ def evidence_lines(status, saved):
     want = ("PAIR VERIFIED", "NATIVE_SERVER_VERSION=", "NATIVE_SERVER_COMMIT=", "NATIVE SERVER UNVERIFIED")
     got = []
     if status and Path(status).exists():
-        got = [re.sub(r"\s+(wheel|repo)=.*$", "", l.rstrip("\n")) for l in open(status) if l.startswith(want)]
+        got = [re.sub(r"\s+(wheel|repo)=.*$", "", ln.rstrip("\n")) for ln in open(status) if ln.startswith(want)]
     if got:
         if not Path(saved).exists():
             Path(saved).write_text("\n".join(got) + "\n")
@@ -141,13 +153,25 @@ def evidence_lines(status, saved):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", required=True, help="a git checkout of the engine that has both commits (read only: only git diff, log, rev-parse run in it)")
-    ap.add_argument("--base", required=True, help="the pin: the commit of the JVM image, the jars and both wheels (any revision git rev-parse resolves; written as 40 hex)")
-    ap.add_argument("--head", required=True, help="the commit the native server image reports (the release tag commit); must be exactly one commit after --base")
+    ap.add_argument(
+        "--base", required=True, help="the pin: the commit of the JVM image, the jars and both wheels (any revision git rev-parse resolves; written as 40 hex)"
+    )
+    ap.add_argument(
+        "--head", required=True, help="the commit the native server image reports (the release tag commit); must be exactly one commit after --base"
+    )
     ap.add_argument("--release", required=True, help="the release, A.B.C (for example 26.12.1); a dev version is refused")
-    ap.add_argument("--old-release", required=True, help="the release before it (for example 26.11.1): its string is replaced like --release in the classification")
-    ap.add_argument("--status", help="the four-arm dry run STATUS file: its PAIR VERIFIED and NATIVE_SERVER lines go into the markdown; without it the lines saved beside --out-md (.status-lines.txt) are used")
+    ap.add_argument(
+        "--old-release", required=True, help="the release before it (for example 26.11.1): its string is replaced like --release in the classification"
+    )
+    ap.add_argument(
+        "--status",
+        help="the four-arm dry run STATUS file: its PAIR VERIFIED and NATIVE_SERVER lines go into the markdown; without it the lines saved beside --out-md (.status-lines.txt) are used",
+    )
     ap.add_argument("--out-md", required=True, help="the evidence markdown, written for an accepted and for a refused pair")
-    ap.add_argument("--out-json", help="the registry entry, written only when accepted: a JSON object with ONE key, the release, replacing the file at this path. The registry experiments/engine_commit_equiv.json holds one key per release, so merge the object into it, never point this at the registry itself")
+    ap.add_argument(
+        "--out-json",
+        help="the registry entry, written only when accepted: a JSON object with ONE key, the release, replacing the file at this path. The registry experiments/engine_commit_equiv.json holds one key per release, so merge the object into it, never point this at the registry itself",
+    )
     ap.add_argument("--evidence", help="the text of the entry's `evidence` field (default: ENGINE-COMMIT-EQUIV-<release>.md)")
     a = ap.parse_args()
     if not re.fullmatch(r"\d+\.\d+\.\d+", a.release):
@@ -162,66 +186,76 @@ def main():
     non = found + non
     ok = not non and len(subj) == 1
     ev, ev_src = evidence_lines(a.status, str(Path(a.out_md).with_suffix(".status-lines.txt")))
-    md = [f"# ENGINE-COMMIT-EQUIV-{a.release}",
-          "",
-          f"RESULT: {'ACCEPTED' if ok else 'REFUSED'} {a.release} pin={base} equivalent={head} version_string_lines={ver} non_version_lines={len(non)}",
-          "",
-          "Generated by make_engine_commit_equiv.py (never edit by hand). Re-run it to refresh; a differing diff makes it exit 1 and write REFUSED.",
-          "",
-          f"## The two commits of {a.release}",
-          "",
-          f"- `{base}`: the commit of the JVM server image `arcadedata/arcadedb:{a.release}`, the jars, and both wheels (the pin in every study and in the four-arm pins).",
-          f"- `{head}`: the commit upstream's native-image.yml built `arcadedata/arcadedb:{a.release}-native` at (the release tag).",
-          f"- commits between them (`git log {base[:10]}..{head[:10]}`): {len(subj)}" + "".join(f"\n  - {s}" for s in subj),
-          "",
-          f"## `git diff --stat {base[:10]} {head[:10]}`",
-          "",
-          "```",
-          stat.rstrip(),
-          "```",
-          "",
-          f"shortstat: {shortstat}",
-          "",
-          "## Changed files",
-          "",
-          *[f"- `{n}`" for n in names],
-          "",
-          "## Classification",
-          "",
-          f"A removed/added line pair is a version-string change when it is equal after replacing every `{a.old_release}` and `{a.release}` (optionally followed by `-SNAPSHOT`) with a placeholder and was not equal before. "
-          "That covers the poms, `studio/package.json`, `studio/package-lock.json` and the docker identifiers of `server.json` "
-          f"(`arcadedata/arcadedb:{a.old_release}` to `:{a.release}`). A hunk with unequal removed and added counts, and any other line, is a non-version line. "
-          "A changed file the lines cannot judge (a binary change, an empty file created or deleted, a mode, type, symlink or submodule change) is listed with its kind and is a non-version finding too.",
-          "",
-          f"- version-string changed lines: {ver}",
-          f"- non-version changed lines: {len(non)}",
-          *[f"  - `{f}`: `{l[:120]}`" for f, l in non[:40]],
-          "",
-          "## What the two images report",
-          "",
-          f"From {ev_src or 'no status file given'} (the four-arm dry run on the released artifacts):",
-          "",
-          "```",
-          *(ev or ["(no PAIR VERIFIED or NATIVE_SERVER lines found)"]),
-          "```",
-          "",
-          "## The rule",
-          "",
-          f"1. The equivalence is accepted for the RELEASE pair {a.release} only (pin `{base[:10]}`, equivalent `{head[:10]}`). Never for a dev pair: a dev-commit pair builds its native image at the pair's commit (verify_native_server_image.sh header).",
-          "2. It is accepted only at 0 non-version changed lines and one commit between the two. Any other diff fails this script, and the registry entry is then not written.",
-          "3. It is opt-in per run: `NATIVE_SERVER_EQUIV_SHAS` in the pins (run.sh exports it) AND the entry in `experiments/engine_commit_equiv.json`. Rows keep `engine_commit` = the pin; the native server's own commit stays visible in `server_engine_commit` and in STATUS as `NATIVE_SERVER_EQUIV=...`.",
-          "4. It applies to the native SERVER image only. The native wheel's jars, the JVM wheel and both server-side JVM images still have to equal the pin exactly (verify_pair_c25.sh).",
-          ""]
+    md = [
+        f"# ENGINE-COMMIT-EQUIV-{a.release}",
+        "",
+        f"RESULT: {'ACCEPTED' if ok else 'REFUSED'} {a.release} pin={base} equivalent={head} version_string_lines={ver} non_version_lines={len(non)}",
+        "",
+        "Generated by make_engine_commit_equiv.py (never edit by hand). Re-run it to refresh; a differing diff makes it exit 1 and write REFUSED.",
+        "",
+        f"## The two commits of {a.release}",
+        "",
+        f"- `{base}`: the commit of the JVM server image `arcadedata/arcadedb:{a.release}`, the jars, and both wheels (the pin in every study and in the four-arm pins).",
+        f"- `{head}`: the commit upstream's native-image.yml built `arcadedata/arcadedb:{a.release}-native` at (the release tag).",
+        f"- commits between them (`git log {base[:10]}..{head[:10]}`): {len(subj)}" + "".join(f"\n  - {s}" for s in subj),
+        "",
+        f"## `git diff --stat {base[:10]} {head[:10]}`",
+        "",
+        "```",
+        stat.rstrip(),
+        "```",
+        "",
+        f"shortstat: {shortstat}",
+        "",
+        "## Changed files",
+        "",
+        *[f"- `{n}`" for n in names],
+        "",
+        "## Classification",
+        "",
+        f"A removed/added line pair is a version-string change when it is equal after replacing every `{a.old_release}` and `{a.release}` (optionally followed by `-SNAPSHOT`) with a placeholder and was not equal before. "
+        "That covers the poms, `studio/package.json`, `studio/package-lock.json` and the docker identifiers of `server.json` "
+        f"(`arcadedata/arcadedb:{a.old_release}` to `:{a.release}`). A hunk with unequal removed and added counts, and any other line, is a non-version line. "
+        "A changed file the lines cannot judge (a binary change, an empty file created or deleted, a mode, type, symlink or submodule change) is listed with its kind and is a non-version finding too.",
+        "",
+        f"- version-string changed lines: {ver}",
+        f"- non-version changed lines: {len(non)}",
+        *[f"  - `{f}`: `{ln[:120]}`" for f, ln in non[:40]],
+        "",
+        "## What the two images report",
+        "",
+        f"From {ev_src or 'no status file given'} (the four-arm dry run on the released artifacts):",
+        "",
+        "```",
+        *(ev or ["(no PAIR VERIFIED or NATIVE_SERVER lines found)"]),
+        "```",
+        "",
+        "## The rule",
+        "",
+        f"1. The equivalence is accepted for the RELEASE pair {a.release} only (pin `{base[:10]}`, equivalent `{head[:10]}`). Never for a dev pair: a dev-commit pair builds its native image at the pair's commit (verify_native_server_image.sh header).",
+        "2. It is accepted only at 0 non-version changed lines and one commit between the two. Any other diff fails this script, and the registry entry is then not written.",
+        "3. It is opt-in per run: `NATIVE_SERVER_EQUIV_SHAS` in the pins (run.sh exports it) AND the entry in `experiments/engine_commit_equiv.json`. Rows keep `engine_commit` = the pin; the native server's own commit stays visible in `server_engine_commit` and in STATUS as `NATIVE_SERVER_EQUIV=...`.",
+        "4. It applies to the native SERVER image only. The native wheel's jars, the JVM wheel and both server-side JVM images still have to equal the pin exactly (verify_pair_c25.sh).",
+        "",
+    ]
     Path(a.out_md).write_text("\n".join(md))
     if not ok:
         print(f"REFUSED: {len(non)} non-version changed lines, {len(subj)} commits between the two", file=sys.stderr)
-        for f, l in non[:20]:
-            print(f"  {f}: {l[:120]}", file=sys.stderr)
+        for f, ln in non[:20]:
+            print(f"  {f}: {ln[:120]}", file=sys.stderr)
         sys.exit(1)
     if a.out_json:
-        entry = {a.release: {"pin": base, "equivalent": [head], "files_changed": len(names), "version_string_lines": ver,
-                             "non_version_lines": 0, "evidence": a.evidence or f"ENGINE-COMMIT-EQUIV-{a.release}.md",
-                             "scope": "the native server image only; release pair only"}}
+        entry = {
+            a.release: {
+                "pin": base,
+                "equivalent": [head],
+                "files_changed": len(names),
+                "version_string_lines": ver,
+                "non_version_lines": 0,
+                "evidence": a.evidence or f"ENGINE-COMMIT-EQUIV-{a.release}.md",
+                "scope": "the native server image only; release pair only",
+            }
+        }
         Path(a.out_json).write_text(json.dumps(entry, indent=2) + "\n")
     print(f"ACCEPTED {a.release}: {len(names)} files, {ver} version-string lines, 0 non-version lines; {base[:10]} == {head[:10]}")
 

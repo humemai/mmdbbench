@@ -2,6 +2,7 @@
 
 The real `scp` runs; the `ssh` it would reach is a stand-in on PATH that writes down its arguments and fails, so nothing leaves the machine.
 """
+
 import os
 import shutil
 import subprocess
@@ -44,7 +45,7 @@ def calls(log):
 
 def assert_pinned(argv):
     assert argv[-3:] == ["--", NOHOST, PINNED], argv
-    assert "-s" not in argv, argv          # the subsystem request would start the server unpinned
+    assert "-s" not in argv, argv  # the subsystem request would start the server unpinned
 
 
 @needs_scp
@@ -59,7 +60,7 @@ def test_a_copy_land_stage_makes_starts_a_pinned_server_on_the_host(ssh_log, tmp
 def test_the_overlay_pull_is_pinned_for_every_pattern(ssh_log, tmp_path):
     L.pull_overlay_arm("fp32", "abc123def", "abc123def", results=tmp_path)
     got = calls(ssh_log)
-    assert len(got) == 4          # two sizes, two file names
+    assert len(got) == 4  # two sizes, two file names
     for argv in got:
         assert_pinned(argv)
 

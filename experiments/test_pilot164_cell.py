@@ -1,5 +1,6 @@
 """The cell command of the pilot of mmdbbench#164 (pilot164/study/cell_run.py), run through the pilot's own runner with a stand-in for runner.py and for
 docker: no container, no engine, and nothing timed. The sysfs readings are the runner's test hooks, and the cores are the first ones of this machine."""
+
 import hashlib
 import importlib.util
 import json
@@ -69,9 +70,15 @@ def study(tmp_path, monkeypatch):
         for name in ("core_throttle_total_time_ms", "package_throttle_total_time_ms"):
             (d / name).write_text("0\n")
     (tmp_path / "temp").write_text("52000\n")
-    env = {"PILOT_CELL_RUNNER": f"{sys.executable} {tmp_path / 'fake_runner.py'}", "PILOT_DOCKER": f"{sys.executable} {tmp_path / 'fake_docker.py'}",
-           "FAKE_SERVER_NAME": cfg["server_image"], "FAKE_SERVER_ID": cfg["server_image_id"], "PILOT_TEMP_FILE": str(tmp_path / "temp"),
-           "PILOT_THROTTLE_ROOT": str(sysfs), "PILOT_GATE_C": "500"}
+    env = {
+        "PILOT_CELL_RUNNER": f"{sys.executable} {tmp_path / 'fake_runner.py'}",
+        "PILOT_DOCKER": f"{sys.executable} {tmp_path / 'fake_docker.py'}",
+        "FAKE_SERVER_NAME": cfg["server_image"],
+        "FAKE_SERVER_ID": cfg["server_image_id"],
+        "PILOT_TEMP_FILE": str(tmp_path / "temp"),
+        "PILOT_THROTTLE_ROOT": str(sysfs),
+        "PILOT_GATE_C": "500",
+    }
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     return folder
@@ -94,8 +101,30 @@ def test_every_pick_has_a_cell():
 
 def test_runner_flags_are_the_landed_ones():
     argv = cells.runner_argv(CFG, CELL + "_dstrict", "x.jsonl")
-    assert argv == ["--lanes", "l2", "--scale", "sf1", "--backends", "arcadedb_graph_embedded", "--workloads", "oltp", "--tier", "paper", "--workers", "1",
-                    "--timeout", "3600", "--durability", "strict", "--only-reps", "1", "--reps", "3", "--results-file", "x.jsonl"]
+    assert argv == [
+        "--lanes",
+        "l2",
+        "--scale",
+        "sf1",
+        "--backends",
+        "arcadedb_graph_embedded",
+        "--workloads",
+        "oltp",
+        "--tier",
+        "paper",
+        "--workers",
+        "1",
+        "--timeout",
+        "3600",
+        "--durability",
+        "strict",
+        "--only-reps",
+        "1",
+        "--reps",
+        "3",
+        "--results-file",
+        "x.jsonl",
+    ]
     assert "--durability" not in cells.runner_argv(CFG, CELL, "x.jsonl")
 
 

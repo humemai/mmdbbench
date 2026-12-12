@@ -32,6 +32,7 @@ Exit codes: 0 fresh; 3 stale (stdout: one `STALE-PIN <kind> <detail>` line per s
 line: the reason is printed as `UNKNOWN-PIN <kind> <why>`; a stale pin wins over an unknown one, so 3 is returned when both occur); 5 no PINS
 declared (nothing to check). --json prints one JSON object instead of the lines: {file, status: fresh|stale|unknown|none, exit, pins, stale: [{kind,
 detail}], unknown: [{kind, detail}], ignored_docs: N}; the exit code is the same."""
+
 import argparse
 import datetime as dt
 import json
@@ -49,8 +50,8 @@ DEF_AGE = 7
 # files), `.toml`, `.json`, `.py`, `.sh`, `.yml`. A PATH in the PINS line that is itself documentation stays watched (see is_doc_change).
 DOC_SUFFIXES = (".md", ".adoc", ".rst")
 DOC_DIRS = ("docs/",)
-STUDY_DIR = [""]       # folder of the PINS file being checked (set by run): where SHA256SUMS is looked up
-IGNORED_DOCS = set()   # (repo, filename) of documentation-only changes that check_repo ignored in this run; printed so a pass is auditable
+STUDY_DIR = [""]  # folder of the PINS file being checked (set by run): where SHA256SUMS is looked up
+IGNORED_DOCS = set()  # (repo, filename) of documentation-only changes that check_repo ignored in this run; printed so a pass is auditable
 
 # Release pins (2026-11-07: the laptop queue stamped the JVM twin of exact-vs-graph-agent-memory STALE because ArcadeData/arcadedb-python main gained 16
 # post-release commits (26.12.1 development) after 2f28a328be, the bindings commit of the released 26.11.1 wheels, which that study measures as sha256-pinned
@@ -60,8 +61,8 @@ IGNORED_DOCS = set()   # (repo, filename) of documentation-only changes that che
 # the pin is an ancestor of or equal to that tag; no watched code file changed between the pin and the tag; and the tag is an ancestor of the default branch.
 # Anything else (dev pin, tag missing, pin not in the release history, pin lags the release in watched code, unverifiable artifact) keeps the old rule.
 RELEASE_VERSION = re.compile(r"^\d+\.\d+\.\d+(?:\.post\d+)?$")
-RELEASE_PINS = []      # (repo, sha, tag, commits after the tag) of the release pins that check_repo let through in this run
-_ARTIFACTS = {}        # study folder -> set of release versions of its sha256-verified wheels and jars (empty = no verified release artifact)
+RELEASE_PINS = []  # (repo, sha, tag, commits after the tag) of the release pins that check_repo let through in this run
+_ARTIFACTS = {}  # study folder -> set of release versions of its sha256-verified wheels and jars (empty = no verified release artifact)
 
 
 class Unknown(Exception):
@@ -93,7 +94,7 @@ def gh_json(args, timeout):
     if not pages:
         raise Unknown(f"gh api {args[-1]}: empty output")
     out = pages[0]
-    for extra in pages[1:]:   # --paginate on compare repeats the header and carries the next slice of commits and files
+    for extra in pages[1:]:  # --paginate on compare repeats the header and carries the next slice of commits and files
         if isinstance(out, dict) and isinstance(extra, dict):
             for k in ("files", "commits"):
                 if k in extra:
@@ -126,7 +127,9 @@ def artifact_version(name):
     if base.endswith(".whl"):
         v = base.split("-")[1] if base.count("-") >= 4 else None
     else:
-        m = re.match(r"arcadedb[\w-]*?-(\d+\.\d+\.\d+(?:\.post\d+)?)(?:-(?!SNAPSHOT)[A-Za-z0-9_]+)?\.jar$", base)   # ArcadeDB's own jars: a third-party jar has no tag here
+        m = re.match(
+            r"arcadedb[\w-]*?-(\d+\.\d+\.\d+(?:\.post\d+)?)(?:-(?!SNAPSHOT)[A-Za-z0-9_]+)?\.jar$", base
+        )  # ArcadeDB's own jars: a third-party jar has no tag here
         v = m.group(1) if m else None
     return v if v and RELEASE_VERSION.match(v) else None
 
@@ -177,13 +180,16 @@ def compare(repo, a, b, timeout):
 def release_pin(repo, sha, paths, folder, timeout):
     """(tag, commits after the tag) when the repo pin is a release pin (see RELEASE_VERSION above), else None."""
     for tag in sorted(release_artifacts(folder)):
-        up = compare(repo, sha, tag, timeout)            # pin ... release tag
+        up = compare(repo, sha, tag, timeout)  # pin ... release tag
         if not up or up.get("status") not in ("identical", "ahead"):
             continue
-        if any(name and any(name.startswith(p) for p in paths) and not is_doc_change(name, paths)
-               for fl in up.get("files") or [] for name in (fl.get("filename", ""), fl.get("previous_filename", ""))):
-            continue                                      # the pin lags the release in watched code: it is not what the release measured
-        down = compare(repo, tag, "HEAD", timeout)        # release tag ... default branch
+        if any(
+            name and any(name.startswith(p) for p in paths) and not is_doc_change(name, paths)
+            for fl in up.get("files") or []
+            for name in (fl.get("filename", ""), fl.get("previous_filename", ""))
+        ):
+            continue  # the pin lags the release in watched code: it is not what the release measured
+        down = compare(repo, tag, "HEAD", timeout)  # release tag ... default branch
         if not down or down.get("status") not in ("identical", "ahead"):
             continue
         return tag, down.get("ahead_by", "?")
@@ -337,10 +343,16 @@ def main(argv=None):
             msg = "no pins declared"
         else:
             code = 3 if stale else 4 if unknown else 0
-            res = {"file": path, "status": {0: "fresh", 3: "stale", 4: "unknown"}[code], "exit": code, "pins": n,
-                   "stale": [{"kind": k, "detail": d} for k, d in stale], "unknown": [{"kind": k, "detail": d} for k, d in unknown],
-                   "ignored_docs": len(IGNORED_DOCS),
-                   "release_pins": [{"repo": r, "sha": s, "tag": t, "commits_after": n} for r, s, t, n in RELEASE_PINS]}
+            res = {
+                "file": path,
+                "status": {0: "fresh", 3: "stale", 4: "unknown"}[code],
+                "exit": code,
+                "pins": n,
+                "stale": [{"kind": k, "detail": d} for k, d in stale],
+                "unknown": [{"kind": k, "detail": d} for k, d in unknown],
+                "ignored_docs": len(IGNORED_DOCS),
+                "release_pins": [{"repo": r, "sha": s, "tag": t, "commits_after": n} for r, s, t, n in RELEASE_PINS],
+            }
             msg = None
     if a.json:
         print(json.dumps(res))
@@ -351,19 +363,21 @@ def main(argv=None):
             print(f"STALE-PIN {k} {d}")
         for k, d in unknown:
             print(f"UNKNOWN-PIN {k} {d}")
-        warned = set()                                          # one warning per (repo, release tag), the RELEASE-PIN line itself is per pin
-        for r, s, t, after in RELEASE_PINS:                     # not `n`: that is the pin count the fresh line below prints
+        warned = set()  # one warning per (repo, release tag), the RELEASE-PIN line itself is per pin
+        for r, s, t, after in RELEASE_PINS:  # not `n`: that is the pin count the fresh line below prints
             print(f"RELEASE-PIN repo {r} {s[:10]} (release pin: {t}, {after} commits after, ignored)")
             if (r, t) in warned:
                 continue
             warned.add((r, t))
-            try:   # 2026-11-14: a post release of the pinned version supersedes it for a wheel study (result-transport measured 26.11.1 for days after #331 shipped in post1 and post2). A warning, never a failure.
+            try:  # 2026-11-14: a post release of the pinned version supersedes it for a wheel study (result-transport measured 26.11.1 for days after #331 shipped in post1 and post2). A warning, never a failure.
                 tags = gh_json([f"repos/{r}/tags?per_page=100"], a.timeout)
                 newer = newer_post_tags(t, [x.get("name", "") for x in tags] if isinstance(tags, list) else [])
             except Unknown:
                 newer = []
             if newer:
-                print(f"NEWER-POST-RELEASE repo {r}: pinned release {t}, newer post release(s) {', '.join(newer)}: a study of {t} does not measure what is shipped now; re-pin it or write into PINS why not (warning only)")
+                print(
+                    f"NEWER-POST-RELEASE repo {r}: pinned release {t}, newer post release(s) {', '.join(newer)}: a study of {t} does not measure what is shipped now; re-pin it or write into PINS why not (warning only)"
+                )
         if res["exit"] == 0:
             print(f"fresh: {n} pin(s) in {path}" + (f" (ignored {len(IGNORED_DOCS)} documentation-only file(s))" if IGNORED_DOCS else ""))
     return res["exit"]

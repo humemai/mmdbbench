@@ -22,6 +22,7 @@ Each request is answered in <backend>.resp.json (rows or the error, with the
 wall time), the request file is removed, and a <backend>.stop file ends the
 session. Every answer is what the engine returned, never interpreted here.
 """
+
 import json
 import os
 import sys
@@ -62,9 +63,7 @@ def _answer(fn):
         rows = [list(r) if isinstance(r, (list, tuple)) else r for r in rows]
         return {"rows": rows[:20], "n_rows": len(rows), "s": round(time.perf_counter() - t0, 3)}
     except Exception as e:  # noqa: BLE001
-        return {"error": f"{e.__class__.__name__}: {e}",
-                "trace": traceback.format_exc()[-2000:],
-                "s": round(time.perf_counter() - t0, 3)}
+        return {"error": f"{e.__class__.__name__}: {e}", "trace": traceback.format_exc()[-2000:], "s": round(time.perf_counter() - t0, 3)}
 
 
 def main():
@@ -85,8 +84,7 @@ def main():
     ad.build_messages()
     ad.post_build("olap")
     build_s = round(time.perf_counter() - t0, 1)
-    result = {"backend": backend, "version": ad.version, "build_s": build_s,
-              "msg_counts": getattr(ad, "msg_counts", None), "queries": {}}
+    result = {"backend": backend, "version": ad.version, "build_s": build_s, "msg_counts": getattr(ad, "msg_counts", None), "queries": {}}
     print(json.dumps({"built": build_s, "msg": result["msg_counts"]}), flush=True)
     only = [q for q in os.environ.get("LSQB_PROBE_ONLY", "").split(",") if q]
     for q in list(LSQB_QUERIES) + [q for q in OLAP_QUERIES if q not in LSQB_QUERIES]:

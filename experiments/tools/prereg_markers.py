@@ -15,6 +15,7 @@ once). THE BASELINE (prereg_markers.json) is what the files hold today. A count 
 or write it in the baseline on purpose, in a reviewed diff. A count below it means a placeholder was decided: the baseline must say so, so the number
 only falls. A PREREG file with no baseline entry, and an entry with no file, are refused as well.
 """
+
 import argparse
 import json
 import re
@@ -52,7 +53,9 @@ def problems(counts: dict, baseline: dict, freeze: bool = False) -> list:
         for m in MARKERS:
             now, was = c[m], baseline[name].get(m, 0)
             if now > was:
-                out.append(f"{name}: {now} {m}, the baseline holds {was}: a new open choice entered a registration; decide it, or write it into the baseline on purpose")
+                out.append(
+                    f"{name}: {now} {m}, the baseline holds {was}: a new open choice entered a registration; decide it, or write it into the baseline on purpose"
+                )
             elif now < was:
                 out.append(f"{name}: {now} {m}, the baseline still holds {was}: run with --write so the number only falls")
     out += [f"{name}: in prereg_markers.json but the file is gone (run with --write)" for name in baseline if name not in counts]

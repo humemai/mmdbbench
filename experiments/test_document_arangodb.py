@@ -1,6 +1,7 @@
 """The ArangoDB class of the document lanes (experiments/document_lanes/document_engine_arangodb.py), without a container and without python-arango:
 the key of a work, the settings of the two classes against design 6.6, the registration, the cells it adds, and the forms against a fake collection.
 The container-backed run is `document_cli.py smoke --backends arangodb` (stated in the pull request), not CI."""
+
 import os
 import sys
 
@@ -47,7 +48,7 @@ def test_the_check_cell_d02_strict_exists_for_arangodb_small_only():
     assert [c["durability_class"] for c in cs if c["workload"] == "D02"] == ["bounded", "strict"]
     assert len(cs) == 16
     assert not [c for c in dc.cell_list(["arangodb"], "openalex_large") if c["durability_class"] == "strict"]
-    assert all(not dc.has_check_cell(n, "openalex_small") for n in de.STUBS)         # a stub has none
+    assert all(not dc.has_check_cell(n, "openalex_small") for n in de.STUBS)  # a stub has none
 
 
 def test_every_workload_has_a_form_method():
@@ -112,7 +113,10 @@ def test_writes_use_the_derived_key_and_the_document_api_forms():
     kind, doc, kw = col.calls[-1]
     assert kind == "update" and doc == {"_key": "W5", "open_access": {"oa_status": "gold"}, "cited_by_count": 7} and kw["merge"] is True
     e.d06("https://openalex.org/W6", 3, "article")
-    assert col.docs["W6"] == {"_key": "W6", "id": "https://openalex.org/W6", "cited_by_count": 3, "type": "article"} and col.calls[-1][2]["overwrite_mode"] == "update"
+    assert (
+        col.docs["W6"] == {"_key": "W6", "id": "https://openalex.org/W6", "cited_by_count": 3, "type": "article"}
+        and col.calls[-1][2]["overwrite_mode"] == "update"
+    )
     assert e.d07b("https://openalex.org/W6") == 1 and e.d07b("https://openalex.org/W6") == 0
     assert col.calls[-1][2]["ignore_missing"] is True
 
@@ -131,7 +135,12 @@ def test_queries_are_bound_not_formatted_and_sort_by_id():
     e.d08("book", 2018), e.d09(1, 5), e.d10("gold", 2000), e.d11("T1"), e.d13("https://doi.org/10.1016/"), e.d07a(2018, "book", 3)
     for q, b in seen:
         assert "@" in q and all(v not in q for v in b.values() if isinstance(v, str)), q
-    assert "SORT d.cited_by_count DESC, d.id LIMIT 20" in seen[0][0] and "d.topics[*].id" in seen[3][0] and "LIKE(d.ids.doi, @p)" in seen[4][0] and seen[4][1]["p"] == "https://doi.org/10.1016/%"
+    assert (
+        "SORT d.cited_by_count DESC, d.id LIMIT 20" in seen[0][0]
+        and "d.topics[*].id" in seen[3][0]
+        and "LIKE(d.ids.doi, @p)" in seen[4][0]
+        and seen[4][1]["p"] == "https://doi.org/10.1016/%"
+    )
 
 
 def test_present_ids_chunks_and_maps_to_keys():
@@ -144,10 +153,16 @@ def test_present_ids_chunks_and_maps_to_keys():
 
 def test_memory_pools_must_fit_the_budget():
     e = da.DocArango(mem_gb=4)
-    ok = {"waitForSync": False, "rocksdb.sync-interval": 100, "rocksdb.block-cache-size": 644245094, "rocksdb.total-write-buffer-size": 858993459, "cache.size": 536870912}
+    ok = {
+        "waitForSync": False,
+        "rocksdb.sync-interval": 100,
+        "rocksdb.block-cache-size": 644245094,
+        "rocksdb.total-write-buffer-size": 858993459,
+        "cache.size": 536870912,
+    }
     e.settings = lambda: ok
     assert e.settings_ok() == (True, {})
-    e.settings = lambda: dict(ok, **{"rocksdb.block-cache-size": 9132503040})        # what the server reads from the host when the override did not take
+    e.settings = lambda: dict(ok, **{"rocksdb.block-cache-size": 9132503040})  # what the server reads from the host when the override did not take
     good, bad = e.settings_ok()
     assert not good and "memory pools" in bad
     e.settings = lambda: dict(ok, waitForSync=True)
@@ -156,7 +171,18 @@ def test_memory_pools_must_fit_the_budget():
 
 def test_the_class_says_what_it_chose():
     doc = da.__doc__
-    for token in ("waitForSync=false", "rocksdb.sync-interval", "ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY", "POST /_api/import", "persistent", "topics[*].id", "anchored `LIKE`",
-                  "check cell", "waitForSync=true", "python-arango==8.3.8", "one engine among the peers"):
+    for token in (
+        "waitForSync=false",
+        "rocksdb.sync-interval",
+        "ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY",
+        "POST /_api/import",
+        "persistent",
+        "topics[*].id",
+        "anchored `LIKE`",
+        "check cell",
+        "waitForSync=true",
+        "python-arango==8.3.8",
+        "one engine among the peers",
+    ):
         assert token in doc, token
     assert "—" not in doc

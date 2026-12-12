@@ -3,6 +3,7 @@
 Stdlib only, so every engine's environment can import it. The rules are those of PREREG-pass-1.md; a constant here that
 differs from that file is a bug in one of the two, and test_table_lanes_core.py pins the ones that matter.
 """
+
 import hashlib
 import json
 import math
@@ -13,9 +14,11 @@ import time
 
 HARNESS = "table_lanes/2"
 SEED = 20261203
-CAP_S = int(os.environ.get("TABLELANES_SMOKE_CAP_S") or 300)            # one execution of one query; only the adapter smoke in CI sets the variable (a runner must not wait 300 s for a query that is over cap on a tiny scale)
-COLD_REDUCE_S = 60     # a cold execution above this leaves one timed execution
-W_TIMED = 3            # timed executions after the cold one
+CAP_S = int(
+    os.environ.get("TABLELANES_SMOKE_CAP_S") or 300
+)  # one execution of one query; only the adapter smoke in CI sets the variable (a runner must not wait 300 s for a query that is over cap on a tiny scale)
+COLD_REDUCE_S = 60  # a cold execution above this leaves one timed execution
+W_TIMED = 3  # timed executions after the cold one
 OPS = {"point_read": 1000, "insert": 1000, "update": 1000, "delete": 1000, "read_modify_write": 500}
 WARM_SHARE = 0.10
 BOUND_MIN, BOUND_MAX, K_BOUND = 0.03, 0.10, 3.2
@@ -23,7 +26,7 @@ MIN_PAR, MIN_SOLO = 4, 3
 AA_BAND = 0.03
 BOOT, BOOT_SEED = 10000, 1
 FOREIGN_CORES = 0.5
-OVERLAP_MIN = 0.9      # all workers busy for at least this share of a parallel run (shared_queue.BUSY_MIN, #378)
+OVERLAP_MIN = 0.9  # all workers busy for at least this share of a parallel run (shared_queue.BUSY_MIN, #378)
 # Constants of the two-slot registrations (PREREG-pass-2 and the lane PREREGs, whose tests pin them). The shared queue does not use them; they go with the
 # dated amendment of each registration, in the pull request that schedules that lane's parallel pass (#378).
 START_GAP_S = 5.0
@@ -32,7 +35,7 @@ MAX_TOPUP = 2
 CLASSES = ("memory", "disk", "compute", "heat", "light")
 HIGHER_IS_BETTER = ("ops_per_s",)
 N_RUNS = 5
-CHECK_RUNS = 3   # the strict check cell runs solo, n=3, and is not part of the parallel pass (design 3.0)
+CHECK_RUNS = 3  # the strict check cell runs solo, n=3, and is not part of the parallel pass (design 3.0)
 OLTP_HALF = 0.10
 # The lanes of the study. The table lanes are the default; another lane family (experiments/document_lanes) sets its own with `use_lanes` before it
 # builds a schedule or reads a verdict. A cell id has the form backend/lane/scale/workload@durability.
@@ -60,6 +63,7 @@ def schedulable(stats):
 
 
 # ---------------------------------------------------------------- files and rows
+
 
 def sha256_file(path, chunk=1 << 22):
     h = hashlib.sha256()
@@ -122,6 +126,7 @@ def cell_id(row):
 
 
 # ---------------------------------------------------------------- statistics
+
 
 def bootstrap_median(values, resamples=BOOT, seed=BOOT_SEED, alpha=0.05):
     """Median and the (alpha/2, 1 - alpha/2) points of `resamples` resampled medians from random.Random(seed)."""
@@ -189,7 +194,7 @@ def welch(par, solo, level):
     se = math.sqrt(vp + vs)
     if se == 0:
         return d, d, d
-    df = (vp + vs) ** 2 / (vp ** 2 / (len(par) - 1) + vs ** 2 / (len(solo) - 1))
+    df = (vp + vs) ** 2 / (vp**2 / (len(par) - 1) + vs**2 / (len(solo) - 1))
     h = t_quantile(0.5 + level / 2, df) * se
     return d, d - h, d + h
 
@@ -239,16 +244,17 @@ def bounds(cells):
             out[c] = None
             continue
         s = max(own[c], statistics.median(fam[v["family"]]))
-        mets = {m: max(BOUND_MIN, math.exp(K_BOUND * max(x, statistics.median(fam_m[(v["family"], m)]))) - 1)
-                for m, x in own_m[c].items() if x is not None}
+        mets = {m: max(BOUND_MIN, math.exp(K_BOUND * max(x, statistics.median(fam_m[(v["family"], m)]))) - 1) for m, x in own_m[c].items() if x is not None}
         out[c] = {"s": s, "index": max(BOUND_MIN, math.exp(K_BOUND * s) - 1), "metrics": mets}
     return out
 
 
 def verdict(par, solo, b, caps, per_metric):
     """par, solo: indexes per valid run; per_metric {m: (par, solo, bound)}. Returns (verdict, ratio, (lo90, hi90) as ratios, why)."""
+
     def ratio(x):
         return math.exp(x)
+
     if b is None or len(solo) < 2:
         return "UNDECIDED", None, None, "no bound: fewer than two solo runs"
     if b > BOUND_MAX:
@@ -320,6 +326,7 @@ def aa_control(ratios):
 
 
 # ---------------------------------------------------------------- answers
+
 
 def _num(x):
     try:
@@ -393,6 +400,7 @@ def parse_answer_file(text):
 
 # ---------------------------------------------------------------- classes and the schedule
 
+
 def assign_classes(stats):
     """stats: list of {"id", "rss", "io_rate", "cores", "heat"}. The top fifth by each criterion in the order memory, disk, compute, heat; the rest is light."""
     n = len(stats)
@@ -416,7 +424,7 @@ def runs_per_side(cell_id):
     return N_RUNS
 
 
-AA_SUFFIX = "~aa"       # the id of the copy of the control cell: the same cell, run in the same permutation
+AA_SUFFIX = "~aa"  # the id of the copy of the control cell: the same cell, run in the same permutation
 
 
 def row_key(row):
@@ -429,7 +437,7 @@ def aa_cell(cells, queued):
     return min(queued, key=lambda c: (cells[c]["wall"], c)) if queued else None
 
 
-FALLBACK_WALL_S = 3600.0     # the solo wall time given to a cell that has no solo run: a long cell for the shuffle's duration estimate
+FALLBACK_WALL_S = 3600.0  # the solo wall time given to a cell that has no solo run: a long cell for the shuffle's duration estimate
 
 
 def with_cap_peaks(stats, cell_ids, peak_mb):
@@ -451,7 +459,7 @@ def plan_stats(solo, cell_ids, peak_fallback_gb=None):
     """What a lane's `plan` builds the schedule from: the solo figures, the cells without a peak at the fallback cap if one is given, minus the check cells."""
     if not peak_fallback_gb:
         return schedulable(with_cap_peaks(solo, [], None))
-    ids = cell_ids() if callable(cell_ids) else cell_ids       # a callable: the study cells are read only when a fallback is asked for
+    ids = cell_ids() if callable(cell_ids) else cell_ids  # a callable: the study cells are read only when a fallback is asked for
     return schedulable(with_cap_peaks(solo, ids, int(round(peak_fallback_gb * 1024))))
 
 
@@ -474,8 +482,16 @@ def build_schedule(stats, seed=SEED):
     if aa:
         cp = aa + AA_SUFFIX
         classes[cp], cell_info[cp], peaks[cp], source[cp], needed[cp] = classes[aa], dict(cell_info[aa]), peaks[aa], source[aa], needed[aa]
-    return {"seed": seed, "classes": classes, "cells": cell_info, "peaks_mb": peaks, "peak_source": source, "needed": needed, "solo_only": solo_only,
-            "aa": {"cell": aa, "copy": aa + AA_SUFFIX} if aa else None}
+    return {
+        "seed": seed,
+        "classes": classes,
+        "cells": cell_info,
+        "peaks_mb": peaks,
+        "peak_source": source,
+        "needed": needed,
+        "solo_only": solo_only,
+        "aa": {"cell": aa, "copy": aa + AA_SUFFIX} if aa else None,
+    }
 
 
 def schedule_check(sched):

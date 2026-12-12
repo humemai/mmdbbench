@@ -9,6 +9,7 @@
 
 Plain functions, no pytest fixture: run under pytest or as `python test_reps_exactly_three.py`.
 """
+
 import contextlib
 import gzip
 import importlib.util
@@ -44,6 +45,7 @@ def _fixture_rows():
 
 
 # ---- provenance_check.caption_n: the bound is exactly three
+
 
 def _caption_n(ns_by_label):
     """(findings, printed text) of caption_n over a stand-in make_paper_tables whose first table prints one row per label, each rendered
@@ -90,6 +92,7 @@ def test_one_row_beyond_three_among_clean_rows_is_the_only_finding():
 
 # ---- the publish fixture holds three repetitions and no more
 
+
 def test_the_fixture_rows_hold_no_repetition_above_three():
     reps = {int(r.get("rep") or 0) for r in _fixture_rows()}
     assert reps and max(reps) == 3, sorted(reps)
@@ -129,8 +132,10 @@ def test_the_fixture_builder_patch_drops_what_is_above_three_and_reproduces_the_
             for r in committed + extra:
                 fh.write((json.dumps(r, separators=(",", ":")) + "\n").encode())
         stray = []
-        for d, name in ((dest / next(p.name for p in FIXTURE.glob("dense_mp5_2*")), "mp_fp32_b{}.json"),
-                        (dest / next(p.name for p in FIXTURE.glob("e4decomp_*")), "decomp3m_x_rep{}.json")):
+        for d, name in (
+            (dest / next(p.name for p in FIXTURE.glob("dense_mp5_2*")), "mp_fp32_b{}.json"),
+            (dest / next(p.name for p in FIXTURE.glob("e4decomp_*")), "decomp3m_x_rep{}.json"),
+        ):
             for n in (4, 5):
                 (d / name.format(n)).write_text("[]\n")
                 stray.append(d / name.format(n))
@@ -146,10 +151,11 @@ def test_the_fixture_builder_patch_drops_what_is_above_three_and_reproduces_the_
 
 # ---- the docs
 
+
 def test_publishing_md_does_not_state_a_three_to_five_range_for_the_instrument():
     text = (HERE / "PUBLISHING.md").read_text(encoding="utf-8")
     assert "provenance_check" in text, "PUBLISHING.md lost its provenance_check row"
-    stale = [l[:160] for l in text.splitlines() if re.search(r"\b3 to 5 repetitions|\b3-5 repetitions|three to five repetitions", l)]
+    stale = [ln[:160] for ln in text.splitlines() if re.search(r"\b3 to 5 repetitions|\b3-5 repetitions|three to five repetitions", ln)]
     assert not stale, stale
 
 

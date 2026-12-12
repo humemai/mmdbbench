@@ -10,6 +10,7 @@ three sources that answers, and the row's `arcadedb_add_hierarchy_source` names 
 
 Light and pure: fakes for the database and the schema object, a temporary directory for schema.json, no engine and no wheel.
 """
+
 import io
 import json
 import sys
@@ -85,6 +86,7 @@ class FakeDb:
         class _Rs:
             def to_list(self_inner):
                 return rows
+
         return _Rs()
 
 
@@ -99,12 +101,26 @@ WITHOUT_METADATA = [{"name": INDEX, "indexType": "LSM_VECTOR", "typeName": "Arti
 def write_schema(directory, value, buckets=1, type_name="Article", **entry):
     """A schema.json as the engine writes it (26.10.2 and 26.11.1): one entry per bucket under `types.<type>.indexes`, the
     vector index's settings at the top of the entry, and an unrelated index beside it."""
-    indexes = {f"{type_name}_{i}_3422547696028{i}": dict({
-        "type": "LSM_VECTOR", "bucket": f"{type_name}_{i}", "typeName": type_name, "properties": ["embedding"], "dimensions": 128,
-        "similarityFunction": "EUCLIDEAN", "maxConnections": 32, "beamWidth": 100, "storeVectorsInGraph": False,
-        "addHierarchy": value, "buildState": "READY"}, **entry) for i in range(buckets)}
-    indexes[f"{type_name}_0_1"] = {"type": "LSM_TREE", "bucket": f"{type_name}_0", "typeName": type_name, "properties": ["vid"],
-                                   "unique": True}
+    indexes = {
+        f"{type_name}_{i}_3422547696028{i}": dict(
+            {
+                "type": "LSM_VECTOR",
+                "bucket": f"{type_name}_{i}",
+                "typeName": type_name,
+                "properties": ["embedding"],
+                "dimensions": 128,
+                "similarityFunction": "EUCLIDEAN",
+                "maxConnections": 32,
+                "beamWidth": 100,
+                "storeVectorsInGraph": False,
+                "addHierarchy": value,
+                "buildState": "READY",
+            },
+            **entry,
+        )
+        for i in range(buckets)
+    }
+    indexes[f"{type_name}_0_1"] = {"type": "LSM_TREE", "bucket": f"{type_name}_0", "typeName": type_name, "properties": ["vid"], "unique": True}
     doc = {"schemaVersion": 5, "dbmsVersion": "26.11.1", "types": {type_name: {"type": "v", "indexes": indexes}}}
     (Path(directory) / "schema.json").write_text(json.dumps(doc))
 
@@ -115,6 +131,7 @@ def stamp(value, source):
 
 # ---------------------------------------------------------------------------
 # source 1: the SQL statement, on either wheel
+
 
 @pytest.mark.parametrize("wheel", ["native", "jvm"])
 @pytest.mark.parametrize("value", [True, False])
@@ -132,13 +149,16 @@ def test_source_one_beats_the_java_object_when_they_disagree():
     assert BC.arcadedb_hierarchy_live(db, INDEX, db.sql, "jvm")[0] == stamp(True, "schema:index")
 
 
-@pytest.mark.parametrize("rows,why", [
-    (WITHOUT_METADATA, "no `metadata` map"),
-    ([], "no row"),
-    ([{"name": INDEX, "metadata": {"dimensions": 128}}], "no `addHierarchy`"),
-    ([{"name": INDEX, "metadata": {"addHierarchy": "maybe"}}], "not a boolean"),
-    ([{"name": INDEX, "metadata": "not json"}], "not JSON"),
-])
+@pytest.mark.parametrize(
+    "rows,why",
+    [
+        (WITHOUT_METADATA, "no `metadata` map"),
+        ([], "no row"),
+        ([{"name": INDEX, "metadata": {"dimensions": 128}}], "no `addHierarchy`"),
+        ([{"name": INDEX, "metadata": {"addHierarchy": "maybe"}}], "not a boolean"),
+        ([{"name": INDEX, "metadata": "not json"}], "not JSON"),
+    ],
+)
 def test_source_one_gives_way_when_the_engine_does_not_report_the_setting(rows, why):
     got, tried = BC.arcadedb_hierarchy_live(FakeDb(rows=rows), INDEX, lambda sql: rows, "native")
     assert got is None and tried[0].startswith("schema:index: ") and why in tried[0], tried
@@ -146,8 +166,7 @@ def test_source_one_gives_way_when_the_engine_does_not_report_the_setting(rows, 
 
 def test_source_one_reads_a_json_text_and_never_a_truthy_string():
     """A map that arrives as JSON text is read; the string "false" is False, not the truthy string."""
-    for text, want in ((json.dumps({"addHierarchy": False}), False), (json.dumps({"addHierarchy": "true"}), True),
-                       ({"addHierarchy": "false"}, False)):
+    for text, want in ((json.dumps({"addHierarchy": False}), False), (json.dumps({"addHierarchy": "true"}), True), ({"addHierarchy": "false"}, False)):
         got, _ = BC.arcadedb_hierarchy_live(None, INDEX, lambda sql, t=text: [{"metadata": t}], "native")
         assert got == stamp(want, "schema:index"), text
 
@@ -155,11 +174,11 @@ def test_source_one_reads_a_json_text_and_never_a_truthy_string():
 # ---------------------------------------------------------------------------
 # source 2: the Java schema object, on the JVM wheel only
 
+
 @pytest.mark.parametrize("value", [True, False])
 @pytest.mark.parametrize("sql", ["no metadata", "statement fails"])
 def test_source_two_is_the_java_object_on_the_jvm_wheel(value, sql):
-    db = FakeDb(rows=WITHOUT_METADATA, java_value=value,
-                query_error=RuntimeError("no such schema entry") if sql == "statement fails" else None)
+    db = FakeDb(rows=WITHOUT_METADATA, java_value=value, query_error=RuntimeError("no such schema entry") if sql == "statement fails" else None)
     got, tried = BC.arcadedb_hierarchy_live(db, INDEX, db.sql, "jvm")
     assert got == stamp(value, "java-schema")
     assert len(tried) == 1 and tried[0].startswith("schema:index: "), tried
@@ -175,13 +194,14 @@ def test_source_two_is_never_asked_on_the_native_wheel_and_the_reason_says_why()
 
 def test_a_failing_java_read_is_a_reason_not_an_empty_stamp():
     """A JVM wheel whose Java read raises has no stamp from the live sources; schema.json is the next one."""
-    db = FakeDb(rows=WITHOUT_METADATA, native=True)          # raises on the call, whatever the wheel label says
+    db = FakeDb(rows=WITHOUT_METADATA, native=True)  # raises on the call, whatever the wheel label says
     got, tried = BC.arcadedb_hierarchy_live(db, INDEX, db.sql, "jvm")
     assert got is None and tried[-1].startswith("java-schema: NotOnNativeYet")
 
 
 # ---------------------------------------------------------------------------
 # source 3: schema.json of the closed database
+
 
 @pytest.mark.parametrize("value", [True, False])
 @pytest.mark.parametrize("buckets", [1, 3])
@@ -227,8 +247,10 @@ def _disagree(d):
 @pytest.mark.parametrize("label,make,why", _schema_failures(), ids=[c[0] for c in _schema_failures()])
 def test_source_three_fails_loudly_and_names_the_problem(tmp_path, label, make, why):
     make(tmp_path)
-    tried = ["schema:index: the row has no `metadata` map (the engine predates ArcadeData/arcadedb#13097)",
-             "java-schema: not on the native wheel (the Java schema object raises NotOnNativeYet there)"]
+    tried = [
+        "schema:index: the row has no `metadata` map (the engine predates ArcadeData/arcadedb#13097)",
+        "java-schema: not on the native wheel (the Java schema object raises NotOnNativeYet there)",
+    ]
     with pytest.raises(BC.HierarchyStampError) as e:
         BC.arcadedb_hierarchy_closed(str(tmp_path), INDEX, tried)
     msg = str(e.value)
@@ -267,10 +289,12 @@ def test_the_index_name_and_the_statement():
 # ---------------------------------------------------------------------------
 # the adapter and where the lane calls it
 
+
 @pytest.fixture
 def L():
     pytest.importorskip("numpy")
     import l3d_dense
+
     return l3d_dense
 
 
@@ -398,7 +422,7 @@ def test_two_sources_that_disagree_are_an_error_on_the_row(L, monkeypatch, tmp_p
     a = _adapter(L, monkeypatch, tmp_path, "jvm", rows=with_metadata(True))
     row = dict(a.readbacks())
     row.update(a.readbacks_after_close())
-    assert row["arcadedb_add_hierarchy"] is True and row["arcadedb_add_hierarchy_source"] == "schema:index"     # the engine's answer stays the stamp
+    assert row["arcadedb_add_hierarchy"] is True and row["arcadedb_add_hierarchy_source"] == "schema:index"  # the engine's answer stays the stamp
     assert row["arcadedb_add_hierarchy_schema_json"] is False
     assert "schema:index says True, schema.json says False" in row["arcadedb_readback_error"]
     assert "HIERARCHY SOURCES DISAGREE" in capsys.readouterr().err
@@ -427,7 +451,7 @@ def test_the_lane_reads_schema_json_after_close_s_and_outside_the_close_phase():
 def test_the_driver_closes_only_to_read_the_stamp_and_only_after_the_passes():
     src = (HERE / "dense_multipass_driver.py").read_text()
     sampler_done, guard = src.index("cell_mem = mem.finish()"), src.index('if getattr(b, "hierarchy_unresolved", False):')
-    last_pass, write = src.index("print(\"RESULT \" + json.dumps(rec), flush=True)"), src.index('with open(outp, "w") as f:')
+    last_pass, write = src.index('print("RESULT " + json.dumps(rec), flush=True)'), src.index('with open(outp, "w") as f:')
     assert last_pass < sampler_done < guard < write
     assert src.count("b.close()") == 1 and src.index("b.close()") > guard
 
@@ -435,9 +459,17 @@ def test_the_driver_closes_only_to_read_the_stamp_and_only_after_the_passes():
 # ---------------------------------------------------------------------------
 # F15: the row gate accepts each source and refuses a new row with no stamp
 
+
 def _row(**kw):
-    base = {"instrument": OV.INSTRUMENT, "lane": "l3d", "backend": "arcadedb_dense_embedded", "scale": "small", "workload": "search",
-            "engine_backend": "native", "ts_utc": "2026-12-03T10:00:00+00:00"}
+    base = {
+        "instrument": OV.INSTRUMENT,
+        "lane": "l3d",
+        "backend": "arcadedb_dense_embedded",
+        "scale": "small",
+        "workload": "search",
+        "engine_backend": "native",
+        "ts_utc": "2026-12-03T10:00:00+00:00",
+    }
     base.update(kw)
     return base
 
@@ -475,11 +507,16 @@ def test_f15_still_fails_a_stamp_of_false_because_the_sentence_says_the_index_is
 
 
 def test_the_exception_for_rows_measured_before_2026_11_15_is_unchanged():
-    old = _row(lane="l3d", scale="deep10m", ts_utc="2026-11-12T01:00:00+00:00",
-               arcadedb_readback_error="NotOnNativeYet: the Java schema object is not on the native wheel")
+    old = _row(
+        lane="l3d",
+        scale="deep10m",
+        ts_utc="2026-11-12T01:00:00+00:00",
+        arcadedb_readback_error="NotOnNativeYet: the Java schema object is not on the native wheel",
+    )
     found, allowed = _hierarchy([old])
     assert found == [] and len(allowed) == 1
     found, allowed = _hierarchy([dict(old, ts_utc="2026-12-03T10:00:00+00:00")])
     assert [f["kind"] for f in found] == ["NOT STAMPED"] and allowed == []
     assert [(e.lane, e.backend, e.engine_backend, e.until_ts) for e in OV.STAMP_EXCEPTIONS if e.key == "arcadedb_hierarchy"] == [
-        ("l3d", "arcadedb_dense_embedded", "native", "2026-11-15")]
+        ("l3d", "arcadedb_dense_embedded", "native", "2026-11-15")
+    ]

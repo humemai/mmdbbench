@@ -4,7 +4,7 @@ Run with `python -m pytest test_cap_rule.py -q` from this directory. What is hel
 cells the live stages were patched with; the stage text every generator mode emits (helpers, the three call sites, a lowered
 cap, an unchanged cap where the rule is higher, the seeding); the helpers run for real in bash; and the report-time cells.
 """
-import json
+
 import os
 import re
 import subprocess
@@ -30,9 +30,13 @@ BACKENDS = ["arcadedb_embedded", "arcadedb_server", "duckdb", "postgres", "surre
 
 # ------------------------------------------------------------------- the computation
 def test_cap_is_ten_times_the_slower_reference_with_an_1800_floor():
-    lines = [line("l1tpc_arcadedb_embedded_olap_tpch1_r1", 100), line("l1tpc_duckdb_olap_tpch1_r1", 50),
-             line("l1tpc_postgres_olap_tpch1_r1", 400),
-             line("l2_arcadedb_graph_embedded_oltp_sf1_r1", 300), line("l2_duckdb_oltp_sf1_r1", 10)]
+    lines = [
+        line("l1tpc_arcadedb_embedded_olap_tpch1_r1", 100),
+        line("l1tpc_duckdb_olap_tpch1_r1", 50),
+        line("l1tpc_postgres_olap_tpch1_r1", 400),
+        line("l2_arcadedb_graph_embedded_oltp_sf1_r1", 300),
+        line("l2_duckdb_oltp_sf1_r1", 10),
+    ]
     cells = C.parse_cells(lines, C.known_backends())
     caps = C.compute(cells)["caps"]
     # ref = max(ArcadeDB's 100, the engines' median 100) -> 1000 s, under the floor
@@ -47,16 +51,23 @@ def test_only_arcadedb_rows_define_the_arcadedb_reference_and_a_cell_without_one
 
 
 def test_an_arm_over_its_rule_cap_is_listed_and_an_arcadedb_arm_never_is():
-    lines = [line("l1tpc_arcadedb_embedded_olap_tpch1_r1", 1000), line("l1tpc_duckdb_olap_tpch1_r1", 1000),
-             line("l1tpc_surrealdb_tpc_olap_tpch1_r1", 20000), line("l1tpc_surrealdb_tpc_olap_tpch1_r2", 19000),
-             line("l1tpc_postgres_olap_tpch1_r1", 1200)]
+    lines = [
+        line("l1tpc_arcadedb_embedded_olap_tpch1_r1", 1000),
+        line("l1tpc_duckdb_olap_tpch1_r1", 1000),
+        line("l1tpc_surrealdb_tpc_olap_tpch1_r1", 20000),
+        line("l1tpc_surrealdb_tpc_olap_tpch1_r2", 19000),
+        line("l1tpc_postgres_olap_tpch1_r1", 1200),
+    ]
     out = C.compute(C.parse_cells(lines, C.known_backends()))
     assert [(o["backend"], o["median_s"], o["cap_s"]) for o in out["over_rule"]] == [("surrealdb_tpc", 19500.0, 11000)]
 
 
 def test_a_timeout_of_rep_one_is_listed_and_the_strict_class_is_its_own_cell():
-    lines = [line("l2_arcadedb_graph_embedded_oltp_sf10_r1", 100), line("l2_arcadedb_graph_embedded_oltp_sf10_r1_dstrict", 200),
-             line("l2_memgraph_graph_oltp_sf10_r1", 7200, "timeout_after_7200s")]
+    lines = [
+        line("l2_arcadedb_graph_embedded_oltp_sf10_r1", 100),
+        line("l2_arcadedb_graph_embedded_oltp_sf10_r1_dstrict", 200),
+        line("l2_memgraph_graph_oltp_sf10_r1", 7200, "timeout_after_7200s"),
+    ]
     out = C.compute(C.parse_cells(lines, C.known_backends()))
     assert set(out["caps"]) == {"l2|sf10|oltp|", "l2|sf10|oltp|strict"}
     assert out["timeouts"] == [dict(lane="l2", scale="sf10", backend="memgraph_graph", workload="oltp", cls="", cap_s=7200)]
@@ -64,8 +75,16 @@ def test_a_timeout_of_rep_one_is_listed_and_the_strict_class_is_its_own_cell():
 
 def test_the_committed_data_gives_the_caps_the_live_stages_were_patched_with():
     d = C.load()
-    want = {"restart|tpch1|restart|": 1800, "l3d|deep10m|search|": 23730, "l2|sf10|oltp|": 8685, "l2|sf10|oltp|strict": 9031,
-            "l3s|small|search|": 2344, "l4|ts100|ingest|": 2076, "restart|ts1000|restart|": 2329, "restart|small|restart|": 2643}
+    want = {
+        "restart|tpch1|restart|": 1800,
+        "l3d|deep10m|search|": 23730,
+        "l2|sf10|oltp|": 8685,
+        "l2|sf10|oltp|strict": 9031,
+        "l3s|small|search|": 2344,
+        "l4|ts100|ingest|": 2076,
+        "restart|ts1000|restart|": 2329,
+        "restart|small|restart|": 2643,
+    }
     assert {k: d["caps"][k]["cap_s"] for k in want} == want
     over = {(o["backend"], o["lane"], o["scale"], o["workload"]): (o["median_s"], o["cap_s"]) for o in d["over_rule"]}
     assert over[("surrealdb_tpc", "l1tpc", "tpch1", "olap")] == (7936.2, 7326)
@@ -85,28 +104,37 @@ def test_larger_scales_are_per_chain():
 
 # ------------------------------------------------------------------- the stage generator
 def test_apply_cap_rule_lowers_a_cap_and_leaves_one_the_rule_is_above():
-    data = {"rule": {}, "caps": {"l2|sf1|oltp|": {"cap_s": 500}, "l2|sf1|oltp|strict": {"cap_s": 99999}},
-            "over_rule": [], "timeouts": []}
-    body = ('for BE in $BACKENDS; do\n  run_cell "l2/sf1/$BE/oltp" sf1 7200 "$BE" oltp ""\n'
-            '  run_cell "l2/sf1/$BE/oltp strict" sf1 7200 "$BE" oltp "" "--durability strict"\ndone\n')
+    data = {"rule": {}, "caps": {"l2|sf1|oltp|": {"cap_s": 500}, "l2|sf1|oltp|strict": {"cap_s": 99999}}, "over_rule": [], "timeouts": []}
+    body = (
+        'for BE in $BACKENDS; do\n  run_cell "l2/sf1/$BE/oltp" sf1 7200 "$BE" oltp ""\n'
+        '  run_cell "l2/sf1/$BE/oltp strict" sf1 7200 "$BE" oltp "" "--durability strict"\ndone\n'
+    )
     out = G.apply_cap_rule(body, "l2", {"memgraph_graph"}, {"oltp"}, data)
     assert 'run_cell "l2/sf1/$BE/oltp" sf1 500 ' in out
     assert 'run_cell "l2/sf1/$BE/oltp strict" sf1 7200 ' in out
 
 
 def test_apply_cap_rule_seeds_only_arms_censored_at_a_smaller_scale():
-    data = {"rule": {}, "caps": {}, "timeouts": [],
-            "over_rule": [dict(lane="l2", scale="sf1", backend="memgraph_graph", workload="oltp", cls="", median_s=9, cap_s=5),
-                          dict(lane="l2", scale="sf10", backend="neo4j_graph", workload="oltp", cls="strict", median_s=9, cap_s=5)]}
-    body = ('\nfor BE in $BACKENDS; do\n  run_cell "l2/sf1/$BE/oltp" sf1 7200 "$BE" oltp ""\ndone\n'
-            '\nfor BE in $BACKENDS; do\n  run_cell "l2/sf10/$BE/oltp" sf10 7200 "$BE" oltp ""\ndone\n')
+    data = {
+        "rule": {},
+        "caps": {},
+        "timeouts": [],
+        "over_rule": [
+            dict(lane="l2", scale="sf1", backend="memgraph_graph", workload="oltp", cls="", median_s=9, cap_s=5),
+            dict(lane="l2", scale="sf10", backend="neo4j_graph", workload="oltp", cls="strict", median_s=9, cap_s=5),
+        ],
+    }
+    body = (
+        '\nfor BE in $BACKENDS; do\n  run_cell "l2/sf1/$BE/oltp" sf1 7200 "$BE" oltp ""\ndone\n'
+        '\nfor BE in $BACKENDS; do\n  run_cell "l2/sf10/$BE/oltp" sf10 7200 "$BE" oltp ""\ndone\n'
+    )
     out = G.apply_cap_rule(body, "l2", {"memgraph_graph", "neo4j_graph"}, {"oltp"}, data)
     blocks = out.split("\nfor BE in $BACKENDS; do\n")
     seed = 'CENSORED_AT["memgraph_graph|oltp|"]="sf1"'
-    assert "CENSORED_AT" not in blocks[0] and "CENSORED_AT" not in blocks[1].split("done\n")[0]   # sf1: it runs where it was censored
-    assert seed in blocks[1].split("done\n")[1]                                                    # seeded before the sf10 loop
+    assert "CENSORED_AT" not in blocks[0] and "CENSORED_AT" not in blocks[1].split("done\n")[0]  # sf1: it runs where it was censored
+    assert seed in blocks[1].split("done\n")[1]  # seeded before the sf10 loop
     assert out.index('CENSORED_AT["memgraph_graph') < out.index('run_cell "l2/sf10')
-    assert "neo4j_graph" not in out                       # censored at sf10 itself, in the strict class: nothing above it here
+    assert "neo4j_graph" not in out  # censored at sf10 itself, in the strict class: nothing above it here
 
 
 def test_without_the_data_a_stage_is_unchanged(monkeypatch):
@@ -119,15 +147,19 @@ def _env(tmp_path):
     wheel = tmp_path / "arcadedb_embedded-26.10.1-cp312-cp312-manylinux_2_34_x86_64.whl"
     wheel.write_bytes(b"not a real wheel, only its name and sha256 are read")
     env = {k: v for k, v in os.environ.items() if k != "BENCH_INSTRUMENT"}
-    env.update(ARCADEDB_WHEEL=str(wheel), ARCADEDB_SERVER_IMAGE="arcadedb-c25:26.10.1",
-               ARCADEDB_ENGINE_COMMIT="d36b4ca3ae4c170abc73598e0dffa2bb58e06621")
+    env.update(ARCADEDB_WHEEL=str(wheel), ARCADEDB_SERVER_IMAGE="arcadedb-c25:26.10.1", ARCADEDB_ENGINE_COMMIT="d36b4ca3ae4c170abc73598e0dffa2bb58e06621")
     return env
 
 
 def _gen(tmp_path, name, *extra):
     out = tmp_path / name
-    r = subprocess.run([sys.executable, str(HERE / "make_2611_stages.py"), "--profile", "full", "--second-list", "--out", str(out),
-                        "--after", "none", *extra], cwd=HERE, env=_env(tmp_path), capture_output=True, text=True)
+    r = subprocess.run(
+        [sys.executable, str(HERE / "make_2611_stages.py"), "--profile", "full", "--second-list", "--out", str(out), "--after", "none", *extra],
+        cwd=HERE,
+        env=_env(tmp_path),
+        capture_output=True,
+        text=True,
+    )
     assert r.returncode == 0, r.stdout[-400:] + r.stderr[-400:]
     return out
 
@@ -166,16 +198,14 @@ def test_a_cap_is_lowered_to_the_rule_and_the_seeding_reaches_a_later_stage(mode
     assert 'CENSORED_AT["surrealdb_lifecycle|vector|"]="lc100k"' in text
     assert 'CENSORED_AT["surrealdb_tpc|olap|"]="tpch1"' in text
     # the arm is seeded above the scale it was censored at and not at it
-    stage = next(f.read_text() for f in sorted(modes["paper"].glob("*.sh"))
-                 if 'CENSORED_AT["surrealdb_tpc|olap|"]="tpch1"' in f.read_text())
+    stage = next(f.read_text() for f in sorted(modes["paper"].glob("*.sh")) if 'CENSORED_AT["surrealdb_tpc|olap|"]="tpch1"' in f.read_text())
     assert stage.index('CENSORED_AT["surrealdb_tpc|olap|"]') > stage.index('run_cell "l1tpc/tpch1/$BE/olap"')
 
 
 def test_a_cap_the_tier_has_lower_than_the_rule_is_not_raised(modes):
     d = C.load()
     for f in modes["paper"].glob("*.sh"):
-        for lane, scale, wl, strict, cap in re.findall(r'run_cell "([a-z0-9]+)/([a-z0-9_]+)/\$BE/([a-z_0-9]+)( strict)?" \S+ (\d+)',
-                                                      f.read_text()):
+        for lane, scale, wl, strict, cap in re.findall(r'run_cell "([a-z0-9]+)/([a-z0-9_]+)/\$BE/([a-z_0-9]+)( strict)?" \S+ (\d+)', f.read_text()):
             r = C.rule_cap(lane, scale, wl, "strict" if strict else "", d)
             assert r is None or int(cap) <= r or int(cap) == min(int(cap), r), (f.name, lane, scale, wl)
             if r is not None:
@@ -186,7 +216,7 @@ def _bash(script_text, call, tmp_path, status_text):
     s = tmp_path / "STATUS.txt"
     s.write_text(status_text)
     fn = lambda n: re.search(rf"^{n}\(\) \{{.*?^\}}$", script_text, re.S | re.M).group(0)  # noqa: E731
-    body = (f'say() {{ echo "$*"; }}\nS={s}\nID=T\n{G.CAP_RULE_HELPERS}\n{fn("cap_rule_skip")}\n{fn("cap_rule_note")}\n{call}\n')
+    body = f'say() {{ echo "$*"; }}\nS={s}\nID=T\n{G.CAP_RULE_HELPERS}\n{fn("cap_rule_skip")}\n{fn("cap_rule_note")}\n{call}\n'
     return subprocess.run(["bash", "-c", body], capture_output=True, text=True)
 
 
@@ -195,26 +225,30 @@ def test_the_helpers_remember_a_timeout_and_nothing_else(tmp_path):
     timeout = "  [3/9] l2_x_oltp_sf1_r1 7200.0s (0-3) -> timeout_after_7200s\n"
     r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_skip "lbl" "x|oltp|" && echo SKIPPED', tmp_path, timeout)
     assert "SKIPPED" in r.stdout and "censored at sf1" in r.stdout
-    r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_skip "lbl" "x|oltp|" || echo RUNS',
-              tmp_path, "  [3/9] l2_x_oltp_sf1_r1 12.0s (0-3) -> error_rc_1\n")
+    r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_skip "lbl" "x|oltp|" || echo RUNS', tmp_path, "  [3/9] l2_x_oltp_sf1_r1 12.0s (0-3) -> error_rc_1\n")
     assert "RUNS" in r.stdout
-    r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_note "x|oltp|" sf10; cap_rule_skip "lbl" "x|oltp|"',
-              tmp_path, timeout)
-    assert "censored at sf1," in r.stdout          # the smallest scale is kept
+    r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_note "x|oltp|" sf10; cap_rule_skip "lbl" "x|oltp|"', tmp_path, timeout)
+    assert "censored at sf1," in r.stdout  # the smallest scale is kept
     r = _bash(text, 'cap_rule_note "x|oltp|" sf1; cap_rule_skip "lbl" "x|oltp|strict" || echo RUNS', tmp_path, timeout)
-    assert "RUNS" in r.stdout                      # the strict class is its own cell
+    assert "RUNS" in r.stdout  # the strict class is its own cell
 
 
 # ------------------------------------------------------------------- the report
 @pytest.fixture()
 def E(monkeypatch):
     import export_web
-    data = {"rule": {"pin": "d36b4ca3a"}, "caps": {"l1tpc|tpch10|olap|": {"cap_s": 9000}},
-            "over_rule": [dict(lane="l1tpc", scale="tpch1", backend="surrealdb_tpc", workload="olap", cls="", median_s=9999.0, cap_s=7326),
-                          dict(lane="l1tpc", scale="tpch1", backend="surrealdb_tpc", workload="oltp", cls="strict", median_s=9999.0, cap_s=7326)],
-            "timeouts": [dict(lane="l3d", scale="small", backend="surrealdb_dense", workload="search", cls="", cap_s=7200)]}
+
+    data = {
+        "rule": {"pin": "d36b4ca3a"},
+        "caps": {"l1tpc|tpch10|olap|": {"cap_s": 9000}},
+        "over_rule": [
+            dict(lane="l1tpc", scale="tpch1", backend="surrealdb_tpc", workload="olap", cls="", median_s=9999.0, cap_s=7326),
+            dict(lane="l1tpc", scale="tpch1", backend="surrealdb_tpc", workload="oltp", cls="strict", median_s=9999.0, cap_s=7326),
+        ],
+        "timeouts": [dict(lane="l3d", scale="small", backend="surrealdb_dense", workload="search", cls="", cap_s=7200)],
+    }
     monkeypatch.setitem(C._CACHE, C.RULE_JSON, data)
-    monkeypatch.setenv("BENCH_ENGINE_COMMIT", "d36b4ca3a")          # the rule is read for its own pin only
+    monkeypatch.setenv("BENCH_ENGINE_COMMIT", "d36b4ca3a")  # the rule is read for its own pin only
     return export_web
 
 
@@ -225,8 +259,8 @@ def test_an_over_rule_cell_is_censored_at_the_rule_cap_and_the_larger_scale_name
     assert E._outcome_kind(cell) == ("censored", ">122 min")
     big = got[("l1tpc", "tpch10", "surrealdb_tpc", "olap")]
     assert int(big) == 9000 and big.at == "tpch1"
-    assert ("l1tpc", "tpch1", "surrealdb_tpc", "oltp") not in got      # the strict class is the durability table's
-    assert ("l3d", "deep10m", "surrealdb_dense", "search") in got      # a pass-1 TIMEOUT censors the larger scale too
+    assert ("l1tpc", "tpch1", "surrealdb_tpc", "oltp") not in got  # the strict class is the durability table's
+    assert ("l3d", "deep10m", "surrealdb_dense", "search") in got  # a pass-1 TIMEOUT censors the larger scale too
 
 
 def test_a_larger_scale_with_its_own_outcome_or_row_is_left_alone(E):

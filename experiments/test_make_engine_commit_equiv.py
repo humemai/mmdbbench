@@ -6,6 +6,7 @@ tests start. Git reads no user or system configuration (GIT_CONFIG_GLOBAL, GIT_C
 hostile configuration on purpose, and the identity of the throwaway commits is set with -c on every git command.
 Run with `python -m pytest test_make_engine_commit_equiv.py -q` from this directory.
 """
+
 import json
 import os
 import subprocess
@@ -30,8 +31,8 @@ BASE_FILES = {
     "studio/package.json": f'{{\n  "name": "studio",\n  "version": "{OLD}",\n  "private": true\n}}\n',
     "server.json": f'{{\n  "image": "arcadedata/arcadedb:{OLD}",\n  "port": 2480\n}}\n',
     "src/Engine.txt": "line one\nline two\nline three\n",
-    "src/Query.sql": "select 1;\n-- a comment line\nselect 2;\n",       # a removed line of this file reads `--- a comment line` in a diff
-    "src/Page.txt": f"title {OLD}\x0cOLD\n",                              # a form feed inside a line: some line splitters cut it in two
+    "src/Query.sql": "select 1;\n-- a comment line\nselect 2;\n",  # a removed line of this file reads `--- a comment line` in a diff
+    "src/Page.txt": f"title {OLD}\x0cOLD\n",  # a form feed inside a line: some line splitters cut it in two
     "blob.bin": b"\x00\x01\x02\xff" * 8,
     "empty.txt": "",
 }
@@ -55,7 +56,7 @@ def _write(repo, files):
             p.write_bytes(data)
         else:
             p.write_text(data)
-    _git(repo, "add", *files)                         # explicit paths
+    _git(repo, "add", *files)  # explicit paths
 
 
 def _commit(repo, step, message):
@@ -88,8 +89,25 @@ def _out(root):
 
 
 def _run(repo, base, head, out, *extra, release=NEW, old=OLD, env=ENV):
-    cmd = [sys.executable, str(TOOL), "--repo", str(repo), "--base", base, "--head", head, "--release", release, "--old-release", old,
-           "--out-md", str(out / "equiv.md"), "--out-json", str(out / "equiv.json"), *extra]
+    cmd = [
+        sys.executable,
+        str(TOOL),
+        "--repo",
+        str(repo),
+        "--base",
+        base,
+        "--head",
+        head,
+        "--release",
+        release,
+        "--old-release",
+        old,
+        "--out-md",
+        str(out / "equiv.md"),
+        "--out-json",
+        str(out / "equiv.json"),
+        *extra,
+    ]
     return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=60)
 
 
@@ -101,9 +119,16 @@ def test_a_head_that_only_changes_version_strings_is_accepted(tmp_path):
     assert r.returncode == 0, r.stderr
     assert r.stdout.strip() == f"ACCEPTED {NEW}: 3 files, 6 version-string lines, 0 non-version lines; {base[:10]} == {head[:10]}"
     entry = json.loads((out / "equiv.json").read_text())
-    assert list(entry) == [NEW]                                                  # one entry, keyed by the release
-    assert entry[NEW] == {"pin": base, "equivalent": [head], "files_changed": 3, "version_string_lines": 6, "non_version_lines": 0,
-                          "evidence": f"ENGINE-COMMIT-EQUIV-{NEW}.md", "scope": ENTRY_SCOPE}
+    assert list(entry) == [NEW]  # one entry, keyed by the release
+    assert entry[NEW] == {
+        "pin": base,
+        "equivalent": [head],
+        "files_changed": 3,
+        "version_string_lines": 6,
+        "non_version_lines": 0,
+        "evidence": f"ENGINE-COMMIT-EQUIV-{NEW}.md",
+        "scope": ENTRY_SCOPE,
+    }
     md = (out / "equiv.md").read_text()
     assert f"RESULT: ACCEPTED {NEW} pin={base} equivalent={head} version_string_lines=6 non_version_lines=0" in md
     assert "- version-string changed lines: 6" in md and "- non-version changed lines: 0" in md
@@ -135,13 +160,15 @@ def test_the_status_lines_go_into_the_markdown_and_are_kept_beside_it(tmp_path):
     repo, base, head = _pair(tmp_path)
     out = _out(tmp_path)
     status = tmp_path / "STATUS.txt"
-    status.write_text(f"unrelated line\nPAIR VERIFIED {NEW} wheel=/some/where/arcadedb.whl\nNATIVE_SERVER_VERSION={NEW} (build {head}/1/UNKNOWN)\n"
-                      f"NATIVE_SERVER_COMMIT={head}\n")
+    status.write_text(
+        f"unrelated line\nPAIR VERIFIED {NEW} wheel=/some/where/arcadedb.whl\nNATIVE_SERVER_VERSION={NEW} (build {head}/1/UNKNOWN)\n"
+        f"NATIVE_SERVER_COMMIT={head}\n"
+    )
     assert _run(repo, base, head, out, "--status", str(status)).returncode == 0
     want = [f"PAIR VERIFIED {NEW}", f"NATIVE_SERVER_VERSION={NEW} (build {head}/1/UNKNOWN)", f"NATIVE_SERVER_COMMIT={head}"]
-    assert (out / "equiv.md").read_text().count("\n".join(want)) == 1               # the wheel= tail is cut, the unrelated line is left out
+    assert (out / "equiv.md").read_text().count("\n".join(want)) == 1  # the wheel= tail is cut, the unrelated line is left out
     assert (out / "equiv.status-lines.txt").read_text().splitlines() == want
-    status.unlink()                                                                # the next dry run truncates STATUS: the saved lines are read back
+    status.unlink()  # the next dry run truncates STATUS: the saved lines are read back
     assert _run(repo, base, head, out).returncode == 0
     md = (out / "equiv.md").read_text()
     assert "\n".join(want) in md and "no status file given" not in md
@@ -154,10 +181,10 @@ def test_a_head_that_also_changes_one_non_version_line_is_refused(tmp_path):
     r = _run(repo, base, head, out)
     assert r.returncode == 1
     md = (out / "equiv.md").read_text()
-    assert f"RESULT: REFUSED {NEW} pin={base} equivalent={head} version_string_lines=6 non_version_lines=2" in md   # the pair - and + of one line
+    assert f"RESULT: REFUSED {NEW} pin={base} equivalent={head} version_string_lines=6 non_version_lines=2" in md  # the pair - and + of one line
     assert "  - `src/Engine.txt`: `-line two`" in md and "  - `src/Engine.txt`: `+line 2`" in md
     assert "REFUSED: 2 non-version changed lines, 1 commits between the two" in r.stderr
-    assert not (out / "equiv.json").exists()                                      # a refused pair never writes a registry entry
+    assert not (out / "equiv.json").exists()  # a refused pair never writes a registry entry
 
 
 def test_a_hunk_whose_removed_and_added_counts_differ_is_refused(tmp_path):
@@ -175,7 +202,7 @@ def test_a_hunk_whose_removed_and_added_counts_differ_is_refused(tmp_path):
         r = _run(repo, base, head, out)
         assert r.returncode == 1, name
         md = (out / "equiv.md").read_text()
-        assert f"RESULT: REFUSED {NEW} pin={base} equivalent={head} version_string_lines=4 non_version_lines=3" in md, name   # package.json and server.json only
+        assert f"RESULT: REFUSED {NEW} pin={base} equivalent={head} version_string_lines=4 non_version_lines=3" in md, name  # package.json and server.json only
         assert "  - `pom.xml`: `" in md, name
         assert not (out / "equiv.json").exists(), name
 
@@ -205,9 +232,11 @@ def test_a_dev_version_is_refused_before_anything_is_written(tmp_path):
 # ---- a changed file that has no lines to classify is a finding of its own
 def _bump_and(change):
     """A head step: the version bump and `change(repo)` in one commit."""
+
     def step(repo):
         _write(repo, VERSION_BUMP)
         change(repo)
+
     return step
 
 
@@ -228,7 +257,7 @@ def _refused_at_file_level(root, change, kinds):
 
 def test_a_binary_file_change_is_refused(tmp_path):
     md = _refused_at_file_level(tmp_path, lambda repo: _write(repo, {"blob.bin": b"\xff\xfe\x00" * 8}), [("blob.bin", "binary file change")])
-    assert "non_version_lines=1\n" in md                                        # a binary file has no lines: the file is the only finding
+    assert "non_version_lines=1\n" in md  # a binary file has no lines: the file is the only finding
 
 
 def test_a_rename_is_refused_whatever_the_file_holds(tmp_path):
@@ -240,10 +269,12 @@ def test_a_rename_is_refused_whatever_the_file_holds(tmp_path):
     assert "non_version_lines=6\n" in md and "file-level:" not in md
     assert "  - `src/Engine.txt`: `-line one`" in md and "  - `src/Renamed.txt`: `+line one`" in md
     # an empty file and a binary file have no lines: each side of the rename is a finding
-    _refused_at_file_level(tmp_path / "empty", move("empty.txt", "empty-moved.txt"),
-                           [("empty.txt", "deleted empty file"), ("empty-moved.txt", "created empty file")])
-    _refused_at_file_level(tmp_path / "binary", move("blob.bin", "blob-moved.bin"),
-                           [("blob.bin", "binary file change"), ("blob-moved.bin", "binary file change")])
+    _refused_at_file_level(
+        tmp_path / "empty", move("empty.txt", "empty-moved.txt"), [("empty.txt", "deleted empty file"), ("empty-moved.txt", "created empty file")]
+    )
+    _refused_at_file_level(
+        tmp_path / "binary", move("blob.bin", "blob-moved.bin"), [("blob.bin", "binary file change"), ("blob-moved.bin", "binary file change")]
+    )
 
 
 def test_a_mode_change_is_refused(tmp_path):
@@ -286,8 +317,10 @@ def test_a_hostile_git_configuration_changes_nothing(tmp_path):
     plain_out, hostile_out = _out(tmp_path / "plain"), _out(tmp_path / "hostile")
     plain = _run(repo, base, head, plain_out)
     cfg = tmp_path / "hostile.gitconfig"
-    cfg.write_text("[diff]\n\tnoprefix = true\n\trenames = copies\n\talgorithm = patience\n\tinterHunkContext = 5\n\tsubmodule = log\n"
-                   "\tignoreSubmodules = all\n\texternal = /bin/false\n[color]\n\tui = always\n[core]\n\tquotepath = true\n[log]\n\tshowSignature = true\n")
+    cfg.write_text(
+        "[diff]\n\tnoprefix = true\n\trenames = copies\n\talgorithm = patience\n\tinterHunkContext = 5\n\tsubmodule = log\n"
+        "\tignoreSubmodules = all\n\texternal = /bin/false\n[color]\n\tui = always\n[core]\n\tquotepath = true\n[log]\n\tshowSignature = true\n"
+    )
     hostile = _run(repo, base, head, hostile_out, env={**ENV, "GIT_CONFIG_GLOBAL": str(cfg)})
     assert plain.returncode == hostile.returncode == 0, hostile.stderr
     assert hostile.stdout == plain.stdout and "3 files, 6 version-string lines, 0 non-version lines" in hostile.stdout
@@ -305,13 +338,13 @@ def test_snapshot_is_an_optional_suffix_of_the_release_strings_and_nothing_else(
         ver, non = M.classify(_one_pair(removed, added), OLD, NEW)
         return ver, len(non)
 
-    assert version_lines(f"<version>{NEW}-SNAPSHOT</version>", f"<version>{NEW}</version>") == (2, 0)           # the release commit drops the suffix
+    assert version_lines(f"<version>{NEW}-SNAPSHOT</version>", f"<version>{NEW}</version>") == (2, 0)  # the release commit drops the suffix
     assert version_lines(f"<version>{OLD}-SNAPSHOT</version>", f"<version>{NEW}-SNAPSHOT</version>") == (2, 0)  # the suffix on both sides
     assert version_lines(f'"version": "{OLD}",', f'"version": "{NEW}",') == (2, 0)
     assert version_lines(f"image: arcadedata/arcadedb:{OLD}", f"image: arcadedata/arcadedb:{NEW}") == (2, 0)
     assert version_lines(f"<version>{NEW}-SNAPSHOT</version>", "<version>26.12.2-SNAPSHOT</version>") == (0, 2)  # a third version is a real change
-    assert version_lines(f"<version>{NEW}-SNAPSHOT</version>", f"<version>{NEW}-RC1</version>") == (0, 2)       # only -SNAPSHOT is optional
-    assert version_lines(f"<version>{NEW}</version><name>a</name>", f"<version>{NEW}</version><name>b</name>") == (0, 2)   # same version, other text
+    assert version_lines(f"<version>{NEW}-SNAPSHOT</version>", f"<version>{NEW}-RC1</version>") == (0, 2)  # only -SNAPSHOT is optional
+    assert version_lines(f"<version>{NEW}</version><name>a</name>", f"<version>{NEW}</version><name>b</name>") == (0, 2)  # same version, other text
 
 
 # ---- --help and the exit status

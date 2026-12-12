@@ -6,6 +6,7 @@ The pycost stage is host-side: it writes $HOME/pycost/mini_results_<pin>.csv out
 export_web reads it (`jpype_overhead/results/mini_results_<pin>.csv`, preferred over the tracked file) and commits it. Without the step
 a landing published the table from a stale file with every gate green.
 """
+
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ def _runner(tmp_path, content):
         calls.append(cmd)
         if content is not None:
             Path(cmd[-1]).write_text(content)
+
     return run, calls
 
 
@@ -38,7 +40,7 @@ def test_the_file_is_pulled_by_pin_and_counted(monkeypatch, tmp_path, capsys):
     assert got == tmp_path / "mini_results_d36b4ca3a.csv" and got.exists()
     assert calls[0][:3] == ["scp", "-q", "mini:~/pycost/mini_results_d36b4ca3a.csv"]
     assert "2 RESULT line(s)" in capsys.readouterr().out
-    assert L.pull_pycost("d36b4ca3a", {"pycost"}, run=run) == got        # named explicitly, still lands
+    assert L.pull_pycost("d36b4ca3a", {"pycost"}, run=run) == got  # named explicitly, still lands
 
 
 def test_no_file_on_the_host_yet_is_said_and_leaves_nothing_behind(monkeypatch, tmp_path, capsys):
@@ -59,5 +61,5 @@ def test_the_landing_commits_what_it_pulled_and_the_path_is_where_export_web_rea
     assert "[str(_pycost.relative_to(REPO))] if _pycost else []" in src
     assert "_pycost = pull_pycost(args.pin," in src
     ew = (HERE / "export_web.py").read_text()
-    assert 'OVERHEAD.with_name(f"mini_results_{os.environ[\'BENCH_ENGINE_COMMIT\'].strip()}.csv")' in ew
+    assert "OVERHEAD.with_name(f\"mini_results_{os.environ['BENCH_ENGINE_COMMIT'].strip()}.csv\")" in ew
     assert L.PYCOST_DIR == HERE.parent / "benchmarks" / "python-bindings" / "jpype_overhead" / "results"

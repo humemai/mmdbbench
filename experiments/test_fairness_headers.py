@@ -5,6 +5,7 @@ Run with `python -m pytest test_fairness_headers.py -q -rs` from this directory.
 `check_close_cost` printed its section as F11, which FAIRNESS.md numbers F13 (F11 there is "equivalent queries must return equivalent
 answers"). A reader following a finding from the gate's output to FAIRNESS.md landed on the wrong invariant.
 """
+
 import re
 from pathlib import Path
 

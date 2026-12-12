@@ -14,6 +14,7 @@ rest of the harness uses (`runner.HEAP_BY_SCALE`), so their arms take their heap
 
 Nothing here imports the runner, so the runner, the tests and the page generator all read one table.
 """
+
 import json
 import os
 import re
@@ -27,8 +28,9 @@ NEO4J_RECOMMENDATION_FILE = os.path.join(HERE, "neo4j_memory_recommendation.json
 NEO4J_IMAGE_DIGEST = "sha256:b022ed3441c7dbf07cdc8ddddeccc370dff1181aa1ce126158ae29a13817c854"
 # The command that produced the table, per cap (`{cap}` is the cell's memory cap). It runs against an empty data directory, so
 # the page cache it recommends is the one for a server whose memory is the only input, as for the cells that build their store.
-NEO4J_RECOMMENDATION_COMMAND = ("docker run --rm -m 2g --entrypoint neo4j-admin neo4j@" + NEO4J_IMAGE_DIGEST
-                                + " server memory-recommendation --memory={cap} --docker")
+NEO4J_RECOMMENDATION_COMMAND = (
+    "docker run --rm -m 2g --entrypoint neo4j-admin neo4j@" + NEO4J_IMAGE_DIGEST + " server memory-recommendation --memory={cap} --docker"
+)
 
 # cap -> (heap, page cache), both as the tool prints them. Initial heap = maximum heap. Generated from the file above.
 NEO4J_MEMORY = {
@@ -74,9 +76,11 @@ def _gib(spec):
 
 def parse_recommendation(output):
     """(heap_initial, heap_max, pagecache) as printed, from the tool's `--docker` output."""
+
     def get(name):
         m = re.search(r"^NEO4J_server_memory_" + name + r"='([^']+)'", output, re.M)
         return m.group(1) if m else None
+
     return get("heap_initial__size"), get("heap_max__size"), get("pagecache_size")
 
 
@@ -130,4 +134,5 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     sys.path.insert(0, HERE)
     import runner
+
     regenerate(sorted(set(runner.MEM_BY_SCALE.values()), key=_gib))

@@ -16,11 +16,11 @@ directory is refused (private_findings), and nothing is written.
 Without --publish it writes the bundle and prints the exact gh commands it
 would run, which is the same dry-run-then-apply shape land_stage.py uses.
 """
+
 import argparse
 import csv
 import hashlib
 import json
-import os
 import re
 import shlex
 import subprocess
@@ -51,7 +51,9 @@ def _sha256(p: Path) -> str:
 
 REPO_SLUG = "humemai/mmdbbench"
 PAGE_URL = "https://humem.ai/research/mmdbbench"
-DEFAULT_NOTES = ("The raw rows, the frozen table and the payload behind the tables at " + PAGE_URL + ", with the pins and the gate status they were published under.")
+DEFAULT_NOTES = (
+    "The raw rows, the frozen table and the payload behind the tables at " + PAGE_URL + ", with the pins and the gate status they were published under."
+)
 
 # WHAT MUST NOT GO INTO A PUBLIC RELEASE. A rows file is the raw record of the benchmark hosts, and nothing but this scan stood between it and a public asset.
 # The containers' own user (/home/arcadedb) and docker bridge addresses are part of the record and are not private; a person's home directory, an email
@@ -79,8 +81,7 @@ def release_commands(tag, bundle, notes_file=None):
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tag", required=True, help="release tag to attach to, created if absent")
     ap.add_argument("--publish", action="store_true", help="upload; default writes and prints only")
     ap.add_argument("--out", default=str(RESULTS / "generated"))
@@ -98,17 +99,23 @@ def main() -> int:
 
     doc = json.loads(payload.read_text())
     if doc.get("instrument") != PUBLISH_INSTRUMENT or doc.get("skeleton"):
-        print(f"REFUSING: {payload} is stamped instrument {doc.get('instrument')!r}, "
-              f"skeleton={doc.get('skeleton')!r}; a release asset bundles {PUBLISH_INSTRUMENT} "
-              f"measured rows only.", file=sys.stderr)
+        print(
+            f"REFUSING: {payload} is stamped instrument {doc.get('instrument')!r}, "
+            f"skeleton={doc.get('skeleton')!r}; a release asset bundles {PUBLISH_INSTRUMENT} "
+            f"measured rows only.",
+            file=sys.stderr,
+        )
         return 1
     with open(frozen, newline="", encoding="utf-8") as fh:
         frozen_rows = list(csv.DictReader(fh))
         refuse_other_instruments(frozen_rows, str(frozen))
     found = private_findings(rows_path)
     if found:
-        print(f"REFUSING: {rows_path} holds private content ({', '.join(f'{k}: {v}' for k, v in sorted(found.items()))}); nothing was written. "
-              f"Remove it from the rows or leave the rows out of the release.", file=sys.stderr)
+        print(
+            f"REFUSING: {rows_path} holds private content ({', '.join(f'{k}: {v}' for k, v in sorted(found.items()))}); nothing was written. "
+            f"Remove it from the rows or leave the rows out of the release.",
+            file=sys.stderr,
+        )
         return 1
     raw = [json.loads(line) for line in rows_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     manifest = {
@@ -116,21 +123,23 @@ def main() -> int:
         "engine": doc.get("arcadedb_engines"),
         "arcadedb_commits": doc.get("arcadedb_commits"),
         "tables": [t["id"] for t in doc.get("tables", [])],
-        "rows_in_frozen_csv": len(frozen_rows),      # csv rows, not lines: a cell may hold a newline (a declared reason does)
-        "files": {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)}
-                  for p in (payload, frozen, rows_path)},
+        "rows_in_frozen_csv": len(frozen_rows),  # csv rows, not lines: a cell may hold a newline (a declared reason does)
+        "files": {p.name: {"bytes": p.stat().st_size, "sha256": _sha256(p)} for p in (payload, frozen, rows_path)},
         "rows_in_raw_rows": len(raw),
-        "raw_rows_instruments": dict(sorted({k: sum(1 for r in raw if str(r.get("instrument") or "") == k)
-                                             for k in {str(r.get("instrument") or "") for r in raw}}.items())),
+        "raw_rows_instruments": dict(
+            sorted({k: sum(1 for r in raw if str(r.get("instrument") or "") == k) for k in {str(r.get("instrument") or "") for r in raw}}.items())
+        ),
         # make_paper_tables writes the gate status beside the .tex tables it gates
         "gates": (RESULTS / "generated" / "tables" / "GATE_STATUS.txt").read_text().strip()
-                 if (RESULTS / "generated" / "tables" / "GATE_STATUS.txt").exists() else None,
+        if (RESULTS / "generated" / "tables" / "GATE_STATUS.txt").exists()
+        else None,
         "how_to_check": (
             "Every table on the MMDBBench page at " + PAGE_URL + " is generated from "
             "web_benchmarks.json, which is aggregated from runs_paper.csv, one row per "
             "cell per repetition; runs.jsonl is the raw record of the landing store that "
             "runs_paper.csv was frozen from. A published cell is the median across repetitions of "
-            "the rows sharing its lane, scale, backend, and workload."),
+            "the rows sharing its lane, scale, backend, and workload."
+        ),
     }
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -140,9 +149,8 @@ def main() -> int:
     with tarfile.open(bundle, "w:gz") as tar:
         for p in (payload, frozen, rows_path, man_path):
             tar.add(p, arcname=p.name)
-    print(f"bundle {bundle} ({bundle.stat().st_size/1e6:.1f} MB)")
-    print(f"  engine {manifest['engine']}  tables {len(manifest['tables'])}  "
-          f"rows {manifest['rows_in_frozen_csv']}")
+    print(f"bundle {bundle} ({bundle.stat().st_size / 1e6:.1f} MB)")
+    print(f"  engine {manifest['engine']}  tables {len(manifest['tables'])}  rows {manifest['rows_in_frozen_csv']}")
     cmds = release_commands(args.tag, bundle, args.notes_file or None)
     print(f"  raw rows {manifest['rows_in_raw_rows']} {manifest['raw_rows_instruments']}, sha256 {manifest['files'][rows_path.name]['sha256']}")
     if not args.publish:
@@ -150,8 +158,7 @@ def main() -> int:
         for c in cmds:
             print("  " + shlex.join(c))
         return 0
-    have = subprocess.run(["gh", "release", "view", args.tag, "--repo", REPO_SLUG],
-                          capture_output=True, text=True).returncode == 0
+    have = subprocess.run(["gh", "release", "view", args.tag, "--repo", REPO_SLUG], capture_output=True, text=True).returncode == 0
     if not have:
         subprocess.run(cmds[0], check=True)
     else:

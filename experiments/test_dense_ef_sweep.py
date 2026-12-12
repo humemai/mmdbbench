@@ -6,6 +6,7 @@ Under 2026-11 the lane builds once, runs the cold pass it has always run, then o
 headline is the lowest p50 among the passes whose recall@10 reaches a fixed target (dense_beam.py). Under 2026-10 nothing
 changes.
 """
+
 import os
 import subprocess
 import sys
@@ -25,13 +26,13 @@ def pt(beam, recall, p50, p99=None):
 
 # ------------------------------------------------------------------ gating
 
+
 def _enabled(instrument):
     env = dict(os.environ)
     env.pop("BENCH_INSTRUMENT", None)
     if instrument is not None:
         env["BENCH_INSTRUMENT"] = instrument
-    r = subprocess.run([sys.executable, "-c", "import dense_beam; print(dense_beam.enabled())"],
-                       cwd=HERE, env=env, capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-c", "import dense_beam; print(dense_beam.enabled())"], cwd=HERE, env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
 
@@ -48,6 +49,7 @@ def test_the_lane_runs_the_sweep_only_behind_the_gate():
 
 
 # ------------------------------------------------------------------ selection
+
 
 def test_target_reached_at_ef_200_is_the_headline():
     pts = [pt(50, 0.80, 0.3), pt(100, 0.91, 0.5), pt(200, 0.96, 0.9), pt(400, 0.992, 1.7)]
@@ -67,7 +69,7 @@ def test_never_reached_has_no_headline():
 
 
 def test_the_fastest_pass_wins_even_when_latency_is_not_monotone_in_the_beam():
-    pts = [pt(100, 0.96, 1.2), pt(200, 0.97, 0.8)]          # a noisy or cached larger beam that ran faster
+    pts = [pt(100, 0.96, 1.2), pt(200, 0.97, 0.8)]  # a noisy or cached larger beam that ran faster
     assert DB.select_matched(pts, 0.95)["beam"] == 200
 
 
@@ -113,6 +115,7 @@ def test_targets_and_tags():
 
 def test_ef_list_contains_the_lane_default():
     import l3d_dense
+
     assert l3d_dense.EF_SEARCH in DB.EF_LIST and sorted(DB.EF_LIST) == list(DB.EF_LIST)
 
 
@@ -125,8 +128,10 @@ def test_nprobe_list_is_clipped_sorted_and_holds_the_calibrated_value():
 
 # ------------------------------------------------------------------ the sweep driver
 
+
 class FakeBackend:
     """Recall rises with the beam; records the beams it was asked to run at."""
+
     beam_kind = "ef"
     beam_na = None
 
@@ -158,11 +163,21 @@ COLD = {"recall": 0.9, "p50": 5.0, "p99": 20.0}
 
 def _run(backend):
     import numpy as np
+
     test = np.zeros((25, 2), dtype="float32")
     gt = np.tile(np.arange(10), (25, 1))
-    return DB.run_sweep(backend, test, gt, 5, 10, 20, lambda b, lats, ms: lats.append(ms),
-                        lambda v: {"p50": sorted(v)[len(v) // 2], "p99": max(v)},
-                        lambda v: sum(v) / len(v), COLD)
+    return DB.run_sweep(
+        backend,
+        test,
+        gt,
+        5,
+        10,
+        20,
+        lambda b, lats, ms: lats.append(ms),
+        lambda v: {"p50": sorted(v)[len(v) // 2], "p99": max(v)},
+        lambda v: sum(v) / len(v),
+        COLD,
+    )
 
 
 def test_run_sweep_takes_every_beam_warms_each_pass_and_restores_the_default():
@@ -172,9 +187,9 @@ def test_run_sweep_takes_every_beam_warms_each_pass_and_restores_the_default():
     assert [p["beam"] for p in points] == list(DB.EF_LIST)
     assert [round(p["recall"], 1) for p in points] == [0.7, 0.7, 1.0, 1.0]
     for v in DB.EF_LIST:
-        assert b.seen.count(v) == 5 + 20           # 5 timed queries and 20 held-out warm-ups at each beam
-    assert b.beam == 100                            # the default is back for the mutation phases
-    assert DB.select_matched(points, 0.95)["beam"] in (200, 400)     # real (tiny) timings: only the recall gate is fixed
+        assert b.seen.count(v) == 5 + 20  # 5 timed queries and 20 held-out warm-ups at each beam
+    assert b.beam == 100  # the default is back for the mutation phases
+    assert DB.select_matched(points, 0.95)["beam"] in (200, 400)  # real (tiny) timings: only the recall gate is fixed
 
 
 def test_run_sweep_restores_the_default_when_a_pass_fails():
@@ -183,6 +198,7 @@ def test_run_sweep_restores_the_default_when_a_pass_fails():
             if self.beam == 400:
                 raise RuntimeError("engine fell over")
             return super().search(q, k)
+
     b = Boom()
     with pytest.raises(RuntimeError):
         _run(b)
@@ -205,10 +221,12 @@ def test_no_cell_is_skipped():
 
 # ------------------------------------------------------------------ the adapters
 
+
 @pytest.fixture(scope="module")
 def L():
     pytest.importorskip("numpy")
     import l3d_dense
+
     return l3d_dense
 
 
@@ -248,16 +266,17 @@ def test_the_engines_that_bake_the_beam_into_the_connection_override_set_beam(L)
 
 # ------------------------------------------------------------------ the export
 
+
 @pytest.fixture(scope="module")
 def EW():
     pytest.importorskip("numpy")
     import export_web
+
     return export_web
 
 
 def dense_row(instrument, pts, backend="qdrant_dense", kind="ef", **extra):
-    row = {"lane": "l3d", "backend": backend, "scale": "small", "instrument": instrument,
-           "query_p50_ms": "1.0", "query_p99_ms": "2.0", "recall_at_10": "0.9"}
+    row = {"lane": "l3d", "backend": backend, "scale": "small", "instrument": instrument, "query_p50_ms": "1.0", "query_p99_ms": "2.0", "recall_at_10": "0.9"}
     row.update({k: str(v) for k, v in DB.row_fields(kind, pts).items()})
     row.update(extra)
     return row
@@ -277,17 +296,16 @@ def test_export_adds_the_matched_columns_when_the_rows_carry_the_sweep(EW, monke
     plain = dense_row("2026-11", pts)
     plain.pop("beam_kind")
     monkeypatch.setattr(EW, "_FROZEN_ROWS", [plain])
-    assert not any(l.startswith("p50 ms at recall") for _f, l in EW._metrics_for("l3d", SPEC, "l3d"))
+    assert not any(ln.startswith("p50 ms at recall") for _f, ln in EW._metrics_for("l3d", SPEC, "l3d"))
 
 
 def test_export_marks_a_target_no_run_reached_and_carries_the_curve(EW):
-    rows = [dense_row("2026-11", [pt(100, 0.80, 0.5), pt(200, 0.90, 0.9)]),
-            dense_row("2026-11", [pt(100, 0.82, 0.6), pt(200, 0.91, 1.1)])]
+    rows = [dense_row("2026-11", [pt(100, 0.80, 0.5), pt(200, 0.90, 0.9)]), dense_row("2026-11", [pt(100, 0.82, 0.6), pt(200, 0.91, 1.1)])]
     entry = {"metrics": {}}
     EW._beam_extras(entry, rows)
     assert entry["metrics"]["p50 ms at recall 0.95"]["text"].startswith("not reached")
     assert "0.910" in entry["metrics"]["p50 ms at recall 0.95"]["text"]
-    assert "p50 ms at recall 0.90" not in entry["metrics"]          # 0.91 reached 0.90: a number, not a mark
+    assert "p50 ms at recall 0.90" not in entry["metrics"]  # 0.91 reached 0.90: a number, not a mark
     curve = entry["beam_curve"]
     assert curve["kind"] == "ef" and [p["beam"] for p in curve["points"]] == [100, 200]
     assert curve["points"][1]["recall"] == 0.905 and curve["points"][1]["p50"] == 1.0

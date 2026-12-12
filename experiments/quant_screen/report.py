@@ -15,6 +15,7 @@ THE RULES (written before the first run, README.md has the same text)
     none does. ef `default` is the engine's own beam (option omitted). No arm is ranked and nothing is recommended here.
  4. Counters: bytes on disk (vector index files, codes, the whole database), heap after a forced GC, peak resident set. They are read once per replica and printed as the mean.
 Exit status: 0 all A/A arms valid and every planned cell present; 3 otherwise (the tables are still printed); 2 no rows."""
+
 import argparse
 import collections
 import glob
@@ -48,7 +49,7 @@ def parse(dirpath):
             if i < 0:
                 continue
             try:
-                rows.append(json.loads(line[i + 7:]))
+                rows.append(json.loads(line[i + 7 :]))
             except ValueError:
                 bad += 1
     return rows, bad
@@ -82,7 +83,7 @@ def family_z(m):
 
 class Cell:
     def __init__(self):
-        self.q = {"a": {}, "b": {}}    # rep -> (ef, rerank) -> hits array
+        self.q = {"a": {}, "b": {}}  # rep -> (ef, rerank) -> hits array
         self.mem = {"a": {}, "b": {}}  # rep -> merged counters
         self.nq = {}
         self.n = set()
@@ -231,7 +232,10 @@ def main():
                 P(f"- {g[0]} {g[1]}: {r}")
         P("")
     else:
-        P("**A/A valid** for every (layer, dataset) group: both replicas of every reference arm agree within " + f"{AA_MEAN_LIMIT} and the intervals contain 0 (rule 2).")
+        P(
+            "**A/A valid** for every (layer, dataset) group: both replicas of every reference arm agree within "
+            + f"{AA_MEAN_LIMIT} and the intervals contain 0 (rule 2)."
+        )
         P("")
     if missing:
         P("**MISSING cells** (planned, no usable rows): " + ", ".join(" ".join(m) for m in missing))
@@ -241,7 +245,7 @@ def main():
         for key in ("wheel", "engine", "jvector"):
             if c.meta.get(key):
                 pins[(k[0], key)].add(str(c.meta[key]))
-    P("Pins: " + "; ".join(f"{l} {key} {', '.join(sorted(v))}" for (l, key), v in sorted(pins.items())))
+    P("Pins: " + "; ".join(f"{ln} {key} {', '.join(sorted(v))}" for (ln, key), v in sorted(pins.items())))
     P("")
     metas = []
     for f in sorted(glob.glob(os.path.join(a.results, "**", "meta*.json"), recursive=True)):
@@ -258,9 +262,13 @@ def main():
         P("|---|---|---|---|---|---|---|---|---|")
         for m in {m["dataset"]: m for m in metas}.values():
             sh = m["sha256"]
-            P(f"| {m['dataset']} | {m['n']} | {m['nq']} | {m['dim']} | {m['similarity']} | {sh['base.npy'][:12]} | {sh['q.npy'][:12]} | {sh['gt.npy'][:12]} | {m.get('source', '')} |")
+            P(
+                f"| {m['dataset']} | {m['n']} | {m['nq']} | {m['dim']} | {m['similarity']} | {sh['base.npy'][:12]} | {sh['q.npy'][:12]} | {sh['gt.npy'][:12]} | {m.get('source', '')} |"
+            )
         P("")
-    P("Recall@10 against the exact top 10; every cell is two independent builds (a, b), the tables show their mean. Counters only, no timing. NVQ and BQ exist only as jvector arms in the java layer (the engine's SQL takes NONE, INT8, BINARY and PRODUCT). `rerank` is the per-query option (`default` = option omitted; jvector arms: the re-rank multiple of k).")
+    P(
+        "Recall@10 against the exact top 10; every cell is two independent builds (a, b), the tables show their mean. Counters only, no timing. NVQ and BQ exist only as jvector arms in the java layer (the engine's SQL takes NONE, INT8, BINARY and PRODUCT). `rerank` is the per-query option (`default` = option omitted; jvector arms: the re-rank multiple of k)."
+    )
     P("")
     for ds in sorted({g[1] for g in groups}):
         P(f"## {ds}")
@@ -308,7 +316,9 @@ def main():
                 c = cells[k]
                 db = avg(c, "db_bytes")
                 heap = avg(c, "heap_used_gc_mb")
-                P(f"| {k[2]} | {mb(index_bytes(c))} | {mb(avg(c, 'codes_bytes'))} | {mb(db)} | {'-' if heap is None else f'{heap:.0f}'} | {'-' if avg(c, 'vmhwm_mb') is None else f'{avg(c, 'vmhwm_mb'):.0f}'} |")
+                P(
+                    f"| {k[2]} | {mb(index_bytes(c))} | {mb(avg(c, 'codes_bytes'))} | {mb(db)} | {'-' if heap is None else f'{heap:.0f}'} | {'-' if avg(c, 'vmhwm_mb') is None else f'{avg(c, "vmhwm_mb"):.0f}'} |"
+                )
             P("")
             P(f"### {ly}: A/A arm, paired per-query recall difference b minus a (mean, interval at a family-wise 95%) at the settings with the largest |mean|")
             P("")
@@ -320,7 +330,9 @@ def main():
                     P(f"| {k[2]} | 0 | - | - | {'; '.join(inf['problems'])} | |")
                     continue
                 w = max(inf["rows"], key=lambda r: abs(r[2]))
-                P(f"| {k[2]} | {len(inf['rows'])} | {inf['worst']:.4f} | {inf['excluding_zero']} | ({'default' if w[0] == 0 else w[0]}, {w[1]}): {w[2]:+.4f} [{w[3]:+.4f}, {w[4]:+.4f}] | {'reference (gates validity)' if k[2] in REF_ARMS else 'noise floor'} |")
+                P(
+                    f"| {k[2]} | {len(inf['rows'])} | {inf['worst']:.4f} | {inf['excluding_zero']} | ({'default' if w[0] == 0 else w[0]}, {w[1]}): {w[2]:+.4f} [{w[3]:+.4f}, {w[4]:+.4f}] | {'reference (gates validity)' if k[2] in REF_ARMS else 'noise floor'} |"
+                )
             P("")
         pairs = []
         for ly in ("java", "py-jvm", "py-native"):
@@ -353,7 +365,9 @@ def main():
         tables["aa_invalid"] = [list(g) for g in invalid]
         tables["missing"] = [list(m) for m in missing]
         tables["bad_lines"] = bad
-        tables["cells"] = {"|".join(k): dict(recall={f"{s[0]}|{s[1]}": recall_of(c, s) for s in settings(c)}, aa_worst=aa_info[k]["worst"]) for k, c in cells.items()}
+        tables["cells"] = {
+            "|".join(k): dict(recall={f"{s[0]}|{s[1]}": recall_of(c, s) for s in settings(c)}, aa_worst=aa_info[k]["worst"]) for k, c in cells.items()
+        }
         json.dump(tables, open(a.json, "w"), indent=1)
     if bad:
         print(f"{bad} unreadable RESULT lines", file=sys.stderr)

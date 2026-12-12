@@ -3,6 +3,7 @@ Python build) end to end on synthetic works, the shared passes reused from the t
 
 No docker, no JVM, no DuckDB and no server here: DuckDB, PostgreSQL and ArcadeDB are exercised by `document_cli.py smoke`, not by CI.
 """
+
 import json
 import os
 import re
@@ -50,6 +51,7 @@ def root(tmp_path_factory):
 
 # ---------------------------------------------------------------- the cells are the design page's
 
+
 def test_cells_match_the_design_table():
     ids = re.findall(r"^\| ([^|]+) \| (D\d\d) \|", DESIGN, flags=re.M)
     design = {i: n.strip() for n, i in ids}
@@ -74,7 +76,7 @@ def test_open_definitions_are_marked():
 
 def test_cell_list_classes():
     cells = dc.cell_list(["sqlite"], "s")
-    assert len({core.cell_id(c) for c in cells}) == len(cells) == 16     # 15 cells and the check cell D02@strict
+    assert len({core.cell_id(c) for c in cells}) == len(cells) == 16  # 15 cells and the check cell D02@strict
     assert sum(1 for c in cells if c["durability_class"] == "-") == 7
     assert all(c["durability_class"] == "bounded" for c in cells if c["workload"] in dc.WRITES and c["workload"] != "D02")
     assert [c["durability_class"] for c in cells if c["workload"] == "D02"] == ["bounded", "strict"]
@@ -82,6 +84,7 @@ def test_cell_list_classes():
 
 
 # ---------------------------------------------------------------- comparison rules (design 3.3)
+
 
 def test_absent_equals_null_and_unordered_keys():
     assert data.equal({"a": 1, "b": None}, {"a": 1})
@@ -105,12 +108,13 @@ def test_arcade_internal_fields_are_ignored():
 
 # ---------------------------------------------------------------- data, oracle, parameters
 
+
 def test_manifest_verifies_and_detects_change(root, tmp_path):
     man = json.load(open(os.path.join(root, "inputs.json")))
     assert core.verify_inputs(root, man) == []
     r2 = str(tmp_path / "r2")
     data.write_synthetic(r2, 300, 100)
-    assert json.load(open(os.path.join(r2, "inputs.json"))) == man     # deterministic for the seed
+    assert json.load(open(os.path.join(r2, "inputs.json"))) == man  # deterministic for the seed
     f = os.path.join(r2, "load", "part_0000.jsonl.gz")
     open(f, "ab").write(b"x")
     assert core.verify_inputs(r2, man)
@@ -119,7 +123,7 @@ def test_manifest_verifies_and_detects_change(root, tmp_path):
 def test_synthetic_works_have_the_shape_the_queries_use(root):
     ws = [d for _, d, _ in data.iter_docs(data.files_of(root, "load"))]
     assert len(ws) == 300 and len({d["id"] for d in ws}) == 300
-    assert any(d["fwci"] is None for d in ws) and any(d["authorships"] == [] for d in ws)       # explicit nulls and empty arrays exist
+    assert any(d["fwci"] is None for d in ws) and any(d["authorships"] == [] for d in ws)  # explicit nulls and empty arrays exist
     assert all(isinstance(d["id"], str) for d in ws)
 
 
@@ -141,6 +145,7 @@ def _skewed_root(tmp_path_factory):
     (the D07a range, below the floor of D08), 60 of 3 and 30 of 1; 3 DOI registrants and 3 topics of 100 or more works beside 30 registrants of 6 and 16 topics of 11 works (a topic listed twice, so 22 by element and 11 by work)."""
     import gzip
     import random
+
     r = str(tmp_path_factory.mktemp("skewroot"))
     rng = random.Random(7)
     groups = [("article", 2000 + i, 130) for i in range(3)] + [("dataset", 1900 + i, 15) for i in range(40)] + [("letter", 1800 + i, 3) for i in range(60)]
@@ -188,8 +193,13 @@ def test_every_drawn_binding_meets_its_floor(tmp_path_factory):
 
 
 def test_a_binding_below_its_floor_stops_the_draw():
-    p = {"floor": 20, "d07a_range": [10, 30], "D13": [{"prefix": "https://doi.org/10.1/"}], "D07a": [{"year": 1900, "type": "book", "cbc_min": 0}],
-         "match_counts": {"D13": [19], "D07a": [31]}}
+    p = {
+        "floor": 20,
+        "d07a_range": [10, 30],
+        "D13": [{"prefix": "https://doi.org/10.1/"}],
+        "D07a": [{"year": 1900, "type": "book", "cbc_min": 0}],
+        "match_counts": {"D13": [19], "D07a": [31]},
+    }
     with pytest.raises(SystemExit, match="2 drawn bindings"):
         data.check_floors(p)
     p["match_counts"] = {"D13": [20], "D07a": [30]}
@@ -213,6 +223,7 @@ def test_oracle_matches_a_brute_force_reading(root):
 
 # ---------------------------------------------------------------- an engine end to end (SQLite of the Python build)
 
+
 def _prepare(root, tmp_path):
     p, g = data.draw_params(data.files_of(root, "load"), data.files_of(root, "insert"), "smoke", log=lambda *_: None)
     eng = de.DocSQLite(cpus="0", mem_gb=1)
@@ -231,14 +242,24 @@ def test_sqlite_qualifies_and_runs_every_cell(root, tmp_path, lanes):
     rows = []
     for c in dc.cell_list(["sqlite"], "s"):
         e = de.DocSQLite(cpus="0", mem_gb=1, durability="bounded" if c["durability_class"] == "-" else c["durability_class"])
-        dc.execute(c, e, store, str(tmp_path / ("r" + c["workload"] + c["durability_class"])), forms, p, g, ins, "smoke", "0", lambda row, hard: rows.append(row))
-    assert len(rows) == 16 and all(r["outcome"] == "answered" for r in rows), [(r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"]
+        dc.execute(
+            c, e, store, str(tmp_path / ("r" + c["workload"] + c["durability_class"])), forms, p, g, ins, "smoke", "0", lambda row, hard: rows.append(row)
+        )
+    assert len(rows) == 16 and all(r["outcome"] == "answered" for r in rows), [
+        (r["workload"], r["outcome"], r.get("error"), r.get("answer_note")) for r in rows if r["outcome"] != "answered"
+    ]
     assert all(r["harness"] == "document_lanes/1" and r["metrics"] for r in rows)
     assert {r["workload"] for r in rows if r["scan"]} == {"D11"}
     d02 = {r["durability_class"]: r for r in rows if r["workload"] == "D02"}
-    assert d02["bounded"]["durability_setting"] == bc.setting_of("sqlite", "bounded") and d02["strict"]["durability_setting"] == bc.setting_of("sqlite", "strict")
+    assert d02["bounded"]["durability_setting"] == bc.setting_of("sqlite", "bounded") and d02["strict"]["durability_setting"] == bc.setting_of(
+        "sqlite", "strict"
+    )
     assert "NORMAL" in d02["bounded"]["durability_setting"] and "FULL" in d02["strict"]["durability_setting"]
-    assert d02["bounded"]["durability_flag"] is None and d02["bounded"]["loss_window_fits_1s"] == "no" and d02["strict"]["durability_readback"]["synchronous"] == "FULL"
+    assert (
+        d02["bounded"]["durability_flag"] is None
+        and d02["bounded"]["loss_window_fits_1s"] == "no"
+        and d02["strict"]["durability_readback"]["synchronous"] == "FULL"
+    )
     assert all("durability_setting" not in r for r in rows if r["durability_class"] == "-")
     assert all(set(r["metrics"]) == {"median_ms", "ops_per_s"} for r in rows if r["lane"] == dc.LANE_OLTP)
 
@@ -252,7 +273,9 @@ def test_a_wrong_answer_is_wrong_not_answered(root, tmp_path, lanes, monkeypatch
         forms[wl] = {"form": wl.lower(), "outcome": "answered"}
         rows = []
         cell = [c for c in dc.cell_list(["sqlite"], "s") if c["workload"] == wl][0]
-        dc.execute(cell, de.DocSQLite(cpus="0", mem_gb=1), store, str(tmp_path / ("w" + wl)), forms, p, g, ins, "smoke", "0", lambda row, hard: rows.append(row))
+        dc.execute(
+            cell, de.DocSQLite(cpus="0", mem_gb=1), store, str(tmp_path / ("w" + wl)), forms, p, g, ins, "smoke", "0", lambda row, hard: rows.append(row)
+        )
         assert rows[0]["outcome"] == "wrong", (wl, rows[0])
     e = de.DocSQLite(cpus="0", mem_gb=1)
     e.open(store, str(tmp_path / "w2"), True)
@@ -265,7 +288,10 @@ def test_a_form_that_does_not_parse_is_cannot_express_and_a_second_form_is_a_rew
     p, g, eng, store = _prepare(root, tmp_path)
     ins = data.files_of(root, "insert")
     eng.open(store, str(tmp_path / "q"), True)
-    classify = lambda e: "syntax" if eng.is_syntax_error(e) else "error"
+
+    def classify(e):
+        return "syntax" if eng.is_syntax_error(e) else "error"
+
     monkeypatch.setattr(de.DocSQLite, "d05_bad", lambda self, key, kw: self.cx.execute("UPDATE works SETT x"), raising=False)
     monkeypatch.setitem(de.DocSQLite.FORMS, "D05", ["d05_bad"])
     f = dc.qualify_cell(eng, "D05", p, g, ins, "smoke", classify)
@@ -288,8 +314,9 @@ def test_capabilities_are_run_or_reported(root, tmp_path):
 
 # ---------------------------------------------------------------- stubs are rows, never gaps
 
+
 def test_stub_cells_are_not_run_rows(tmp_path, lanes):
-    name = sorted(de.STUBS)[0]        # whichever engine of the roster is still a stub
+    name = sorted(de.STUBS)[0]  # whichever engine of the roster is still a stub
     a = type("measured", (), {"backends": f"{name},sqlite", "only": "", "work": str(tmp_path)})()
     cs = document_cli.study_cells(a)
     stub = [(c, f) for c, f in cs if c["backend"] == name]
@@ -304,9 +331,23 @@ def test_stub_cells_are_not_run_rows(tmp_path, lanes):
 
 # ---------------------------------------------------------------- the passes are the table lanes' own
 
+
 def test_no_pass_logic_is_copied():
-    names = ("def build_schedule", "def schedule_check", "def parallel_pass", "def solo_pass", "def run_unit", "def verdicts", "def aa_control", "def welch",
-             "def verdict(", "def verdict_oltp", "def class_verdict", "def anchor_drift", "def filler_gap_gate")
+    names = (
+        "def build_schedule",
+        "def schedule_check",
+        "def parallel_pass",
+        "def solo_pass",
+        "def run_unit",
+        "def verdicts",
+        "def aa_control",
+        "def welch",
+        "def verdict(",
+        "def verdict_oltp",
+        "def class_verdict",
+        "def anchor_drift",
+        "def filler_gap_gate",
+    )
     for f in os.listdir(DL):
         if f.endswith(".py"):
             src = open(os.path.join(DL, f), encoding="utf-8").read()
@@ -324,23 +365,43 @@ def _fake_rows(cells, anchors=6):
                 if c["lane"] == dc.LANE_OLTP:
                     m["ops_per_s"] = 100.0 - i
                 t += 1
-                rows.append(dict(c, mode=mode, role="data", valid=True, outcome="answered", metrics=m, t0=t, t1=t + 0.5, wall_s=1.0, engine_version="v", exec_t0=t, exec_t1=t + .5))
+                rows.append(
+                    dict(
+                        c,
+                        mode=mode,
+                        role="data",
+                        valid=True,
+                        outcome="answered",
+                        metrics=m,
+                        t0=t,
+                        t1=t + 0.5,
+                        wall_s=1.0,
+                        engine_version="v",
+                        exec_t0=t,
+                        exec_t1=t + 0.5,
+                    )
+                )
     return rows
 
 
 def test_schedule_and_verdicts_over_document_cells(lanes):
     every = dc.cell_list(["sqlite", "duckdb"], "s")
-    cells = [c for c in every if c["durability_class"] != "strict"]     # the check cell has solo rows only and is not part of the parallel pass
+    cells = [c for c in every if c["durability_class"] != "strict"]  # the check cell has solo rows only and is not part of the parallel pass
     assert len(every) == len(cells) + 1
-    stats = [{"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
+    stats = [
+        {"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5}
+        for i, c in enumerate(cells)
+    ]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
     oltp = [core.cell_id(c) for c in cells if c["lane"] == dc.LANE_OLTP]
     olap = [core.cell_id(c) for c in cells if c["lane"] == dc.LANE_OLAP]
-    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
+    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}  # the runs each cell needs from the shared queue (#378)
     assert all(len(rounds[c]) == 5 for c in oltp + olap)
     fake = _fake_rows(cells)
-    v = analyze.verdicts(fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"])      # the A/A copy is the control cell run again
+    v = analyze.verdicts(
+        fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"]
+    )  # the A/A copy is the control cell run again
     assert v["aa"] is not None and v["aa"]["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE") and v["aa"]["copy"].endswith(core.AA_SUFFIX)
     assert len(v["cells"]) == len(cells)
     assert "document_oltp" in analyze.table(v)
@@ -353,6 +414,7 @@ def test_table_lanes_are_unchanged_without_setup():
 
 # ---------------------------------------------------------------- the registration and the code agree
 
+
 def test_prereg_states_the_profile_and_constants():
     p = data.PROFILES["small"]
     assert p == {"K": 5, "ops": 1000, "batch": 1000, "batches": 10, "d07a_ops": 20, "floor": 20, "d07a": (10, 30)}
@@ -360,14 +422,35 @@ def test_prereg_states_the_profile_and_constants():
     assert "match at least 20 works (a D07a predicate matches 10 to 30 works" in PREREG
     assert "20 predicates" in PREREG and "5 bindings" in PREREG and "10 percent of the number of operations" in PREREG and data.WARM_SHARE == 0.10
     assert data.SEED == core.SEED == 20261203
-    for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms"):
+    for needle in (
+        "`W=3`",
+        "cap 300 s",
+        "`K_BOUND` 3.2",
+        "bound floor 0.03",
+        "NOT-DECIDABLE limit 0.10",
+        "`AA_BAND` 0.03",
+        "10000 bootstrap",
+        "filler gap gate of 15 ms",
+    ):
         assert needle in PREREG, needle
-    assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
+    assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (
+        3,
+        300,
+        3.2,
+        0.03,
+        0.10,
+        0.03,
+        10000,
+        0.015,
+    )
     assert core.N_RUNS == 5
 
 
 def test_prereg_has_no_results_and_neutral_wording():
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b", PREREG.replace("15 ms", "").replace("10 percent of", "").replace("200 ms", "").replace("600 ms", "").replace("100 ms", ""))
+    assert not re.search(
+        r"\d+(\.\d+)? ?(ms|percent faster|x faster)\b",
+        PREREG.replace("15 ms", "").replace("10 percent of", "").replace("200 ms", "").replace("600 ms", "").replace("100 ms", ""),
+    )
     assert "ArcadeDB's gaps" not in PREREG and "\u2014" not in PREREG
     for w in ("D01", "D02", "D03", "D04a", "D04b", "D05", "D06", "D07a", "D07b", "D08 to D13"):
         assert w in PREREG, w
@@ -382,13 +465,23 @@ def test_every_engine_of_the_registration_exists():
 
 # ---------------------------------------------------------------- durability: the class `bounded` and the D02 check cell (design 3.0 and 6.6, #354)
 
+
 def test_every_document_engine_runs_bounded_by_default_with_the_settings_of_6_6():
     import table_engines as tl
+
     assert {n: c().durability for n, c in de.ENGINES.items()} == {n: "bounded" for n in de.ENGINES}
     assert de.DocSQLite().expected_settings() == {"synchronous": "NORMAL"} and de.DocSQLite(durability="strict").expected_settings()["synchronous"] == "FULL"
-    assert de.DocPostgres().expected_settings()["synchronous_commit"] == "off" and de.DocPostgres(durability="strict").expected_settings()["synchronous_commit"] == "on"
+    assert (
+        de.DocPostgres().expected_settings()["synchronous_commit"] == "off"
+        and de.DocPostgres(durability="strict").expected_settings()["synchronous_commit"] == "on"
+    )
     assert de.DocArcade().expected_settings() == {"txWalFlush": 0} and de.DocArcade(durability="strict").expected_settings() == {"txWalFlush": 1}
-    for name, doc, table in (("sqlite", de.DocSQLite, tl.SQLiteEngine), ("postgresql", de.DocPostgres, tl.PostgresEngine), ("arcadedb_embedded", de.DocArcade, tl.ArcadeEngine), ("duckdb", de.DocDuckDB, tl.DuckDBEngine)):
+    for name, doc, table in (
+        ("sqlite", de.DocSQLite, tl.SQLiteEngine),
+        ("postgresql", de.DocPostgres, tl.PostgresEngine),
+        ("arcadedb_embedded", de.DocArcade, tl.ArcadeEngine),
+        ("duckdb", de.DocDuckDB, tl.DuckDBEngine),
+    ):
         assert doc.DESIGN_ROW == table.DESIGN_ROW and doc.CLASS_SETTINGS == table.CLASS_SETTINGS and doc.has_check_cell() == table.has_check_cell(), name
     with pytest.raises(ValueError, match="bounded"):
         de.DocSQLite(durability="relaxed")
@@ -408,13 +501,33 @@ def test_duckdb_is_flagged_stricter_and_has_no_check_cell_and_a_stub_has_none_ei
 
 def test_the_check_cell_stays_out_of_the_parallel_schedule_and_runs_solo_three_times(tmp_path, lanes):
     import argparse
-    ids = [f"{e}/document_oltp/openalex_small/D0{i % 5 + 2}@bounded" for i, e in enumerate(("sqlite", "duckdb") * 8)] + [f"{e}/document_olap/openalex_small/D{i + 8:02d}@-" for i, e in enumerate(("sqlite", "duckdb") * 10)]
+
+    ids = [f"{e}/document_oltp/openalex_small/D0{i % 5 + 2}@bounded" for i, e in enumerate(("sqlite", "duckdb") * 8)] + [
+        f"{e}/document_olap/openalex_small/D{i + 8:02d}@-" for i, e in enumerate(("sqlite", "duckdb") * 10)
+    ]
     ids = sorted(set(ids)) + ["sqlite/document_oltp/openalex_small/D02@strict"]
     for i, cid in enumerate(ids):
         backend, lane, scale, rest = cid.split("/")
         workload, klass = rest.split("@")
-        core.append_row(str(tmp_path / "rows.jsonl"), {"backend": backend, "lane": lane, "scale": scale, "workload": workload, "durability_class": klass, "mode": "solo", "role": "data", "valid": True,
-                                                       "outcome": "answered", "metrics": {"median_ms": 10.0 + i, "ops_per_s": 100.0 - i}, "wall_s": 1.0 + i, "maxrss_mib": 1.0 + i, "cpu_s": 1.0, "io_blocks": 1})
+        core.append_row(
+            str(tmp_path / "rows.jsonl"),
+            {
+                "backend": backend,
+                "lane": lane,
+                "scale": scale,
+                "workload": workload,
+                "durability_class": klass,
+                "mode": "solo",
+                "role": "data",
+                "valid": True,
+                "outcome": "answered",
+                "metrics": {"median_ms": 10.0 + i, "ops_per_s": 100.0 - i},
+                "wall_s": 1.0 + i,
+                "maxrss_mib": 1.0 + i,
+                "cpu_s": 1.0,
+                "io_blocks": 1,
+            },
+        )
     document_cli.cmd_plan(argparse.Namespace(work=str(tmp_path), allow_problems=True))
     sched = json.load(open(tmp_path / "schedule.json"))
     assert "D02@strict" not in json.dumps(sched) and len(sched["classes"]) == len(ids)
@@ -428,6 +541,13 @@ def test_the_durability_rows_of_the_prereg_are_the_generated_block_of_design_6_6
 
 
 def test_prereg_names_the_bounded_settings_the_check_cell_and_the_flag():
-    for token in ("`synchronous=NORMAL` (class `bounded`", "`synchronous_commit=off` and `fsync=on` (class `bounded`", "`txWalFlush=0` (class `bounded`", "D02 at `strict`", "`stricter`", "loss window"):
+    for token in (
+        "`synchronous=NORMAL` (class `bounded`",
+        "`synchronous_commit=off` and `fsync=on` (class `bounded`",
+        "`txWalFlush=0` (class `bounded`",
+        "D02 at `strict`",
+        "`stricter`",
+        "loss window",
+    ):
         assert token in PREREG, token
     assert "#354" not in PREREG and "still name the `strict` settings" not in PREREG and "class `strict`, set explicitly" not in PREREG

@@ -9,6 +9,7 @@
 - a table whose Size column is not a corpus size carries no class, and a size with no class is refused.
 Light: dictionaries only, no rows are read. Run with pytest, or as plain functions from this directory.
 """
+
 import copy
 import os
 import sys
@@ -18,7 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("BENCH_RESULTS_DIR", tempfile.mkdtemp(prefix="small-and-large-"))
-os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")   # the exporter refuses to load without the E4 overlay unless the lanes are scoped
+os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
 import export_web as EW  # noqa: E402
 import page_check as PC  # noqa: E402
 
@@ -26,8 +27,15 @@ OLD, NEW = "arcadedb 26.11.1 · a3a5d1245", f"arcadedb {EW.FINAL_SMALL_RELEASE} 
 
 
 def _row(scale, label, version=OLD, arcadedb=True, **more):
-    return {"backend": "ArcadeDB (embedded)" if arcadedb else "Neo4j", "is_arcadedb": arcadedb, "scale": scale, "scale_label": label,
-            "version_name": version if arcadedb else "neo4j 2026.08.1", "metrics": {}, **more}
+    return {
+        "backend": "ArcadeDB (embedded)" if arcadedb else "Neo4j",
+        "is_arcadedb": arcadedb,
+        "scale": scale,
+        "scale_label": label,
+        "version_name": version if arcadedb else "neo4j 2026.08.1",
+        "metrics": {},
+        **more,
+    }
 
 
 def _table(tid, rows, **more):
@@ -40,8 +48,14 @@ def _classified(*tables):
     return payload
 
 
-GRAPH = _table("l2", [_row("sf1", "SF1 (10k people, 181k friendships)"), _row("sf10", "SF10 (66k people, 1.9M friendships)"),
-                      _row("sf1", "SF1 (10k people, 181k friendships)", arcadedb=False)])
+GRAPH = _table(
+    "l2",
+    [
+        _row("sf1", "SF1 (10k people, 181k friendships)"),
+        _row("sf10", "SF10 (66k people, 1.9M friendships)"),
+        _row("sf1", "SF1 (10k people, 181k friendships)", arcadedb=False),
+    ],
+)
 ANALYTICS = _table("l2olap", [_row("sf1full", EW.scale_label("l2", "sf1full"))])
 NOT_RUN = "Large size ({}): no rows yet, planned for 2027 on the new host."
 
@@ -53,6 +67,7 @@ def test_every_size_with_a_label_has_a_class():
     from e2_hybrid import SCALE_PRODUCTS
     from l4_tsbs import SCALE_POINTS
     from ldbc_snb import FULL_NETWORK_COUNTS
+
     for lane, ids in (("e2", SCALE_PRODUCTS), ("l4", SCALE_POINTS), ("l2", FULL_NETWORK_COUNTS)):
         for sid in ids:
             assert EW.size_class(lane, sid) in ("small", "large"), (lane, sid)
@@ -73,12 +88,14 @@ def test_a_row_says_small_or_large_and_its_label_starts_with_the_word():
     payload = _classified(GRAPH)
     rows = payload["tables"][0]["entries"]
     assert [(e["size_class"], e["scale_label"]) for e in rows] == [
-        ("small", "Small: SF1 (10k people, 181k friendships)"), ("large", "Large: SF10 (66k people, 1.9M friendships)"),
-        ("small", "Small: SF1 (10k people, 181k friendships)")], rows
-    assert rows[0]["size_corpus"] == "SF1 (10k people, 181k friendships)"      # the corpus alone, as the sentences under the table say it
+        ("small", "Small: SF1 (10k people, 181k friendships)"),
+        ("large", "Large: SF10 (66k people, 1.9M friendships)"),
+        ("small", "Small: SF1 (10k people, 181k friendships)"),
+    ], rows
+    assert rows[0]["size_corpus"] == "SF1 (10k people, 181k friendships)"  # the corpus alone, as the sentences under the table say it
     sizes = payload["tables"][0]["sizes"]
     assert [(s["id"], s["class"], s["rows"]) for s in sizes] == [("sf1", "small", 2), ("sf10", "large", 1)], sizes
-    EW._classify_sizes(payload)                                                # a second pass adds no second word
+    EW._classify_sizes(payload)  # a second pass adds no second word
     assert rows[1]["scale_label"] == "Large: SF10 (66k people, 1.9M friendships)", rows[1]
     # Both sizes have rows: nothing is called not run.
     assert not [c for c in payload["tables"][0]["conditions"] if "no rows yet" in c], payload["tables"][0]["conditions"]
@@ -90,7 +107,9 @@ def test_graph_analytics_says_its_large_size_is_not_run():
     want = NOT_RUN.format("the full SF10 network")
     assert want in table["conditions"], table["conditions"]
     assert {"id": None, "class": "large", "label": "Large: the full SF10 network", "rows": 0} in table["sizes"], table["sizes"]
-    assert any(g["text"] == want and EW.LARGE_RUN_YEAR in g["values"] and EW.LARGE_RUN_HOST in g["values"] for g in EW._GENERATED)   # generated, with the year and the host as its values
+    assert any(
+        g["text"] == want and EW.LARGE_RUN_YEAR in g["values"] and EW.LARGE_RUN_HOST in g["values"] for g in EW._GENERATED
+    )  # generated, with the year and the host as its values
 
 
 def test_a_large_size_without_rows_is_said_and_a_withheld_one_is_not():
@@ -99,7 +118,7 @@ def test_a_large_size_without_rows_is_said_and_a_withheld_one_is_not():
     assert NOT_RUN.format(EW.scale_label("l3d", "deep10m")) in table["conditions"], table["conditions"]
     assert [(s["id"], s["rows"]) for s in table["sizes"]] == [("small", 1), ("deep10m", 0)], table["sizes"]
     withheld = _classified(_table("l3d", [_row("small", "1M vectors")], withheld_scales=["deep10m"]))["tables"][0]
-    assert not [c for c in withheld["conditions"] if "no rows yet" in c], withheld["conditions"]   # "Not shown" says it, with its reason
+    assert not [c for c in withheld["conditions"] if "no rows yet" in c], withheld["conditions"]  # "Not shown" says it, with its reason
 
 
 def test_an_extra_size_stays_on_the_table_and_is_named():
@@ -110,8 +129,7 @@ def test_an_extra_size_stays_on_the_table_and_is_named():
 
 
 def test_each_table_names_the_arcadedb_version_of_its_rows_by_size():
-    dense = _table("l3d", [_row("small", "1M vectors", version=NEW), _row("deep10m", "9.99M vectors"),
-                           _row("small", "1M vectors", arcadedb=False)])
+    dense = _table("l3d", [_row("small", "1M vectors", version=NEW), _row("deep10m", "9.99M vectors"), _row("small", "1M vectors", arcadedb=False)])
     payload = _classified(dense)
     want = f"Engine version of the ArcadeDB rows: small size, {EW.FINAL_SMALL_RELEASE}; large size, 26.11.1."
     assert want in payload["tables"][0]["conditions"], payload["tables"][0]["conditions"]
@@ -127,11 +145,14 @@ def test_each_table_names_the_arcadedb_version_of_its_rows_by_size():
     assert not any(ch.isdigit() for ch in limits) and not any(name in limits for name in set(EW.DISPLAY_NAMES.values())), limits
     from e2_hybrid import SCALE_PRODUCTS
     from l4_tsbs import SCALE_POINTS
+
     assert SCALE_PRODUCTS["e2_500k"] == 10 * SCALE_PRODUCTS["e2"] and SCALE_POINTS["ts1000"] == 10 * SCALE_POINTS["ts100"]
     # Before the rerun lands both sizes are the old release, and the paragraph says what the final numbers will be.
     before = _classified(GRAPH)["conditions"][0]
-    assert (f"The final numbers, on ArcadeDB {EW.FINAL_SMALL_RELEASE}, will be the small size of every table; "
-            "the small rows on this page are from ArcadeDB 26.11.1.") in before, before
+    assert (
+        f"The final numbers, on ArcadeDB {EW.FINAL_SMALL_RELEASE}, will be the small size of every table; "
+        "the small rows on this page are from ArcadeDB 26.11.1."
+    ) in before, before
 
 
 def test_a_table_without_corpus_sizes_carries_no_class_and_an_unknown_size_is_refused():
@@ -154,10 +175,10 @@ def test_a_table_without_corpus_sizes_carries_no_class_and_an_unknown_size_is_re
 def test_every_number_in_the_new_sentences_has_a_source():
     sparse = _table("l3s", [_row(sid, EW.scale_label("l3s", sid)) for sid in ("tiny", "small")])
     payload = _classified(GRAPH, ANALYTICS, sparse, _table("l3d", [_row("small", "1M vectors", version=NEW)]))
-    payload["conditions"] = payload["conditions"][:1]              # the paragraph alone: the sentence typed for this test has no registry entry
+    payload["conditions"] = payload["conditions"][:1]  # the paragraph alone: the sentence typed for this test has no registry entry
     payload["condition_provenance"] = {"generated": list(EW._GENERATED)}
     assert sum(len(t["conditions"]) for t in payload["tables"]) >= 7, [t["conditions"] for t in payload["tables"]]
-    assert PC._check_conditions(payload, []) == 0                  # the gate the publish runs: generated, and no number without a source
+    assert PC._check_conditions(payload, []) == 0  # the gate the publish runs: generated, and no number without a source
 
 
 if __name__ == "__main__":

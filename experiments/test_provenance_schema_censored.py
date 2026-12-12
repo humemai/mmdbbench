@@ -13,6 +13,7 @@ themselves are declarations, not measurements. A field missing without such a de
 
 Light: pure Python, no files. Run with pytest, or as plain functions from this directory.
 """
+
 import contextlib
 import io
 import os
@@ -32,9 +33,20 @@ import provenance_check as PC  # noqa: E402
 
 
 def _row(rep, **kw):
-    r = {"lane": "l2", "scale": "sf1full", "workload": "olap", "backend": "pgage_graph", "gav": True, "rep": rep, "rc": 0,
-         "ts_utc": f"2026-11-13T0{rep}:00:00Z", "build_s": 90.0 + rep, "cold_lsqb_q1_ms": 50000.0 + rep, "lsqb_q1_p50_ms": 50000.0 + rep,
-         "lsqb_q1_censored": True}
+    r = {
+        "lane": "l2",
+        "scale": "sf1full",
+        "workload": "olap",
+        "backend": "pgage_graph",
+        "gav": True,
+        "rep": rep,
+        "rc": 0,
+        "ts_utc": f"2026-11-13T0{rep}:00:00Z",
+        "build_s": 90.0 + rep,
+        "cold_lsqb_q1_ms": 50000.0 + rep,
+        "lsqb_q1_p50_ms": 50000.0 + rep,
+        "lsqb_q1_censored": True,
+    }
     r.update(kw)
     return r
 
@@ -64,12 +76,28 @@ def test_a_censored_query_without_a_result_count_is_not_a_split():
     # MongoDB q5 / the native sf10 hop3f: the rep killed at its budget has no row count and no warm figures, and says `<q>_censored`
     def killed(rep):
         return _row(rep, lsqb_q1_warm_missing=True, res_lsqb_q1_n=None, lsqb_q1_rows=None)
+
     bad, out = _check([_abandoned(1), killed(2), _abandoned(3)])
     assert bad == 0, out
-    hop = lambda rep, done: {"lane": "l2", "scale": "sf10", "workload": "oltp", "backend": "arcadedb_graph_embedded", "rep": rep, "rc": 0,
-                              "ts_utc": f"2026-11-13T0{rep}:00:00Z", "hop3f_p50_ms": 2000.0 + rep, "hop3f_censored": not done,
-                              **({"warm_hop3f_p50_ms": 2000.0, "warm_hop3f_p95_ms": 7000.0, "res_hop3f_n": 200, "warm_hop3f_censored": False}
-                                 if done else {"warm_hop3f_censored": True})}
+
+    def hop(rep, done):
+        return {
+            "lane": "l2",
+            "scale": "sf10",
+            "workload": "oltp",
+            "backend": "arcadedb_graph_embedded",
+            "rep": rep,
+            "rc": 0,
+            "ts_utc": f"2026-11-13T0{rep}:00:00Z",
+            "hop3f_p50_ms": 2000.0 + rep,
+            "hop3f_censored": not done,
+            **(
+                {"warm_hop3f_p50_ms": 2000.0, "warm_hop3f_p95_ms": 7000.0, "res_hop3f_n": 200, "warm_hop3f_censored": False}
+                if done
+                else {"warm_hop3f_censored": True}
+            ),
+        }
+
     bad, out = _check([hop(1, False), hop(2, True), hop(3, True)])
     assert bad == 0, out
 

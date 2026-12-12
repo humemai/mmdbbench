@@ -3,6 +3,7 @@
 Nothing is started here: only the launch configuration, the identity rules and the read-back parsing are exercised.
 Run with `python -m pytest test_native_server_arm.py -q` from this directory.
 """
+
 import json
 import os
 import sys
@@ -21,8 +22,7 @@ COMMIT = "e353330c5c" + "0" * 30
 
 
 def row(build="__absent__", backend="arcadedb_server", **kw):
-    r = {"lane": "l1", "scale": "small", "workload": "oltp", "backend": backend, "engine_version": V, "engine_commit": COMMIT,
-         "durability_class": "relaxed"}
+    r = {"lane": "l1", "scale": "small", "workload": "oltp", "backend": backend, "engine_version": V, "engine_commit": COMMIT, "durability_class": "relaxed"}
     if build != "__absent__":
         r["engine_backend"] = build
     r.update(kw)
@@ -52,12 +52,12 @@ def test_the_native_arm_is_derived_from_the_jvm_arms_own_settings():
     nat = R.native_server_arm(jvm, "arcadedata/arcadedb:26.11.1-native")
     cmd = nat["server_cmd"]
     assert nat["server_image"].endswith("-native") and nat["server_build"] == "native" and nat["server_env"] == []
-    assert cmd[0] == "-Xmx{heap}"                                        # the heap the JVM arm gets from ARCADEDB_OPTS_MEMORY
+    assert cmd[0] == "-Xmx{heap}"  # the heap the JVM arm gets from ARCADEDB_OPTS_MEMORY
     jvm_d = {t for e in jvm["server_env"] if isinstance(e, str) and e.startswith("JAVA_OPTS=") for t in e.split("=", 1)[1].split() if t.startswith("-D")}
-    assert {t for t in cmd if t.startswith("-D")} == jvm_d               # the same -D list, no more, no fewer
-    assert any(t.startswith("-Darcadedb.server.httpBodyContentMaxSize=") for t in cmd)   # the graph arm's /batch limit is carried over
+    assert {t for t in cmd if t.startswith("-D")} == jvm_d  # the same -D list, no more, no fewer
+    assert any(t.startswith("-Darcadedb.server.httpBodyContentMaxSize=") for t in cmd)  # the graph arm's /batch limit is carried over
     assert "-XX:+UseCompactObjectHeaders" in nat["native_dropped_flags"] and not any(t.startswith("-XX") for t in cmd)
-    assert jvm["server_image"] != nat["server_image"] and "server_build" not in jvm   # the JVM arm is untouched
+    assert jvm["server_image"] != nat["server_image"] and "server_build" not in jvm  # the JVM arm is untouched
 
 
 def test_the_strict_patch_reaches_the_native_command_line_too():
@@ -81,7 +81,8 @@ def test_requested_settings_are_read_from_env_and_command_without_the_password()
 def test_a_setting_the_engine_runs_otherwise_refuses_the_cell_and_an_unlisted_one_does_not():
     want = {"arcadedb.txWalFlush": "1", "arcadedb.server.mode": "development"}
     assert R.settings_problems({"arcadedb.txWalFlush": "0", "arcadedb.server.mode": "development"}, want) == [
-        "setting arcadedb.txWalFlush was requested as 1 and the engine runs 0"]
+        "setting arcadedb.txWalFlush was requested as 1 and the engine runs 0"
+    ]
     assert R.settings_problems({"arcadedb.txWalFlush": "1", "arcadedb.server.mode": "development"}, want) == []
     assert R.settings_problems({"arcadedb.txWalFlush": "1", "arcadedb.server.mode": None}, want) == []
 
@@ -94,6 +95,7 @@ def test_the_engine_commit_must_match_the_pin_when_one_is_claimed():
 
 def test_a_bench_server_build_that_is_not_the_wheels_is_refused_at_import():
     import subprocess
+
     env = dict(os.environ, BENCH_SERVER_BUILD="native", BENCH_INSTRUMENT="2026-11")
     for k in ("ARCADEDB_WHEEL", "ARCADEDB_SERVER_IMAGE", "ARCADEDB_NATIVE_SERVER_IMAGE", "ARCADEDB_ENGINE_COMMIT"):
         env.pop(k, None)
@@ -125,8 +127,12 @@ def test_the_cpu_baseline_of_each_artifact_is_stamped_and_not_changed():
     assert AI.cpu_baseline("native", True, {"ARCADEDB_NATIVE_SERVER_MARCH": "x86-64-v2"}).endswith("-march=x86-64-v2")
 
 
-SETTINGS = {"arcadedb.server.mode": "development", "arcadedb.server.httpIncomingHost": "0.0.0.0",
-            "arcadedb.server.httpIncomingPort": "2480", "arcadedb.txWalFlush": "0"}
+SETTINGS = {
+    "arcadedb.server.mode": "development",
+    "arcadedb.server.httpIncomingHost": "0.0.0.0",
+    "arcadedb.server.httpIncomingPort": "2480",
+    "arcadedb.txWalFlush": "0",
+}
 
 
 LOG = {"server_mode": "development", "server_cpus": 4, "server_max_heap_bytes": 2 << 30}
@@ -193,12 +199,12 @@ def test_the_start_line_is_parsed_from_the_log_and_the_last_one_wins():
 def test_the_cell_fails_when_maxram_cpus_or_mode_differ_from_the_request():
     ok = R.parse_server_started(LINE)
     assert R.server_log_problems(ok, 2 << 30, 4, "development") == []
-    assert R.server_log_problems(dict(ok, server_max_heap_bytes=int((2 << 30) * 0.97)), 2 << 30, 4) == []        # rounding is allowed
-    assert any("MAXRAM" in p for p in R.server_log_problems(dict(ok, server_max_heap_bytes=1 << 30), 2 << 30, 4))   # a -Xmx that did not take
+    assert R.server_log_problems(dict(ok, server_max_heap_bytes=int((2 << 30) * 0.97)), 2 << 30, 4) == []  # rounding is allowed
+    assert any("MAXRAM" in p for p in R.server_log_problems(dict(ok, server_max_heap_bytes=1 << 30), 2 << 30, 4))  # a -Xmx that did not take
     assert any("CPUs" in p for p in R.server_log_problems(ok, 2 << 30, 2))
     assert any("mode" in p for p in R.server_log_problems(ok, 2 << 30, 4, "production"))
-    assert R.server_log_problems(ok, None, 4) == []                          # the image-defaults arm names no -Xmx
-    assert R.server_log_problems({}, 2 << 30, 4)                             # no start line is a failure
+    assert R.server_log_problems(ok, None, 4) == []  # the image-defaults arm names no -Xmx
+    assert R.server_log_problems({}, 2 << 30, 4)  # no start line is a failure
 
 
 def test_the_pair_gate_compares_the_start_line_and_the_page_cache():

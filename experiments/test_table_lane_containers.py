@@ -1,4 +1,5 @@
 """table_lanes: a stopped filler leaves no PostgreSQL container behind (humemai/mmdbbench#370). Docker is faked; nothing here needs a daemon."""
+
 import os
 import signal
 import subprocess
@@ -28,7 +29,7 @@ def test_the_container_name_is_recorded_before_docker_run_returns(monkeypatch):
 
     def run(argv, *a, **k):
         calls.append(list(argv))
-        raise SystemExit(143)                                    # the stop arrives inside `docker run -d`
+        raise SystemExit(143)  # the stop arrives inside `docker run -d`
 
     monkeypatch.setattr(engines.subprocess, "run", run)
     monkeypatch.setattr(engines, "_sh", lambda *a, **k: calls.append(list(a)) or types.SimpleNamespace(stdout="", stderr=""))
@@ -113,8 +114,8 @@ def test_sweep_removes_a_container_created_after_its_run_was_cleaned_up(monkeypa
     monkeypatch.setattr(driver, "_docker", docker)
     monkeypatch.setattr(driver, "_docker_lines", lines)
     monkeypatch.setattr(driver, "ENDED", set())
-    driver.cleanup_run("run-late")                                       # lists nothing: the container does not exist yet
+    driver.cleanup_run("run-late")  # lists nothing: the container does not exist yet
     state["containers"] = [("late", "run-late"), ("live", "run-live"), ("other-study", "")]
     assert state["removed"] == []
     driver.sweep_ended()
-    assert state["removed"] == ["late"]                                  # a live run's container and a foreign one stay
+    assert state["removed"] == ["late"]  # a live run's container and a foreign one stay

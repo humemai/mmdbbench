@@ -13,6 +13,7 @@ Not run: claims_check's default mode, which pins the typed numbers of the retire
 Run with `python -m pytest test_publish_gates_2611.py -q` from this directory (needs numpy and pandas; the figures test also
 needs matplotlib, pdftotext and Ghostscript, and is skipped with that reason when they are absent).
 """
+
 import json
 import shutil
 import subprocess
@@ -49,8 +50,7 @@ def payload_dir(tmp_path_factory):
     results = _stage(root / "results")
     (root / "site").mkdir()
     for script in ("make_paper_tables.py", "export_web.py"):
-        proc = subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=_env(results),
-                              capture_output=True, text=True, timeout=900)
+        proc = subprocess.run([sys.executable, str(HERE / script)], cwd=HERE, env=_env(results), capture_output=True, text=True, timeout=900)
         assert proc.returncode == 0, proc.stderr[-2000:]
     return {"results": results, "site": root / "site"}
 
@@ -61,8 +61,14 @@ def _tail(proc):
 
 def test_make_paper_tables_gates_pass_on_the_fixture(payload_dir):
     # make_paper_tables prints GATES REPORTED FAILURES and still exits 0 unless --strict, so read the status it writes
-    proc = subprocess.run([sys.executable, str(HERE / "make_paper_tables.py"), "--strict"], cwd=HERE,
-                          env=_env(payload_dir["results"]), capture_output=True, text=True, timeout=900)
+    proc = subprocess.run(
+        [sys.executable, str(HERE / "make_paper_tables.py"), "--strict"],
+        cwd=HERE,
+        env=_env(payload_dir["results"]),
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
     assert proc.returncode == 0 and "GATES REPORTED FAILURES" not in proc.stdout, _tail(proc)
 
 
@@ -96,7 +102,7 @@ def test_the_page_check_roster_still_refuses_an_arm_that_vanished(payload_dir, t
 def test_equivalence_check_still_catches_a_different_answer(payload_dir, tmp_path):
     results = tmp_path / "results"
     shutil.copytree(payload_dir["results"], results)
-    rows = [json.loads(l) for l in (results / "runs.jsonl").read_text().splitlines() if l.strip()]
+    rows = [json.loads(ln) for ln in (results / "runs.jsonl").read_text().splitlines() if ln.strip()]
     victim = next(r for r in rows if r["lane"] == "l2" and r["backend"] == "neo4j_graph" and r.get("res_point_digest"))
     victim["res_point_digest"] = "0000000000000000"
     (results / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
@@ -109,8 +115,9 @@ def test_the_paper_figures_draw_or_skip_with_a_named_reason(payload_dir):
     for tool in ("pdftotext", "gs"):
         if not shutil.which(tool):
             pytest.skip(f"make_paper_figures needs {tool} (it crops the PDFs and reads their text back)")
-    proc = subprocess.run([sys.executable, str(HERE / "make_paper_figures.py")], cwd=HERE, env=_env(payload_dir["results"]),
-                          capture_output=True, text=True, timeout=900)
+    proc = subprocess.run(
+        [sys.executable, str(HERE / "make_paper_figures.py")], cwd=HERE, env=_env(payload_dir["results"]), capture_output=True, text=True, timeout=900
+    )
     assert proc.returncode == 0, _tail(proc)
     # f3 reads sparse_cliff.jsonl, a one-shot artifact the fixture does not carry: it says so instead of crashing
     assert "f3 skipped: no results/sparse_cliff.jsonl" in proc.stdout

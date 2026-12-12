@@ -16,6 +16,7 @@ WHICH ROWS PREDATE THE FIX. The row says so itself: the stamp is written by the 
 written without the fix, and no cutoff time has to be set later. A stamp that is present but is not 1 raises: a row the rule
 cannot read is never silently counted either way.
 """
+
 import json
 import re
 from pathlib import Path
@@ -61,7 +62,7 @@ def correct_row(row, hosts):
     for k, v in row.items():
         if is_io_field(k) and isinstance(v, (int, float)) and not isinstance(v, bool):
             raw[k] = v
-            out[k] = round(v / 2, 2)   # a recorded value is 0.1 MiB-quantised, so its half is exact at 0.05
+            out[k] = round(v / 2, 2)  # a recorded value is 0.1 MiB-quantised, so its half is exact at 0.05
     if raw:
         out[MARKER] = HALVED
         return out, raw
@@ -79,10 +80,16 @@ def correct_rows(rows, fix=None):
         out.append(c)
         stamped += r.get("bench_host") in hosts and r.get(MARKER) == 1
         if raw:
-            corrected.append({"run_id": r.get("run_id"), "lane": r.get("lane"), "backend": r.get("backend"),
-                              "scale": r.get("scale"), "rep": r.get("rep"), "raw": raw})
-    report = {"issue": "humemai/arcadedb-embedded-python#555",
-              "rule": f"io figures halved in the frozen rows of hosts that stack block devices unless the row carries {MARKER} == 1",
-              "hosts": list(hosts), "rows_frozen": len(rows), "rows_stamped_untouched": stamped,
-              "rows_corrected": len(corrected), "corrected": corrected}
+            corrected.append(
+                {"run_id": r.get("run_id"), "lane": r.get("lane"), "backend": r.get("backend"), "scale": r.get("scale"), "rep": r.get("rep"), "raw": raw}
+            )
+    report = {
+        "issue": "humemai/arcadedb-embedded-python#555",
+        "rule": f"io figures halved in the frozen rows of hosts that stack block devices unless the row carries {MARKER} == 1",
+        "hosts": list(hosts),
+        "rows_frozen": len(rows),
+        "rows_stamped_untouched": stamped,
+        "rows_corrected": len(corrected),
+        "corrected": corrected,
+    }
     return out, report

@@ -35,6 +35,7 @@ THE FOUR CLASSES, and why each is not obvious:
    instead of 15 -- which is worse than not running it, because it looks like a
    result.
 """
+
 import argparse
 import os
 import re
@@ -55,7 +56,8 @@ CELL_RUNNERS = ("runner.py",)
 # July-stale class file so the Java arm never ran at all).
 PROBE_INVOCATION = re.compile(
     r"""(?:\bpython3\b|/bin/python)["']?\s+-u\s+([a-z_0-9]+\.py)"""
-    r"""|(?:^|\s|/|\./)(run_bench\.sh)""")
+    r"""|(?:^|\s|/|\./)(run_bench\.sh)"""
+)
 # Targets that establish their own envelope. Kept explicit rather than inferred:
 # the linter cannot read the callee, so each entry is a claim someone checked.
 PINS_INTERNALLY = {
@@ -72,19 +74,22 @@ PIN_TOKENS = ("taskset -c", "BENCH_CPUSET", "cpuset-cpus")
 #   taskset: failed to execute PROBE_DB=/var/tmp/deltaprobe_1000000
 # All four qBN arms died rc=127 in one second on 2026-08-29 this way.
 TASKSET_THEN_ENV = re.compile(r"taskset\s+-c\s+\S+\s+(?:\\\s*)?([A-Za-z_][A-Za-z0-9_]*)=")
-HEAP_TOKENS = ("-Xmx", "ARCADEDB_JVM_ARGS", "JAVA_OPTS", "PROBE_HEAP",
-               "ARCADEDB_HEAP",   # ts_stride_probe
-               "HEAP=")           # deployment_decomp_probe
+HEAP_TOKENS = (
+    "-Xmx",
+    "ARCADEDB_JVM_ARGS",
+    "JAVA_OPTS",
+    "PROBE_HEAP",
+    "ARCADEDB_HEAP",  # ts_stride_probe
+    "HEAP=",
+)  # deployment_decomp_probe
 
 
 def read_scripts(paths, host=None):
     out = {}
     if host:
-        listing = subprocess.run(["ssh", host, "ls /home/tk/q[A-Z]*.sh"],
-                                 capture_output=True, text=True, timeout=60)
+        listing = subprocess.run(["ssh", host, "ls /home/tk/q[A-Z]*.sh"], capture_output=True, text=True, timeout=60)
         for p in listing.stdout.split():
-            body = subprocess.run(["ssh", host, f"cat {p}"],
-                                  capture_output=True, text=True, timeout=60)
+            body = subprocess.run(["ssh", host, f"cat {p}"], capture_output=True, text=True, timeout=60)
             out[Path(p).name] = body.stdout
     else:
         for p in paths:
@@ -145,8 +150,10 @@ def _allow_dev_problem(line, wheel_pre):
         return None
     if wheel_pre is False:
         return None  # a stable wheel passes the guard whatever the variable says; the generator writes 0
-    return (f"build_images.sh with BENCH_ALLOW_DEV={m.group(1)} refuses a pre-release wheel "
-            f"(this script's wheel is {'a pre-release' if wheel_pre else 'not named, so assumed one'}); needs 1")
+    return (
+        f"build_images.sh with BENCH_ALLOW_DEV={m.group(1)} refuses a pre-release wheel "
+        f"(this script's wheel is {'a pre-release' if wheel_pre else 'not named, so assumed one'}); needs 1"
+    )
 
 
 def check_paths_and_python(name, body):
@@ -201,21 +208,30 @@ def check_paths_and_python(name, body):
         # the form every October stage uses. Still read as a wait edge by
         # check_cycles, so a cycle through it stays visible.
         if re.search(r"pgrep\s+-x\s+-f\s+[\"']/bin/bash /home/tk/q[A-Z]+[0-9]*\.sh", line):
-            problems.append((i, "process-name wait (pgrep -x -f) holds only if the predecessor was launched "
-                                "as exactly `/bin/bash /home/tk/qXX.sh`; wait on its ALL-DONE marker instead "
-                                "(BUGS F59)"))
+            problems.append(
+                (
+                    i,
+                    "process-name wait (pgrep -x -f) holds only if the predecessor was launched "
+                    "as exactly `/bin/bash /home/tk/qXX.sh`; wait on its ALL-DONE marker instead "
+                    "(BUGS F59)",
+                )
+            )
         # A MARKER wait without -x matches the phrase anywhere in STATUS.txt, prose included. qA00 waited on
         # `grep -q "qP34 ALL-DONE"` and started three days early (2026-10-18) because the note that installed it
         # said it would run "after qP34 ALL-DONE". The trap writes the marker as a whole line; match it as one.
         if re.search(r"grep\s+-q\s+[\"']q[A-Z]+[0-9]*\s+ALL-DONE[\"']", line):
-            problems.append((i, "marker wait without -x: `grep -q \"qXX ALL-DONE\"` also matches the phrase inside "
-                                "any note in STATUS.txt and starts the stage early; use `grep -qx`"))
+            problems.append(
+                (
+                    i,
+                    'marker wait without -x: `grep -q "qXX ALL-DONE"` also matches the phrase inside '
+                    "any note in STATUS.txt and starts the stage early; use `grep -qx`",
+                )
+            )
         if "build_images.sh" in line:
             msg = _allow_dev_problem(line, wheel_pre)
             if msg:
                 problems.append((i, msg))
-        in_cell = any(r in line for r in CELL_RUNNERS) or any(
-            re.search(rf"(?:^|\s|\|\||&&)\s*{re.escape(fn)}\b", line) for fn in cell_fns)
+        in_cell = any(r in line for r in CELL_RUNNERS) or any(re.search(rf"(?:^|\s|\|\||&&)\s*{re.escape(fn)}\b", line) for fn in cell_fns)
         if not in_cell:
             for cp in CONTAINER_PATHS:
                 if cp in line and "=" in line:
@@ -231,19 +247,16 @@ def check_paths_and_python(name, body):
             te = TASKSET_THEN_ENV.search(line)
             if te:
                 problems.append(
-                    (i, f"taskset is followed by {te.group(1)}=...; the shell "
-                        f"passes it to taskset as a filename (rc=127). Put "
-                        f"every VAR=value BEFORE taskset."))
+                    (i, f"taskset is followed by {te.group(1)}=...; the shell passes it to taskset as a filename (rc=127). Put every VAR=value BEFORE taskset.")
+                )
 
             pm = PROBE_INVOCATION.search(line)
             target = pm and (pm.group(1) or pm.group(2))
             if target and target not in CELL_RUNNERS and "lint: unpinned" not in line:
                 if not any(t in line for t in PIN_TOKENS) and target not in PINS_INTERNALLY:
-                    problems.append(
-                        (i, f"host-side {target} carries no cpuset; runner.py cells get 0-11"))
+                    problems.append((i, f"host-side {target} carries no cpuset; runner.py cells get 0-11"))
                 if not any(t in line for t in HEAP_TOKENS) and target not in SETS_HEAP_INTERNALLY:
-                    problems.append(
-                        (i, f"host-side {target} sets no heap; the JVM default is a quarter of RAM"))
+                    problems.append((i, f"host-side {target} sets no heap; the JVM default is a quarter of RAM"))
     return problems
 
 
@@ -263,12 +276,17 @@ def check_parses(name, body):
     fundamental, which is why it now runs first.
     """
     import tempfile
+
     with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as fh:
         fh.write(body)
         path = fh.name
     try:
-        r = subprocess.run(["bash", "-n", path],  # nosec B603 B607
-                           capture_output=True, text=True, timeout=30)
+        r = subprocess.run(
+            ["bash", "-n", path],  # nosec B603 B607
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
     except Exception as exc:  # noqa: BLE001
         return [(0, f"could not run `bash -n`: {exc.__class__.__name__}: {exc}")]
     finally:
@@ -337,6 +355,7 @@ def main():
     # the same -- and both times the scripts were correct while the lint was
     # blind, which is the worst shape a check can take.
     import test_queue_lint
+
     if test_queue_lint.main() != 0:
         print("REFUSING to lint: queue_lint's own tests fail", file=sys.stderr)
         return 1

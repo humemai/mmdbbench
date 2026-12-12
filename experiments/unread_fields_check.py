@@ -24,6 +24,7 @@ decide; the ones that matter are the fields a decision or a spec line names.
 Usage:
     python3 unread_fields_check.py [--rows results/runs_paper.csv] [--all]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -34,32 +35,39 @@ import sys
 # Everything that turns a row into a published number, a gate verdict, or a
 # figure. A field read by none of these is read by nothing that ships.
 CONSUMERS = [
-    "export_web.py", "make_paper_tables.py", "page_check.py", "fairness_check.py", "override_registry.py",
-    "provenance_check.py", "equivalence_check.py", "make_paper_figures.py",
-    "memo_bottlenecks.py", "version_consistency_check.py", "claims_check.py",
-    "publish_results_asset.py", "refresh_web_page.py", "campaign_switch_check.py",
+    "export_web.py",
+    "make_paper_tables.py",
+    "page_check.py",
+    "fairness_check.py",
+    "override_registry.py",
+    "provenance_check.py",
+    "equivalence_check.py",
+    "make_paper_figures.py",
+    "memo_bottlenecks.py",
+    "version_consistency_check.py",
+    "claims_check.py",
+    "publish_results_asset.py",
+    "refresh_web_page.py",
+    "campaign_switch_check.py",
 ]
 
 # Families that are telemetry by design: kept on the row so a cell can be
 # audited after the fact, never intended to reach a page or a gate. Listed so
 # the report shows what is left after them rather than burying it.
-TELEMETRY_PREFIXES = ("client_", "server_peak", "server_end", "server_io",
-                      "server_cpu", "host_", "phase_")
+TELEMETRY_PREFIXES = ("client_", "server_peak", "server_end", "server_io", "server_cpu", "host_", "phase_")
 
 
 def main() -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
     import publish_instrument
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", default=os.path.join(publish_instrument.results_dir(), "runs_paper.csv"))
-    ap.add_argument("--all", action="store_true",
-                    help="include the telemetry families, which are unread on purpose")
+    ap.add_argument("--all", action="store_true", help="include the telemetry families, which are unread on purpose")
     a = ap.parse_args()
 
-    blob = "\n".join(
-        open(os.path.join(here, c), errors="replace").read()
-        for c in CONSUMERS if os.path.exists(os.path.join(here, c)))
+    blob = "\n".join(open(os.path.join(here, c), errors="replace").read() for c in CONSUMERS if os.path.exists(os.path.join(here, c)))
 
     with open(a.rows, newline="") as fh:
         rd = csv.DictReader(fh)
@@ -75,6 +83,7 @@ def main() -> int:
     try:
         import page_check as _PC
         import re as _re
+
         declared = [_re.compile(pat) for pat, _why in _PC.NOT_PRINTED]
     except Exception as exc:  # noqa: BLE001
         print(f"  (could not read page_check.NOT_PRINTED: {exc})")
@@ -93,10 +102,8 @@ def main() -> int:
         hits.append((n, f))
     hits.sort(reverse=True)
 
-    print(f"{len(fields)} fields in {os.path.basename(a.rows)}; "
-          f"{len(unread)} appear in no consumer")
-    print(f"of those, {len(hits)} carry data"
-          + ("" if a.all else " and are not a telemetry family (use --all to see those)"))
+    print(f"{len(fields)} fields in {os.path.basename(a.rows)}; {len(unread)} appear in no consumer")
+    print(f"of those, {len(hits)} carry data" + ("" if a.all else " and are not a telemetry family (use --all to see those)"))
     for n, f in hits:
         print(f"  {n:5} rows  {f}")
     if hits:

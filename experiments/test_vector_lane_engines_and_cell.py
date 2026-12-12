@@ -1,4 +1,5 @@
 """vector_lane: engine registry, the pins, and one cell run end to end on a fake engine (humemai/mmdbbench#265). No engine, no docker."""
+
 import dataclasses
 import json
 import os
@@ -16,6 +17,7 @@ from vector_lane import cell, containers, covariates, datasets, engines, scoring
 def _no_container_sweep(monkeypatch):
     """The cell sweeps containers at its start and end (containers.py); these tests touch no docker."""
     monkeypatch.setattr(containers, "sweep_dead_owners", lambda *a, **k: [])
+
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -43,13 +45,16 @@ def test_pgvector_image_is_the_pinned_digest_of_the_repository_pin():
                 if got:
                     return got
         return None
+
     pin = find(pins)
     assert pin
     assert engines.PG_IMAGE.endswith("@sha256:" + pin)
     args = engines.PgVector(engines.Config(8, "l2", 6, mem_gib=24, cpuset="0-5", run_id="t")).docker_args()
     assert args[args.index("--cpuset-cpus") + 1] == "0-5" and args[args.index("--memory") + 1] == "24g"
     assert "shared_buffers=6GB" in args and "maintenance_work_mem=12GB" in args and "effective_cache_size=18GB" in args
-    assert args.count("-c") == 6 + 2 and engines.PG_IMAGE in args      # six resource settings, and the two settings of the class (`synchronous_commit`, `fsync`), set explicitly (#354)
+    assert (
+        args.count("-c") == 6 + 2 and engines.PG_IMAGE in args
+    )  # six resource settings, and the two settings of the class (`synchronous_commit`, `fsync`), set explicitly (#354)
     assert "synchronous_commit=off" in args and "fsync=on" in args
 
 
@@ -98,7 +103,7 @@ class FakeEngine(engines.Engine):
     def search(self, q, k):
         s = scoring.exact_scores_matrix("l2sq", self.base, q)
         order = np.argsort(s, kind="stable")
-        if self.b < 40:                       # a low breadth misses the nearest: recall rises with the breadth
+        if self.b < 40:  # a low breadth misses the nearest: recall rises with the breadth
             order = order[3:]
         return list(order[:k])
 
@@ -120,8 +125,7 @@ def toy(tmp_path, monkeypatch):
 
 def run(toy, **kw):
     tmp, b = toy
-    args = dict(data_root=str(tmp), workdir=str(tmp / "w"), cpus=None, smoke_base=b, n_base=300, n_queries=20,
-                oppoints_path=str(tmp / "op.json"))
+    args = dict(data_root=str(tmp), workdir=str(tmp / "w"), cpus=None, smoke_base=b, n_base=300, n_queries=20, oppoints_path=str(tmp / "op.json"))
     args.update(kw)
     return cell.run_cell("fake_exact", "toy3", 1, "solo", **args)
 
@@ -144,7 +148,7 @@ def test_a_rep_without_a_stored_operating_point_is_an_error_row_not_a_guess(toy)
 def test_not_reached_keeps_the_best_recall(toy, monkeypatch):
     monkeypatch.setattr(scoring.select_operating_point, "__defaults__", ((10, 12), scoring.TARGET))
     r = run(toy, calibrate=True)
-    assert r["outcome"] == "not reached" and r["best_recall10"] < 0.95 and r["operating_breadth"] == 10   # a tie in recall takes the smaller breadth
+    assert r["outcome"] == "not reached" and r["best_recall10"] < 0.95 and r["operating_breadth"] == 10  # a tie in recall takes the smaller breadth
 
 
 def test_cannot_express_is_a_row_with_the_reason(toy, monkeypatch):
@@ -230,17 +234,29 @@ def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
 
 
 def test_every_scheduled_arm_names_its_row_in_design_6_6():
-    assert {a: engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} == {"arcadedb_native": "arcadedb", "arcadedb_jvm": "arcadedb", "duckdb_vss": "duckdb",
-                                                                           "sqlite_vec": "sqlite", "pgvector": "postgresql", "qdrant": "qdrant", "redis": "redis",
-                                                                           "mongodb": "mongodb", "arangodb": "arangodb", "ladybugdb": "ladybugdb"}
+    assert {a: engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} == {
+        "arcadedb_native": "arcadedb",
+        "arcadedb_jvm": "arcadedb",
+        "duckdb_vss": "duckdb",
+        "sqlite_vec": "sqlite",
+        "pgvector": "postgresql",
+        "qdrant": "qdrant",
+        "redis": "redis",
+        "mongodb": "mongodb",
+        "arangodb": "arangodb",
+        "ladybugdb": "ladybugdb",
+    }
     assert all(engines.ENGINES[a].DESIGN_ROW in bc.ROWS for a in engines.SCHEDULED) and engines.Tiervec.DESIGN_ROW is None
-    assert bc.flag_of(engines.DuckVSS.DESIGN_ROW) == "stricter" and {a for a in engines.SCHEDULED if bc.flag_of(engines.ENGINES[a].DESIGN_ROW) == "stricter"} == {"duckdb_vss", "qdrant", "ladybugdb"}
+    assert bc.flag_of(engines.DuckVSS.DESIGN_ROW) == "stricter" and {
+        a for a in engines.SCHEDULED if bc.flag_of(engines.ENGINES[a].DESIGN_ROW) == "stricter"
+    } == {"duckdb_vss", "qdrant", "ladybugdb"}
 
 
 def _fake_sqlite_vec(monkeypatch):
     import importlib.metadata
     import sys
     import types
+
     monkeypatch.setitem(sys.modules, "sqlite_vec", types.SimpleNamespace(load=lambda cx: None))
     monkeypatch.setattr(importlib.metadata, "version", lambda name: "0.test")
 
@@ -256,9 +272,11 @@ def test_sqlite_vec_sets_the_class_explicitly_and_reads_it_back(tmp_path, monkey
     try:
         assert e.durability_readback() == {"journal_mode": "WAL", "synchronous": sync}
         f = e.row_fields()
-        assert f["durability_class_engine"] == cls and f["durability_readback"]["synchronous"] == sync and f["durability_setting"] == f"WAL, `synchronous={sync}`"
+        assert (
+            f["durability_class_engine"] == cls and f["durability_readback"]["synchronous"] == sync and f["durability_setting"] == f"WAL, `synchronous={sync}`"
+        )
         assert (f["loss_window"], f["loss_window_fits_1s"]) == bc.window_of("sqlite", cls) and f["durability_flag"] is None
-        e.cx.execute("PRAGMA synchronous=FULL" if cls == "bounded" else "PRAGMA synchronous=NORMAL")      # a setting that changed after the open is caught
+        e.cx.execute("PRAGMA synchronous=FULL" if cls == "bounded" else "PRAGMA synchronous=NORMAL")  # a setting that changed after the open is caught
         with pytest.raises(RuntimeError, match="not the class"):
             e.verify_durability()
     finally:
@@ -291,17 +309,17 @@ def test_pgvector_starts_the_server_with_the_class_set_explicitly_and_checks_the
     e.cx = type("Cx", (), {"cursor": lambda self: Cur((flag, "on", "200ms"))})()
     assert e.verify_durability() == {"synchronous_commit": flag, "fsync": "on", "wal_writer_delay": "200ms"}
     other = "on" if flag == "off" else "off"
-    e.cx = type("Cx", (), {"cursor": lambda self: Cur((other, "on", "200ms"))})()       # the server answers another setting: no row is timed
+    e.cx = type("Cx", (), {"cursor": lambda self: Cur((other, "on", "200ms"))})()  # the server answers another setting: no row is timed
     with pytest.raises(RuntimeError, match="not the class"):
         e.verify_durability()
 
 
 @pytest.mark.parametrize("cls,flush", (("bounded", 0), ("strict", 1)))
 def test_arcadedb_passes_txwalflush_at_process_start_and_reads_it_back(tmp_path, monkeypatch, cls, flush):
-    import sys
     import types
     import _arcadedb_import
     import bench_common
+
     seen = {}
 
     class FakeDb:
@@ -321,9 +339,12 @@ def test_arcadedb_passes_txwalflush_at_process_start_and_reads_it_back(tmp_path,
     e.open()
     assert seen["kwargs"]["jvm_args"] == f"-Darcadedb.txWalFlush={flush}" and e.durability_readback()["txWalFlush"] == flush
     f = e.durability_fields()
-    assert f["durability_setting"] == ("`txWalFlush=1`, data-only sync at every commit" if cls == "strict" else f["durability_setting"]) and f["durability_flag"] is None
+    assert (
+        f["durability_setting"] == ("`txWalFlush=1`, data-only sync at every commit" if cls == "strict" else f["durability_setting"])
+        and f["durability_flag"] is None
+    )
     assert (f["loss_window"], f["loss_window_fits_1s"]) == bc.window_of("arcadedb", cls)
-    seen["answer"] = 1 - flush          # the engine answers the other setting (for example a JVM that was already running): the cell is an error, nothing is timed
+    seen["answer"] = 1 - flush  # the engine answers the other setting (for example a JVM that was already running): the cell is an error, nothing is timed
     e2 = engines.ArcadeJvm(engines.Config(8, "l2", 1, workdir=str(tmp_path / "b"), durability=cls))
     with pytest.raises(RuntimeError, match="not the class"):
         e2.open()
@@ -331,9 +352,9 @@ def test_arcadedb_passes_txwalflush_at_process_start_and_reads_it_back(tmp_path,
 
 def test_a_cell_row_says_the_class_the_engine_ran_in(toy):
     r = run(toy, calibrate=True)
-    assert r["durability_class"] == "-"                                # the cell is a search: it commits nothing
+    assert r["durability_class"] == "-"  # the cell is a search: it commits nothing
     assert r["durability_class_engine"] == "bounded" and r["durability_setting"] == "no row in design 6.6" and r["loss_window"] == "not verified"
-    assert r["durability_flag"] is None and "error" in r["durability_readback"]        # a test engine has no read-back: the row says so, it does not invent one
+    assert r["durability_flag"] is None and "error" in r["durability_readback"]  # a test engine has no read-back: the row says so, it does not invent one
     assert run(toy, durability="strict", calibrate=True)["durability_class_engine"] == "strict"
 
 
@@ -346,7 +367,7 @@ def test_qdrant_is_pinned_by_digest_flagged_stricter_and_reads_its_settings_back
     assert engines.Qdrant.DESIGN_ROW == "qdrant" and bc.flag_of("qdrant") == "stricter" and not bc.has_check_cell("qdrant")
     assert {m: engines.Qdrant.DISTANCE[m] for m in ("ip", "l2", "cosine")} == {"ip": "Dot", "l2": "Euclid", "cosine": "Cosine"}
     e = engines.Qdrant(engines.Config(8, "l2", 1, durability="strict"))
-    assert e.expected_readback() == {}       # nothing to set: the one cell runs at the only setting, and the row carries what the collection reports
+    assert e.expected_readback() == {}  # nothing to set: the one cell runs at the only setting, and the row carries what the collection reports
 
 
 def test_make_smoke_data_writes_the_parts_that_smoke_reads(tmp_path):
@@ -362,6 +383,7 @@ def test_redis_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     """The build wait must not end a run before the registered run cap does (#574: a 600 s cap made 768 and 1,536 dim cells error)."""
     import types
     from vector_lane.schedule import RUN_CAP_S
+
     pytest.importorskip("redis")
     waits = []
     monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
@@ -377,6 +399,7 @@ def test_qdrant_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     import sys
     import types
     from vector_lane.schedule import RUN_CAP_S
+
     monkeypatch.setitem(sys.modules, "qdrant_client", types.SimpleNamespace(models=types.SimpleNamespace()))
     waits = []
     monkeypatch.setattr(engines, "wait_until", lambda fn, what, seconds=120: waits.append((what, seconds)))
@@ -388,6 +411,7 @@ def test_mongodb_index_build_wait_has_no_cap_below_the_run_cap(monkeypatch):
     """The build wait must not end a run before the registered run cap does (#576)."""
     import types
     from vector_lane.schedule import RUN_CAP_S
+
     operations = pytest.importorskip("pymongo.operations")
     monkeypatch.setattr(operations, "SearchIndexModel", lambda **k: None, raising=False)
     waits = []
@@ -425,10 +449,16 @@ def test_mongodb_sets_the_journal_interval_and_the_write_concern_of_the_class_an
 def test_arangodb_is_pinned_expresses_every_metric_and_sets_waitforsync_by_class():
     with open(os.path.join(HERE, "COMPARATORS.md"), encoding="utf-8") as f:
         assert engines.ARANGO_IMAGE.split("sha256:")[1][:8] in f.read()
-    assert {m: engines.ArangoDB.FORMS[m][:2] for m in ("ip", "l2", "cosine")} == {"ip": ("innerProduct", "APPROX_NEAR_INNER_PRODUCT"), "l2": ("l2", "APPROX_NEAR_L2"),
-                                                                                  "cosine": ("cosine", "APPROX_NEAR_COSINE")}
+    assert {m: engines.ArangoDB.FORMS[m][:2] for m in ("ip", "l2", "cosine")} == {
+        "ip": ("innerProduct", "APPROX_NEAR_INNER_PRODUCT"),
+        "l2": ("l2", "APPROX_NEAR_L2"),
+        "cosine": ("cosine", "APPROX_NEAR_COSINE"),
+    }
     assert engines.ArangoDB.metrics == {"ip", "l2", "cosine"} and "arangodb" in engines.SCHEDULED
-    assert [engines.ArangoDB(engines.Config(8, "l2", 1, durability=c)).expected_readback() for c in ("bounded", "strict")] == [{"waitForSync": False}, {"waitForSync": True}]
+    assert [engines.ArangoDB(engines.Config(8, "l2", 1, durability=c)).expected_readback() for c in ("bounded", "strict")] == [
+        {"waitForSync": False},
+        {"waitForSync": True},
+    ]
     assert engines.find_key({"a": {"rocksdb.sync-interval": 100}}, "sync-interval") == 100 and engines.find_key({"a": 1}, "x") is None
 
 
@@ -437,6 +467,6 @@ def test_ladybugdb_declares_the_inner_product_as_not_expressible_with_a_reason_a
     with pytest.raises(engines.CannotExpress, match="dotproduct"):
         engines.LadybugDB.check_metric("ip")
     engines.LadybugDB.check_metric("l2")
-    with pytest.raises(engines.CannotExpress, match="offers no"):       # an engine without its own reason keeps the default sentence
+    with pytest.raises(engines.CannotExpress, match="offers no"):  # an engine without its own reason keeps the default sentence
         engines.SqliteVec.check_metric("ip")
     assert engines.LadybugDB.DESIGN_ROW == "ladybugdb" and bc.flag_of("ladybugdb") == "stricter" and not bc.has_check_cell("ladybugdb")

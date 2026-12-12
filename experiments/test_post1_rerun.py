@@ -1,5 +1,6 @@
 """Selftests of the post1 rerun tooling (post1_rows.py, make_post1_rerun_stages.py). Pure Python: no docker, no JVM, no timing.
 Run as `uv run --no-project python test_post1_rerun.py`, or under pytest."""
+
 import os
 import sys
 
@@ -8,11 +9,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 def test_post1_rows_selftest():
     import post1_rows
+
     assert post1_rows.selftest() == 0
 
 
 def test_stage_generator_selftest():
     import make_post1_rerun_stages
+
     assert make_post1_rerun_stages.selftest() == 0
 
 

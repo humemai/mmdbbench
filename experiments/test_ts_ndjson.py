@@ -7,6 +7,7 @@ With `BENCH_ARCADEDB_TS_NDJSON=1` both served ArcadeDB arms of the time-series l
 count; their rows stamp `arcadedb_ts_result_format`. Unset, the request, the answer path, and the row fields are what they were. The
 page says nothing about a stream, because the switch stays off in the 26.11.1 measurement (CAMPAIGN section 7 row 85).
 """
+
 import json
 import os
 import socket
@@ -33,8 +34,8 @@ def _ndjson(rows, returned=None):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    seen = []           # (path, Accept, body) per request
-    returned = None     # override the stats count, to test the mismatch
+    seen = []  # (path, Accept, body) per request
+    returned = None  # override the stats count, to test the mismatch
 
     def setup(self):
         super().setup()
@@ -61,8 +62,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
-            for i in range(0, len(payload), 4096):           # several chunks, lines split across them
-                part = payload[i:i + 4096]
+            for i in range(0, len(payload), 4096):  # several chunks, lines split across them
+                part = payload[i : i + 4096]
                 self.wfile.write(b"%x\r\n" % len(part) + part + b"\r\n")
             self.wfile.write(b"0\r\n\r\n")
         else:
@@ -91,6 +92,7 @@ def server(monkeypatch):
 def L():
     pytest.importorskip("numpy")
     import l4_tsbs
+
     return l4_tsbs
 
 
@@ -115,9 +117,9 @@ def test_records_parse_and_the_count_is_checked():
         LH.ndjson_records(_ndjson(ROWS[:2], returned=3))
     with pytest.raises(LH.NdjsonError, match="no stats line"):
         LH.ndjson_records(b'{"record": {"a": 1}}\n')
-    with pytest.raises(LH.NdjsonError, match="unexpected"):                 # a buffered answer is not mistaken for a stream
+    with pytest.raises(LH.NdjsonError, match="unexpected"):  # a buffered answer is not mistaken for a stream
         LH.ndjson_records(json.dumps({"user": "root", "result": ROWS}).encode())
-    with pytest.raises(LH.NdjsonError, match="unexpected"):                 # nothing after the count
+    with pytest.raises(LH.NdjsonError, match="unexpected"):  # nothing after the count
         LH.ndjson_records(_ndjson(ROWS[:1]) + b'{"record": {"a": 1}}\n')
 
 
@@ -140,7 +142,7 @@ def test_switch_is_off_unless_set_to_1(L, monkeypatch):
     assert L.ts_ndjson_enabled() is False
     monkeypatch.setenv(L.TS_NDJSON_ENV, "1")
     assert L.ts_ndjson_enabled() is True
-    monkeypatch.setenv(L.TS_NDJSON_ENV, "yes")       # a typo must not run buffered while the launcher believes otherwise
+    monkeypatch.setenv(L.TS_NDJSON_ENV, "yes")  # a typo must not run buffered while the launcher believes otherwise
     with pytest.raises(SystemExit):
         L.ts_ndjson_enabled()
 
@@ -175,6 +177,7 @@ def test_set_sends_the_header_parses_the_rows_and_stamps(L, server, monkeypatch,
 
 def test_both_served_arms_are_override_carriers(L):
     import override_registry as overrides
+
     o = {x.key: x for x in overrides.OVERRIDES}["ts_ndjson"]
     assert {(c.lane, c.backend) for c in o.carriers} == {("l4", L.ArcadeTSServer.name), ("l4", L.ArcadeNativeTSServer.name)}
     assert all(c.field == L.TS_RESULT_FORMAT_FIELD for c in o.carriers)
@@ -182,6 +185,7 @@ def test_both_served_arms_are_override_carriers(L):
     assert o.applies({"arcadedb_ts_result_format": "ndjson"}) and not o.applies({})
     assert o.check({}, "ndjson") is None and o.check({}, "json")
     import re
+
     text, _ = o.sentence([])
     assert all(re.search(p, text) for p in o.says)
 

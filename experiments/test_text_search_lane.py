@@ -6,6 +6,7 @@ for, the shared passes reused from the table lanes, and the registration against
 Offline and fast: no docker, no server, no JVM, no download. DuckDB runs only where the package and its fts extension are available (CI has none;
 `text_search_cli.py smoke` covers it).
 """
+
 import argparse
 import hashlib
 import json
@@ -55,7 +56,9 @@ def study(tmp_path_factory):
     base = str(tmp_path_factory.mktemp("tx"))
     root, work = os.path.join(base, "data"), os.path.join(base, "work")
     data.write_synthetic(root, "smoke")
-    a = argparse.Namespace(data_root=root, work=work, cpus="0", mem_gb=1, profile="smoke", backend="sqlite", config="aligned", dataset="nq", durability="bounded")
+    a = argparse.Namespace(
+        data_root=root, work=work, cpus="0", mem_gb=1, profile="smoke", backend="sqlite", config="aligned", dataset="nq", durability="bounded"
+    )
     assert text_search_cli.cmd_prepare(a) == 0
     for ds in ("nq", "cohere"):
         for cfg in data.CONFIGS:
@@ -71,11 +74,19 @@ def ds_of(study, key):
 def run_cell(study, tmp_path, cls, config="aligned", durability="-", key="nq", eng=None, forms=None, runs_dir=None):
     a, root, work, params = study
     ds = ds_of(study, key)
-    cell = {"backend": "sqlite", "lane": tc.BY_ID[cls]["lane"], "scale": data.DATASETS[key]["scale"], "workload": tc.workload_name(cls, config), "durability_class": durability}
+    cell = {
+        "backend": "sqlite",
+        "lane": tc.BY_ID[cls]["lane"],
+        "scale": data.DATASETS[key]["scale"],
+        "workload": tc.workload_name(cls, config),
+        "durability_class": durability,
+    }
     eng = eng or te.TextSQLite(cpus="0", mem_gb=1, durability=bc.class_of_cell(durability), config=config, dataset=key)
     rows = []
     store = text_search_cli.store_of(work, key, "sqlite", config)
-    tc.execute(cell, eng, store, str(tmp_path / ("r" + cls + config + durability + key)), forms or all_forms(), ds, "0", lambda row, hard: rows.append(row), runs_dir)
+    tc.execute(
+        cell, eng, store, str(tmp_path / ("r" + cls + config + durability + key)), forms or all_forms(), ds, "0", lambda row, hard: rows.append(row), runs_dir
+    )
     assert len(rows) == 1
     return rows[0]
 
@@ -85,6 +96,7 @@ def all_forms():
 
 
 # ---------------------------------------------------------------- the cells are the design page's
+
 
 def test_query_classes_match_the_design_table():
     rows = {m.group(2): m.group(1) for m in re.finditer(r"^\| ([^|]+) \| (T\d\d) \|", DESIGN.split("### 3.7 Text search lane")[1].split("### 3.8")[0], re.M)}
@@ -121,7 +133,7 @@ def test_cell_list_classes_lanes_and_durability():
     assert len(ids) == len(set(ids))
     by = {(tc.split_workload(c["workload"])[0], c["durability_class"]) for c in cs}
     assert {("T02", "-"), ("T08", "-"), ("bulk-load", "-"), ("insert-batch", "bounded"), ("T09", "bounded"), ("T09", "strict")} <= by
-    assert ("insert-batch", "strict") not in by      # the check cell is the smallest write operation only
+    assert ("insert-batch", "strict") not in by  # the check cell is the smallest write operation only
     assert not any(w == "load-txn" for w, _ in by) and {d for _, d in by} == {"-", "bounded", "strict"}
     assert not any(c["durability_class"] != "-" for c in cs if c["lane"] == tc.LANE_QUERY) and not any(w == "T01" for w, _ in by)
     assert {c["lane"] for c in cs} == {tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE}
@@ -134,6 +146,7 @@ def test_cell_list_classes_lanes_and_durability():
 
 
 # ---------------------------------------------------------------- the tokenizer and the loader
+
 
 def test_tokenizer_is_lowercase_unicode_word_tokens():
     assert data.tokenize("The Quick-brown fox_jumps, CAFÉ naïve 3D 42!") == ["the", "quick", "brown", "fox", "jumps", "café", "naïve", "3d", "42"]
@@ -148,14 +161,18 @@ def test_loader_reads_beir_files(study):
     qs = data.read_queries(os.path.join(root, "nq", data.QUERIES))
     qrels = data.read_qrels(os.path.join(root, "nq", data.QRELS))
     assert len(qs) == 12 and set(qrels) == {q for q, _ in qs} and all(isinstance(v, int) for r in qrels.values() for v in r.values())
-    assert not os.path.exists(os.path.join(root, "cohere", data.QUERIES))      # an unscored dataset has a corpus only
+    assert not os.path.exists(os.path.join(root, "cohere", data.QUERIES))  # an unscored dataset has a corpus only
 
 
 def test_manifest_verifies_and_detects_change(study, tmp_path):
     a, root, _, _ = study
     man, probs = data.check_manifest(root)
     assert probs == [] and man["synthetic"] is True and set(man["datasets"]) == {"nq", "cohere"}
-    assert man["datasets"]["nq"]["documents"] == 200 and man["datasets"]["nq"]["judged_queries"] == 12 and man["datasets"]["nq"]["beir_md5"] == data.DATASETS["nq"]["md5"]
+    assert (
+        man["datasets"]["nq"]["documents"] == 200
+        and man["datasets"]["nq"]["judged_queries"] == 12
+        and man["datasets"]["nq"]["beir_md5"] == data.DATASETS["nq"]["md5"]
+    )
     copy = str(tmp_path / "root")
     shutil.copytree(root, copy)
     with open(os.path.join(copy, "nq", data.CORPUS), "a") as fh:
@@ -173,23 +190,29 @@ def make_zip(path, files):
 
 def test_unpack_beir_zip_checks_the_md5_and_the_paths(tmp_path, monkeypatch):
     z = str(tmp_path / "nq.zip")
-    good = {"nq/corpus.jsonl": json.dumps({"_id": "a", "title": "t", "text": "x"}) + "\n", "nq/queries.jsonl": json.dumps({"_id": "q", "text": "x"}) + "\n",
-            "nq/qrels/test.tsv": "query-id\tcorpus-id\tscore\nq\ta\t1\n", "nq/qrels/train.tsv": "no"}
+    good = {
+        "nq/corpus.jsonl": json.dumps({"_id": "a", "title": "t", "text": "x"}) + "\n",
+        "nq/queries.jsonl": json.dumps({"_id": "q", "text": "x"}) + "\n",
+        "nq/qrels/test.tsv": "query-id\tcorpus-id\tscore\nq\ta\t1\n",
+        "nq/qrels/train.tsv": "no",
+    }
     make_zip(z, good)
     with pytest.raises(SystemExit, match="md5"):
-        data.unpack_beir_zip(z, str(tmp_path / "out"), "nq")                       # not the md5 of the design: nothing is written
+        data.unpack_beir_zip(z, str(tmp_path / "out"), "nq")  # not the md5 of the design: nothing is written
     assert not os.path.exists(str(tmp_path / "out" / "nq"))
     md5 = hashlib.md5(open(z, "rb").read()).hexdigest()
     monkeypatch.setitem(data.DATASETS["nq"], "md5", md5)
     info = data.unpack_beir_zip(z, str(tmp_path / "out"), "nq")
     assert info["zip_md5"] == md5 and info["zip_sha256"] == hashlib.sha256(open(z, "rb").read()).hexdigest()
-    assert sorted(os.listdir(tmp_path / "out" / "nq")) == ["corpus.jsonl", "qrels", "queries.jsonl"] and os.listdir(tmp_path / "out" / "nq" / "qrels") == ["test.tsv"]
+    assert sorted(os.listdir(tmp_path / "out" / "nq")) == ["corpus.jsonl", "qrels", "queries.jsonl"] and os.listdir(tmp_path / "out" / "nq" / "qrels") == [
+        "test.tsv"
+    ]
     man = data.write_manifest(str(tmp_path / "out"), ["nq"], extra={"nq": info})
     assert man["datasets"]["nq"]["zip_md5"] == md5 and man["datasets"]["nq"]["documents"] == 1 and data.check_manifest(str(tmp_path / "out"))[1] == []
     evil = str(tmp_path / "evil.zip")
     make_zip(evil, {"../corpus.jsonl": "x"})
     monkeypatch.setitem(data.DATASETS["nq"], "md5", hashlib.md5(open(evil, "rb").read()).hexdigest())
-    data.unpack_beir_zip(evil, str(tmp_path / "out2"), "nq")                     # only the base name is used, so the member cannot leave the folder
+    data.unpack_beir_zip(evil, str(tmp_path / "out2"), "nq")  # only the base name is used, so the member cannot leave the folder
     assert not os.path.exists(str(tmp_path / "corpus.jsonl")) and os.path.exists(str(tmp_path / "out2" / "nq" / "corpus.jsonl"))
 
 
@@ -206,19 +229,19 @@ def test_ndcg_and_recall_match_the_hand_computed_fixture():
     # q2: one of two relevant at rank 1, DCG = 1, ideal = 1 + 1/log2(3)
     q2 = 1 / (1 + 1 / math.log2(3))
     assert data.ndcg_at_k(RUN["q2"], QRELS["q2"], 10) == pytest.approx(q2)
-    assert data.recall_at_k(RUN["q1"], QRELS["q1"], 100) == 1.0 and data.recall_at_k(RUN["q2"], QRELS["q2"], 100) == 0.5      # the judgement 0 of d is not relevant
+    assert data.recall_at_k(RUN["q1"], QRELS["q1"], 100) == 1.0 and data.recall_at_k(RUN["q2"], QRELS["q2"], 100) == 0.5  # the judgement 0 of d is not relevant
     r = data.evaluate(RUN, QRELS)
     assert r["queries"] == 3 and r["ndcg_cut_10"] == pytest.approx((q1 + q2 + 0) / 3) and r["recall_100"] == pytest.approx((1.0 + 0.5 + 0.0) / 3)
 
 
 def test_scoring_edge_cases():
     qrel = {"a": 1}
-    assert data.ndcg_at_k(["x"] * 9 + ["a"], qrel, 10) == pytest.approx(1 / math.log2(11))          # rank 10 still counts
-    assert data.ndcg_at_k(["x"] * 10 + ["a"], qrel, 10) == 0.0 and data.recall_at_k(["x"] * 10 + ["a"], qrel, 100) == 1.0     # rank 11 does not, for nDCG
+    assert data.ndcg_at_k(["x"] * 9 + ["a"], qrel, 10) == pytest.approx(1 / math.log2(11))  # rank 10 still counts
+    assert data.ndcg_at_k(["x"] * 10 + ["a"], qrel, 10) == 0.0 and data.recall_at_k(["x"] * 10 + ["a"], qrel, 100) == 1.0  # rank 11 does not, for nDCG
     assert data.recall_at_k(["x"] * 100 + ["a"], qrel, 100) == 0.0
-    assert data.ndcg_at_k(["a", "a", "a"], qrel, 10) == 1.0                                        # a repeated id counts once
+    assert data.ndcg_at_k(["a", "a", "a"], qrel, 10) == 1.0  # a repeated id counts once
     assert data.ndcg_at_k(["a"], {"a": 0}, 10) == 0.0 and data.recall_at_k(["a"], {"a": 0}, 100) == 0.0
-    assert data.evaluate({}, {"q": {"a": 1}}) == {"ndcg_cut_10": 0.0, "recall_100": 0.0, "queries": 1}      # a judged query that the run lacks scores 0
+    assert data.evaluate({}, {"q": {"a": 1}}) == {"ndcg_cut_10": 0.0, "recall_100": 0.0, "queries": 1}  # a judged query that the run lacks scores 0
     assert data.ndcg_at_k(["a", "b"], {"a": 2, "b": 2}, 10) == 1.0
 
 
@@ -229,14 +252,17 @@ def test_trec_run_file(tmp_path):
 
 
 def test_reciprocal_rank_fusion_by_hand():
-    s = lambda *ranks: sum(1 / (60 + r) for r in ranks)
+    def s(*ranks):
+        return sum(1 / (60 + r) for r in ranks)
+
     fused = data.rrf([["a", "b", "c"], ["c", "a", "d"]], k=60, top=10)
     assert fused == ["a", "c", "b", "d"] and s(1, 2) > s(3, 1) > s(2) > s(3)
-    assert data.rrf([["a", "b"], ["b", "a"]], 60, 10) == ["a", "b"]                                  # equal scores: the id decides
+    assert data.rrf([["a", "b"], ["b", "a"]], 60, 10) == ["a", "b"]  # equal scores: the id decides
     assert data.rrf([["a", "b", "c"]], 60, 2) == ["a", "b"] and data.rrf([["a", "a", "b"]], 60, 10) == ["a", "b"]
 
 
 # ---------------------------------------------------------------- the seeded query lists and the expected sets
+
 
 def corpus_of(study, key="cohere"):
     return os.path.join(study[1], key, data.CORPUS)
@@ -274,7 +300,7 @@ def test_expected_sets_equal_a_brute_force_scan(study):
             if bind["op"] == "and":
                 want = [i for i, tk in docs if all(x in tk for x in t)]
             elif bind["op"] == "phrase":
-                want = [i for i, tk in docs if any(tk[j:j + 2] == t for j in range(len(tk) - 1))]
+                want = [i for i, tk in docs if any(tk[j : j + 2] == t for j in range(len(tk) - 1))]
             elif bind["op"] == "prefix":
                 want = [i for i, tk in docs if any(x.startswith(t[0]) for x in tk)]
             elif bind["op"] == "filtered":
@@ -312,6 +338,7 @@ def test_vector_oracle_is_exact_brute_force():
 
 # ---------------------------------------------------------------- an engine end to end (SQLite FTS5 of the Python build)
 
+
 @pytest.mark.parametrize("cfg", data.CONFIGS)
 def test_load_records_state_and_the_index_step(study, cfg):
     a, root, work, params = study
@@ -332,12 +359,20 @@ def test_the_bulk_load_gives_the_oracles_state(study):
     assert not hasattr(text_search_cli, "cmd_modes") and not hasattr(tc, "qualify_modes") and not hasattr(te, "INGEST_MODES")
 
 
-@pytest.mark.parametrize("cls,key", [("T02", "nq"), ("T01", "cohere"), ("T03", "cohere"), ("T04", "cohere"), ("T05", "cohere"), ("T06", "cohere"), ("T07", "cohere")])
+@pytest.mark.parametrize(
+    "cls,key", [("T02", "nq"), ("T01", "cohere"), ("T03", "cohere"), ("T04", "cohere"), ("T05", "cohere"), ("T06", "cohere"), ("T07", "cohere")]
+)
 @pytest.mark.parametrize("cfg", data.CONFIGS)
 def test_sqlite_runs_every_query_class(study, tmp_path, lanes, cls, key, cfg):
     row = run_cell(study, tmp_path, cls, cfg, key=key)
     assert row["outcome"] == "answered" and row["answer_ok"], row.get("answer_note")
-    assert row["config"] == cfg and row["harness"] == "text_search_lane/1" and row["engine_class"] == "in-process" and row["settings_ok"] and row["durability_class"] == "-"
+    assert (
+        row["config"] == cfg
+        and row["harness"] == "text_search_lane/1"
+        and row["engine_class"] == "in-process"
+        and row["settings_ok"]
+        and row["durability_class"] == "-"
+    )
     assert row["iters"] == 3 * row["bindings"] and row["w_reduced"] is False and row["metrics"] == {"median_ms": row["median_ms"]}
     assert row["p50_ms"] <= row["p95_ms"] <= row["p99_ms"] <= row["max_ms"] and row["result_size_median"] >= 0 and row["cold_ms"] > 0
     assert row["count_agreement"] == 1.0 or cfg == "vendor"
@@ -359,7 +394,7 @@ def test_a_scored_class_carries_relevance_and_a_run_file(study, tmp_path, lanes)
     for ln in open(os.path.join(runs, f)):
         q, _, d, r, _, _ = ln.split()
         run.setdefault(q, []).append(d)
-    assert data.evaluate(run, qrels)["ndcg_cut_10"] == pytest.approx(row["ndcg_cut_10"])             # the run file gives the figure of the row
+    assert data.evaluate(run, qrels)["ndcg_cut_10"] == pytest.approx(row["ndcg_cut_10"])  # the run file gives the figure of the row
     assert all(len(v) <= 100 for v in run.values())
     again = run_cell(study, tmp_path / "again", "T02", key="nq", runs_dir=runs)
     assert again["trec_run_sha256"] == row["trec_run_sha256"] and len(os.listdir(runs)) == 1
@@ -430,12 +465,14 @@ def test_the_vendor_idiom_is_judged_on_form_not_on_sets(study, tmp_path, lanes, 
 def test_an_engine_error_is_a_result(study, tmp_path, lanes, monkeypatch):
     def boom(self, b):
         raise RuntimeError("engine exploded")
+
     monkeypatch.setattr(te.TextSQLite, "q_and", boom)
     row = run_cell(study, tmp_path, "T03", key="cohere")
     assert row["outcome"] == "error" and "engine exploded" in row["error"]
 
 
 # ---------------------------------------------------------------- qualify: forms and outcomes
+
 
 def classify(eng):
     return lambda e: "syntax" if eng.is_syntax_error(e) else "error"
@@ -451,7 +488,17 @@ def qualified(study, tmp_path, cls, key, eng):
 
 
 def test_sqlite_qualifies_every_class_but_the_hybrid(study, tmp_path):
-    for cls, key in (("T01", "cohere"), ("T03", "cohere"), ("T04", "cohere"), ("T05", "cohere"), ("T06", "cohere"), ("T07", "cohere"), ("T02", "nq"), (tc.INSERT_BATCH, "nq"), (tc.T09, "nq")):
+    for cls, key in (
+        ("T01", "cohere"),
+        ("T03", "cohere"),
+        ("T04", "cohere"),
+        ("T05", "cohere"),
+        ("T06", "cohere"),
+        ("T07", "cohere"),
+        ("T02", "nq"),
+        (tc.INSERT_BATCH, "nq"),
+        (tc.T09, "nq"),
+    ):
         f = qualified(study, tmp_path, cls, key, te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset=key))
         assert f["outcome"] == "answered" and f["form"] == te.DEFAULT_FORMS[cls][0], (cls, f)
 
@@ -460,6 +507,7 @@ def test_an_adapter_without_a_form_cannot_express_it(study, tmp_path):
     class NoPhrase(te.TextSQLite):
         def q_phrase(self, b):
             raise NotImplementedError("no phrase form in this fake")
+
     f = qualified(study, tmp_path, "T04", "cohere", NoPhrase(cpus="0", mem_gb=1, config="aligned", dataset="cohere"))
     assert f["outcome"] == "cannot express" and "no phrase form" in f["error"] and f["tried"][0]["status"] == "error"
     f = qualified(study, tmp_path, "T08", "nq", te.TextSQLite(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
@@ -469,12 +517,14 @@ def test_an_adapter_without_a_form_cannot_express_it(study, tmp_path):
 def test_a_second_form_is_a_rewrite_and_a_wrong_form_is_wrong(study, tmp_path):
     class Rewrite(te.TextSQLite):
         FORMS = {"T03": ["q_missing", "q_and"]}
+
     f = qualified(study, tmp_path, "T03", "cohere", Rewrite(cpus="0", mem_gb=1, config="aligned", dataset="cohere"))
     assert f["outcome"] == "rewrite" and f["form"] == "q_and" and [t["status"] for t in f["tried"]] == ["error", "ok"]
 
     class Wrong(te.TextSQLite):
         def count_hits(self, b):
-            return 10 ** 6
+            return 10**6
+
     f = qualified(study, tmp_path, "T03", "cohere", Wrong(cpus="0", mem_gb=1, config="aligned", dataset="cohere"))
     assert f["outcome"] == "wrong" and f["tried"][0]["status"] == "wrong"
 
@@ -488,6 +538,7 @@ def test_a_static_index_is_a_rewrite_for_batches_and_cannot_for_q9(study, tmp_pa
 
         def insert_one(self, doc):
             raise NotImplementedError("the index is static")
+
     f = qualified(study, tmp_path, "insert-batch", "nq", Static(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
     assert f["outcome"] == "rewrite" and f["form"] == "insert_batch"
     f = qualified(study, tmp_path, "T09", "nq", Static(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
@@ -500,14 +551,17 @@ def test_a_failed_poll_is_an_error_not_a_hang(study, tmp_path, monkeypatch):
     class Lagging(te.TextSQLite):
         def count_hits(self, b):
             return 0
+
     f = qualified(study, tmp_path, "T09", "nq", Lagging(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
     assert f["outcome"] == "error" and "not searchable" in f["error"]
 
 
 # ---------------------------------------------------------------- the hybrid class, with a test-only adapter that has a vector top-k
 
+
 class VecSQLite(te.TextSQLite):
     """TEST ONLY: SQLite with a brute-force vector top-k held in Python. It stands for an adapter whose engine has a vector index."""
+
     def vector_top(self, qvec, k):
         return data.cosine_top(qvec, self.vec_matrix, self.vec_ids, k)
 
@@ -538,6 +592,7 @@ def test_a_wrong_vector_side_is_wrong(study, tmp_path, lanes):
     class Bad(VecSQLite):
         def vector_top(self, qvec, k):
             return list(reversed(super().vector_top(qvec, k)))[:5] + ["nope"]
+
     row = run_cell(study, tmp_path, "T08", key="nq", eng=Bad(cpus="0", mem_gb=1, config="aligned", dataset="nq"))
     assert row["outcome"] == "wrong" and "differs from brute force" in row["answer_note"]
 
@@ -551,6 +606,7 @@ def test_plain_sqlite_hybrid_is_cannot_express_in_a_row(study, tmp_path, lanes):
 
 # ---------------------------------------------------------------- engines that are not run are rows, never gaps
 
+
 def a_stub(name="mongodb_search"):
     """No engine of the roster is a stub any more; the machinery that turns one into `not run` rows is still the lane's, so the tests make one."""
     return te._stub(name, "served", "a class that is not written")
@@ -561,7 +617,10 @@ def test_stub_and_unavailable_cells_are_not_run_rows(tmp_path, lanes, monkeypatc
     assert not te.STUBS and a_stub().STUB and a_stub().unavailable_reason()
     a = argparse.Namespace(work=str(tmp_path), backends="mongodb_search,sqlite", only="T02,bulk-load", datasets="nq", configs="aligned")
     cells = {core.cell_id(c): f for c, f in text_search_cli.study_cells(a)}
-    assert cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run" and "stub" in cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
+    assert (
+        cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["outcome"] == "not run"
+        and "stub" in cells["mongodb_search/text_search_query/beir_nq_small/T02.aligned@-"]["error"]
+    )
     assert cells["sqlite/text_search_load/beir_nq_small/bulk-load.aligned@-"]["form"] == "ingest"
     monkeypatch.setattr(te.TextDuckDB, "unavailable_reason", classmethod(lambda cls: "the duckdb package is not installed in this environment"))
     a2 = argparse.Namespace(work=str(tmp_path), backends="duckdb", only="T02", datasets="nq", configs="aligned,vendor")
@@ -581,6 +640,7 @@ def test_duckdb_copy_loads_quoted_fields_with_line_breaks(tmp_path):
     duckdb = pytest.importorskip("duckdb")
     import csv
     import random
+
     rnd = random.Random(2)
     words = ["alpha", "beta", "\n", "\n\n", '""', '"""', "a,b", ",", "\r\n", "gamma"]
     path = str(tmp_path / "load.csv")
@@ -588,7 +648,9 @@ def test_duckdb_copy_loads_quoted_fields_with_line_breaks(tmp_path):
     with open(path, "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh, quoting=csv.QUOTE_ALL)
         for i in range(n):
-            w.writerow([str(i), i % 3, "".join(rnd.choice(words) for _ in range(rnd.randint(0, 20))), " ".join(rnd.choice(words) for _ in range(rnd.randint(0, 400)))])
+            w.writerow(
+                [str(i), i % 3, "".join(rnd.choice(words) for _ in range(rnd.randint(0, 20))), " ".join(rnd.choice(words) for _ in range(rnd.randint(0, 400)))]
+            )
 
     def load(options):
         cx = duckdb.connect(config={"threads": 8})
@@ -625,6 +687,7 @@ def test_duckdb_runs_when_installed(study, tmp_path, lanes, cfg):
 
 # ---------------------------------------------------------------- the command line steps
 
+
 def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
     a0, root, work0, params = study
     work = str(tmp_path / "work")
@@ -636,7 +699,7 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
     assert text_search_cli.cmd_capabilities(a) == 0 and "bm25_params cannot" in capsys.readouterr().out
     caps = json.load(open(os.path.join(work, "capabilities_sqlite.aligned.json")))
     assert caps["bm25_params"]["status"] == "cannot" and caps["analyzer_choice"]["status"] == "works" and caps["fusion"]["status"] == "cannot"
-    assert text_search_cli.cmd_check_data(a) == 0          # a damaged data root stops every step before a row exists:
+    assert text_search_cli.cmd_check_data(a) == 0  # a damaged data root stops every step before a row exists:
     copy = str(tmp_path / "root")
     shutil.copytree(root, copy)
     with open(os.path.join(copy, "cohere", data.CORPUS), "a") as fh:
@@ -645,19 +708,36 @@ def test_cli_steps_on_a_tiny_root(study, tmp_path, capsys):
     assert text_search_cli.cmd_check_data(bad) == 1 and text_search_cli.cmd_prepare(bad) == 1 and text_search_cli.cmd_load(bad) == 1
 
 
-def test_make_inputs_command(tmp_path, lanes):      # `main` calls `setup`: the fixture puts the table lanes' settings back
+def test_make_inputs_command(tmp_path, lanes):  # `main` calls `setup`: the fixture puts the table lanes' settings back
     root = str(tmp_path / "r")
     assert text_search_cli.main(["make-inputs", "--data-root", root, "--synthetic", "--profile", "smoke", "--n-docs", "30"]) == 0
     man, probs = data.check_manifest(root)
     assert probs == [] and man["datasets"]["nq"]["documents"] == 30 and text_search_cli.main(["make-inputs", "--data-root", str(tmp_path / "none")]) == 1
-    assert text_search_cli.main(["make-inputs", "--data-root", root, "--adopt", "nq", "--profile", "smoke"]) == 0 and json.load(open(os.path.join(root, "inputs.json")))["synthetic"] is False
+    assert (
+        text_search_cli.main(["make-inputs", "--data-root", root, "--adopt", "nq", "--profile", "smoke"]) == 0
+        and json.load(open(os.path.join(root, "inputs.json")))["synthetic"] is False
+    )
 
 
 # ---------------------------------------------------------------- the passes are the table lanes' own
 
+
 def test_no_pass_logic_is_copied():
-    names = ("def build_schedule", "def schedule_check", "def parallel_pass", "def solo_pass", "def run_unit", "def verdicts", "def aa_control", "def welch",
-             "def verdict(", "def verdict_oltp", "def class_verdict", "def anchor_drift", "def filler_gap_gate")
+    names = (
+        "def build_schedule",
+        "def schedule_check",
+        "def parallel_pass",
+        "def solo_pass",
+        "def run_unit",
+        "def verdicts",
+        "def aa_control",
+        "def welch",
+        "def verdict(",
+        "def verdict_oltp",
+        "def class_verdict",
+        "def anchor_drift",
+        "def filler_gap_gate",
+    )
     for f in os.listdir(TX):
         if f.endswith(".py"):
             assert not any(n in open(os.path.join(TX, f), encoding="utf-8").read() for n in names), f
@@ -670,22 +750,46 @@ def _fake_rows(cells, anchors=6):
         for mode, n in (("solo", 5), ("anchor", anchors), ("parallel", 5)):
             for i in range(n):
                 t += 1
-                rows.append(dict(c, mode=mode, role="data", valid=True, outcome="answered", metrics={"median_ms": 0.1 + 0.0001 * i}, t0=t, t1=t + 0.5, wall_s=1.0,
-                                 engine_version="v", exec_t0=t, exec_t1=t + .5))
+                rows.append(
+                    dict(
+                        c,
+                        mode=mode,
+                        role="data",
+                        valid=True,
+                        outcome="answered",
+                        metrics={"median_ms": 0.1 + 0.0001 * i},
+                        t0=t,
+                        t1=t + 0.5,
+                        wall_s=1.0,
+                        engine_version="v",
+                        exec_t0=t,
+                        exec_t1=t + 0.5,
+                    )
+                )
     return rows
 
 
 def test_schedule_and_verdicts_over_text_cells(lanes):
     cells = tc.cell_list(["sqlite", "duckdb"], "cohere_text")
-    stats = [{"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5} for i, c in enumerate(cells)]
+    stats = [
+        {"id": core.cell_id(c), "rss": 1.0 + i % 7, "io_rate": float(i % 5), "cores": float(i % 3), "heat": float(i % 4), "wall": 1.0 + i % 5}
+        for i, c in enumerate(cells)
+    ]
     sched = core.build_schedule(stats)
     assert core.schedule_check(sched) == []
-    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}      # the runs each cell needs from the shared queue (#378)
+    rounds = {c: set(range(n)) for c, n in sched["needed"].items()}  # the runs each cell needs from the shared queue (#378)
     for c in cells:
         assert len(rounds[core.cell_id(c)]) == core.N_RUNS, core.cell_id(c)
     fake = _fake_rows(cells)
-    v = analyze.verdicts(fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"])      # the A/A copy is the control cell run again
-    assert v["aa"] is not None and v["aa"]["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE") and v["aa"]["copy"].endswith(core.AA_SUFFIX) and len(v["cells"]) == len(cells)
+    v = analyze.verdicts(
+        fake + [dict(r, aa_copy=True) for r in fake if core.cell_id(r) == sched["aa"]["cell"]], sched["classes"]
+    )  # the A/A copy is the control cell run again
+    assert (
+        v["aa"] is not None
+        and v["aa"]["verdict"] in ("PASS", "FAIL", "UNDECIDED", "NOT-DECIDABLE")
+        and v["aa"]["copy"].endswith(core.AA_SUFFIX)
+        and len(v["cells"]) == len(cells)
+    )
     assert "/text_search_query/" in analyze.table(v)
 
 
@@ -696,20 +800,59 @@ def test_table_lanes_are_unchanged_without_setup():
 
 def test_setup_names_the_lanes_and_the_driver(lanes):
     assert core.HARNESS == "text_search_lane/1" and core.LANES == [tc.LANE_QUERY, tc.LANE_LOAD, tc.LANE_WRITE] and driver.CLI.endswith("text_search_cli.py")
-    assert core.is_oltp("x/text_search_write/s/T09.aligned@strict") and not core.is_oltp("x/text_search_query/s/T02.aligned@-") and not core.is_oltp("x/text_search_load/s/bulk-load.aligned@-")
-    assert core.runs_per_side("x/text_search_query/s/T02.aligned@-") == core.N_RUNS == 5 and core.runs_per_side("x/text_search_write/s/T09.aligned@strict") == core.N_RUNS
+    assert (
+        core.is_oltp("x/text_search_write/s/T09.aligned@strict")
+        and not core.is_oltp("x/text_search_query/s/T02.aligned@-")
+        and not core.is_oltp("x/text_search_load/s/bulk-load.aligned@-")
+    )
+    assert (
+        core.runs_per_side("x/text_search_query/s/T02.aligned@-") == core.N_RUNS == 5
+        and core.runs_per_side("x/text_search_write/s/T09.aligned@strict") == core.N_RUNS
+    )
 
 
 # ---------------------------------------------------------------- the registration and the code agree
 
+
 def test_prereg_states_the_constants():
     assert data.SEED == core.SEED == 20261203 and data.WARM_SHARE == 0.10
-    for needle in ("`W=3`", "cap 300 s", "`K_BOUND` 3.2", "bound floor 0.03", "NOT-DECIDABLE limit 0.10", "`AA_BAND` 0.03", "10000 bootstrap", "filler gap gate of 15 ms",
-                   "nDCG@10", "recall@100", "`strict`", "`bounded`", "one class", "bulk-load path", "decided on 2026-12-07", "## 12. Placeholders and unverified statements",
-                   "aligned", "vendor idiom", "`cannot express`", "reciprocal rank fusion", "[^\\W_]+", "pytrec_eval", "`stricter`"):
+    for needle in (
+        "`W=3`",
+        "cap 300 s",
+        "`K_BOUND` 3.2",
+        "bound floor 0.03",
+        "NOT-DECIDABLE limit 0.10",
+        "`AA_BAND` 0.03",
+        "10000 bootstrap",
+        "filler gap gate of 15 ms",
+        "nDCG@10",
+        "recall@100",
+        "`strict`",
+        "`bounded`",
+        "one class",
+        "bulk-load path",
+        "decided on 2026-12-07",
+        "## 12. Placeholders and unverified statements",
+        "aligned",
+        "vendor idiom",
+        "`cannot express`",
+        "reciprocal rank fusion",
+        "[^\\W_]+",
+        "pytrec_eval",
+        "`stricter`",
+    ):
         assert needle in PREREG, needle
-    assert "PLACEHOLDER" not in PREREG and "UNVERIFIED" not in PREREG      # the freeze: every open value is decided (#343)
-    assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (3, 300, 3.2, 0.03, 0.10, 0.03, 10000, 0.015)
+    assert "PLACEHOLDER" not in PREREG and "UNVERIFIED" not in PREREG  # the freeze: every open value is decided (#343)
+    assert (core.W_TIMED, core.CAP_S, core.K_BOUND, core.BOUND_MIN, core.BOUND_MAX, core.AA_BAND, core.BOOT, core.FILLER_GAP_MAX_S) == (
+        3,
+        300,
+        3.2,
+        0.03,
+        0.10,
+        0.03,
+        10000,
+        0.015,
+    )
     assert data.TOKEN_RE.pattern == r"[^\W_]+" and tc.INGEST_CAP_S == 3600 and "3,600 s" in PREREG
     for c, row in tc.BY_ID.items():
         assert f"| {c} |" in PREREG or f"| {c} " in PREREG, c
@@ -727,7 +870,9 @@ def test_prereg_has_no_results_and_neutral_wording():
     # the generated durability table holds the loss windows of design 6.6 (settings such as 100 ms), which are not results
     own = re.sub(re.escape(bc.BLOCK_BEGIN) + ".*?" + re.escape(bc.BLOCK_END), "", PREREG, flags=re.S)
     assert own != PREREG
-    assert not re.search(r"\d+(\.\d+)? ?(ms|percent faster|x faster|ops/s|qps)\b", own.replace("15 ms", "").replace("10 percent of", "").replace("90 percent", ""))
+    assert not re.search(
+        r"\d+(\.\d+)? ?(ms|percent faster|x faster|ops/s|qps)\b", own.replace("15 ms", "").replace("10 percent of", "").replace("90 percent", "")
+    )
     assert "—" not in PREREG and "–" not in PREREG and "ArcadeDB's gaps" not in PREREG
     for name in ("SQLite", "DuckDB", "Elasticsearch", "ArcadeDB", "ArangoDB", "MongoDB", "Neo4j", "CrateDB", "SurrealDB", "PostgreSQL"):
         assert name in PREREG, name
@@ -737,6 +882,7 @@ def test_prereg_has_no_results_and_neutral_wording():
 
 
 # ---------------------------------------------------------------- the class `bounded` and the `strict` check cell (design 3.0 and 6.6, #354)
+
 
 def test_bounded_is_the_default_class_and_only_the_two_classes_are_registered():
     assert te.TextSQLite().durability == "bounded" and te.TextDuckDB().durability == "bounded" and a_stub()().durability == "bounded"
@@ -756,7 +902,10 @@ def test_sqlite_sets_the_class_explicitly_and_reads_it_back(tmp_path, cls, sync)
         assert eng.settings()["synchronous"] == sync and eng.settings()["journal_mode"] == "WAL" and eng.settings_ok() == (True, {})
         assert eng.durability_readback() == {"synchronous": sync, "journal_mode": "WAL"}
         f = eng.durability_fields()
-        assert f["durability_setting"] == ("WAL, `synchronous=NORMAL`" if cls == "bounded" else "WAL, `synchronous=FULL`") and f["durability_readback"]["synchronous"] == sync
+        assert (
+            f["durability_setting"] == ("WAL, `synchronous=NORMAL`" if cls == "bounded" else "WAL, `synchronous=FULL`")
+            and f["durability_readback"]["synchronous"] == sync
+        )
         assert f["durability_design_row"] == "SQLite (also under sqlite-vec)"
     finally:
         eng.close()
@@ -766,7 +915,7 @@ def test_a_setting_that_did_not_take_is_not_the_class(tmp_path):
     eng = te.TextSQLite(cpus="0", mem_gb=1, durability="bounded")
     eng.fresh = True
     eng.open(None, str(tmp_path / "r"), True)
-    eng.cx.execute("PRAGMA synchronous=FULL")        # something changed the connection after the open
+    eng.cx.execute("PRAGMA synchronous=FULL")  # something changed the connection after the open
     ok, bad = eng.settings_ok()
     eng.close()
     assert not ok and bad["synchronous"] == ("FULL", "NORMAL")
@@ -778,7 +927,7 @@ def test_the_cell_list_has_bounded_cells_and_one_strict_check_cell_per_engine_wi
     # sqlite and elasticsearch can loosen the commit; duckdb and neo4j sync at every commit (flag `stricter`: the one cell); surrealdb has no row in 6.6 yet
     assert checks == {("sqlite", "T09.aligned"), ("elasticsearch", "T09.aligned"), ("surrealdb", "T09.aligned")}
     assert {c["durability_class"] for c in small if c["lane"] == tc.LANE_WRITE and c["backend"] in ("duckdb", "neo4j")} == {"bounded"}
-    for scale in ("cohere_text", "beir_hotpotqa_large"):       # the check cell is at the small size of one dataset only
+    for scale in ("cohere_text", "beir_hotpotqa_large"):  # the check cell is at the small size of one dataset only
         assert not [c for c in tc.cell_list(["sqlite"], scale) if c["durability_class"] == "strict"]
     twin = {c["workload"] for c in small if c["backend"] == "sqlite" and c["durability_class"] == "bounded"}
     assert "T09.aligned" in twin
@@ -793,7 +942,7 @@ def test_a_write_row_carries_class_setting_readback_window_and_flag(study, tmp_p
         assert (row["loss_window"], row["loss_window_fits_1s"]) == bc.window_of("sqlite", cls) and "class_flag" not in row
     bounded = run_cell(study, tmp_path, tc.T09, "aligned", "bounded")
     assert bounded["loss_window_fits_1s"] == "no" and "WAL checkpoint" in bounded["loss_window"]
-    q = run_cell(study, tmp_path, "T02", "aligned", "-")        # a read-only cell: no class, the engine opened in the default one
+    q = run_cell(study, tmp_path, "T02", "aligned", "-")  # a read-only cell: no class, the engine opened in the default one
     assert q["durability_class"] == "-" and q["durability_class_engine"] == "bounded" and q["durability_readback"]["synchronous"] == "NORMAL"
 
 
@@ -807,9 +956,27 @@ def test_the_check_cells_are_solo_only_with_three_repetitions(study, tmp_path, l
     a, root, work, params = study
     seen = {"solo": [], "static": []}
     monkeypatch.setattr(text_search_cli.driver, "static_rows", lambda ctx, cells: seen["static"].extend(cells))
-    monkeypatch.setattr(text_search_cli.driver, "solo_pass", lambda ctx, cells, reps=None, **k: seen["solo"].append((reps, [c["durability_class"] for c, ok in cells])))
-    a2 = argparse.Namespace(work=work, backends="sqlite", only="T09", datasets="nq", configs="aligned", reps=5, data_root=root, nice=None, solo_cpus="0", workers=None, budget_gb=None, margin_mb=None,
-                            run_name="t", allow_foreign=True, gate_wait_s=1, mem_gb=1)
+    monkeypatch.setattr(
+        text_search_cli.driver, "solo_pass", lambda ctx, cells, reps=None, **k: seen["solo"].append((reps, [c["durability_class"] for c, ok in cells]))
+    )
+    a2 = argparse.Namespace(
+        work=work,
+        backends="sqlite",
+        only="T09",
+        datasets="nq",
+        configs="aligned",
+        reps=5,
+        data_root=root,
+        nice=None,
+        solo_cpus="0",
+        workers=None,
+        budget_gb=None,
+        margin_mb=None,
+        run_name="t",
+        allow_foreign=True,
+        gate_wait_s=1,
+        mem_gb=1,
+    )
     forms = {"T09": {"form": "insert_visible", "outcome": "answered"}}
     monkeypatch.setattr(text_search_cli, "read_json", lambda path: forms)
     monkeypatch.setattr(os.path, "exists", lambda path, _e=os.path.exists: True if "forms_sqlite" in str(path) else _e(path))
@@ -834,7 +1001,11 @@ def test_the_parallel_pass_and_the_verdicts_leave_the_check_cells_out(study, tmp
     monkeypatch.setattr(text_search_cli.core, "schedule_check", lambda sched: [])
     text_search_cli.cmd_plan(argparse.Namespace(work=w, allow_problems=True))
     assert set(got["plan"]) == {"bounded"}
-    monkeypatch.setattr(text_search_cli.analyze, "verdicts", lambda rs, classes: got.setdefault("verdicts", [r["durability_class"] for r in rs]) and {"cells": {}, "classes": {}, "aa_clean": True})
+    monkeypatch.setattr(
+        text_search_cli.analyze,
+        "verdicts",
+        lambda rs, classes: got.setdefault("verdicts", [r["durability_class"] for r in rs]) and {"cells": {}, "classes": {}, "aa_clean": True},
+    )
     monkeypatch.setattr(text_search_cli.analyze, "table", lambda v: "")
     text_search_cli.cmd_analyze(argparse.Namespace(work=w))
     assert set(got["verdicts"]) == {"bounded"}
@@ -854,10 +1025,11 @@ def test_an_engine_without_a_row_in_the_design_says_so():
 
 def test_the_durability_step_counts_syncs_at_both_classes(study, tmp_path):
     import shutil as sh
+
     if sh.which("strace") is None:
         pytest.skip("no strace on this host")
     a, root, work0, params = study
-    a2 = argparse.Namespace(**dict(vars(a), work=str(tmp_path / "w"), commits=60, cpus=""))      # no taskset in a test: the tracer runs where the test runs
+    a2 = argparse.Namespace(**dict(vars(a), work=str(tmp_path / "w"), commits=60, cpus=""))  # no taskset in a test: the tracer runs where the test runs
     os.makedirs(a2.work)
     rc = text_search_cli.cmd_durability(a2)
     out = json.load(open(os.path.join(a2.work, "durability_sqlite.json")))
@@ -897,12 +1069,20 @@ def test_postgres_counts_the_server_fsyncs_from_its_own_counter(monkeypatch):
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     got = e.server_sync_count([{"id": "w%d" % i} for i in range(300)])
     assert got["calls"] == 300 and got["commits"] == 300 and "pg_stat_io" in got["tracer"]
-    assert calls[0] == "SET statement_timeout = '60s'" and calls[1] == "SELECT pg_stat_force_next_flush()" and "object = 'wal'" in calls[2] and calls.count("commit") == 300
+    assert (
+        calls[0] == "SET statement_timeout = '60s'"
+        and calls[1] == "SELECT pg_stat_force_next_flush()"
+        and "object = 'wal'" in calls[2]
+        and calls.count("commit") == 300
+    )
     assert bc.sync_check_for("postgresql", "strict", got["calls"], got["commits"])["status"] == "ok"
 
 
 def test_the_registration_has_the_generated_durability_table_and_no_strict_only_note():
-    keys = sorted(["sqlite", "duckdb", "elasticsearch", "arcadedb", "arangodb", "mongodb", "neo4j", "cratedb", "surrealdb_served", "postgresql"], key=lambda k: bc.ROWS[k]["label"])
+    keys = sorted(
+        ["sqlite", "duckdb", "elasticsearch", "arcadedb", "arangodb", "mongodb", "neo4j", "cratedb", "surrealdb_served", "postgresql"],
+        key=lambda k: bc.ROWS[k]["label"],
+    )
     assert bc.generated_block(keys) in PREREG
     assert "until the kit follows" not in PREREG and "still name the `strict`" not in PREREG
     assert "the write cells run at `bounded`" in PREREG and "`T09.aligned@strict`" in PREREG
@@ -917,10 +1097,12 @@ def test_unverified_items_are_listed_in_the_registration():
 
 def test_run_script_parses():
     import subprocess
+
     assert subprocess.run(["bash", "-n", os.path.join(TX, "run_ab.sh")]).returncode == 0
 
 
 # ---------------------------------------------------------------- PostgreSQL tsvector (no docker here: the statements and settings, the running engine is the adapter smoke's)
+
 
 def test_postgres_text_class_is_real_and_not_a_stub():
     assert "postgresql" in te.ENGINES and "postgresql" not in te.STUBS and te.TextPostgres.klass == "served" and not te.TextPostgres.STUB
@@ -941,7 +1123,7 @@ def test_postgres_text_statements():
     assert e._tsq({"op": "and", "terms": ["a", "b"]}) == "'a' & 'b'"
     assert e._tsq({"op": "phrase", "terms": ["a", "b"]}) == "'a' <-> 'b'"
     assert e._tsq({"op": "prefix", "terms": ["ab"]}) == "'ab':*"
-    assert e._tsq({"op": "term", "terms": ["o'x"]}) == "'o''x'"      # a term is a quoted lexeme, never an operator
+    assert e._tsq({"op": "term", "terms": ["o'x"]}) == "'o''x'"  # a term is a quoted lexeme, never an operator
     where, params = e._where({"op": "filtered", "terms": ["a", "b"], "filter": {"share_lt": 10}})
     assert where == "tsv @@ to_tsquery('simple', %s) AND share < %s" and params == ("'a' | 'b'", 10)
     assert te.TextPostgres(config="vendor")._where({"op": "and", "terms": ["a"]})[0] == "tsv @@ to_tsquery('english', %s)"
@@ -956,6 +1138,7 @@ def test_postgres_text_says_what_it_cannot_express():
 
 
 # ---------------------------------------------------------------- Elasticsearch (no docker here: the requests and settings; the running engine is the adapter smoke's)
+
 
 def test_elasticsearch_text_class_is_real_and_not_a_stub():
     assert "elasticsearch" in te.ENGINES and "elasticsearch" not in te.STUBS and te.TextElasticsearch.klass == "served" and not te.TextElasticsearch.STUB
@@ -1008,7 +1191,9 @@ def test_a_fresh_cratedb_table_of_the_strict_class_is_set_strict(tmp_path, monke
 
 def test_elasticsearch_text_class_settings_and_requests():
     b, s = te.TextElasticsearch(durability="bounded"), te.TextElasticsearch(durability="strict")
-    assert b.expected_settings() == {"index.translog.durability": "async", "index.translog.sync_interval": "1s"} and s.expected_settings() == {"index.translog.durability": "request"}
+    assert b.expected_settings() == {"index.translog.durability": "async", "index.translog.sync_interval": "1s"} and s.expected_settings() == {
+        "index.translog.durability": "request"
+    }
     assert b.class_flag() is None
     assert b._query({"op": "and", "terms": ["a", "b"]}) == {"multi_match": {"query": "a b", "fields": ["contents"], "type": "cross_fields", "operator": "and"}}
     assert b._query({"op": "phrase", "terms": ["a", "b"]})["multi_match"]["type"] == "phrase"
@@ -1018,7 +1203,11 @@ def test_elasticsearch_text_class_settings_and_requests():
     v = te.TextElasticsearch(config="vendor")
     assert v._query({"op": "prefix", "terms": ["ab"]})["bool"]["should"] == [{"prefix": {"title": {"value": "ab"}}}, {"prefix": {"text": {"value": "ab"}}}]
     settings, mappings = b._index_body(refresh=False)
-    assert settings["similarity"]["default"] == {"type": "BM25", "k1": 1.2, "b": 0.75} and settings["refresh_interval"] == "-1" and mappings["properties"]["contents"]["analyzer"] == "aligned"
+    assert (
+        settings["similarity"]["default"] == {"type": "BM25", "k1": 1.2, "b": 0.75}
+        and settings["refresh_interval"] == "-1"
+        and mappings["properties"]["contents"]["analyzer"] == "aligned"
+    )
     assert "similarity" not in v._index_body(refresh=False)[0] and v._index_body(refresh=False)[1]["properties"]["title"]["analyzer"] == "english"
 
 
@@ -1042,7 +1231,8 @@ def test_elasticsearch_hybrid_class_uses_dense_vector_and_knn(monkeypatch):
 
     import sys
     import types
-    helpers = types.ModuleType("elasticsearch.helpers")      # the client is not a CI dependency: a stub carries `bulk`
+
+    helpers = types.ModuleType("elasticsearch.helpers")  # the client is not a CI dependency: a stub carries `bulk`
     pkg = types.ModuleType("elasticsearch")
     pkg.helpers = helpers
     monkeypatch.setitem(sys.modules, "elasticsearch", pkg)
@@ -1052,9 +1242,15 @@ def test_elasticsearch_hybrid_class_uses_dense_vector_and_knn(monkeypatch):
     e = te.TextElasticsearch()
     e.es = ES()
     e.attach_vectors(["d1", "d2"], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-    e.attach_vectors(["d1", "d2"], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])      # the same store again: the field is there, nothing is indexed twice
+    e.attach_vectors(["d1", "d2"], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])  # the same store again: the field is there, nothing is indexed twice
     put = [c for c in calls if c[0] == "put_mapping"]
-    assert len(put) == 1 and put[0][1]["properties"]["vec"] == {"type": "dense_vector", "dims": 3, "index": True, "similarity": "cosine", "index_options": {"type": "hnsw"}}
+    assert len(put) == 1 and put[0][1]["properties"]["vec"] == {
+        "type": "dense_vector",
+        "dims": 3,
+        "index": True,
+        "similarity": "cosine",
+        "index_options": {"type": "hnsw"},
+    }
     assert [a["_id"] for a in bulk] == ["d1", "d2"] and bulk[0]["doc"] == {"vec": [1.0, 0.0, 0.0]} and all(a["_op_type"] == "update" for a in bulk)
     assert e.vector_top([0.0, 1.0, 0.0], 60) == ["d2", "d1"]
     kw = [c for c in calls if c[0] == "search"][0][1]
@@ -1069,7 +1265,10 @@ def test_cratedb_is_a_served_class_and_builds_its_match_predicates():
     assert "cratedb" in te.ENGINES and "cratedb" not in te.STUBS and te.TextCrateDB.klass == "served" and te.TextCrateDB.IMAGE.startswith("crate@sha256:")
     e = te.TextCrateDB(config="aligned")
     assert e._where({"op": "phrase", "terms": ["a", "b"]}) == ("MATCH(contents, ?) USING phrase", ["a b"])
-    assert e._where({"op": "and", "terms": ["a", "b"], "filter": {"share_lt": 5}}) == ("MATCH(contents, ?) USING best_fields WITH (operator = 'and') AND share < ?", ["a b", 5])
+    assert e._where({"op": "and", "terms": ["a", "b"], "filter": {"share_lt": 5}}) == (
+        "MATCH(contents, ?) USING best_fields WITH (operator = 'and') AND share < ?",
+        ["a b", 5],
+    )
     v = te.TextCrateDB(config="vendor")
     assert v._where({"op": "and", "terms": ["a"]})[0] == "MATCH((title, text), ?) USING cross_fields WITH (operator = 'and')"
     assert v._where({"op": "prefix", "terms": ["ab"]})[0] == "MATCH((title, text), ?) USING phrase_prefix"
@@ -1084,7 +1283,11 @@ def test_surrealdb_is_a_served_class_and_builds_its_match_predicates():
     e = te.TextSurreal(config="aligned")
     assert e._where({"op": "or", "terms": ["a", "b"]}) == ("contents @0,OR@ $q", {"q": "a b"})
     assert e._where({"op": "and", "terms": ["a", "b"], "filter": {"share_lt": 5}}) == ("contents @0,AND@ $q AND share < $s", {"q": "a b", "s": 5})
-    assert "blank, punct FILTERS lowercase" in e.ANALYZER_DDL["aligned"] and "snowball(english)" in e.ANALYZER_DDL["vendor"] and "BM25(1.2, 0.75)" in e.cap_bm25_params()
+    assert (
+        "blank, punct FILTERS lowercase" in e.ANALYZER_DDL["aligned"]
+        and "snowball(english)" in e.ANALYZER_DDL["vendor"]
+        and "BM25(1.2, 0.75)" in e.cap_bm25_params()
+    )
     assert e.prepare_rows([("d1", 7, "T", "x")], "")[0] == {"id": "d1", "docid": "d1", "share": 7, "contents": "T\nx"}
     assert te.TextSurreal(config="vendor").prepare_rows([("d1", 7, "T", "x")], "")[0]["title"] == "T"
     for form in ("q_phrase", "q_prefix"):
@@ -1101,7 +1304,11 @@ def test_arcadedb_text_class_is_real_with_its_own_job_and_packages():
 def test_arcadedb_text_class_statements_and_phrase_form():
     e = te.TextArcadeDB(cpus="0", mem_gb=1, config="aligned", dataset="nq")
     assert e.CLASS_SETTINGS[e.durability] == {"txWalFlush": 0} and te.TextArcadeDB(durability="strict").CLASS_SETTINGS["strict"] == {"txWalFlush": 1}
-    assert e._lucene({"op": "and", "terms": ["a", "b"]}) == "+a +b" and e._lucene({"op": "or", "terms": ["a", "b"]}) == "a b" and e._lucene({"op": "prefix", "terms": ["ab"]}) == "ab*"
+    assert (
+        e._lucene({"op": "and", "terms": ["a", "b"]}) == "+a +b"
+        and e._lucene({"op": "or", "terms": ["a", "b"]}) == "a b"
+        and e._lucene({"op": "prefix", "terms": ["ab"]}) == "ab*"
+    )
     assert "WhitespaceAnalyzer" in e._meta() and '"bm25_k1": 1.2' in e._meta() and '"bm25_b": 0.75' in e._meta()
     assert e._where({"op": "or", "terms": ["a"], "filter": {"share_lt": 10}})[0] == "SEARCH_INDEX('docs[tokens]', ?) = true AND share < ?"
     v = te.TextArcadeDB(cpus="0", mem_gb=1, config="vendor", dataset="nq")
@@ -1113,7 +1320,11 @@ def test_arcadedb_text_class_statements_and_phrase_form():
 
 def test_arcadedb_server_text_class_is_the_served_arm_of_the_same_statements():
     c = te.ENGINES["arcadedb_server"]
-    assert c is sys.modules["text_search_engine_arcadedb_server"].TextArcadeServer and c.klass == "served" and c.DESIGN_ROW == "arcadedb" == te.data.ENGINE_DESIGN_ROW["arcadedb_server"] == te.data.ENGINE_DESIGN_ROW["arcadedb_embedded"]
+    assert (
+        c is sys.modules["text_search_engine_arcadedb_server"].TextArcadeServer
+        and c.klass == "served"
+        and c.DESIGN_ROW == "arcadedb" == te.data.ENGINE_DESIGN_ROW["arcadedb_server"] == te.data.ENGINE_DESIGN_ROW["arcadedb_embedded"]
+    )
     assert c.IMAGE.startswith("arcadedata/arcadedb@sha256:22a049898f34") and not getattr(c, "OWN_JOB", False)
     assert issubclass(c, te.ArcadeTextSql) and issubclass(te.TextArcadeDB, te.ArcadeTextSql)
     b, s = c(durability="bounded"), c(durability="strict")
@@ -1169,7 +1380,12 @@ def test_neo4j_is_a_served_class_flagged_stricter_and_builds_lucene_queries():
     assert e.class_flag() == "stricter" and not bc.has_check_cell("neo4j")
     assert e._lucene({"op": "or", "terms": ["a", "b"]}) == "a b" and e._lucene({"op": "and", "terms": ["a", "b"]}) == "+a +b"
     assert e._lucene({"op": "phrase", "terms": ["a", "b"]}) == '"a b"' and e._lucene({"op": "prefix", "terms": ["abc"]}) == "abc*"
-    assert "`fulltext.analyzer`: 'whitespace'" in e._index_ddl() and "[d.title, d.text]" in v._index_ddl() and "'english'" in v._index_ddl() and "eventually_consistent`: false" in e._index_ddl()
+    assert (
+        "`fulltext.analyzer`: 'whitespace'" in e._index_ddl()
+        and "[d.title, d.text]" in v._index_ddl()
+        and "'english'" in v._index_ddl()
+        and "eventually_consistent`: false" in e._index_ddl()
+    )
     assert e.prepare_rows([("d1", 7, "T", "Hello, World")], "")[0] == {"id": "d1", "share": 7, "contents": "T\nHello, World", "tokens": "t hello world"}
     assert v.prepare_rows([("d1", 7, "T", "x")], "")[0]["title"] == "T"
     assert "docid: r.id, share: r.share, tokens: r.tokens" not in e._create() and "contents: r.contents, tokens: r.tokens" in e._create()
@@ -1182,7 +1398,10 @@ def test_neo4j_is_a_served_class_flagged_stricter_and_builds_lucene_queries():
 def test_arangodb_class_runs_arangosearch_with_explicit_bm25_and_waitforsync_as_the_class():
     b, s = te.TextArango(durability="bounded"), te.TextArango(durability="strict")
     assert b.klass == "served" and b.DESIGN_ROW == "arangodb" and b.class_flag() is None and "arangodb" not in te.STUBS and "arangodb" in te.ENGINES
-    assert b.expected_settings() == {"waitForSync": False, "rocksdb.sync-interval": 100} and s.expected_settings() == {"waitForSync": True, "rocksdb.sync-interval": 100}
+    assert b.expected_settings() == {"waitForSync": False, "rocksdb.sync-interval": 100} and s.expected_settings() == {
+        "waitForSync": True,
+        "rocksdb.sync-interval": 100,
+    }
     assert b.IMAGE.startswith("arangodb@sha256:") and b.analyzer == "aligned" and te.TextArango(config="vendor").analyzer == "text_en"
     assert b.ANALYZER["aligned"]["analyzer"].startswith("rewrite:") and "BM25(d, 1.2, 0.75)" in b.ANALYZER["vendor"]["bm25"]
     doc = b._doc("d1", 7, "A_b", "3.5 Cats")
@@ -1196,7 +1415,9 @@ def test_arangosearch_queries_are_one_aql_statement_per_class_with_k1_and_b_give
     b.aql = lambda q, **bind: calls.append((q, bind)) or ["d1"]
     assert b.q_or({"op": "or", "terms": ["a", "b"], "k": 5})["ids"] == ["d1"]
     q, bind = calls[-1]
-    assert q == ('FOR d IN docs_view SEARCH ANALYZER(d.tokens IN @terms, "aligned") LET s = BM25(d, 1.2, 0.75) SORT s DESC, d.docid LIMIT 5 RETURN d.docid') and bind == {"terms": ["a", "b"]}
+    assert q == (
+        'FOR d IN docs_view SEARCH ANALYZER(d.tokens IN @terms, "aligned") LET s = BM25(d, 1.2, 0.75) SORT s DESC, d.docid LIMIT 5 RETURN d.docid'
+    ) and bind == {"terms": ["a", "b"]}
     b.q_and({"op": "and", "terms": ["a", "b"], "k": 5, "filter": {"share_lt": 10}})
     q, bind = calls[-1]
     assert "(d.tokens == @t0) AND (d.tokens == @t1)" in q and " FILTER d.share < @share_lt LET s" in q and bind == {"t0": "a", "t1": "b", "share_lt": 10}
@@ -1209,12 +1430,13 @@ def test_arangosearch_queries_are_one_aql_statement_per_class_with_k1_and_b_give
     v = te.TextArango(config="vendor")
     v.aql = lambda q, **bind: calls.append((q, bind)) or []
     v.q_and({"op": "and", "terms": ["a"], "k": 5})
-    assert '(d.title == @t0 OR d.text == @t0)' in calls[-1][0] and '"text_en"' in calls[-1][0]
+    assert "(d.title == @t0 OR d.text == @t0)" in calls[-1][0] and '"text_en"' in calls[-1][0]
     assert b.q_or({"op": "or", "terms": [], "k": 5}) == {"ids": [], "total": None}
 
 
 def test_arangodb_vector_side_is_the_vector_index_at_the_smallest_nprobe_that_reaches_the_target_and_the_exact_scan_is_a_diagnostic():
     import numpy as np
+
     b = te.TextArango()
     assert b.SERVER_FLAGS == ("--vector-index", "true") and b.VECTOR_TARGET == 0.95 and b.VECTOR_K == 10
     assert b.ladder(1000)[:3] == [10, 12, 16] and b.ladder(1000)[-1] == 1000
@@ -1240,6 +1462,7 @@ def test_arangodb_vector_side_is_the_vector_index_at_the_smallest_nprobe_that_re
         i = [j for j, v in enumerate(b.qvecs) if (v == q).all()][0]
         seen.append(b.nprobe)
         return want[i] if b.nprobe >= 24 else want[i][:5] + ["x"] * 5
+
     b.vector_top = fake_top
     b.calibrate_nprobe()
     assert b.nprobe == 24 and b.vector_recall == 1.0 and b.vector_outcome == "reached" and [t[0] for t in b.vector_tried] == [10, 12, 16, 20, 24]
@@ -1247,7 +1470,12 @@ def test_arangodb_vector_side_is_the_vector_index_at_the_smallest_nprobe_that_re
 
 
 def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
-    assert "mongodb_text" in te.ENGINES and "mongodb_text" not in te.STUBS and te.ENGINES["mongodb_text"].klass == "served" and te.ENGINES["mongodb_text"].DESIGN_ROW == "mongodb"
+    assert (
+        "mongodb_text" in te.ENGINES
+        and "mongodb_text" not in te.STUBS
+        and te.ENGINES["mongodb_text"].klass == "served"
+        and te.ENGINES["mongodb_text"].DESIGN_ROW == "mongodb"
+    )
     e = te.ENGINES["mongodb_text"]()
     f = e._filter({"op": "and", "terms": ["a", "b"], "k": 5, "filter": {"share_lt": 7}})
     assert f["$text"]["$search"] == '"a" "b"' and f["$text"]["$diacriticSensitive"] is True and f["share"] == {"$lt": 7}
@@ -1258,23 +1486,34 @@ def test_mongodb_text_is_a_real_class_that_builds_the_operators_of_the_page():
 
 def test_mongodb_search_is_a_real_class_that_builds_the_operators_of_the_search_pages():
     cls = te.ENGINES["mongodb_search"]
-    assert "mongodb_search" not in te.STUBS and cls.klass == "served" and cls.DESIGN_ROW == "mongodb" and cls.BUILD == ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")
+    assert (
+        "mongodb_search" not in te.STUBS
+        and cls.klass == "served"
+        and cls.DESIGN_ROW == "mongodb"
+        and cls.BUILD == ("dbbench:mongo-search", "experiments/Dockerfile.mongosearch")
+    )
     e = cls()
     e.config = "aligned"
     assert e._clauses({"op": "phrase", "terms": ["a", "b"]}) == [{"phrase": {"query": "a b", "path": "contents"}}]
     assert e._clauses({"op": "and", "terms": ["a", "b"]}) == [{"text": {"query": "a", "path": "contents"}}, {"text": {"query": "b", "path": "contents"}}]
     assert e._clauses({"op": "prefix", "terms": ["abc"]}) == [{"wildcard": {"query": "abc*", "path": "contents", "allowAnalyzedField": True}}]
     assert e._operator({"op": "or", "terms": ["a", "b"]}) == {"text": {"query": ["a", "b"], "path": "contents"}}
-    assert e._operator({"op": "filtered", "terms": ["a"], "filter": {"share_lt": 7}}) == {"compound": {"must": [{"text": {"query": "a", "path": "contents"}}],
-                                                                                                  "filter": [{"range": {"path": "share", "lt": 7}}]}}
+    assert e._operator({"op": "filtered", "terms": ["a"], "filter": {"share_lt": 7}}) == {
+        "compound": {"must": [{"text": {"query": "a", "path": "contents"}}], "filter": [{"range": {"path": "share", "lt": 7}}]}
+    }
     d = e._definition()
-    assert d["analyzers"][0]["tokenizer"]["type"] == "regexCaptureGroup" and d["mappings"]["fields"]["contents"]["analyzer"] == "aligned" and d["mappings"]["fields"]["share"] == {"type": "number"}
+    assert (
+        d["analyzers"][0]["tokenizer"]["type"] == "regexCaptureGroup"
+        and d["mappings"]["fields"]["contents"]["analyzer"] == "aligned"
+        and d["mappings"]["fields"]["share"] == {"type": "number"}
+    )
     e.config = "vendor"
     assert e._clauses({"op": "or", "terms": ["a"]}) == [{"text": {"query": "a", "path": ["title", "text"]}}] and "analyzers" not in e._definition()
 
 
 def test_t08_of_an_engine_with_an_approximate_index_passes_on_recall_and_an_exact_engine_on_equality():
     import text_search_cells as tc
+
     ids = ["a", "b", "c", "d"]
     matrix = [[1.0, 0.0], [0.9, 0.1], [0.0, 1.0], [-1.0, 0.0]]
     binds = [{"qid": "q1", "qvec": 0, "pool": 2}]
@@ -1292,8 +1531,13 @@ def test_t08_of_an_engine_with_an_approximate_index_passes_on_recall_and_an_exac
 
         def vector_top(self, qv, k):
             return self.got
+
     assert tc.check_vectors(Exact(), binds, q, ids, matrix, 5)[0] is True
     e = Approx(["a", "c"])
-    assert tc.check_vectors(Exact.__new__(Exact), binds, q, ids, matrix, 5)[0] and tc.check_vectors(e, binds, q, ids, matrix, 5)[0] is False and e.sample_recall == 0.5
+    assert (
+        tc.check_vectors(Exact.__new__(Exact), binds, q, ids, matrix, 5)[0]
+        and tc.check_vectors(e, binds, q, ids, matrix, 5)[0] is False
+        and e.sample_recall == 0.5
+    )
     e = Approx(["a", "b"])
     assert tc.check_vectors(e, binds, q, ids, matrix, 5) == (True, "") and e.sample_recall == 1.0

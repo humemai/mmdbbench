@@ -19,6 +19,7 @@ or document calls through the seven operations of `table_native.py`. Every query
               declared up front: the class declares the eight tables for read and write. Outside `begin` and `commit` (the single-statement cells) a statement is atomic on its own, as a
               single-server AQL write is. `TXN_CHECK` makes the adapter job run a `read_modify_write` whose second write fails and check that the first one is gone.
 """
+
 import json
 import os
 import subprocess
@@ -32,7 +33,7 @@ import table_native as nat
 import table_tpch as tpch
 
 ARANGO_IMAGE = os.environ.get("TABLELANES_ARANGO_IMAGE", "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899")
-PASSWORD = "dbbenchpass"      # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
+PASSWORD = "dbbenchpass"  # the image's own ARANGO_ROOT_PASSWORD, as in every other ArangoDB arm of the harness
 DBNAME = "tpch"
 BATCH = 5000
 IMAGE = ""
@@ -47,40 +48,74 @@ def cpu_count(spec):
 
 
 class ArangoEngine(nat.NativeMixin, tl.Engine):
-    SERVER_FLAGS = ()       # arguments of `arangod` after `--server.options-api admin` (the text search lane adds `--vector-index true`, the opt-in of the vector index in 3.12)
+    SERVER_FLAGS = ()  # arguments of `arangod` after `--server.options-api admin` (the text search lane adds `--vector-index true`, the opt-in of the vector index in 3.12)
     name = "arangodb"
     klass = "served"
     has_txn = True
     TXN_CHECK = True
     FORM = "aql"
     DESIGN_ROW = "arangodb"
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"waitForSync": False, "rocksdb.sync-interval": 100}, tl.CLASS_STRICT: {"waitForSync": True, "rocksdb.sync-interval": 100}}
-    run_stats = tl.PostgresEngine.run_stats      # the container's cgroup counters (reads `self.cname`)
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"waitForSync": False, "rocksdb.sync-interval": 100},
+        tl.CLASS_STRICT: {"waitForSync": True, "rocksdb.sync-interval": 100},
+    }
+    run_stats = tl.PostgresEngine.run_stats  # the container's cgroup counters (reads `self.cname`)
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self.client = self.db = None
-        self.txn = None         # the open stream transaction between `begin` and `commit` or `rollback`
+        self.txn = None  # the open stream transaction between `begin` and `commit` or `rollback`
 
     def index_plan(self):
         return [f"persistent {t}({', '.join(c)}){' unique' if u else ''}" for t, c, u in tpch.INDEXES]
 
     # ------------------------------------------------------------ the container
     def _env(self):
-        return ["-e", f"ARANGO_ROOT_PASSWORD={PASSWORD}", "-e", f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024 ** 3}",
-                "-e", f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}"]
+        return [
+            "-e",
+            f"ARANGO_ROOT_PASSWORD={PASSWORD}",
+            "-e",
+            f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024**3}",
+            "-e",
+            f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={cpu_count(self.cpus)}",
+        ]
 
     def _start(self, volume):
         cname = f"tl-arango-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                *self._env(), "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529", ARANGO_IMAGE, "arangod", "--server.options-api", "admin", *self.SERVER_FLAGS]
-        self.cname = cname      # recorded before the container exists, so close() removes it however `docker run -d` ends
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            *self._env(),
+            "-v",
+            f"{volume}:/var/lib/arangodb3",
+            "-p",
+            "127.0.0.1::8529",
+            ARANGO_IMAGE,
+            "arangod",
+            "--server.options-api",
+            "admin",
+            *self.SERVER_FLAGS,
+        ]
+        self.cname = cname  # recorded before the container exists, so close() removes it however `docker run -d` ends
         with tl.term_deferred():
             r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
         self.port = int(tl._sh("docker", "port", cname, "8529/tcp").stdout.split()[0].split(":")[-1])
         from arango import ArangoClient
+
         self.client = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
         deadline = time.time() + 180
         while True:
@@ -137,16 +172,23 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
             self.db = None
             self._stop()
             ok = True
-        finally:       # a failed load must not leave its container or its volume behind
+        finally:  # a failed load must not leave its container or its volume behind
             if not ok:
                 self.db = None
                 tl._sh("docker", "rm", "-f", "-v", getattr(self, "cname", "none"), check=False)
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ARANGO_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "index_s": index_s, "rows": counts, "volume": vol, "indexes": self.index_plan(), "server_version": version,
-                "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, {BATCH} documents per call, `waitForSync=false`, one collection per table; "
-                               f"persistent indexes after the load"}
+        return {
+            "build_s": time.time() - t0,
+            "index_s": index_s,
+            "rows": counts,
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "server_version": version,
+            "ingest_path": f"`POST /_api/import` (the endpoint `arangoimport` uses) through `import_bulk`, {BATCH} documents per call, `waitForSync=false`, one collection per table; "
+            f"persistent indexes after the load",
+        }
 
     @staticmethod
     def _import(col, batch):
@@ -158,13 +200,35 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_arango_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            ARANGO_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                ARANGO_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._connect()
-        for t in tpch.LOAD_ORDER:      # the class of the run, set explicitly on every collection and read back in `settings`
+        for t in tpch.LOAD_ORDER:  # the class of the run, set explicitly on every collection and read back in `settings`
             self.db.collection(t).configure(sync=self.CLASS_SETTINGS[self.durability]["waitForSync"])
 
     def close(self):
@@ -180,6 +244,7 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
 
     def _options(self):
         import requests
+
         r = requests.get(f"http://127.0.0.1:{self.port}/_admin/options", auth=("root", PASSWORD), timeout=30)
         r.raise_for_status()
         o = r.json()
@@ -191,7 +256,11 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
     def settings(self):
         o = self._options()
         sync = {bool(self.db.collection(t).properties().get("sync")) for t in tpch.LOAD_ORDER}
-        out = {"waitForSync": sync.pop() if len(sync) == 1 else "mixed", "rocksdb.sync-interval": o.get("rocksdb.sync-interval"), "collections": len(tpch.LOAD_ORDER)}
+        out = {
+            "waitForSync": sync.pop() if len(sync) == 1 else "mixed",
+            "rocksdb.sync-interval": o.get("rocksdb.sync-interval"),
+            "collections": len(tpch.LOAD_ORDER),
+        }
         for k in ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size"):
             out[k] = o.get(k)
         return out
@@ -203,8 +272,8 @@ class ArangoEngine(nat.NativeMixin, tl.Engine):
         ok, bad = super().settings_ok()
         got = self.settings()
         pools = sum(int(got.get(k) or 0) for k in ("rocksdb.block-cache-size", "rocksdb.total-write-buffer-size", "cache.size"))
-        if pools > int(self.mem_gb) * 1024 ** 3:
-            bad["memory pools"] = (pools, f"at most {int(self.mem_gb) * 1024 ** 3}")      # an override of the detected memory that did not take
+        if pools > int(self.mem_gb) * 1024**3:
+            bad["memory pools"] = (pools, f"at most {int(self.mem_gb) * 1024**3}")  # an override of the detected memory that did not take
         return (not bad), bad
 
     # ------------------------------------------------------------ the 22 queries

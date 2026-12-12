@@ -1,4 +1,5 @@
 """Test of check_bm25_anchors.py without an engine: the metrics (hand-computed cases), the zip reader and the request bodies (humemai/mmdbbench#338)."""
+
 import io
 import json
 import math
@@ -37,6 +38,8 @@ def test_the_zip_reader_keeps_the_judged_queries_and_can_stop_early():
 
 def test_the_flat_form_is_one_field_and_the_multifield_form_sums_two():
     assert B.doc_of("Title", "text", False) == {"contents": "Title text"} and B.doc_of("Title", "text", True) == {"title": "Title", "text": "text"}
-    assert B.query_body("q", True)["query"]["multi_match"]["type"] == "most_fields" and B.query_body("q", False)["query"] == {"match": {"contents": {"query": "q"}}}
+    assert B.query_body("q", True)["query"]["multi_match"]["type"] == "most_fields" and B.query_body("q", False)["query"] == {
+        "match": {"contents": {"query": "q"}}
+    }
     s = B.settings(0.9, 0.4, False)["settings"]
     assert s["number_of_shards"] == 1 and s["similarity"]["default"] == {"type": "BM25", "k1": 0.9, "b": 0.4}

@@ -6,6 +6,7 @@ The whole script needs a humem.ai checkout and a Next.js build, so this runs the
 writes from the 2026-11 fixture (freeze and export as separate processes, the way a publish runs them) is synced into a fake site
 directory, and the coverage step reads the lanes of a fixture run (`run.json` `lane_tables`).
 """
+
 import json
 import re
 import sys
@@ -138,9 +139,11 @@ def test_the_spec_inventory_is_the_payloads_table_list(exported, tmp_path):
 
 # --- the publish step: page.json is built from the run's files, checked, and copied byte for byte ---
 
+
 def _fixture_run(tmp_path, monkeypatch, exported, ids):
     """A runs folder holding run 26.12 over the fixture payload; page_build reads it through BENCH_RUNS_DIR's attribute."""
     import page_build
+
     runs = tmp_path / "runs"
     (runs / "26.12").mkdir(parents=True)
     run = json.loads((HERE / "runs" / "26.12" / "run.json").read_text())
@@ -155,6 +158,7 @@ def _fixture_run(tmp_path, monkeypatch, exported, ids):
 
 def test_publish_builds_checks_and_copies_the_page_model(exported, tmp_path, monkeypatch, capsys):
     import page_build
+
     site = _site(tmp_path)
     runs = _fixture_run(tmp_path, monkeypatch, exported, _ids(exported))
     page = R.publish_page("26.12", runs / "26.12" / "web_benchmarks.json", site)

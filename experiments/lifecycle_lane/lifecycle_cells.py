@@ -4,6 +4,7 @@ A cell is (backend, lane, scale, workload, durability class) as in the table lan
 maintenance and the clean restarts) or `kill` (the first three steps killed at seeded points); growth runs at `bounded`, kill at `bounded` and at `strict` (the check cell). The row of a cell carries its
 steps (`steps`), and every row says `kind: standin` while the source is the seeded stand-in.
 """
+
 import os
 import shutil
 import statistics
@@ -28,16 +29,16 @@ import table_engines as tl  # noqa: E402
 HARNESS = "lifecycle_lane/1"
 LANE = "lifecycle"
 WORKLOADS = ("growth", "kill")
-COLD_MAX_RESIDENT = 0.10     # decided 2026-12-07 (PREREG section 6): the share of the data files that may be resident in the page cache for a reopen to count as cold (design 3.11: "verified cold")
-KILLS_SMALL = 10             # kills of one life (design 3.11: 10 seeded points; the plan is 5 lives at the small size, 1 life at the large size, per engine and class)
+COLD_MAX_RESIDENT = 0.10  # decided 2026-12-07 (PREREG section 6): the share of the data files that may be resident in the page cache for a reopen to count as cold (design 3.11: "verified cold")
+KILLS_SMALL = 10  # kills of one life (design 3.11: 10 seeded points; the plan is 5 lives at the small size, 1 life at the large size, per engine and class)
 
 
 @dataclass
 class Cfg:
-    settle_s: float = 0.0        # decided 0 s on 2026-12-07 (PREREG section 6): the wait before size and memory are read ("after the engine settles")
-    idle_s: float = 1.0          # the idle point of the memory after restart
+    settle_s: float = 0.0  # decided 0 s on 2026-12-07 (PREREG section 6): the wait before size and memory are read ("after the engine settles")
+    idle_s: float = 1.0  # the idle point of the memory after restart
     kills: int = KILLS_SMALL
-    verify_state: bool = True    # read the whole state back at the end of every step and compare it with the model (untimed)
+    verify_state: bool = True  # read the whole state back at the end of every step and compare it with the model (untimed)
     drop_cache: bool = True
 
 
@@ -47,7 +48,7 @@ def cell_list(backends, scale):
     out = []
     for b in backends:
         for w in WORKLOADS:
-            for klass in (engines.classes_of(b) if w == engines.CHECK_WORKLOAD else (engines.DEFAULT_CLASS,)):
+            for klass in engines.classes_of(b) if w == engines.CHECK_WORKLOAD else (engines.DEFAULT_CLASS,):
                 out.append({"backend": b, "lane": LANE, "scale": scale, "workload": w, "durability_class": klass})
     return out
 
@@ -59,21 +60,34 @@ def durability_fields(engine_key, klass):
     if b is None:
         return {}
     if klass == engines.CHECK_CLASS and b["flag"] == "none":
-        return {"durability_setting": engines.BY_KEY[engine_key]["strict"], "loss_window": "none: an acknowledged commit is on stable storage before the acknowledgement",
-                "window_within_1s": "not applicable"}
+        return {
+            "durability_setting": engines.BY_KEY[engine_key]["strict"],
+            "loss_window": "none: an acknowledged commit is on stable storage before the acknowledgement",
+            "window_within_1s": "not applicable",
+        }
     return {"durability_setting": b["setting"], "loss_window": b["window"], "window_within_1s": b["fits_1s"]}
 
 
 def base_row(engine_key, klass):
     """What every row of the lane carries: the data kind, the engine kind, the class flag of design 3.0 and the state of the vector part."""
     cls = engines.engine_class(engine_key)
-    return {"kind": data.KIND, "dataset": data.SOURCE, "harness": HARNESS, "lane": LANE, "backend": engine_key, "durability_class": klass,
-            "engine_kind": "test double" if cls.double else "engine", "class_flag": engines.class_flag(engine_key, klass),
-            "vector": "present" if cls.has_vector else f"does not apply ({cls.vector_note})", **durability_fields(engine_key, klass),
-            **({"transaction": "no multi-statement transaction"} if getattr(cls, "NO_TXN", False) else {})}
+    return {
+        "kind": data.KIND,
+        "dataset": data.SOURCE,
+        "harness": HARNESS,
+        "lane": LANE,
+        "backend": engine_key,
+        "durability_class": klass,
+        "engine_kind": "test double" if cls.double else "engine",
+        "class_flag": engines.class_flag(engine_key, klass),
+        "vector": "present" if cls.has_vector else f"does not apply ({cls.vector_note})",
+        **durability_fields(engine_key, klass),
+        **({"transaction": "no multi-statement transaction"} if getattr(cls, "NO_TXN", False) else {}),
+    }
 
 
 # ---------------------------------------------------------------- page cache and memory
+
 
 def drop_file_cache(path):
     """Ask the kernel to drop the clean pages of every file under `path` (the dirty ones are synced first)."""
@@ -94,6 +108,7 @@ def resident_fraction(path):
     """The share of the pages of the files under `path` that are in the page cache (mincore), or None where it cannot be read."""
     import ctypes
     import mmap
+
     libc = ctypes.CDLL(None, use_errno=True)
     total = res = 0
     try:
@@ -126,13 +141,19 @@ def resident_fraction(path):
 
 # ---------------------------------------------------------------- the parent-side handle (the interface of the table lanes' engines)
 
+
 class LifeHandle(tl.Engine):
     """The harness side of an engine that runs in a worker process. `open` starts the worker and creates the schema; the settings come back from it. For a served engine it
     also owns the container (data directory `store`, bind-mounted): the worker holds the client, `stop` and `spawn` stop and start the container for a clean restart."""
+
     klass = "in-process"
 
     def __init__(self, name, cpus="0-5", mem_gb=6, durability=engines.DEFAULT_CLASS, seed=data.SEED, dim=16, nice=None):
-        self.cpus, self.mem_gb, self.durability = cpus, mem_gb, engines.require_class(durability)     # this lane checks its own classes; it does not use what the table lanes register
+        self.cpus, self.mem_gb, self.durability = (
+            cpus,
+            mem_gb,
+            engines.require_class(durability),
+        )  # this lane checks its own classes; it does not use what the table lanes register
         self.cx, self.extra = None, {}
         self.name, self.seed, self.dim, self.nice = name, seed, dim, nice
         self.worker, self.info, self.store, self.root = None, {}, None, None
@@ -148,7 +169,17 @@ class LifeHandle(tl.Engine):
             if not self.box.running():
                 self.box.restart() if self.box.created else self.box.start()
             env = {served_mod.ENDPOINT_ENV: self.box.endpoint}
-        w = kill.WorkerProc(self.name, self.store, self.durability, self.seed, self.dim, env=env, nice=self.nice, taskset=None, stderr_path=os.path.join(self.root, "worker.err"))
+        w = kill.WorkerProc(
+            self.name,
+            self.store,
+            self.durability,
+            self.seed,
+            self.dim,
+            env=env,
+            nice=self.nice,
+            taskset=None,
+            stderr_path=os.path.join(self.root, "worker.err"),
+        )
         rep = w.call({"cmd": "open", "create": create}, 300)
         if not rep.get("ok"):
             w.kill9()
@@ -189,15 +220,19 @@ class LifeHandle(tl.Engine):
         return self.cls.expected_settings(self.durability)
 
     def run_stats(self):
-        return {**{k: v for k, v in base_row(self.name, self.durability).items() if k not in ("backend", "durability_class", "harness", "lane")},
-                "durability_readback": self.settings()}
+        return {
+            **{k: v for k, v in base_row(self.name, self.durability).items() if k not in ("backend", "durability_class", "harness", "lane")},
+            "durability_readback": self.settings(),
+        }
 
 
 # ---------------------------------------------------------------- probes
 
+
 def exact_topk(p, state, qs, filters, k):
     """The exact top-k by squared L2 of every query over the present set with the court type filter: ties by the lowest id."""
     import numpy as np
+
     ids = np.array(sorted(state), dtype=np.int64)
     vers = np.array([state[i] for i in ids.tolist()], dtype=np.int64)
     vec = data.vectors_np(p.seed, ids, vers, p.dim)
@@ -227,14 +262,26 @@ def run_probes(w, model, state, step, p, info, deleted_ids=()):
     rep = w.call(msg, 3600)
     wrong = sum(1 for i, ver, bad in rep["point"]["answers"] if ver != state.get(i) or bad)
     court_wrong = sum(1 for c, n in rep["court"]["answers"].items() if n != model.count_by_court(state, c))
-    out = {"point_get_median_ms": med(rep["point"]["ms"]), "count_by_court_median_ms": med(rep["court"]["ms"]), "point_get_wrong": wrong, "count_by_court_wrong": court_wrong}
+    out = {
+        "point_get_median_ms": med(rep["point"]["ms"]),
+        "count_by_court_median_ms": med(rep["court"]["ms"]),
+        "point_get_wrong": wrong,
+        "count_by_court_wrong": court_wrong,
+    }
     if qs is None:
         out.update({"vector_topk_median_ms": None, "recall_at_10": None, "vector": "does not apply", "deleted_returned": None})
     else:
         res = rep["vector"]["results"]
         chk = oracle.check_vector(lambda q, k, f, it=iter(res): next(it), set(state), qs, filters, lambda qi: exact[qi], p.k, deleted=deleted_ids)
-        out.update({"vector_topk_median_ms": med(rep["vector"]["ms"]), "recall_at_10": chk["recall_at_10"], "vector": "present", "deleted_returned": chk["deleted_returned"],
-                    "not_live_returned": chk["not_live_returned"]})
+        out.update(
+            {
+                "vector_topk_median_ms": med(rep["vector"]["ms"]),
+                "recall_at_10": chk["recall_at_10"],
+                "vector": "present",
+                "deleted_returned": chk["deleted_returned"],
+                "not_live_returned": chk["not_live_returned"],
+            }
+        )
         if chk["deleted_returned"] or chk["not_live_returned"]:
             out["outcome"] = "wrong"
     return out, wrong + court_wrong
@@ -247,11 +294,19 @@ def vector_check(w, state, p):
     exact = exact_topk(p, state, qs, filters, p.k)
     rep = w.call({"cmd": "probe", "ids": [], "courts": [], "k": p.k, "queries": [list(q) for q in qs], "filters": filters}, 3600)
     if not rep.get("ok"):
-        return {"ok": False, "recall_at_10": None, "not_live_returned": None, "deleted_returned": None, "floor": oracle.INV6_RECALL_FLOOR, "error": f"the vector search failed after the kill: {rep.get('error')}"}      # INV6 fails and the kill history stays
+        return {
+            "ok": False,
+            "recall_at_10": None,
+            "not_live_returned": None,
+            "deleted_returned": None,
+            "floor": oracle.INV6_RECALL_FLOOR,
+            "error": f"the vector search failed after the kill: {rep.get('error')}",
+        }  # INV6 fails and the kill history stays
     return oracle.check_vector(lambda q, k, f, it=iter(rep["vector"]["results"]): next(it), set(state), qs, filters, lambda qi: exact[qi], p.k)
 
 
 # ---------------------------------------------------------------- restart
+
 
 def mem_of(w):
     m = w.call({"cmd": "mem"}, 60)
@@ -281,8 +336,15 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
         first_s = time.perf_counter() - t0
         m1 = mem_of(h.worker)
         time.sleep(cfg.idle_s)
-        out[mode] = {"open_s": open_s, "engine_open_s": info.get("open_s"), "first_answer_s": first_s, "answer_equal": all(a[k] == before[k] for k in ("count", "ledger", "points")),
-                     "mem_after_first": m1, "mem_idle": mem_of(h.worker), "settings_ok": all(str(info.get("settings", {}).get(k)) == str(v) for k, v in h.expected_settings().items())}
+        out[mode] = {
+            "open_s": open_s,
+            "engine_open_s": info.get("open_s"),
+            "first_answer_s": first_s,
+            "answer_equal": all(a[k] == before[k] for k in ("count", "ledger", "points")),
+            "mem_after_first": m1,
+            "mem_idle": mem_of(h.worker),
+            "settings_ok": all(str(info.get("settings", {}).get(k)) == str(v) for k, v in h.expected_settings().items()),
+        }
         if mode == "cold":
             out[mode].update({"verified_cold": verified, "resident_fraction": frac})
         log(f"restart {mode}: first answer {first_s:.3f} s, equal {out[mode]['answer_equal']}")
@@ -291,6 +353,7 @@ def measure_restart(h, ids, cfg, log=lambda *_: None):
 
 
 # ---------------------------------------------------------------- the growth life
+
 
 def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
     """Ten steps on the engine of `h`: the step's operations in order (the timed sample and the untimed rest, the same order for every engine), then size, probes,
@@ -318,10 +381,21 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
         state = model.after(pos)
         time.sleep(cfg.settle_s)
         size = engines.dir_bytes(h.store)
-        row = dict(base, step=s, live_rows=len(state), ops=counts, size_bytes=size, size_per_live_row=size / len(state) if state else None,
-                   load_rate_rows_s=(rows_timed / sum(lat["insert"])) if lat["insert"] and sum(lat["insert"]) > 0 else None, mix=list(p.mix),
-                   timed={k: {"n": len(v), "median_ms": med(v) * 1000 if v else None, "p95_ms": sorted(v)[min(len(v) - 1, int(0.95 * len(v)))] * 1000 if v else None}
-                          for k, v in lat.items() if v})
+        row = dict(
+            base,
+            step=s,
+            live_rows=len(state),
+            ops=counts,
+            size_bytes=size,
+            size_per_live_row=size / len(state) if state else None,
+            load_rate_rows_s=(rows_timed / sum(lat["insert"])) if lat["insert"] and sum(lat["insert"]) > 0 else None,
+            mix=list(p.mix),
+            timed={
+                k: {"n": len(v), "median_ms": med(v) * 1000 if v else None, "p95_ms": sorted(v)[min(len(v) - 1, int(0.95 * len(v)))] * 1000 if v else None}
+                for k, v in lat.items()
+                if v
+            },
+        )
         if maint:
             row["maintain"] = maint
         deleted |= {i for o in ops[:pos] if o["k"] == "delete" for i in [o["id"]]} if h.info.get("has_vector") else set()
@@ -331,9 +405,19 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
         if cfg.verify_state:
             st = h.worker.call({"cmd": "state"}, 3600)
             got = kill.state_of(st)
-            bad_state = (0 if got == state else 1) + len(st["bad"]) + (0 if tuple(st["ledger"]) == (model.ledger_a(pos), data.LEDGER_TOTAL - model.ledger_a(pos)) else 1)
-            row["state_check"] = {"equal": got == state, "bad_rows": len(st["bad"]), "ledger_ok": tuple(st["ledger"]) == (model.ledger_a(pos), data.LEDGER_TOTAL - model.ledger_a(pos))}
-        row["answer_ok"] = (bad + bad_state) == 0 and probe.get("outcome") != "wrong"      # a deleted or not-live id that the vector search returns is `wrong` (PREREG 5)
+            bad_state = (
+                (0 if got == state else 1)
+                + len(st["bad"])
+                + (0 if tuple(st["ledger"]) == (model.ledger_a(pos), data.LEDGER_TOTAL - model.ledger_a(pos)) else 1)
+            )
+            row["state_check"] = {
+                "equal": got == state,
+                "bad_rows": len(st["bad"]),
+                "ledger_ok": tuple(st["ledger"]) == (model.ledger_a(pos), data.LEDGER_TOTAL - model.ledger_a(pos)),
+            }
+        row["answer_ok"] = (bad + bad_state) == 0 and probe.get(
+            "outcome"
+        ) != "wrong"  # a deleted or not-live id that the vector search returns is `wrong` (PREREG 5)
         if s in p.restart_steps:
             row["restart"] = measure_restart(h, model.probe_ids(s, state)[:20], cfg, log)
         steps.append(row)
@@ -343,6 +427,7 @@ def run_growth(h, sched, model, cfg, base, log=lambda *_: None):
 
 # ---------------------------------------------------------------- the executor of one cell
 
+
 def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=data.SEED, log=lambda *_: None):
     """Run one cell once; `emit(row, hard)` receives the finished row. `eng` is a LifeHandle."""
     workload, klass = cell["workload"], cell["durability_class"]
@@ -351,7 +436,9 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
 
     def body(row, on_cap):
         row["exec_t0"] = time.time()
-        if engines.class_flag(key, klass) == "class unreachable" and klass == engines.CHECK_CLASS:      # the engine has the `bounded` cell; only the class it cannot reach is not run
+        if (
+            engines.class_flag(key, klass) == "class unreachable" and klass == engines.CHECK_CLASS
+        ):  # the engine has the `bounded` cell; only the class it cannot reach is not run
             row.update({"outcome": "class unreachable", "error": f"{key} cannot reach the {klass} class", "metrics": {}})
             return
         row["forms"] = eng.info["forms"]
@@ -359,7 +446,15 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             sched = data.read_schedule(sched_dir, "growth")
             model = data.Model(sched)
             steps = run_growth(eng, sched, model, cfg, base, log)
-            row.update({"steps": steps, "answer_ok": all(s["answer_ok"] for s in steps), "ops_total": len(sched), "schedule_ops": len(sched), "mix": list(sched.params.mix)})
+            row.update(
+                {
+                    "steps": steps,
+                    "answer_ok": all(s["answer_ok"] for s in steps),
+                    "ops_total": len(sched),
+                    "schedule_ops": len(sched),
+                    "mix": list(sched.params.mix),
+                }
+            )
             lat = [s["timed"][k]["median_ms"] for s in steps for k in s["timed"] if s["timed"][k]["median_ms"]]
             rates = [s["load_rate_rows_s"] for s in steps if s["load_rate_rows_s"]]
             row["metrics"] = {"median_ms": med(lat), "ops_per_s": med(rates)}
@@ -370,12 +465,35 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
             eng.close()
             shutil.rmtree(eng.store, ignore_errors=True)
             pts, short = kill.plan_kills(sched, cfg.kills, seed)
-            life = kill.run_life(sched, key, klass, os.path.join(run_dir, "life"), pts, seed=seed, dim=sched.params.dim, log=log, model=model, expect=eng.expected_settings(),
-                                 cpus=eng.cpus, mem_gb=eng.mem_gb, vector_check=lambda w, state: vector_check(w, state, sched.params))
+            life = kill.run_life(
+                sched,
+                key,
+                klass,
+                os.path.join(run_dir, "life"),
+                pts,
+                seed=seed,
+                dim=sched.params.dim,
+                log=log,
+                model=model,
+                expect=eng.expected_settings(),
+                cpus=eng.cpus,
+                mem_gb=eng.mem_gb,
+                vector_check=lambda w, state: vector_check(w, state, sched.params),
+            )
             ks = life["kills"]
-            row.update({"kills": [dict(k, **base) for k in ks], "kills_planned": cfg.kills, "kills_done": len(ks), "short_windows": short, "completed": life["completed"],
-                        "final": life.get("final"), "summary": kill.summary(ks, klass, eng.cls.NO_TXN) if ks else "no kill was made", "process_kill_note": PROCESS_KILL_NOTE})
-            if eng.cls.NO_TXN:      # a tear is a finding about the engine: the count goes on the row with the words that explain it (design 3.11, #336)
+            row.update(
+                {
+                    "kills": [dict(k, **base) for k in ks],
+                    "kills_planned": cfg.kills,
+                    "kills_done": len(ks),
+                    "short_windows": short,
+                    "completed": life["completed"],
+                    "final": life.get("final"),
+                    "summary": kill.summary(ks, klass, eng.cls.NO_TXN) if ks else "no kill was made",
+                    "process_kill_note": PROCESS_KILL_NOTE,
+                }
+            )
+            if eng.cls.NO_TXN:  # a tear is a finding about the engine: the count goes on the row with the words that explain it (design 3.11, #336)
                 row.update({"torn_kills": sum(1 for k in ks if k.get("torn")), "torn_parts": sum(k.get("torn") or 0 for k in ks)})
             fails = sorted({f for k in ks for f in k.get("failures", [])})
             row["failures"] = fails
@@ -387,5 +505,7 @@ def execute(cell, eng, store, run_dir, sched_dir, cfg, claim_cpus, emit, seed=da
     return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, True, body, harness=HARNESS)
 
 
-PROCESS_KILL_NOTE = ("A SIGKILL of the process leaves the operating system's page cache intact, so data that reached write() survives even where no sync was made: the kill shows "
-                     "in-process buffering, atomicity and recovery and does not show the difference an fsync makes. Results read 'no loss in N kills', never 'durable'.")
+PROCESS_KILL_NOTE = (
+    "A SIGKILL of the process leaves the operating system's page cache intact, so data that reached write() survives even where no sync was made: the kill shows "
+    "in-process buffering, atomicity and recovery and does not show the difference an fsync makes. Results read 'no loss in N kills', never 'durable'."
+)

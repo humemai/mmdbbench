@@ -8,6 +8,7 @@ the cross-model search breadth is the one at which ArcadeDB's embedded arm reach
 
 In-process, on synthetic rows; nothing is read from results/. Run with `python -m pytest test_arcadedb_choices_disclosed.py -q`.
 """
+
 import sys
 from pathlib import Path
 
@@ -21,8 +22,11 @@ import page_check as PC  # noqa: E402
 
 def _unsourced(table_id, sentences):
     """What page_check's condition gate reports for the sentences under one table (the count it cannot place)."""
-    payload = {"conditions": [], "tables": [{"id": table_id, "conditions": list(sentences), "entries": []}],
-               "condition_provenance": {"generated": list(E._GENERATED)}}
+    payload = {
+        "conditions": [],
+        "tables": [{"id": table_id, "conditions": list(sentences), "entries": []}],
+        "condition_provenance": {"generated": list(E._GENERATED)},
+    }
     return PC._check_conditions(payload, [])
 
 
@@ -76,14 +80,24 @@ def _e2(backend, scale, **kw):
     return {"lane": "e2", "workload": "hybrid", "backend": backend, "scale": scale, "recall_target": "0.95", **kw}
 
 
-E2_TABLE = {"id": "e2", "entries": [{"backend_key": b, "scale": s} for b in
-                                    ("arcadedb_e2", "memgraph_e2", "pg_age_e2", "arangodb_e2",
-                                     "composed_embedded_sqlite_lance_ladybug") for s in ("e2", "e2_500k")]}
-E2_ROWS = [_e2("arcadedb_e2", "e2", vector_ef="300"), _e2("arcadedb_e2", "e2_500k", vector_ef="1200"),
-           _e2("memgraph_e2", "e2", vector_ef="300"), _e2("memgraph_e2", "e2_500k", vector_ef="1200"),
-           _e2("pg_age_e2", "e2", vector_ef="300"), _e2("pg_age_e2", "e2_500k", vector_ef="1000"),
-           _e2("arangodb_e2", "e2", arangodb_ivf_recall_target="0.95"),
-           _e2("composed_embedded_sqlite_lance_ladybug", "e2_500k", vector_ef="1600", lancedb_recall_target="0.95")]
+E2_TABLE = {
+    "id": "e2",
+    "entries": [
+        {"backend_key": b, "scale": s}
+        for b in ("arcadedb_e2", "memgraph_e2", "pg_age_e2", "arangodb_e2", "composed_embedded_sqlite_lance_ladybug")
+        for s in ("e2", "e2_500k")
+    ],
+}
+E2_ROWS = [
+    _e2("arcadedb_e2", "e2", vector_ef="300"),
+    _e2("arcadedb_e2", "e2_500k", vector_ef="1200"),
+    _e2("memgraph_e2", "e2", vector_ef="300"),
+    _e2("memgraph_e2", "e2_500k", vector_ef="1200"),
+    _e2("pg_age_e2", "e2", vector_ef="300"),
+    _e2("pg_age_e2", "e2_500k", vector_ef="1000"),
+    _e2("arangodb_e2", "e2", arangodb_ivf_recall_target="0.95"),
+    _e2("composed_embedded_sqlite_lance_ladybug", "e2_500k", vector_ef="1600", lancedb_recall_target="0.95"),
+]
 
 
 def test_the_breadth_sentence_names_arcadedb_as_the_reference_and_reads_every_number_off_the_rows():

@@ -9,6 +9,7 @@ harness or loader, not a tokenizer difference.
 
     uv run --no-project python -I experiments/tools/check_bm25_anchors.py --zip nq.zip --dataset nq --es http://127.0.0.1:9200 --out DIR [--limit-docs N]
 """
+
 import argparse
 import json
 import math
@@ -28,7 +29,7 @@ INDEX = "bm25-anchor"
 def read_zip(path, dataset, limit_docs=None):
     """(corpus iterator of (id, title, text), queries {id: text}, qrels {qid: {docid: rel}}) of the test split."""
     z = zipfile.ZipFile(path)
-    root = [n for n in z.namelist() if n.endswith("/corpus.jsonl") or n == "corpus.jsonl"][0][:-len("corpus.jsonl")]
+    root = [n for n in z.namelist() if n.endswith("/corpus.jsonl") or n == "corpus.jsonl"][0][: -len("corpus.jsonl")]
     qrels = {}
     with z.open(root + "qrels/test.tsv") as f:
         next(f)
@@ -49,6 +50,7 @@ def read_zip(path, dataset, limit_docs=None):
                     return
                 o = json.loads(line)
                 yield o["_id"], o.get("title", ""), o.get("text", "")
+
     return corpus(), queries, qrels
 
 
@@ -72,13 +74,21 @@ def evaluate(run, qrels):
 
 
 def settings(k1, b, multifield):
-    props = {"title": {"type": "text", "analyzer": "english"}, "text": {"type": "text", "analyzer": "english"}} if multifield else {"contents": {"type": "text", "analyzer": "english"}}
-    return {"settings": {"number_of_shards": 1, "number_of_replicas": 0, "refresh_interval": "-1",
-                         "similarity": {"default": {"type": "BM25", "k1": k1, "b": b}}}, "mappings": {"properties": props}}
+    props = (
+        {"title": {"type": "text", "analyzer": "english"}, "text": {"type": "text", "analyzer": "english"}}
+        if multifield
+        else {"contents": {"type": "text", "analyzer": "english"}}
+    )
+    return {
+        "settings": {"number_of_shards": 1, "number_of_replicas": 0, "refresh_interval": "-1", "similarity": {"default": {"type": "BM25", "k1": k1, "b": b}}},
+        "mappings": {"properties": props},
+    }
 
 
 def doc_of(title, text, multifield):
-    return {"title": title, "text": text} if multifield else {"contents": (title + " " + text).strip()}  # Pyserini's flat index holds title and text as one field
+    return (
+        {"title": title, "text": text} if multifield else {"contents": (title + " " + text).strip()}
+    )  # Pyserini's flat index holds title and text as one field
 
 
 def query_body(text, multifield):
@@ -121,6 +131,7 @@ def main(argv=None):
         if r.get("errors"):
             raise SystemExit("bulk errors: " + json.dumps([i for i in r["items"] if "error" in i["index"]][:2]))
         buf.clear()
+
     for did, title, text in corpus:
         buf.append(json.dumps({"index": {"_index": INDEX, "_id": did}}) + "\n" + json.dumps(doc_of(title, text, multi)) + "\n")
         n += 1
@@ -135,7 +146,7 @@ def main(argv=None):
     run, t1 = {}, time.time()
     ids = list(queries)
     for i in range(0, len(ids), 100):
-        chunk = ids[i:i + 100]
+        chunk = ids[i : i + 100]
         lines = "".join(json.dumps({"index": INDEX}) + "\n" + json.dumps(query_body(queries[q], multi)) + "\n" for q in chunk)
         for q, r in zip(chunk, call(a.es, "POST", "/_msearch", lines.encode(), ndjson=True)["responses"]):
             run[q] = [h["_id"] for h in r["hits"]["hits"]]
@@ -145,9 +156,23 @@ def main(argv=None):
                 f.write(f"{q} Q0 {d} {rank + 1} {100 - rank} bm25-{a.fields}\n")
     ndcg, rec = evaluate(run, qrels)
     anchor = ANCHORS[a.dataset][a.fields]
-    res = {"dataset": a.dataset, "fields": a.fields, "k1": a.k1, "b": a.b, "passages": n, "queries": len(qrels), "ndcg_at_10": round(ndcg, 4), "recall_at_100": round(rec, 4),
-           "anchor_ndcg_at_10": anchor[0], "anchor_recall_at_100": anchor[1], "delta_ndcg_at_10": round(ndcg - anchor[0], 4), "delta_recall_at_100": round(rec - anchor[1], 4),
-           "index_seconds": round(t_index), "query_seconds": round(time.time() - t1), "es_version": call(a.es, "GET", "/")["version"]["number"]}
+    res = {
+        "dataset": a.dataset,
+        "fields": a.fields,
+        "k1": a.k1,
+        "b": a.b,
+        "passages": n,
+        "queries": len(qrels),
+        "ndcg_at_10": round(ndcg, 4),
+        "recall_at_100": round(rec, 4),
+        "anchor_ndcg_at_10": anchor[0],
+        "anchor_recall_at_100": anchor[1],
+        "delta_ndcg_at_10": round(ndcg - anchor[0], 4),
+        "delta_recall_at_100": round(rec - anchor[1], 4),
+        "index_seconds": round(t_index),
+        "query_seconds": round(time.time() - t1),
+        "es_version": call(a.es, "GET", "/")["version"]["number"],
+    }
     with open(os.path.join(a.out, "result.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, indent=1)
     print(json.dumps(res, indent=1))
@@ -155,7 +180,9 @@ def main(argv=None):
         print("smoke run: the anchors are not compared")
         return 0
     if abs(res["delta_ndcg_at_10"]) > a.tolerance:
-        print(f"FAIL: nDCG@10 {res['ndcg_at_10']} is more than {a.tolerance} from the anchor {anchor[0]}: the loader or the harness is broken, not only the tokenizer")
+        print(
+            f"FAIL: nDCG@10 {res['ndcg_at_10']} is more than {a.tolerance} from the anchor {anchor[0]}: the loader or the harness is broken, not only the tokenizer"
+        )
         return 1
     print("OK: within the tolerance of the anchor (the anchors are context, not a threshold)")
     return 0

@@ -8,6 +8,7 @@ postgres (server). Same seeded dataset per scale; suites per PROTOCOL.md
 Runs INSIDE the bench container; runner.py orchestrates and does resource caps
 and cgroup accounting. Emits one JSON file with the metric block.
 """
+
 import argparse
 import json
 import os
@@ -18,14 +19,13 @@ import time
 
 import bench_common
 
-SCALE_ROWS = {"tiny": 50_000, "small": 2_000_000, "medium": 20_000_000,
-              "large": 100_000_000}
+SCALE_ROWS = {"tiny": 50_000, "small": 2_000_000, "medium": 20_000_000, "large": 100_000_000}
 N_CUSTOMERS_FRAC = 0.05
 REGIONS = ["na", "eu", "apac", "latam", "mea"]
 STATUSES = ["placed", "paid", "shipped", "delivered", "returned"]
 OLTP_OPS = 5_000
 OLTP_MIX = (0.6, 0.2, 0.2)  # point read / insert / update
-OLAP_RUNS = 100   # was 7; a p99 needs the samples (2026-09-10, BUGS F29)
+OLAP_RUNS = 100  # was 7; a p99 needs the samples (2026-09-10, BUGS F29)
 WARMUP_OLTP = 200
 WARMUP_OLAP = 1
 
@@ -37,35 +37,41 @@ def gen_rows(n, seed=1234):
     n_cust = max(1, int(n * N_CUSTOMERS_FRAC))
     t0 = 1_600_000_000
     for i in range(n):
-        yield (i, rng.randrange(n_cust), rng.choice(REGIONS), rng.choice(STATUSES),
-               round(rng.uniform(1, 999), 2), rng.randrange(1, 9),
-               t0 + rng.randrange(0, 150_000_000), f"note-{i % 997}")
+        yield (
+            i,
+            rng.randrange(n_cust),
+            rng.choice(REGIONS),
+            rng.choice(STATUSES),
+            round(rng.uniform(1, 999), 2),
+            rng.randrange(1, 9),
+            t0 + rng.randrange(0, 150_000_000),
+            f"note-{i % 997}",
+        )
 
 
 def pct(vals):
     if not vals:
         return {}
     v = sorted(vals)
-    k = lambda q: v[min(len(v) - 1, int(q * len(v)))]
-    return {"mean_ms": round(statistics.mean(v) * 1e3, 4),
-            "p50_ms": round(k(0.50) * 1e3, 4), "p95_ms": round(k(0.95) * 1e3, 4),
-            "p99_ms": round(k(0.99) * 1e3, 4), "n": len(v)}
+
+    def k(q):
+        return v[min(len(v) - 1, int(q * len(v)))]
+
+    return {
+        "mean_ms": round(statistics.mean(v) * 1e3, 4),
+        "p50_ms": round(k(0.50) * 1e3, 4),
+        "p95_ms": round(k(0.95) * 1e3, 4),
+        "p99_ms": round(k(0.99) * 1e3, 4),
+        "n": len(v),
+    }
 
 
 OLAP_SQL = [
-    ("agg_by_region",
-     "SELECT region, count(*) AS c, sum(amount) AS s FROM orders GROUP BY region"),
-    ("top_customers",
-     "SELECT customer_id, sum(amount) AS s FROM orders WHERE status = 'delivered' "
-     "GROUP BY customer_id ORDER BY s DESC LIMIT 10"),
-    ("filtered_avg",
-     "SELECT avg(amount) AS a, avg(quantity) AS q FROM orders "
-     "WHERE region = 'eu' AND quantity >= 4"),
-    ("status_histogram",
-     "SELECT status, count(*) AS c FROM orders GROUP BY status ORDER BY c DESC"),
-    ("range_agg",
-     "SELECT count(*) AS c, sum(amount) AS s FROM orders "
-     "WHERE ts_epoch BETWEEN 1650000000 AND 1700000000"),
+    ("agg_by_region", "SELECT region, count(*) AS c, sum(amount) AS s FROM orders GROUP BY region"),
+    ("top_customers", "SELECT customer_id, sum(amount) AS s FROM orders WHERE status = 'delivered' GROUP BY customer_id ORDER BY s DESC LIMIT 10"),
+    ("filtered_avg", "SELECT avg(amount) AS a, avg(quantity) AS q FROM orders WHERE region = 'eu' AND quantity >= 4"),
+    ("status_histogram", "SELECT status, count(*) AS c FROM orders GROUP BY status ORDER BY c DESC"),
+    ("range_agg", "SELECT count(*) AS c, sum(amount) AS s FROM orders WHERE ts_epoch BETWEEN 1650000000 AND 1700000000"),
 ]
 
 
@@ -158,7 +164,7 @@ class Base:
     def op_insert(self, row):
         ph = self.placeholder
         self.begin_batch()
-        self.exec(f"INSERT INTO orders {self.insert_cols} VALUES ({','.join([ph]*8)})", row)
+        self.exec(f"INSERT INTO orders {self.insert_cols} VALUES ({','.join([ph] * 8)})", row)
         self.commit_batch()
 
     def op_update(self, rid):
@@ -222,16 +228,11 @@ class Base:
             _s = sorted(runs)
             out[f"olap_{name}_p50_ms"] = round(statistics.median(_s) * 1e3, 3)
             out[f"olap_{name}_p99_ms"] = round(_s[max(0, int(0.99 * (len(_s) - 1)))] * 1e3, 3)
-        out["olap_total_ms"] = round(sum(v for k, v in out.items()
-                                         if k.startswith("olap_") and k.endswith("_ms")
-                                         and k != "olap_total_ms"
-                                         and not k.endswith(("_p50_ms", "_p99_ms"))), 3)
-        out["olap_total_p50_ms"] = round(sum(v for k, v in out.items()
-                                             if k.startswith("olap_") and k.endswith("_p50_ms")), 3)
-        out["cold_olap_total_ms"] = round(sum(v for k, v in out.items()
-                                              if k.startswith("cold_olap_")
-                                              and k.endswith("_ms")
-                                              and k != "cold_olap_total_ms"), 3)
+        out["olap_total_ms"] = round(
+            sum(v for k, v in out.items() if k.startswith("olap_") and k.endswith("_ms") and k != "olap_total_ms" and not k.endswith(("_p50_ms", "_p99_ms"))), 3
+        )
+        out["olap_total_p50_ms"] = round(sum(v for k, v in out.items() if k.startswith("olap_") and k.endswith("_p50_ms")), 3)
+        out["cold_olap_total_ms"] = round(sum(v for k, v in out.items() if k.startswith("cold_olap_") and k.endswith("_ms") and k != "cold_olap_total_ms"), 3)
         return out
 
 
@@ -240,6 +241,7 @@ class DuckDB(Base):
 
     def connect(self):
         import duckdb
+
         self.con = duckdb.connect(bench_common.workdir_path("l1.duckdb"))
         self.version = duckdb.__version__
         # Fit the pool to the cpuset, which is the first of the four enumerated
@@ -254,8 +256,7 @@ class DuckDB(Base):
         # BENCH_DUCKDB_THREADS exists only to measure what the default cost:
         # it reproduces the pre-F6 behaviour (the host count) so the two arms
         # differ in exactly one variable. Not for use in a published cell.
-        self.threads = int(os.environ.get("BENCH_DUCKDB_THREADS",
-                                          len(os.sched_getaffinity(0))))
+        self.threads = int(os.environ.get("BENCH_DUCKDB_THREADS", len(os.sched_getaffinity(0))))
         self.con.execute(f"PRAGMA threads={self.threads}")
 
     def close(self):
@@ -263,6 +264,7 @@ class DuckDB(Base):
 
     def reopen(self):
         import duckdb
+
         self.con = duckdb.connect(bench_common.workdir_path("l1.duckdb"))
         # The thread pool is a connection property, so it has to be set again
         # or the reopened arm silently runs at DuckDB's host-derived default
@@ -278,8 +280,8 @@ class DuckDB(Base):
 
     def ingest(self, n, batch=5_000):  # idiomatic bulk path
         import pandas as pd
-        cols = ["id", "customer_id", "region", "status", "amount", "quantity",
-                "ts_epoch", "note"]
+
+        cols = ["id", "customer_id", "region", "status", "amount", "quantity", "ts_epoch", "note"]
         self.exec("DROP INDEX IF EXISTS idx_orders_id")
         self.exec("DROP INDEX IF EXISTS idx_orders_customer")
         chunk = []
@@ -312,10 +314,12 @@ class SQLite(Base):
     setting and still durable across process crashes. Disclosed on the page
     beside ArcadeDB's txWalFlush=0. The comparator an embedded user expects
     on this table (2026-09-11)."""
+
     name = "sqlite"
 
     def connect(self):
         import sqlite3
+
         self._sqlite3 = sqlite3
         self.con = sqlite3.connect(bench_common.workdir_path("l1.sqlite"))
         sqlite_pragmas(self.con)
@@ -335,7 +339,7 @@ class SQLite(Base):
         return self.con.execute(sql, params or ()).fetchall()
 
     def begin_batch(self):
-        pass                      # sqlite3 opens the transaction on the first write
+        pass  # sqlite3 opens the transaction on the first write
 
     def commit_batch(self):
         self.con.commit()
@@ -365,19 +369,20 @@ class MongoDB(Base):
     Indexes on id (unique) and customer_id, like the SQL engines. The OLAP
     queries are the five aggregation pipelines below, the same questions as
     OLAP_SQL (2026-09-11)."""
+
     name = "mongodb"
     FIELDS = ["id", "customer_id", "region", "status", "amount", "quantity", "ts_epoch", "note"]
 
     def connect(self):
         import pymongo
+
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
         self._pymongo = pymongo
-        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true",
-                                      serverSelectionTimeoutMS=60000)
+        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true", serverSelectionTimeoutMS=60000)
         try:
             self.cl.admin.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": f"{host}:27017"}]})
         except pymongo.errors.OperationFailure:
-            pass                      # already initiated
+            pass  # already initiated
         for _ in range(120):
             try:
                 if self.cl.admin.command("hello").get("isWritablePrimary"):
@@ -393,8 +398,7 @@ class MongoDB(Base):
         # client discovers the primary as such; wait until it reports session
         # support before handing the connection to the workload.
         self.cl.close()
-        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true",
-                                      serverSelectionTimeoutMS=60000)
+        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true", serverSelectionTimeoutMS=60000)
         for _ in range(120):
             try:
                 self.cl.admin.command("ping")
@@ -445,14 +449,21 @@ class MongoDB(Base):
 
     PIPELINES = {
         "agg_by_region": [{"$group": {"_id": "$region", "c": {"$sum": 1}, "s": {"$sum": "$amount"}}}],
-        "top_customers": [{"$match": {"status": "delivered"}},
-                          {"$group": {"_id": "$customer_id", "s": {"$sum": "$amount"}}},
-                          {"$sort": {"s": -1}}, {"$limit": 10}],
-        "filtered_avg": [{"$match": {"region": "eu", "quantity": {"$gte": 4}}},
-                         {"$group": {"_id": None, "a": {"$avg": "$amount"}, "q": {"$avg": "$quantity"}}}],
+        "top_customers": [
+            {"$match": {"status": "delivered"}},
+            {"$group": {"_id": "$customer_id", "s": {"$sum": "$amount"}}},
+            {"$sort": {"s": -1}},
+            {"$limit": 10},
+        ],
+        "filtered_avg": [
+            {"$match": {"region": "eu", "quantity": {"$gte": 4}}},
+            {"$group": {"_id": None, "a": {"$avg": "$amount"}, "q": {"$avg": "$quantity"}}},
+        ],
         "status_histogram": [{"$group": {"_id": "$status", "c": {"$sum": 1}}}, {"$sort": {"c": -1}}],
-        "range_agg": [{"$match": {"ts_epoch": {"$gte": 1650000000, "$lte": 1700000000}}},
-                      {"$group": {"_id": None, "c": {"$sum": 1}, "s": {"$sum": "$amount"}}}],
+        "range_agg": [
+            {"$match": {"ts_epoch": {"$gte": 1650000000, "$lte": 1700000000}}},
+            {"$group": {"_id": None, "c": {"$sum": 1}, "s": {"$sum": "$amount"}}},
+        ],
     }
 
     def olap_run(self, name, sql):
@@ -466,10 +477,10 @@ class Postgres(Base):
     def connect(self):
         import time as _time
         import psycopg
+
         host = os.environ["BENCH_SERVER_HOST"]
         port = os.environ.get("BENCH_SERVER_PORT", "5432")
-        dsn = (f"host={host} port={port} dbname=bench "
-               "user=postgres password=dbbenchpass")
+        dsn = f"host={host} port={port} dbname=bench user=postgres password=dbbenchpass"
         # retry across the initdb restart window (belt to the runner's
         # ready_regex suspenders); untimed — connect_s covers it
         deadline = _time.time() + 60
@@ -501,11 +512,11 @@ class ArcadeEmbedded(Base):
     insert_cols = COLS_SQL
 
     def index_readback(self):
-        return bench_common.arcadedb_index_readback(
-            lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
+        return bench_common.arcadedb_index_readback(lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
 
     def connect(self):
         import _arcadedb_import
+
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
@@ -516,9 +527,8 @@ class ArcadeEmbedded(Base):
         # this by heap, so it disappears at the final release re-pin. See
         # ArcadeData/arcadedb#5215.
         self.db = arcadedb.create_database(
-            bench_common.workdir_path("l1_arcade"),
-            jvm_kwargs={"heap_size": heap,
-                        "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"})
+            bench_common.workdir_path("l1_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"}
+        )
         self.version = arcadedb.__version__
         self._tx = False
 
@@ -540,20 +550,26 @@ class ArcadeEmbedded(Base):
         the same label.
         """
         import _arcadedb_import
+
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         self.db = arcadedb.open_database(
-            bench_common.workdir_path("l1_arcade"),
-            jvm_kwargs={"heap_size": heap,
-                        "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"})
+            bench_common.workdir_path("l1_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": "-Darcadedb.queryMaxHeapElementsAllowedPerOp=5000000"}
+        )
         self._tx = False
 
     def schema(self):
         self.db.command("sql", "CREATE DOCUMENT TYPE orders")
-        for prop, typ in [("id", "LONG"), ("customer_id", "LONG"),
-                          ("region", "STRING"), ("status", "STRING"),
-                          ("amount", "DOUBLE"), ("quantity", "INTEGER"),
-                          ("ts_epoch", "LONG"), ("note", "STRING")]:
+        for prop, typ in [
+            ("id", "LONG"),
+            ("customer_id", "LONG"),
+            ("region", "STRING"),
+            ("status", "STRING"),
+            ("amount", "DOUBLE"),
+            ("quantity", "INTEGER"),
+            ("ts_epoch", "LONG"),
+            ("note", "STRING"),
+        ]:
             self.db.command("sql", f"CREATE PROPERTY orders.{prop} {typ}")
         # The id is only read and updated by equality here, so a hash index
         # (CAMPAIGN 7 row 68); customer_id is grouped and stays sorted.
@@ -579,10 +595,8 @@ class ArcadeEmbedded(Base):
         # (the per-row command() path is the documented anti-pattern)
         buf = []
         for row in gen_rows(n):
-            vals = (f"({row[0]},{row[1]},'{row[2]}','{row[3]}',{row[4]},{row[5]},"
-                    f"{row[6]},'{row[7]}')")
-            buf.append(f"INSERT INTO orders (id, customer_id, region, status, "
-                       f"amount, quantity, ts_epoch, note) VALUES {vals}")
+            vals = f"({row[0]},{row[1]},'{row[2]}','{row[3]}',{row[4]},{row[5]},{row[6]},'{row[7]}')"
+            buf.append(f"INSERT INTO orders (id, customer_id, region, status, amount, quantity, ts_epoch, note) VALUES {vals}")
             if len(buf) >= batch:
                 with self.db.transaction():
                     self.db.command("sqlscript", ";".join(buf))
@@ -594,11 +608,13 @@ class ArcadeEmbedded(Base):
 
 class ArcadeServer(Base):
     """ArcadeDB over HTTP (client-server topology)."""
+
     name = "arcadedb_server"
     insert_cols = COLS_SQL
 
     def connect(self):
         import lean_http
+
         self.rq = lean_http.Session()
         self.rq.auth = ("root", "dbbenchpass")
         # WHICH HTTP CLIENT ran, read from the session (CAMPAIGN 7 row 72), on every row this arm writes
@@ -640,26 +656,31 @@ class ArcadeServer(Base):
 
     def index_readback(self):
         import bench_common
+
         return bench_common.arcadedb_index_readback(lambda: self.query_all("SELECT FROM schema:indexes"))
 
     def schema(self):
         self.exec("CREATE DOCUMENT TYPE orders")
-        for prop, typ in [("id", "LONG"), ("customer_id", "LONG"),
-                          ("region", "STRING"), ("status", "STRING"),
-                          ("amount", "DOUBLE"), ("quantity", "INTEGER"),
-                          ("ts_epoch", "LONG"), ("note", "STRING")]:
+        for prop, typ in [
+            ("id", "LONG"),
+            ("customer_id", "LONG"),
+            ("region", "STRING"),
+            ("status", "STRING"),
+            ("amount", "DOUBLE"),
+            ("quantity", "INTEGER"),
+            ("ts_epoch", "LONG"),
+            ("note", "STRING"),
+        ]:
             self.exec(f"CREATE PROPERTY orders.{prop} {typ}")
-        self.exec("CREATE INDEX ON orders (id) UNIQUE_HASH")   # as the embedded arm
+        self.exec("CREATE INDEX ON orders (id) UNIQUE_HASH")  # as the embedded arm
         self.exec("CREATE INDEX ON orders (customer_id) NOTUNIQUE")
 
     def ingest(self, n, batch=500):
         # sqlscript batches: many INSERTs per HTTP round-trip
         buf = []
         for row in gen_rows(n):
-            vals = (f"({row[0]},{row[1]},'{row[2]}','{row[3]}',{row[4]},{row[5]},"
-                    f"{row[6]},'{row[7]}')")
-            buf.append(f"INSERT INTO orders (id, customer_id, region, status, "
-                       f"amount, quantity, ts_epoch, note) VALUES {vals}")
+            vals = f"({row[0]},{row[1]},'{row[2]}','{row[3]}',{row[4]},{row[5]},{row[6]},'{row[7]}')"
+            buf.append(f"INSERT INTO orders (id, customer_id, region, status, amount, quantity, ts_epoch, note) VALUES {vals}")
             if len(buf) >= batch:
                 self._script(";".join(buf))
                 buf = []
@@ -667,9 +688,7 @@ class ArcadeServer(Base):
             self._script(";".join(buf))
 
     def _script(self, script):
-        r = self.rq.post(f"{self.base}/command/bench",
-                         json={"language": "sqlscript", "command": script},
-                         timeout=600)
+        r = self.rq.post(f"{self.base}/command/bench", json={"language": "sqlscript", "command": script}, timeout=600)
         r.raise_for_status()
 
 
@@ -685,8 +704,7 @@ class PostgresTuned(Postgres):
     name = "postgres_tuned"
 
 
-BACKENDS = {c.name: c for c in [DuckDB, SQLite, MongoDB, Postgres, PostgresTuned,
-                                ArcadeEmbedded, ArcadeServer]}
+BACKENDS = {c.name: c for c in [DuckDB, SQLite, MongoDB, Postgres, PostgresTuned, ArcadeEmbedded, ArcadeServer]}
 
 
 def main():
@@ -706,6 +724,7 @@ def main():
     out["connect_s"] = round(time.perf_counter() - t0, 3)
     out["engine_version"] = getattr(b, "version", "?")
     import bench_common as _bc
+
     out["engine_backend"] = _bc.engine_backend()
     out.update(getattr(b, "row_extra", None) or {})
     # F6 provenance: what the engine's pool was actually sized to, and what the
@@ -746,6 +765,7 @@ def main():
 
     # THE JPYPE THIS PROCESS RAN (CAMPAIGN 7 row 73): empty when the arm never imported it.
     from bench_common import jpype_fields as _jpype_fields
+
     out.update(_jpype_fields())
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     json.dump(out, open(args.out, "w"), indent=1)
@@ -761,6 +781,7 @@ if __name__ == "__main__":
         main()
     except BaseException:
         import traceback
+
         traceback.print_exc()
         sys.stdout.flush()
         sys.stderr.flush()

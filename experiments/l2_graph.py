@@ -11,6 +11,7 @@ each engine's native bulk path. At the sf1full tier the olap workload loads the
 message half of the full SF1 network on top of persons+KNOWS (DECISIONS #103b);
 the questions are the same, the corpus under them is not.
 """
+
 import argparse
 import json
 import os
@@ -23,14 +24,38 @@ import mongo_common
 
 import budget_lookup
 import graph_common
-from graph_common import (HOP3_VISITED, HOP3_VISITED_BY_VERTEX, HOP3F_MIN_AGE, OLTP_READS_BY_VERTEX, LSQB_QUERIES, NA_LSQB_NO_MESSAGE_HALF,
-                          OLAP_BUDGET_S, OLAP_DIGEST, OLAP_ITERATIONS, OLAP_QUERIES,
-                          OLTP_READ_BUDGET_S, OLTP_READS, OLTP_WRITE, OLTP_DELETE, OLTP_UPDATE,
-                          EDGE_SCAN, EDGE_STATE_DIGEST,
-                          PERSON_STATE_DIGEST, READ_DIGEST, READ_WARMUP_BUDGET_SHARE,
-                          READ_WARMUP_IDS, SCALE_OLTP_QUERIES,
-                          SCALE_PERSONS, UPDATE_AGE, VISITED_DIGEST, VISITED_SAMPLE,
-                          gen_edges, gen_persons, pick_query_ids, warmup_ids)
+from graph_common import (
+    HOP3_VISITED,
+    HOP3_VISITED_BY_VERTEX,
+    HOP3F_MIN_AGE,
+    OLTP_READS_BY_VERTEX,
+    LSQB_QUERIES,
+    NA_LSQB_NO_MESSAGE_HALF,
+    OLAP_BUDGET_S,
+    OLAP_DIGEST,
+    OLAP_ITERATIONS,
+    OLAP_QUERIES,
+    OLTP_READ_BUDGET_S,
+    OLTP_READS,
+    OLTP_WRITE,
+    OLTP_DELETE,
+    OLTP_UPDATE,
+    EDGE_SCAN,
+    EDGE_STATE_DIGEST,
+    PERSON_STATE_DIGEST,
+    READ_DIGEST,
+    READ_WARMUP_BUDGET_SHARE,
+    READ_WARMUP_IDS,
+    SCALE_OLTP_QUERIES,
+    SCALE_PERSONS,
+    UPDATE_AGE,
+    VISITED_DIGEST,
+    VISITED_SAMPLE,
+    gen_edges,
+    gen_persons,
+    pick_query_ids,  # noqa: F401  (the default; main() rebinds it through `global` when the data source is LDBC, which ruff does not count as a use)
+    warmup_ids,
+)
 import bench_common
 
 # Data-source switch (same pattern as l3_sparse/bigann): BENCH_GRAPH_SOURCE=ldbc
@@ -40,6 +65,7 @@ import bench_common
 _GRAPH_SOURCE = os.environ.get("BENCH_GRAPH_SOURCE", "synthetic")
 if _GRAPH_SOURCE == "ldbc":
     import ldbc_snb as _ldbc
+
     SCALE_PERSONS = _ldbc.SCALE_PERSONS
     SCALE_OLTP_QUERIES = _ldbc.SCALE_OLTP_QUERIES
 # The analytics message-half caps for a laptop smoke (DECISIONS #104):
@@ -58,7 +84,6 @@ GAV_TIMEOUT_S = 3600
 # today, which is precisely why it would have gone unnoticed the day one did.
 # -1 means no cap.
 HTTP_LIMIT = -1
-
 
 
 def _name_list(rows, field):
@@ -144,8 +169,7 @@ class Base:
         return self.run_cypher(texts[op], {"id": int(pid)})
 
     def run_write(self, pid, new_id):
-        self.run_cypher_write(OLTP_WRITE, {"id": int(pid), "new_id": int(new_id),
-                                           "name": f"w{int(new_id)}"})
+        self.run_cypher_write(OLTP_WRITE, {"id": int(pid), "new_id": int(new_id), "name": f"w{int(new_id)}"})
 
     def run_delete(self, new_id):
         self.run_cypher_write(OLTP_DELETE, {"new_id": int(new_id)})
@@ -160,9 +184,7 @@ class Base:
 
     def person_scan(self, id_from):
         """Untimed read-back of the persons the CRUD phases wrote."""
-        return self.run_cypher(
-            "MATCH (q:Person) WHERE q.id >= $f "
-            "RETURN q.id AS id, q.name AS name, q.age AS age, q.city AS city", {"f": int(id_from)})
+        return self.run_cypher("MATCH (q:Person) WHERE q.id >= $f RETURN q.id AS id, q.name AS name, q.age AS age, q.city AS city", {"f": int(id_from)})
 
     def edge_scan(self, id_from):
         """Untimed read-back of the KNOWS edges into the persons the write phase created (row 58): one per
@@ -177,8 +199,8 @@ class Base:
     # `olap_limit_s` (None outside the analytics loop) and raises graph_common.QueryKilled when the
     # server cuts a query at that limit.
     SERVER_SIDE_LIMIT = False
-    SERVER_LIMIT_NAME = None     # the engine's own name for it, for the row ("maxRuntime", "maxTimeMS")
-    SERVER_LIMIT_STAMP = None    # the sentence stamped on the row as olap_server_limit
+    SERVER_LIMIT_NAME = None  # the engine's own name for it, for the row ("maxRuntime", "maxTimeMS")
+    SERVER_LIMIT_STAMP = None  # the sentence stamped on the row as olap_server_limit
     olap_limit_s = None
 
     # A TIME BUDGET FOR THE UNTIMED VISITED PROBE (mmdbbench#24). False means the probe runs as before, unbudgeted. An adapter that
@@ -186,7 +208,7 @@ class Base:
     # probe) and raises graph_common.QueryKilled when the server cuts the query at that limit; the lane also stops between probes
     # once the budget is spent, and records a censored answer instead of a digest of the answered part.
     VISITED_PROBE_LIMIT = False
-    VISITED_LIMIT_STAMP = None   # the sentence stamped on the row as hop3_visited_server_limit
+    VISITED_LIMIT_STAMP = None  # the sentence stamped on the row as hop3_visited_server_limit
     visited_limit_s = None
 
     def close(self):
@@ -202,29 +224,31 @@ class ArcadeGraphEmbedded(Base):
         """The index kinds the engine built (CAMPAIGN 7 row 68): Person's, and the message
         half's once build_messages() has made them. Asked after the build and outside every
         timer; the lane puts it on the row as `index_kinds`."""
-        return bench_common.arcadedb_index_readback(
-            lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
+        return bench_common.arcadedb_index_readback(lambda: self.db.query("sql", "SELECT FROM schema:indexes").to_list())
 
     def connect(self):
         import _arcadedb_import
+
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
         # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
         self.db = arcadedb.create_database(
             bench_common.workdir_path("l2_arcade"),
             # txWalFlush passed explicitly at both classes (DECISIONS #90).
-            jvm_kwargs={"heap_size": heap,
-                        "jvm_args": bench_common.arcade_jvm_args()})
+            jvm_kwargs={"heap_size": heap, "jvm_args": bench_common.arcade_jvm_args()},
+        )
         self.version = arcadedb.__version__
         self.durability = bench_common.arcade_durability_readback(db=self.db)
-        for ddl in ["CREATE VERTEX TYPE Person",
-                    "CREATE PROPERTY Person.id LONG",
-                    "CREATE PROPERTY Person.name STRING",
-                    "CREATE PROPERTY Person.age INTEGER",
-                    "CREATE PROPERTY Person.city STRING",
-                    "CREATE INDEX ON Person (id) UNIQUE",
-                    "CREATE EDGE TYPE KNOWS",
-                    "CREATE PROPERTY KNOWS.since INTEGER"]:
+        for ddl in [
+            "CREATE VERTEX TYPE Person",
+            "CREATE PROPERTY Person.id LONG",
+            "CREATE PROPERTY Person.name STRING",
+            "CREATE PROPERTY Person.age INTEGER",
+            "CREATE PROPERTY Person.city STRING",
+            "CREATE INDEX ON Person (id) UNIQUE",
+            "CREATE EDGE TYPE KNOWS",
+            "CREATE PROPERTY KNOWS.since INTEGER",
+        ]:
             self.db.command("sql", ddl)
 
     def reopen(self):
@@ -238,11 +262,10 @@ class ArcadeGraphEmbedded(Base):
         separately rather than folded in.
         """
         import _arcadedb_import
+
         arcadedb = _arcadedb_import.load()
         heap = os.environ.get("ARCADEDB_HEAP", "4g")
-        self.db = arcadedb.open_database(
-            bench_common.workdir_path("l2_arcade"),
-            jvm_kwargs={"heap_size": heap, "jvm_args": None})
+        self.db = arcadedb.open_database(bench_common.workdir_path("l2_arcade"), jvm_kwargs={"heap_size": heap, "jvm_args": None})
 
     def build(self, n_persons):
         # ArcadeDB's bulk graph path at the maintainers' recommended crash-safe
@@ -253,20 +276,19 @@ class ArcadeGraphEmbedded(Base):
         # to be known before the batch opens -- the same kind of staging
         # LadybugDB's CSV COPY does inside its timer. Every comparator on this
         # table loads through its own bulk path.
-        persons = [{"id": i, "name": name, "age": age, "city": city}
-                   for i, name, age, city in gen_persons(n_persons)]
+        persons = [{"id": i, "name": name, "age": age, "city": city} for i, name, age, city in gen_persons(n_persons)]
         edges = list(gen_edges(n_persons))
         self._person_rid = {}
         with self.db.graph_batch(use_wal=True, expected_edge_count=len(edges)) as gb:
             for s in range(0, len(persons), INGEST_BATCH):
-                chunk = persons[s:s + INGEST_BATCH]
+                chunk = persons[s : s + INGEST_BATCH]
                 for p, rid in zip(chunk, gb.create_vertices("Person", chunk)):
                     self._person_rid[p["id"]] = rid
             for s in range(0, len(edges), INGEST_BATCH):
-                chunk = edges[s:s + INGEST_BATCH]
-                gb.new_edges([self._person_rid[a] for a, _, _ in chunk], "KNOWS",
-                             [self._person_rid[b] for _, b, _ in chunk],
-                             [{"since": since} for _, _, since in chunk])
+                chunk = edges[s : s + INGEST_BATCH]
+                gb.new_edges(
+                    [self._person_rid[a] for a, _, _ in chunk], "KNOWS", [self._person_rid[b] for _, b, _ in chunk], [{"since": since} for _, _, since in chunk]
+                )
 
     # MESSAGE-HALF SCHEMA, shared by both ArcadeDB arms. Message is an abstract
     # supertype and Post/Comment EXTEND it, so `MATCH (m:Message)` reaches both
@@ -276,9 +298,7 @@ class ArcadeGraphEmbedded(Base):
     # analytics questions never read a message property. The Graph Analytical
     # View stays over Person and KNOWS: the five projection questions traverse
     # nothing else, and LSQB's nine reach labels the view does not carry.
-    MSG_EDGE_TYPES = ("IS_LOCATED_IN", "IS_PART_OF", "HAS_MEMBER", "CONTAINER_OF",
-                      "REPLY_OF", "HAS_TAG", "HAS_TYPE", "HAS_CREATOR", "LIKES",
-                      "HAS_INTEREST")
+    MSG_EDGE_TYPES = ("IS_LOCATED_IN", "IS_PART_OF", "HAS_MEMBER", "CONTAINER_OF", "REPLY_OF", "HAS_TAG", "HAS_TYPE", "HAS_CREATOR", "LIKES", "HAS_INTEREST")
 
     # THE VIEW COVERS EVERY VERTEX AND EDGE TYPE OF THE LOADED GRAPH (CAMPAIGN section 7 row 61,
     # DECISIONS #154 item 3, BUGS F174). ArcadeDB's planner uses a Graph Analytical View only when the view
@@ -303,6 +323,7 @@ class ArcadeGraphEmbedded(Base):
         if not getattr(self, "_load_messages", False):
             return ["Person"], ["KNOWS"]
         import ldbc_snb as _ldbc
+
         release = bench_common.engine_release(self.version)
         if release is None:
             raise RuntimeError(f"cannot choose the view's vertex types: the engine version {self.version!r} carries no release number")
@@ -313,8 +334,7 @@ class ArcadeGraphEmbedded(Base):
 
     def _gav_ddl(self):
         v, e = self._gav_types()
-        return (f"CREATE GRAPH ANALYTICAL VIEW {GAV_NAME} VERTEX TYPES ({', '.join(v)}) "
-                f"EDGE TYPES ({', '.join(e)}) {self.GAV_PROPERTIES} UPDATE MODE OFF")
+        return f"CREATE GRAPH ANALYTICAL VIEW {GAV_NAME} VERTEX TYPES ({', '.join(v)}) EDGE TYPES ({', '.join(e)}) {self.GAV_PROPERTIES} UPDATE MODE OFF"
 
     def _gav_confirm(self, report_rows):
         """The types the ENGINE says the view covers (`schema:graphAnalyticalViews`), kept for the row as
@@ -323,12 +343,12 @@ class ArcadeGraphEmbedded(Base):
         v, e = self._gav_types()
         got_v, got_e = _name_list(report_rows, "vertexTypes"), _name_list(report_rows, "edgeTypes")
         if set(got_v) != set(v) or set(got_e) != set(e):
-            raise RuntimeError(f"the view covers vertex types {got_v} and edge types {got_e}, not the "
-                               f"{v} and {e} the statement named")
+            raise RuntimeError(f"the view covers vertex types {got_v} and edge types {got_e}, not the {v} and {e} the statement named")
         self.gav_types = f"vertex: {', '.join(got_v)}; edge: {', '.join(got_e)}"
 
     def _msg_schema_ddl(self):
         import ldbc_snb as _ldbc
+
         ddl = ["CREATE VERTEX TYPE Message"]
         for label in _ldbc.MSG_VERTEX_LABELS:
             if label in _ldbc.MSG_MESSAGE_SUBLABELS:
@@ -352,6 +372,7 @@ class ArcadeGraphEmbedded(Base):
         # gigabytes, and the hint measured no difference (#8287). An edge whose
         # endpoint a capped slice dropped is skipped, as before.
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         for ddl in self._msg_schema_ddl():
             self.db.command("sql", ddl)
@@ -362,7 +383,7 @@ class ArcadeGraphEmbedded(Base):
                 m = rid.setdefault(label, {})
                 ids = list(ids)
                 for s in range(0, len(ids), INGEST_BATCH):
-                    chunk = ids[s:s + INGEST_BATCH]
+                    chunk = ids[s : s + INGEST_BATCH]
                     for vid, r in zip(chunk, gb.create_vertices(label, [{"id": v} for v in chunk])):
                         m[vid] = r
                     vcount += len(chunk)
@@ -372,7 +393,7 @@ class ArcadeGraphEmbedded(Base):
                 for s_id, d_id in gen():
                     sr, dr = sm.get(s_id), dm.get(d_id)
                     if sr is None or dr is None:
-                        continue          # a capped slice can drop an endpoint
+                        continue  # a capped slice can drop an endpoint
                     src.append(sr)
                     dst.append(dr)
                     if len(src) == INGEST_BATCH:
@@ -407,9 +428,7 @@ class ArcadeGraphEmbedded(Base):
         self.db.command("sql", self._gav_ddl())
         t0 = time.time()
         while time.time() - t0 < GAV_TIMEOUT_S:
-            rows = self.db.query(
-                "sql", "SELECT FROM schema:graphAnalyticalViews WHERE name = ?",
-                GAV_NAME).to_json_list()
+            rows = self.db.query("sql", "SELECT FROM schema:graphAnalyticalViews WHERE name = ?", GAV_NAME).to_json_list()
             status = rows[0].get("status") if rows else None
             if status == "READY":
                 self.gav_build_s = round(time.perf_counter() - _gav_t0, 3)
@@ -446,9 +465,9 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
     durability = bench_common.DURABILITY_ARCADEDB
 
     def connect(self):
-        self.durability = (bench_common.at_class(bench_common.DURABILITY_ARCADEDB)
-                           + bench_common.ARCADE_SERVER_DURABILITY_NOTE)
+        self.durability = bench_common.at_class(bench_common.DURABILITY_ARCADEDB) + bench_common.ARCADE_SERVER_DURABILITY_NOTE
         import lean_http
+
         self.rq = lean_http.Session()
         self.rq.auth = ("root", "dbbenchpass")
         # WHICH HTTP CLIENT ran, read from the session (CAMPAIGN 7 row 72), on every row this arm writes
@@ -464,34 +483,35 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
             self.version = "server:" + (info.json().get("version") or "?")
         except Exception:
             self.version = "server:unknown"
-        for ddl in ["CREATE VERTEX TYPE Person",
-                    "CREATE PROPERTY Person.id LONG",
-                    "CREATE PROPERTY Person.name STRING",
-                    "CREATE PROPERTY Person.age INTEGER",
-                    "CREATE PROPERTY Person.city STRING",
-                    "CREATE INDEX ON Person (id) UNIQUE",
-                    "CREATE EDGE TYPE KNOWS",
-                    "CREATE PROPERTY KNOWS.since INTEGER"]:
+        for ddl in [
+            "CREATE VERTEX TYPE Person",
+            "CREATE PROPERTY Person.id LONG",
+            "CREATE PROPERTY Person.name STRING",
+            "CREATE PROPERTY Person.age INTEGER",
+            "CREATE PROPERTY Person.city STRING",
+            "CREATE INDEX ON Person (id) UNIQUE",
+            "CREATE EDGE TYPE KNOWS",
+            "CREATE PROPERTY KNOWS.since INTEGER",
+        ]:
             self._http("command", "sql", ddl)
 
     def index_readback(self):
-        return bench_common.arcadedb_index_readback(
-            lambda: self._http("query", "sql", "SELECT FROM schema:indexes"))
+        return bench_common.arcadedb_index_readback(lambda: self._http("query", "sql", "SELECT FROM schema:indexes"))
 
     def _http(self, endpoint, language, command, params=None):
         body = {"language": language, "command": command}
         if params:
             body["params"] = params
         if endpoint == "query":
-            body["limit"] = HTTP_LIMIT   # only the query endpoint takes a row cap
-        r = self.rq.post(f"{self.base}/{endpoint}/bench", json=body,
-                         timeout=3600)
+            body["limit"] = HTTP_LIMIT  # only the query endpoint takes a row cap
+        r = self.rq.post(f"{self.base}/{endpoint}/bench", json=body, timeout=3600)
         r.raise_for_status()
         return r.json().get("result", [])
 
     def _batch(self, lines, query):
         """POST JSONL to /api/v1/batch, streamed: the server consumes the body
         while it loads, so the client never holds a whole payload."""
+
         def body():
             buf = []
             for ln in lines:
@@ -501,8 +521,8 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
                     buf = []
             if buf:
                 yield ("\n".join(buf) + "\n").encode()
-        r = self.rq.post(f"{self.base}/batch/bench?{query}", data=body(),
-                         headers={"Content-Type": "application/x-ndjson"}, timeout=36000)
+
+        r = self.rq.post(f"{self.base}/batch/bench?{query}", data=body(), headers={"Content-Type": "application/x-ndjson"}, timeout=36000)
         r.raise_for_status()
         return r.json()
 
@@ -515,13 +535,13 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
         # message half references across requests (a later request can only
         # name an earlier one's vertices by RID).
         edges = list(gen_edges(n_persons))
+
         def lines():
             for i, name, age, city in gen_persons(n_persons):
-                yield json.dumps({"@type": "vertex", "@class": "Person", "@id": f"p{i}",
-                                  "id": i, "name": name, "age": age, "city": city})
+                yield json.dumps({"@type": "vertex", "@class": "Person", "@id": f"p{i}", "id": i, "name": name, "age": age, "city": city})
             for src, dst, since in edges:
-                yield json.dumps({"@type": "edge", "@class": "KNOWS", "@from": f"p{src}",
-                                  "@to": f"p{dst}", "since": since})
+                yield json.dumps({"@type": "edge", "@class": "KNOWS", "@from": f"p{src}", "@to": f"p{dst}", "since": since})
+
         res = self._batch(lines(), f"wal=true&expectedEdgeCount={len(edges)}&idMapping=true")
         self._person_rid = {int(k[1:]): v for k, v in res["idMapping"].items()}
 
@@ -533,14 +553,17 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
         # unknown reference; the counts are the server's own. The edge count is
         # not given, for the reason the embedded arm states.
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         for ddl in self._msg_schema_ddl():
             self._http("command", "sql", ddl)
         loaded = {}
+
         def ref(label, vid):
             if label == "Person":
                 return self._person_rid.get(vid)
             return f"{label}:{vid}" if vid in loaded.get(label, ()) else None
+
         def lines():
             for label, ids in mc.vertex_spec():
                 seen = loaded.setdefault(label, set())
@@ -551,8 +574,9 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
                 for s_id, d_id in gen():
                     sr, dr = ref(src_label, s_id), ref(dst_label, d_id)
                     if sr is None or dr is None:
-                        continue          # a capped slice can drop an endpoint
+                        continue  # a capped slice can drop an endpoint
                     yield json.dumps({"@type": "edge", "@class": rel, "@from": sr, "@to": dr})
+
         res = self._batch(lines(), "wal=true&idMapping=false")
         self.msg_counts = {"msg_vertices": res.get("verticesCreated"), "msg_edges": res.get("edgesCreated")}
 
@@ -572,9 +596,7 @@ class ArcadeGraphServer(ArcadeGraphEmbedded):
         self._http("command", "sql", self._gav_ddl())
         t0 = time.time()
         while time.time() - t0 < GAV_TIMEOUT_S:
-            rows = self._http(
-                "query", "sql",
-                f"SELECT FROM schema:graphAnalyticalViews WHERE name = '{GAV_NAME}'")
+            rows = self._http("query", "sql", f"SELECT FROM schema:graphAnalyticalViews WHERE name = '{GAV_NAME}'")
             status = rows[0].get("status") if rows else None
             if status == "READY":
                 self.gav_build_s = round(time.perf_counter() - _gav_t0, 3)
@@ -602,10 +624,10 @@ class Neo4jGraph(Base):
 
     def connect(self):
         import neo4j
+
         host = os.environ["BENCH_SERVER_HOST"]
         port = os.environ.get("BENCH_SERVER_PORT", "7687")
-        self.driver = neo4j.GraphDatabase.driver(
-            f"bolt://{host}:{port}", auth=("neo4j", "dbbenchpass"))
+        self.driver = neo4j.GraphDatabase.driver(f"bolt://{host}:{port}", auth=("neo4j", "dbbenchpass"))
         self.driver.verify_connectivity()
         # THE SERVER'S version, not the driver's. This recorded
         # "neo4j-driver:6.2.0" while the server it measured is 5.26.28 -- and
@@ -614,15 +636,13 @@ class Neo4jGraph(Base):
         # version". The driver version is still worth keeping, separately.
         try:
             with self.driver.session() as _s:
-                _v = _s.run("CALL dbms.components() YIELD versions "
-                            "RETURN versions[0] AS v").single()["v"]
+                _v = _s.run("CALL dbms.components() YIELD versions RETURN versions[0] AS v").single()["v"]
             self.version = f"neo4j:{_v}"
         except Exception as e:
             self.version = f"neo4j:unknown ({e.__class__.__name__})"
         self.driver_version = f"neo4j-driver:{neo4j.__version__}"
         with self.driver.session() as s:
-            s.run("CREATE INDEX person_id IF NOT EXISTS "
-                  "FOR (p:Person) ON (p.id)").consume()
+            s.run("CREATE INDEX person_id IF NOT EXISTS FOR (p:Person) ON (p.id)").consume()
         # Two settings the runner overrides on this server, as the engine
         # reports them (CAMPAIGN section 7 row 21, override_registry.py): the page
         # cache fitted to the cell, and the checkpoint interval set short so the
@@ -637,29 +657,19 @@ class Neo4jGraph(Base):
             for i, name, age, city in gen_persons(n_persons):
                 batch.append({"id": i, "name": name, "age": age, "city": city})
                 if len(batch) >= INGEST_BATCH:
-                    s.run("UNWIND $rows AS r CREATE (:Person {id: r.id, "
-                          "name: r.name, age: r.age, city: r.city})",
-                          rows=batch).consume()
+                    s.run("UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", rows=batch).consume()
                     batch = []
             if batch:
-                s.run("UNWIND $rows AS r CREATE (:Person {id: r.id, "
-                      "name: r.name, age: r.age, city: r.city})",
-                      rows=batch).consume()
+                s.run("UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", rows=batch).consume()
             self._await_indexes(s)
             batch = []
             for src, dst, since in gen_edges(n_persons):
                 batch.append({"s": src, "d": dst, "y": since})
                 if len(batch) >= INGEST_BATCH:
-                    s.run("UNWIND $rows AS r MATCH (a:Person {id: r.s}), "
-                          "(b:Person {id: r.d}) "
-                          "CREATE (a)-[:KNOWS {since: r.y}]->(b)",
-                          rows=batch).consume()
+                    s.run("UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)", rows=batch).consume()
                     batch = []
             if batch:
-                s.run("UNWIND $rows AS r MATCH (a:Person {id: r.s}), "
-                      "(b:Person {id: r.d}) "
-                      "CREATE (a)-[:KNOWS {since: r.y}]->(b)",
-                      rows=batch).consume()
+                s.run("UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)", rows=batch).consume()
 
     def _await_indexes(self, s):
         """Neo4j populates an index in the background; wait for it before the
@@ -677,6 +687,7 @@ class Neo4jGraph(Base):
 
     def build_messages(self):
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         vcount = ecount = 0
         with self.driver.session() as s:
@@ -697,21 +708,26 @@ class Neo4jGraph(Base):
         for vid in ids:
             batch.append(vid)
             if len(batch) >= INGEST_BATCH:
-                s.run(cy, rows=batch).consume(); n += len(batch); batch = []
+                s.run(cy, rows=batch).consume()
+                n += len(batch)
+                batch = []
         if batch:
-            s.run(cy, rows=batch).consume(); n += len(batch)
+            s.run(cy, rows=batch).consume()
+            n += len(batch)
         return n
 
     def _unwind_edges(self, s, rel, src_label, dst_label, pairs):
-        cy = (f"UNWIND $rows AS r MATCH (a:{src_label} {{id: r.s}}), "
-              f"(b:{dst_label} {{id: r.d}}) CREATE (a)-[:{rel}]->(b)")
+        cy = f"UNWIND $rows AS r MATCH (a:{src_label} {{id: r.s}}), (b:{dst_label} {{id: r.d}}) CREATE (a)-[:{rel}]->(b)"
         batch, n = [], 0
         for sv, dv in pairs:
             batch.append({"s": sv, "d": dv})
             if len(batch) >= INGEST_BATCH:
-                s.run(cy, rows=batch).consume(); n += len(batch); batch = []
+                s.run(cy, rows=batch).consume()
+                n += len(batch)
+                batch = []
         if batch:
-            s.run(cy, rows=batch).consume(); n += len(batch)
+            s.run(cy, rows=batch).consume()
+            n += len(batch)
         return n
 
     def post_build(self, workload):
@@ -759,11 +775,13 @@ class MemgraphGraph(Neo4jGraph):
     1 fsync at the default and 3,012 with --storage-wal-file-flush-every-n-tx=1,
     which is what the strict class sets (DECISIONS #90).
     """
+
     QUERY_LANGUAGE = "Cypher over Bolt"
     name = "memgraph_graph"
 
     def connect(self):
         import neo4j
+
         host = os.environ["BENCH_SERVER_HOST"]
         port = os.environ.get("BENCH_SERVER_PORT", "7687")
         self.driver = neo4j.GraphDatabase.driver(f"bolt://{host}:{port}", auth=None)
@@ -802,8 +820,7 @@ class MemgraphGraph(Neo4jGraph):
             return bench_common.DURABILITY_MEMGRAPH
         if wal == "true" and every == "1":
             return bench_common.DURABILITY_MEMGRAPH_STRICT
-        return (f"storage-wal-enabled={wal}, storage-wal-file-flush-every-n-tx={every}, "
-                "which is neither class (DECISIONS #90)")
+        return f"storage-wal-enabled={wal}, storage-wal-file-flush-every-n-tx={every}, which is neither class (DECISIONS #90)"
 
     def _await_indexes(self, s):
         """CREATE INDEX returns once the index is built; Memgraph has no
@@ -826,12 +843,14 @@ class MemgraphGraph(Neo4jGraph):
     # across the three IS_PART_OF legs, dropping same-city triangles) is
     # unchanged. Proven by the digest against the reference on the slice.
     LSQB = {
-        "lsqb_q3": ("MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)"
-                    "-[:KNOWS]-(person1) "
-                    "MATCH (person1)-[:IS_LOCATED_IN]->(:City)-[:IS_PART_OF]->(country:Country) "
-                    "MATCH (person2)-[:IS_LOCATED_IN]->(:City)-[:IS_PART_OF]->(country) "
-                    "MATCH (person3)-[:IS_LOCATED_IN]->(:City)-[:IS_PART_OF]->(country) "
-                    "RETURN count(*) AS n"),
+        "lsqb_q3": (
+            "MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-(person3:Person)"
+            "-[:KNOWS]-(person1) "
+            "MATCH (person1)-[:IS_LOCATED_IN]->(:City)-[:IS_PART_OF]->(country:Country) "
+            "MATCH (person2)-[:IS_LOCATED_IN]->(:City)-[:IS_PART_OF]->(country) "
+            "MATCH (person3)-[:IS_LOCATED_IN]->(:City)-[:IS_PART_OF]->(country) "
+            "RETURN count(*) AS n"
+        ),
     }
 
     # The analytics budget is enforced by the SERVER here (DECISIONS #179): the Bolt transaction timeout, which the neo4j driver sends
@@ -842,9 +861,11 @@ class MemgraphGraph(Neo4jGraph):
     # state that would have to be set and reset around every query; the per-query Bolt timeout carries none.
     SERVER_SIDE_LIMIT = True
     SERVER_LIMIT_NAME = "tx_timeout"
-    SERVER_LIMIT_STAMP = ("Bolt transaction timeout (tx_timeout) = the query's budget_s, on the cold pass and every timed iteration; "
-                          "the server's own --query-execution-timeout-sec stays 0, so a limit equal to the lane budget enforces the "
-                          "lane's censor and adds no other")
+    SERVER_LIMIT_STAMP = (
+        "Bolt transaction timeout (tx_timeout) = the query's budget_s, on the cold pass and every timed iteration; "
+        "the server's own --query-execution-timeout-sec stays 0, so a limit equal to the lane budget enforces the "
+        "lane's censor and adds no other"
+    )
 
     def run_olap(self, qname):
         text = self.LSQB.get(qname) or OLAP_QUERIES[qname]
@@ -852,13 +873,13 @@ class MemgraphGraph(Neo4jGraph):
         if not limit or limit <= 0:
             return self.run_cypher(text)
         import neo4j
+
         try:
             with self.driver.session() as s:
                 return [dict(r) for r in s.run(neo4j.Query(text, timeout=float(limit)))]
         except Exception as e:  # noqa: BLE001
             if graph_common.is_bolt_tx_timeout(e):
-                raise graph_common.QueryKilled(
-                    f"memgraph killed {qname} at its {limit:g} s tx_timeout: {e}") from e
+                raise graph_common.QueryKilled(f"memgraph killed {qname} at its {limit:g} s tx_timeout: {e}") from e
             raise
 
 
@@ -906,13 +927,15 @@ class FalkorGraph(Base):
     default and 3,011 fdatasync with --appendonly yes --appendfsync always,
     which is what the strict class sets through REDIS_ARGS (DECISIONS #90).
     """
-    REPEATS_RELATIONSHIPS = True      # a chain of relationships may reuse one: see graph_common.OLTP_READS_BY_VERTEX
+
+    REPEATS_RELATIONSHIPS = True  # a chain of relationships may reuse one: see graph_common.OLTP_READS_BY_VERTEX
     QUERY_LANGUAGE = "Cypher over the Redis protocol"
     name = "falkordb_graph"
 
     def connect(self):
         import falkordb
         import importlib.metadata as _md
+
         host = os.environ["BENCH_SERVER_HOST"]
         port = int(os.environ.get("BENCH_SERVER_PORT", "6379"))
         self.db = falkordb.FalkorDB(host=host, port=port)
@@ -921,10 +944,8 @@ class FalkorGraph(Base):
         info = self.conn.info("server")
         mods = {m.get("name"): m.get("ver") for m in self.conn.module_list()}
         ver = int(mods.get("graph") or 0)
-        self.version = (f"falkordb:{ver // 10000}.{(ver // 100) % 100}.{ver % 100} "
-                        f"(redis {info.get('redis_version')})")
-        self.driver_version = (f"falkordb:{_md.version('falkordb')}, "
-                               f"redis:{_md.version('redis')}")
+        self.version = f"falkordb:{ver // 10000}.{(ver // 100) % 100}.{ver % 100} (redis {info.get('redis_version')})"
+        self.driver_version = f"falkordb:{_md.version('falkordb')}, redis:{_md.version('redis')}"
         c = self.conn.config_get("appendonly")
         c.update(self.conn.config_get("appendfsync"))
         c.update(self.conn.config_get("save"))
@@ -957,8 +978,7 @@ class FalkorGraph(Base):
             return bench_common.DURABILITY_FALKORDB
         if ao == "yes" and fsync == "always":
             return bench_common.DURABILITY_FALKORDB_STRICT
-        return (f"appendonly={ao}, appendfsync={fsync}, save={save!r}, "
-                "which is neither class (DECISIONS #90)")
+        return f"appendonly={ao}, appendfsync={fsync}, save={save!r}, which is neither class (DECISIONS #90)"
 
     def build(self, n_persons):
         # UNWIND batches, the same statements as Neo4j's; the client carries
@@ -967,24 +987,18 @@ class FalkorGraph(Base):
         for i, name, age, city in gen_persons(n_persons):
             batch.append({"id": i, "name": name, "age": age, "city": city})
             if len(batch) >= INGEST_BATCH:
-                self.g.query("UNWIND $rows AS r CREATE (:Person {id: r.id, "
-                             "name: r.name, age: r.age, city: r.city})", {"rows": batch})
+                self.g.query("UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", {"rows": batch})
                 batch = []
         if batch:
-            self.g.query("UNWIND $rows AS r CREATE (:Person {id: r.id, "
-                         "name: r.name, age: r.age, city: r.city})", {"rows": batch})
+            self.g.query("UNWIND $rows AS r CREATE (:Person {id: r.id, name: r.name, age: r.age, city: r.city})", {"rows": batch})
         batch = []
         for src, dst, since in gen_edges(n_persons):
             batch.append({"s": src, "d": dst, "y": since})
             if len(batch) >= INGEST_BATCH:
-                self.g.query("UNWIND $rows AS r MATCH (a:Person {id: r.s}), "
-                             "(b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)",
-                             {"rows": batch})
+                self.g.query("UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)", {"rows": batch})
                 batch = []
         if batch:
-            self.g.query("UNWIND $rows AS r MATCH (a:Person {id: r.s}), "
-                         "(b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)",
-                         {"rows": batch})
+            self.g.query("UNWIND $rows AS r MATCH (a:Person {id: r.s}), (b:Person {id: r.d}) CREATE (a)-[:KNOWS {since: r.y}]->(b)", {"rows": batch})
 
     # MESSAGE-HALF loader (DECISIONS #103b/#104). Same UNWIND shape as Neo4j
     # over GRAPH.QUERY; Message is a second label (FalkorDB 4.x supports
@@ -994,6 +1008,7 @@ class FalkorGraph(Base):
     # this ingest text is unverified; the bench host confirms (COMPARATOR-DIALECTS).
     def build_messages(self):
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         vcount = ecount = 0
         for label in _ldbc.MSG_VERTEX_LABELS:
@@ -1005,19 +1020,24 @@ class FalkorGraph(Base):
             for vid in ids:
                 batch.append(vid)
                 if len(batch) >= INGEST_BATCH:
-                    self.g.query(cy, {"rows": batch}); vcount += len(batch); batch = []
+                    self.g.query(cy, {"rows": batch})
+                    vcount += len(batch)
+                    batch = []
             if batch:
-                self.g.query(cy, {"rows": batch}); vcount += len(batch)
+                self.g.query(cy, {"rows": batch})
+                vcount += len(batch)
         for rel, src_label, dst_label, gen in mc.edge_spec():
-            cy = (f"UNWIND $rows AS r MATCH (a:{src_label} {{id: r.s}}), "
-                  f"(b:{dst_label} {{id: r.d}}) CREATE (a)-[:{rel}]->(b)")
+            cy = f"UNWIND $rows AS r MATCH (a:{src_label} {{id: r.s}}), (b:{dst_label} {{id: r.d}}) CREATE (a)-[:{rel}]->(b)"
             batch = []
             for sv, dv in gen():
                 batch.append({"s": sv, "d": dv})
                 if len(batch) >= INGEST_BATCH:
-                    self.g.query(cy, {"rows": batch}); ecount += len(batch); batch = []
+                    self.g.query(cy, {"rows": batch})
+                    ecount += len(batch)
+                    batch = []
             if batch:
-                self.g.query(cy, {"rows": batch}); ecount += len(batch)
+                self.g.query(cy, {"rows": batch})
+                ecount += len(batch)
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     # LSQB q1 WITH EVERY NODE NAMED (2026-09-18, DECISIONS #92). The canonical
@@ -1035,9 +1055,11 @@ class FalkorGraph(Base):
     # the same query and this is the text FalkorDB runs. Every other LSQB
     # query names the nodes it chains through and agreed unchanged.
     LSQB = {
-        "lsqb_q1": ("MATCH (co:Country)<-[:IS_PART_OF]-(ci:City)<-[:IS_LOCATED_IN]-(p:Person)"
-                    "<-[:HAS_MEMBER]-(f:Forum)-[:CONTAINER_OF]->(po:Post)<-[:REPLY_OF]-(cm:Comment)"
-                    "-[:HAS_TAG]->(t:Tag)-[:HAS_TYPE]->(tc:TagClass) RETURN count(*) AS n"),
+        "lsqb_q1": (
+            "MATCH (co:Country)<-[:IS_PART_OF]-(ci:City)<-[:IS_LOCATED_IN]-(p:Person)"
+            "<-[:HAS_MEMBER]-(f:Forum)-[:CONTAINER_OF]->(po:Post)<-[:REPLY_OF]-(cm:Comment)"
+            "-[:HAS_TAG]->(t:Tag)-[:HAS_TYPE]->(tc:TagClass) RETURN count(*) AS n"
+        ),
     }
 
     def run_olap(self, qname):
@@ -1087,7 +1109,7 @@ def _ladybug_fit(memory_max_text=None):
 
 class LadybugGraph(Base):
     QUERY_LANGUAGE = "Cypher, embedded"
-    REPEATS_RELATIONSHIPS = True      # a chain of relationships may reuse one: see graph_common.OLTP_READS_BY_VERTEX
+    REPEATS_RELATIONSHIPS = True  # a chain of relationships may reuse one: see graph_common.OLTP_READS_BY_VERTEX
     name = "ladybug_graph"
 
     def _open_fitted(self, ladybug):
@@ -1102,24 +1124,22 @@ class LadybugGraph(Base):
         self.conn = ladybug.Connection(self.db)
         _r = self.conn.execute('CALL current_setting("threads") RETURN *')
         _got = _r.get_next()[0]
-        self.row_extra = {"ladybug_threads": int(_got),
-                          "ladybug_buffer_pool_mib": (pool >> 20) if pool else None}
+        self.row_extra = {"ladybug_threads": int(_got), "ladybug_buffer_pool_mib": (pool >> 20) if pool else None}
 
     def connect(self):
         import ladybug
+
         self._mod = ladybug
         self._open_fitted(ladybug)
-        self._prepared = {}   # per connection: a prepared statement belongs to one
+        self._prepared = {}  # per connection: a prepared statement belongs to one
         self.version = f"ladybug:{getattr(ladybug, '__version__', '?')}"
-        self.conn.execute(
-            "CREATE NODE TABLE Person(id INT64, name STRING, age INT64, "
-            "city STRING, PRIMARY KEY(id))")
-        self.conn.execute(
-            "CREATE REL TABLE KNOWS(FROM Person TO Person, since INT64)")
+        self.conn.execute("CREATE NODE TABLE Person(id INT64, name STRING, age INT64, city STRING, PRIMARY KEY(id))")
+        self.conn.execute("CREATE REL TABLE KNOWS(FROM Person TO Person, since INT64)")
 
     def build(self, n_persons):
         # CSV COPY — LadybugDB's native bulk path
         import csv as _csv
+
         pcsv, kcsv = bench_common.workdir_path("l2_persons.csv"), bench_common.workdir_path("l2_knows.csv")
         with open(pcsv, "w", newline="") as f:
             w = _csv.writer(f)  # proper quoting: LDBC names can carry commas/quotes
@@ -1146,22 +1166,22 @@ class LadybugGraph(Base):
     # September questions read Person and KNOWS only.
     _MSG_NODE_TABLES = ["Country", "City", "Forum", "Message", "Tag", "TagClass"]
     _REL_TABLE = {
-        ("IS_LOCATED_IN", "Person", "City"):    "Person_isLocatedIn_City",
-        ("IS_PART_OF", "City", "Country"):       "City_isPartOf_Country",
-        ("HAS_MEMBER", "Forum", "Person"):       "Forum_hasMember_Person",
-        ("CONTAINER_OF", "Forum", "Post"):       "Forum_containerOf_Message",
-        ("REPLY_OF", "Comment", "Post"):         "Message_replyOf_Message",
-        ("REPLY_OF", "Comment", "Comment"):      "Message_replyOf_Message",
-        ("HAS_TAG", "Post", "Tag"):              "Message_hasTag_Tag",
-        ("HAS_TAG", "Comment", "Tag"):           "Message_hasTag_Tag",
-        ("HAS_TYPE", "Tag", "TagClass"):         "Tag_hasType_TagClass",
-        ("HAS_CREATOR", "Post", "Person"):       "Message_hasCreator_Person",
-        ("HAS_CREATOR", "Comment", "Person"):    "Message_hasCreator_Person",
-        ("LIKES", "Person", "Post"):             "Person_likes_Message",
-        ("LIKES", "Person", "Comment"):          "Person_likes_Message",
-        ("HAS_INTEREST", "Person", "Tag"):       "Person_hasInterest_Tag",
+        ("IS_LOCATED_IN", "Person", "City"): "Person_isLocatedIn_City",
+        ("IS_PART_OF", "City", "Country"): "City_isPartOf_Country",
+        ("HAS_MEMBER", "Forum", "Person"): "Forum_hasMember_Person",
+        ("CONTAINER_OF", "Forum", "Post"): "Forum_containerOf_Message",
+        ("REPLY_OF", "Comment", "Post"): "Message_replyOf_Message",
+        ("REPLY_OF", "Comment", "Comment"): "Message_replyOf_Message",
+        ("HAS_TAG", "Post", "Tag"): "Message_hasTag_Tag",
+        ("HAS_TAG", "Comment", "Tag"): "Message_hasTag_Tag",
+        ("HAS_TYPE", "Tag", "TagClass"): "Tag_hasType_TagClass",
+        ("HAS_CREATOR", "Post", "Person"): "Message_hasCreator_Person",
+        ("HAS_CREATOR", "Comment", "Person"): "Message_hasCreator_Person",
+        ("LIKES", "Person", "Post"): "Person_likes_Message",
+        ("LIKES", "Person", "Comment"): "Person_likes_Message",
+        ("HAS_INTEREST", "Person", "Tag"): "Person_hasInterest_Tag",
     }
-    _REL_ENDPOINTS = {   # Kuzu needs FROM/TO node tables in the DDL
+    _REL_ENDPOINTS = {  # Kuzu needs FROM/TO node tables in the DDL
         "Person_isLocatedIn_City": ("Person", "City"),
         "City_isPartOf_Country": ("City", "Country"),
         "Forum_hasMember_Person": ("Forum", "Person"),
@@ -1174,52 +1194,6 @@ class LadybugGraph(Base):
         "Person_likes_Message": ("Person", "Message"),
         "Person_hasInterest_Tag": ("Person", "Tag"),
     }
-
-    def build_messages(self):
-        import csv as _csv
-        mc = _ldbc.MessageCorpus(self._scale)
-        for t in self._MSG_NODE_TABLES:
-            self.conn.execute(f"CREATE NODE TABLE {t}(id INT64, PRIMARY KEY(id))")
-        for rt, (fr, to) in self._REL_ENDPOINTS.items():
-            self.conn.execute(f"CREATE REL TABLE {rt}(FROM {fr} TO {to})")
-        vcount = ecount = 0
-
-        # node CSVs: Post and Comment both become Message
-        def _copy_nodes(table, id_iters):
-            nonlocal vcount
-            path = bench_common.workdir_path(f"l2_lady_{table}.csv")
-            with open(path, "w", newline="") as f:
-                w = _csv.writer(f)
-                for ids in id_iters:
-                    for vid in ids:
-                        w.writerow([vid]); vcount += 1
-            self.conn.execute(f"COPY {table} FROM '{path}'")
-            os.unlink(path)
-        by_label = {label: g for label, g in mc.vertex_spec()}
-        _copy_nodes("Message", [by_label["Post"], by_label["Comment"]])
-        for t in ("Country", "City", "Forum", "Tag", "TagClass"):
-            _copy_nodes(t, [by_label[t]])
-        # rel CSVs, one per Kuzu rel table (several generic edges may share one)
-        rel_files = {}
-        for rel, src_label, dst_label, gen in mc.edge_spec():
-            targets = [self._REL_TABLE[(rel, src_label, dst_label)]]
-            if (rel, src_label, dst_label) == ("REPLY_OF", "Comment", "Post"):
-                targets.append("Comment_replyOf_Post")  # the comment->post subset
-            for rt in targets:
-                if rt not in rel_files:
-                    fh = open(bench_common.workdir_path(f"l2_lady_rel_{rt}.csv"), "a", newline="")
-                    rel_files[rt] = (fh, _csv.writer(fh))
-            writers = [rel_files[rt][1] for rt in targets]
-            for s, d in gen():
-                ecount += 1     # the edge is counted once even if stored twice
-                for w in writers:
-                    w.writerow([s, d])
-        for rt, (fh, _w) in rel_files.items():
-            fh.close()
-            rel_csv = bench_common.workdir_path(f"l2_lady_rel_{rt}.csv")
-            self.conn.execute(f"COPY {rt} FROM '{rel_csv}'")
-            os.unlink(rel_csv)
-        self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     def post_build(self, workload):
         self.conn.execute("CHECKPOINT")
@@ -1248,9 +1222,10 @@ class LadybugGraph(Base):
         property.
         """
         import ladybug
+
         self._mod = ladybug
         self._open_fitted(ladybug)
-        self._prepared = {}   # per connection: a prepared statement belongs to one
+        self._prepared = {}  # per connection: a prepared statement belongs to one
 
     # MESSAGE-HALF loader + LSQB queries (DECISIONS #103b/#104). INFERRED, NOT
     # RUN: LadybugDB (Kùzu) has no type inheritance and no multi-label, so it
@@ -1270,22 +1245,22 @@ class LadybugGraph(Base):
     # table, so that generic edge is loaded into BOTH tables.
     _MSG_NODE_TABLES = ["Country", "City", "Forum", "Message", "Tag", "TagClass"]
     _REL_TABLE = {
-        ("IS_LOCATED_IN", "Person", "City"):    "Person_isLocatedIn_City",
-        ("IS_PART_OF", "City", "Country"):       "City_isPartOf_Country",
-        ("HAS_MEMBER", "Forum", "Person"):       "Forum_hasMember_Person",
-        ("CONTAINER_OF", "Forum", "Post"):       "Forum_containerOf_Message",
-        ("REPLY_OF", "Comment", "Post"):         "Message_replyOf_Message",
-        ("REPLY_OF", "Comment", "Comment"):      "Message_replyOf_Message",
-        ("HAS_TAG", "Post", "Tag"):              "Message_hasTag_Tag",
-        ("HAS_TAG", "Comment", "Tag"):           "Message_hasTag_Tag",
-        ("HAS_TYPE", "Tag", "TagClass"):         "Tag_hasType_TagClass",
-        ("HAS_CREATOR", "Post", "Person"):       "Message_hasCreator_Person",
-        ("HAS_CREATOR", "Comment", "Person"):    "Message_hasCreator_Person",
-        ("LIKES", "Person", "Post"):             "Person_likes_Message",
-        ("LIKES", "Person", "Comment"):          "Person_likes_Message",
-        ("HAS_INTEREST", "Person", "Tag"):       "Person_hasInterest_Tag",
+        ("IS_LOCATED_IN", "Person", "City"): "Person_isLocatedIn_City",
+        ("IS_PART_OF", "City", "Country"): "City_isPartOf_Country",
+        ("HAS_MEMBER", "Forum", "Person"): "Forum_hasMember_Person",
+        ("CONTAINER_OF", "Forum", "Post"): "Forum_containerOf_Message",
+        ("REPLY_OF", "Comment", "Post"): "Message_replyOf_Message",
+        ("REPLY_OF", "Comment", "Comment"): "Message_replyOf_Message",
+        ("HAS_TAG", "Post", "Tag"): "Message_hasTag_Tag",
+        ("HAS_TAG", "Comment", "Tag"): "Message_hasTag_Tag",
+        ("HAS_TYPE", "Tag", "TagClass"): "Tag_hasType_TagClass",
+        ("HAS_CREATOR", "Post", "Person"): "Message_hasCreator_Person",
+        ("HAS_CREATOR", "Comment", "Person"): "Message_hasCreator_Person",
+        ("LIKES", "Person", "Post"): "Person_likes_Message",
+        ("LIKES", "Person", "Comment"): "Person_likes_Message",
+        ("HAS_INTEREST", "Person", "Tag"): "Person_hasInterest_Tag",
     }
-    _REL_ENDPOINTS = {   # Kùzu needs FROM/TO node tables in the DDL
+    _REL_ENDPOINTS = {  # Kùzu needs FROM/TO node tables in the DDL
         "Person_isLocatedIn_City": ("Person", "City"),
         "City_isPartOf_Country": ("City", "Country"),
         "Forum_hasMember_Person": ("Forum", "Person"),
@@ -1302,12 +1277,14 @@ class LadybugGraph(Base):
     def build_messages(self):
         import csv as _csv
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         for t in self._MSG_NODE_TABLES:
             self.conn.execute(f"CREATE NODE TABLE {t}(id INT64, PRIMARY KEY(id))")
         for rt, (fr, to) in self._REL_ENDPOINTS.items():
             self.conn.execute(f"CREATE REL TABLE {rt}(FROM {fr} TO {to})")
         vcount = ecount = 0
+
         # node CSVs: Post and Comment both become Message
         def _copy_nodes(table, id_iters):
             nonlocal vcount
@@ -1316,9 +1293,11 @@ class LadybugGraph(Base):
                 w = _csv.writer(f)
                 for ids in id_iters:
                     for vid in ids:
-                        w.writerow([vid]); vcount += 1
+                        w.writerow([vid])
+                        vcount += 1
             self.conn.execute(f"COPY {table} FROM '{path}'")
             os.unlink(path)
+
         by_label = {label: g for label, g in mc.vertex_spec()}
         _copy_nodes("Message", [by_label["Post"], by_label["Comment"]])
         for t in ("Country", "City", "Forum", "Tag", "TagClass"):
@@ -1330,7 +1309,7 @@ class LadybugGraph(Base):
             if (rel, src_label, dst_label) == ("REPLY_OF", "Comment", "Post"):
                 targets.append("Comment_replyOf_Post")  # q2's comment->post subset
             pairs = list(gen())
-            ecount += len(pairs)   # the edge is counted once even if stored twice
+            ecount += len(pairs)  # the edge is counted once even if stored twice
             for rt in targets:
                 w = rel_files.get(rt)
                 if w is None:
@@ -1354,35 +1333,53 @@ class LadybugGraph(Base):
     # same on a probe graph, and the row's governing sentence is "LSQB's own text on every engine",
     # so this is the form LSQB publishes for the engine.
     LSQB = {
-        "lsqb_q1": ("MATCH (:Country)<-[:City_isPartOf_Country]-(:City)<-[:Person_isLocatedIn_City]-(:Person)"
-                    "<-[:Forum_hasMember_Person]-(:Forum)-[:Forum_containerOf_Message]->(:Message)"
-                    "<-[:Message_replyOf_Message]-(:Message)-[:Message_hasTag_Tag]->(:Tag)"
-                    "-[:Tag_hasType_TagClass]->(:TagClass) RETURN count(*) AS n"),
-        "lsqb_q2": ("MATCH (person1:Person)-[:KNOWS]-(person2:Person), "
-                    "(person1)<-[:Message_hasCreator_Person]-(comment:Message)-[:Comment_replyOf_Post]->"
-                    "(post:Message)-[:Message_hasCreator_Person]->(person2) RETURN count(*) AS n"),
-        "lsqb_q3": ("MATCH (country:Country) "
-                    "MATCH (person1:Person)-[:Person_isLocatedIn_City]->(:City)-[:City_isPartOf_Country]->(country) "
-                    "MATCH (person2:Person)-[:Person_isLocatedIn_City]->(:City)-[:City_isPartOf_Country]->(country) "
-                    "MATCH (person3:Person)-[:Person_isLocatedIn_City]->(:City)-[:City_isPartOf_Country]->(country) "
-                    "MATCH (person1)-[:KNOWS]-(person2)-[:KNOWS]-(person3)"
-                    "-[:KNOWS]-(person1) RETURN count(*) AS n"),
-        "lsqb_q4": ("MATCH (:Tag)<-[:Message_hasTag_Tag]-(message:Message)-[:Message_hasCreator_Person]->(creator:Person), "
-                    "(message)<-[:Person_likes_Message]-(liker:Person), "
-                    "(message)<-[:Message_replyOf_Message]-(comment:Message) RETURN count(*) AS n"),
-        "lsqb_q5": ("MATCH (tag1:Tag)<-[:Message_hasTag_Tag]-(message:Message)<-[:Message_replyOf_Message]-"
-                    "(comment:Message)-[:Message_hasTag_Tag]->(tag2:Tag) WHERE id(tag1) <> id(tag2) RETURN count(*) AS n"),
-        "lsqb_q6": ("MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-"
-                    "(person3:Person)-[:Person_hasInterest_Tag]->(tag:Tag) WHERE id(person1) <> id(person3) RETURN count(*) AS n"),
-        "lsqb_q7": ("MATCH (:Tag)<-[:Message_hasTag_Tag]-(message:Message)-[:Message_hasCreator_Person]->(creator:Person) "
-                    "OPTIONAL MATCH (message)<-[:Person_likes_Message]-(liker:Person) "
-                    "OPTIONAL MATCH (message)<-[:Message_replyOf_Message]-(comment:Message) RETURN count(*) AS n"),
-        "lsqb_q8": ("MATCH (tag1:Tag)<-[:Message_hasTag_Tag]-(message:Message)<-[:Message_replyOf_Message]-"
-                    "(comment:Message)-[:Message_hasTag_Tag]->(tag2:Tag) "
-                    "WHERE NOT (comment)-[:Message_hasTag_Tag]->(tag1) AND tag1.id <> tag2.id RETURN count(*) AS n"),
-        "lsqb_q9": ("MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-"
-                    "(person3:Person)-[:Person_hasInterest_Tag]->(tag:Tag) "
-                    "WHERE NOT (person1)-[:KNOWS]-(person3) AND id(person1) <> id(person3) RETURN count(*) AS n"),
+        "lsqb_q1": (
+            "MATCH (:Country)<-[:City_isPartOf_Country]-(:City)<-[:Person_isLocatedIn_City]-(:Person)"
+            "<-[:Forum_hasMember_Person]-(:Forum)-[:Forum_containerOf_Message]->(:Message)"
+            "<-[:Message_replyOf_Message]-(:Message)-[:Message_hasTag_Tag]->(:Tag)"
+            "-[:Tag_hasType_TagClass]->(:TagClass) RETURN count(*) AS n"
+        ),
+        "lsqb_q2": (
+            "MATCH (person1:Person)-[:KNOWS]-(person2:Person), "
+            "(person1)<-[:Message_hasCreator_Person]-(comment:Message)-[:Comment_replyOf_Post]->"
+            "(post:Message)-[:Message_hasCreator_Person]->(person2) RETURN count(*) AS n"
+        ),
+        "lsqb_q3": (
+            "MATCH (country:Country) "
+            "MATCH (person1:Person)-[:Person_isLocatedIn_City]->(:City)-[:City_isPartOf_Country]->(country) "
+            "MATCH (person2:Person)-[:Person_isLocatedIn_City]->(:City)-[:City_isPartOf_Country]->(country) "
+            "MATCH (person3:Person)-[:Person_isLocatedIn_City]->(:City)-[:City_isPartOf_Country]->(country) "
+            "MATCH (person1)-[:KNOWS]-(person2)-[:KNOWS]-(person3)"
+            "-[:KNOWS]-(person1) RETURN count(*) AS n"
+        ),
+        "lsqb_q4": (
+            "MATCH (:Tag)<-[:Message_hasTag_Tag]-(message:Message)-[:Message_hasCreator_Person]->(creator:Person), "
+            "(message)<-[:Person_likes_Message]-(liker:Person), "
+            "(message)<-[:Message_replyOf_Message]-(comment:Message) RETURN count(*) AS n"
+        ),
+        "lsqb_q5": (
+            "MATCH (tag1:Tag)<-[:Message_hasTag_Tag]-(message:Message)<-[:Message_replyOf_Message]-"
+            "(comment:Message)-[:Message_hasTag_Tag]->(tag2:Tag) WHERE id(tag1) <> id(tag2) RETURN count(*) AS n"
+        ),
+        "lsqb_q6": (
+            "MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-"
+            "(person3:Person)-[:Person_hasInterest_Tag]->(tag:Tag) WHERE id(person1) <> id(person3) RETURN count(*) AS n"
+        ),
+        "lsqb_q7": (
+            "MATCH (:Tag)<-[:Message_hasTag_Tag]-(message:Message)-[:Message_hasCreator_Person]->(creator:Person) "
+            "OPTIONAL MATCH (message)<-[:Person_likes_Message]-(liker:Person) "
+            "OPTIONAL MATCH (message)<-[:Message_replyOf_Message]-(comment:Message) RETURN count(*) AS n"
+        ),
+        "lsqb_q8": (
+            "MATCH (tag1:Tag)<-[:Message_hasTag_Tag]-(message:Message)<-[:Message_replyOf_Message]-"
+            "(comment:Message)-[:Message_hasTag_Tag]->(tag2:Tag) "
+            "WHERE NOT (comment)-[:Message_hasTag_Tag]->(tag1) AND tag1.id <> tag2.id RETURN count(*) AS n"
+        ),
+        "lsqb_q9": (
+            "MATCH (person1:Person)-[:KNOWS]-(person2:Person)-[:KNOWS]-"
+            "(person3:Person)-[:Person_hasInterest_Tag]->(tag:Tag) "
+            "WHERE NOT (person1)-[:KNOWS]-(person3) AND id(person1) <> id(person3) RETURN count(*) AS n"
+        ),
     }
 
     def run_olap(self, qname):
@@ -1447,6 +1444,7 @@ class DuckpgqGraph(Base):
     `sched_getaffinity`, the fix every other DuckDB arm carries, recorded as
     `duckpgq_threads`.
     """
+
     QUERY_LANGUAGE = "SQL/PGQ (GRAPH_TABLE ... MATCH)"
     name = "duckpgq_graph"
     durability = bench_common.DURABILITY_DUCKDB
@@ -1467,49 +1465,61 @@ class DuckpgqGraph(Base):
     # which LDBC's knows is (one row per friendship), that is exactly the
     # distinct-edges rule; a corpus holding both a->b and b->a would differ.
     READS = {
-        "point": ("SELECT name, age FROM GRAPH_TABLE (pg "
-                  "MATCH (p:Person WHERE p.id = {id}) "
-                  "COLUMNS (p.name AS name, p.age AS age))"),
-        "hop1": ("SELECT count(*) AS n, avg(fage) AS a FROM GRAPH_TABLE (pg "
-                 "MATCH (p:Person WHERE p.id = {id})-[k:knows]-(f:Person) "
-                 "COLUMNS (f.age AS fage))"),
-        "hop2": ("SELECT count(DISTINCT fof) AS n FROM GRAPH_TABLE (pg "
-                 "MATCH (p:Person WHERE p.id = {id})-[k1:knows]-(m:Person)"
-                 "-[k2:knows]-(fof:Person) WHERE fof.id <> p.id COLUMNS (fof.id AS fof))"),
-        "hop3f": ("SELECT count(DISTINCT x) AS n FROM GRAPH_TABLE (pg "
-                  "MATCH (p:Person WHERE p.id = {id})-[k1:knows]-(m1:Person)"
-                  "-[k2:knows]-(m2:Person)-[k3:knows]-(x:Person WHERE x.age > " + str(HOP3F_MIN_AGE) + ") "
-                  "WHERE m2.id <> p.id AND x.id <> m1.id COLUMNS (x.id AS x))"),
+        "point": ("SELECT name, age FROM GRAPH_TABLE (pg MATCH (p:Person WHERE p.id = {id}) COLUMNS (p.name AS name, p.age AS age))"),
+        "hop1": ("SELECT count(*) AS n, avg(fage) AS a FROM GRAPH_TABLE (pg MATCH (p:Person WHERE p.id = {id})-[k:knows]-(f:Person) COLUMNS (f.age AS fage))"),
+        "hop2": (
+            "SELECT count(DISTINCT fof) AS n FROM GRAPH_TABLE (pg "
+            "MATCH (p:Person WHERE p.id = {id})-[k1:knows]-(m:Person)"
+            "-[k2:knows]-(fof:Person) WHERE fof.id <> p.id COLUMNS (fof.id AS fof))"
+        ),
+        "hop3f": (
+            "SELECT count(DISTINCT x) AS n FROM GRAPH_TABLE (pg "
+            "MATCH (p:Person WHERE p.id = {id})-[k1:knows]-(m1:Person)"
+            "-[k2:knows]-(m2:Person)-[k3:knows]-(x:Person WHERE x.age > " + str(HOP3F_MIN_AGE) + ") "
+            "WHERE m2.id <> p.id AND x.id <> m1.id COLUMNS (x.id AS x))"
+        ),
     }
-    VISITED = ("SELECT count(DISTINCT x) AS n FROM GRAPH_TABLE (pg "
-               "MATCH (p:Person WHERE p.id = {id})-[k1:knows]-(m1:Person)"
-               "-[k2:knows]-(m2:Person)-[k3:knows]-(x:Person) "
-               "WHERE m2.id <> p.id AND x.id <> m1.id COLUMNS (x.id AS x))")
+    VISITED = (
+        "SELECT count(DISTINCT x) AS n FROM GRAPH_TABLE (pg "
+        "MATCH (p:Person WHERE p.id = {id})-[k1:knows]-(m1:Person)"
+        "-[k2:knows]-(m2:Person)-[k3:knows]-(x:Person) "
+        "WHERE m2.id <> p.id AND x.id <> m1.id COLUMNS (x.id AS x))"
+    )
     OLAP = {
-        "top_degree": ("SELECT id, count(*) AS d FROM GRAPH_TABLE (pg "
-                       "MATCH (p:Person)-[k:knows]-(f:Person) COLUMNS (p.id AS id)) "
-                       "GROUP BY id ORDER BY d DESC, id ASC LIMIT 10"),
-        "same_city_edges": ("SELECT c, count(*) AS n FROM GRAPH_TABLE (pg "
-                            "MATCH (a:Person)-[k:knows]-(b:Person) WHERE a.city = b.city AND a.id < b.id "
-                            "COLUMNS (a.city AS c)) GROUP BY c ORDER BY n DESC, c ASC LIMIT 10"),
-        "friend_age_by_city": ("SELECT c, avg(fage) AS a, count(*) AS n FROM GRAPH_TABLE (pg "
-                               "MATCH (p:Person)-[k:knows]-(f:Person) "
-                               "COLUMNS (p.city AS c, f.age AS fage)) "
-                               "GROUP BY c ORDER BY n DESC, c ASC LIMIT 10"),
+        "top_degree": (
+            "SELECT id, count(*) AS d FROM GRAPH_TABLE (pg "
+            "MATCH (p:Person)-[k:knows]-(f:Person) COLUMNS (p.id AS id)) "
+            "GROUP BY id ORDER BY d DESC, id ASC LIMIT 10"
+        ),
+        "same_city_edges": (
+            "SELECT c, count(*) AS n FROM GRAPH_TABLE (pg "
+            "MATCH (a:Person)-[k:knows]-(b:Person) WHERE a.city = b.city AND a.id < b.id "
+            "COLUMNS (a.city AS c)) GROUP BY c ORDER BY n DESC, c ASC LIMIT 10"
+        ),
+        "friend_age_by_city": (
+            "SELECT c, avg(fage) AS a, count(*) AS n FROM GRAPH_TABLE (pg "
+            "MATCH (p:Person)-[k:knows]-(f:Person) "
+            "COLUMNS (p.city AS c, f.age AS fage)) "
+            "GROUP BY c ORDER BY n DESC, c ASC LIMIT 10"
+        ),
         # Degree distribution: the per-person friend count, then a histogram over
         # it. Two levels, the inner GROUP BY over the MATCH's one-row-per-friendship-
         # end and the outer over the degrees; persons with no friends are outside
         # the MATCH and so outside the histogram, matching the Cypher.
-        "degree_dist": ("SELECT deg, count(*) AS n FROM (SELECT id, count(*) AS deg "
-                        "FROM GRAPH_TABLE (pg MATCH (p:Person)-[k:knows]-(f:Person) "
-                        "COLUMNS (p.id AS id)) GROUP BY id) GROUP BY deg ORDER BY deg"),
+        "degree_dist": (
+            "SELECT deg, count(*) AS n FROM (SELECT id, count(*) AS deg "
+            "FROM GRAPH_TABLE (pg MATCH (p:Person)-[k:knows]-(f:Person) "
+            "COLUMNS (p.id AS id)) GROUP BY id) GROUP BY deg ORDER BY deg"
+        ),
         # The triangle count as the undirected 3-cycle pattern, closing back on
         # `a`; the id ordering a < b < c keeps one of each triangle's six walks,
         # the same rule the Cypher and every other adapter apply.
-        "triangles": ("SELECT count(*) AS n FROM GRAPH_TABLE (pg "
-                      "MATCH (a:Person)-[k1:knows]-(b:Person)-[k2:knows]-(c:Person)"
-                      "-[k3:knows]-(a:Person) WHERE a.id < b.id AND b.id < c.id "
-                      "COLUMNS (a.id AS aid, b.id AS bid, c.id AS cid))"),
+        "triangles": (
+            "SELECT count(*) AS n FROM GRAPH_TABLE (pg "
+            "MATCH (a:Person)-[k1:knows]-(b:Person)-[k2:knows]-(c:Person)"
+            "-[k3:knows]-(a:Person) WHERE a.id < b.id AND b.id < c.id "
+            "COLUMNS (a.id AS aid, b.id AS bid, c.id AS cid))"
+        ),
     }
     # Nothing on this lane is unexpressible in SQL/PGQ. The hook stays, and
     # stays empty (DECISIONS #88), for the next query added to OLAP_QUERIES.
@@ -1517,6 +1527,7 @@ class DuckpgqGraph(Base):
 
     def connect(self):
         import duckdb
+
         if os.path.exists(self.DBPATH):
             os.remove(self.DBPATH)
         self.cx = duckdb.connect(self.DBPATH)
@@ -1528,31 +1539,30 @@ class DuckpgqGraph(Base):
         # until `SET active_grammar_extensions` names it (bench_common.duckpgq_enable); without it 2.0.0 "parses nothing".
         self.cx.execute("INSTALL duckpgq FROM community; LOAD duckpgq;")
         bench_common.duckpgq_enable(self.cx)
-        _ext = self.cx.execute(
-            "SELECT extension_version FROM duckdb_extensions() "
-            "WHERE extension_name = 'duckpgq'").fetchall()
+        _ext = self.cx.execute("SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'duckpgq'").fetchall()
         _ev = _ext[0][0] if _ext else "?"
         self.version = f"duckdb:{duckdb.__version__} + duckpgq:{_ev}"
         # The engine's own answer, not the number passed above (CAMPAIGN
         # section 7 row 21): fairness_check F15 holds it to the cpuset's size.
         _rb = bench_common.duckdb_readback(self.cx)
-        self.row_extra = {"duckpgq_threads": _rb.pop("duckdb_threads", None), **_rb,
-                          "duckpgq_extension_version": _ev}
+        self.row_extra = {"duckpgq_threads": _rb.pop("duckdb_threads", None), **_rb, "duckpgq_extension_version": _ev}
         # Tables first, then the property graph over them (empty is fine: the
         # graph is a live view, so the build below fills it). Person keyed by id
         # so the point lookup and the plain-SQL writes reach one row by key.
-        self.cx.execute("CREATE TABLE Person(id BIGINT PRIMARY KEY, name VARCHAR, "
-                        "age BIGINT, city VARCHAR)")
+        self.cx.execute("CREATE TABLE Person(id BIGINT PRIMARY KEY, name VARCHAR, age BIGINT, city VARCHAR)")
         self.cx.execute("CREATE TABLE knows(src BIGINT, dst BIGINT, since BIGINT)")
-        self.cx.execute("CREATE PROPERTY GRAPH pg VERTEX TABLES (Person) "
-                        "EDGE TABLES (knows SOURCE KEY (src) REFERENCES Person (id) "
-                        "DESTINATION KEY (dst) REFERENCES Person (id))")
+        self.cx.execute(
+            "CREATE PROPERTY GRAPH pg VERTEX TABLES (Person) "
+            "EDGE TABLES (knows SOURCE KEY (src) REFERENCES Person (id) "
+            "DESTINATION KEY (dst) REFERENCES Person (id))"
+        )
 
     def _bulk(self, table, cols, gen):
         # DuckDB's columnar bulk path: an Arrow table per batch, INSERT SELECT,
         # rather than row-by-row executemany (l3d measured the latter as hours
         # for a large load). Batched so memory stays bounded at the larger tiers.
         import pyarrow as pa
+
         buf = []
 
         def flush():
@@ -1566,7 +1576,8 @@ class DuckpgqGraph(Base):
         for row in gen:
             buf.append(row)
             if len(buf) >= INGEST_BATCH:
-                flush(); buf = []
+                flush()
+                buf = []
         if buf:
             flush()
 
@@ -1593,23 +1604,24 @@ class DuckpgqGraph(Base):
     _MSG_EDGE_TABLES = [
         # (table, generic (rel, src, dst), pgq_source_vertex, pgq_dest_vertex, label)
         ("dp_person_islocatedin_city", ("IS_LOCATED_IN", "Person", "City"), "Person", "City", "Person_isLocatedIn"),
-        ("dp_city_ispartof_country",   ("IS_PART_OF", "City", "Country"),   "City", "Country", "City_isPartOf_Country"),
-        ("dp_forum_hasmember_person",  ("HAS_MEMBER", "Forum", "Person"),   "Forum", "Person", "hasMember"),
-        ("dp_forum_containerof_post",  ("CONTAINER_OF", "Forum", "Post"),   "Forum", "Post", "containerOf"),
-        ("dp_comment_replyof_post",    ("REPLY_OF", "Comment", "Post"),     "Comment", "Post", "replyOf_Post"),
-        ("dp_comment_replyof_comment", ("REPLY_OF", "Comment", "Comment"),  "Comment", "Comment", "replyOf_Comment"),
-        ("dp_post_hastag_tag",         ("HAS_TAG", "Post", "Tag"),          "Post", "Tag", "Post_hasTag"),
-        ("dp_comment_hastag_tag",      ("HAS_TAG", "Comment", "Tag"),       "Comment", "Tag", "Comment_hasTag"),
-        ("dp_tag_hastype_tagclass",    ("HAS_TYPE", "Tag", "TagClass"),     "Tag", "TagClass", "hasType"),
-        ("dp_post_hascreator_person",  ("HAS_CREATOR", "Post", "Person"),   "Post", "Person", "Post_hasCreator"),
+        ("dp_city_ispartof_country", ("IS_PART_OF", "City", "Country"), "City", "Country", "City_isPartOf_Country"),
+        ("dp_forum_hasmember_person", ("HAS_MEMBER", "Forum", "Person"), "Forum", "Person", "hasMember"),
+        ("dp_forum_containerof_post", ("CONTAINER_OF", "Forum", "Post"), "Forum", "Post", "containerOf"),
+        ("dp_comment_replyof_post", ("REPLY_OF", "Comment", "Post"), "Comment", "Post", "replyOf_Post"),
+        ("dp_comment_replyof_comment", ("REPLY_OF", "Comment", "Comment"), "Comment", "Comment", "replyOf_Comment"),
+        ("dp_post_hastag_tag", ("HAS_TAG", "Post", "Tag"), "Post", "Tag", "Post_hasTag"),
+        ("dp_comment_hastag_tag", ("HAS_TAG", "Comment", "Tag"), "Comment", "Tag", "Comment_hasTag"),
+        ("dp_tag_hastype_tagclass", ("HAS_TYPE", "Tag", "TagClass"), "Tag", "TagClass", "hasType"),
+        ("dp_post_hascreator_person", ("HAS_CREATOR", "Post", "Person"), "Post", "Person", "Post_hasCreator"),
         ("dp_comment_hascreator_person", ("HAS_CREATOR", "Comment", "Person"), "Comment", "Person", "Comment_hasCreator"),
-        ("dp_person_likes_post",       ("LIKES", "Person", "Post"),         "Person", "Post", "likes_Post"),
-        ("dp_person_likes_comment",    ("LIKES", "Person", "Comment"),      "Person", "Comment", "likes_Comment"),
-        ("dp_person_hasinterest_tag",  ("HAS_INTEREST", "Person", "Tag"),   "Person", "Tag", "hasInterest"),
+        ("dp_person_likes_post", ("LIKES", "Person", "Post"), "Person", "Post", "likes_Post"),
+        ("dp_person_likes_comment", ("LIKES", "Person", "Comment"), "Person", "Comment", "likes_Comment"),
+        ("dp_person_hasinterest_tag", ("HAS_INTEREST", "Person", "Tag"), "Person", "Tag", "hasInterest"),
     ]
 
     def build_messages(self):
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         for t in ("Country", "City", "Forum", "Post", "Comment", "Tag", "TagClass"):
             self.cx.execute(f"CREATE TABLE {t}(id BIGINT)")
@@ -1628,75 +1640,90 @@ class DuckpgqGraph(Base):
             self._bulk(table, ["s", "d"], edge_gen[key]())
             ecount += self.cx.execute(f"SELECT count(*) FROM {table}").fetchone()[0] - before
         # Message-level UNION edge tables for the supertype queries.
-        self.cx.execute("CREATE TABLE dp_message_hastag AS "
-                        "SELECT s, d FROM dp_post_hastag_tag UNION ALL SELECT s, d FROM dp_comment_hastag_tag")
-        self.cx.execute("CREATE TABLE dp_message_hascreator AS "
-                        "SELECT s, d FROM dp_post_hascreator_person UNION ALL SELECT s, d FROM dp_comment_hascreator_person")
-        self.cx.execute("CREATE TABLE dp_person_likes_message AS "
-                        "SELECT s, d FROM dp_person_likes_post UNION ALL SELECT s, d FROM dp_person_likes_comment")
-        self.cx.execute("CREATE TABLE dp_message_replyof_message AS "
-                        "SELECT s, d FROM dp_comment_replyof_post UNION ALL SELECT s, d FROM dp_comment_replyof_comment")
+        self.cx.execute("CREATE TABLE dp_message_hastag AS SELECT s, d FROM dp_post_hastag_tag UNION ALL SELECT s, d FROM dp_comment_hastag_tag")
+        self.cx.execute(
+            "CREATE TABLE dp_message_hascreator AS SELECT s, d FROM dp_post_hascreator_person UNION ALL SELECT s, d FROM dp_comment_hascreator_person"
+        )
+        self.cx.execute("CREATE TABLE dp_person_likes_message AS SELECT s, d FROM dp_person_likes_post UNION ALL SELECT s, d FROM dp_person_likes_comment")
+        self.cx.execute(
+            "CREATE TABLE dp_message_replyof_message AS SELECT s, d FROM dp_comment_replyof_post UNION ALL SELECT s, d FROM dp_comment_replyof_comment"
+        )
         # Redefine the property graph over everything (CREATE PROPERTY GRAPH
         # cannot be altered). The persons+KNOWS labels are unchanged, so the five
         # hand-written queries still run against `pg`.
         et = ["knows SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL knows"]
         for table, _key, sv, dv, lbl in self._MSG_EDGE_TABLES:
-            et.append(f"{table} SOURCE KEY (s) REFERENCES {sv} (id) "
-                      f"DESTINATION KEY (d) REFERENCES {dv} (id) LABEL {lbl}")
+            et.append(f"{table} SOURCE KEY (s) REFERENCES {sv} (id) DESTINATION KEY (d) REFERENCES {dv} (id) LABEL {lbl}")
         for table, sv, dv, lbl in [
             ("dp_message_hastag", "Message", "Tag", "Message_hasTag"),
             ("dp_message_hascreator", "Message", "Person", "Message_hasCreator"),
             ("dp_person_likes_message", "Person", "Message", "likes_Message"),
-            ("dp_message_replyof_message", "Comment", "Message", "replyOf_Message")]:
-            et.append(f"{table} SOURCE KEY (s) REFERENCES {sv} (id) "
-                      f"DESTINATION KEY (d) REFERENCES {dv} (id) LABEL {lbl}")
+            ("dp_message_replyof_message", "Comment", "Message", "replyOf_Message"),
+        ]:
+            et.append(f"{table} SOURCE KEY (s) REFERENCES {sv} (id) DESTINATION KEY (d) REFERENCES {dv} (id) LABEL {lbl}")
         self.cx.execute("DROP PROPERTY GRAPH pg")
-        self.cx.execute("CREATE PROPERTY GRAPH pg VERTEX TABLES "
-                        "(Person, Message, Post, Comment, Country, City, Forum, Tag, TagClass) "
-                        "EDGE TABLES (" + ", ".join(et) + ")")
+        self.cx.execute(
+            "CREATE PROPERTY GRAPH pg VERTEX TABLES (Person, Message, Post, Comment, Country, City, Forum, Tag, TagClass) EDGE TABLES (" + ", ".join(et) + ")"
+        )
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     # LSQB in SQL/PGQ (see the note above). count(*) over a GRAPH_TABLE match;
     # the anti-joins are a LEFT JOIN ... IS NULL over the match's COLUMNS output.
     LSQB = {
-        "lsqb_q1": ("SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
-                    "(co:Country)<-[e1:City_isPartOf_Country]-(ci:City)<-[e2:Person_isLocatedIn]-(p:Person)"
-                    "<-[e3:hasMember]-(f:Forum)-[e4:containerOf]->(po:Post)<-[e5:replyOf_Post]-(cm:Comment)"
-                    "-[e6:Comment_hasTag]->(t:Tag)-[e7:hasType]->(tc:TagClass) COLUMNS (p.id AS x))"),
-        "lsqb_q2": ("SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
-                    "(p1:Person)-[k:knows]-(p2:Person), "
-                    "(p1:Person)<-[hc:Comment_hasCreator]-(cm:Comment)-[ro:replyOf_Post]->(po:Post)"
-                    "-[pc:Post_hasCreator]->(p2:Person) COLUMNS (p1.id AS x))"),
-        "lsqb_q3": ("SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
-                    "(p1:Person)-[e1:Person_isLocatedIn]->(c1:City)-[e2:City_isPartOf_Country]->(co:Country), "
-                    "(p2:Person)-[e3:Person_isLocatedIn]->(c2:City)-[e4:City_isPartOf_Country]->(co:Country), "
-                    "(p3:Person)-[e5:Person_isLocatedIn]->(c3:City)-[e6:City_isPartOf_Country]->(co:Country), "
-                    "(p1:Person)-[k1:knows]-(p2:Person)-[k2:knows]-(p3:Person)-[k3:knows]-(p1:Person) COLUMNS (p1.id AS x))"),
-        "lsqb_q4": ("SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
-                    "(t:Tag)<-[mht:Message_hasTag]-(m:Message)-[mhc:Message_hasCreator]->(creator:Person), "
-                    "(m:Message)<-[lm:likes_Message]-(liker:Person), "
-                    "(m:Message)<-[rom:replyOf_Message]-(cm:Comment) COLUMNS (m.id AS x))"),
-        "lsqb_q5": ("SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
-                    "(tag1:Tag)<-[ht:Message_hasTag]-(m:Message)<-[ro:replyOf_Message]-(cm:Comment)"
-                    "-[ht1:Comment_hasTag]->(tag2:Tag) WHERE tag1.id <> tag2.id COLUMNS (m.id AS x))"),
-        "lsqb_q6": ("SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
-                    "(p1:Person)-[k1:knows]-(p2:Person)-[k2:knows]-(p3:Person)-[hi:hasInterest]->(t:Tag) "
-                    "WHERE p1.id <> p3.id COLUMNS (p1.id AS x))"),
+        "lsqb_q1": (
+            "SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
+            "(co:Country)<-[e1:City_isPartOf_Country]-(ci:City)<-[e2:Person_isLocatedIn]-(p:Person)"
+            "<-[e3:hasMember]-(f:Forum)-[e4:containerOf]->(po:Post)<-[e5:replyOf_Post]-(cm:Comment)"
+            "-[e6:Comment_hasTag]->(t:Tag)-[e7:hasType]->(tc:TagClass) COLUMNS (p.id AS x))"
+        ),
+        "lsqb_q2": (
+            "SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
+            "(p1:Person)-[k:knows]-(p2:Person), "
+            "(p1:Person)<-[hc:Comment_hasCreator]-(cm:Comment)-[ro:replyOf_Post]->(po:Post)"
+            "-[pc:Post_hasCreator]->(p2:Person) COLUMNS (p1.id AS x))"
+        ),
+        "lsqb_q3": (
+            "SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
+            "(p1:Person)-[e1:Person_isLocatedIn]->(c1:City)-[e2:City_isPartOf_Country]->(co:Country), "
+            "(p2:Person)-[e3:Person_isLocatedIn]->(c2:City)-[e4:City_isPartOf_Country]->(co:Country), "
+            "(p3:Person)-[e5:Person_isLocatedIn]->(c3:City)-[e6:City_isPartOf_Country]->(co:Country), "
+            "(p1:Person)-[k1:knows]-(p2:Person)-[k2:knows]-(p3:Person)-[k3:knows]-(p1:Person) COLUMNS (p1.id AS x))"
+        ),
+        "lsqb_q4": (
+            "SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
+            "(t:Tag)<-[mht:Message_hasTag]-(m:Message)-[mhc:Message_hasCreator]->(creator:Person), "
+            "(m:Message)<-[lm:likes_Message]-(liker:Person), "
+            "(m:Message)<-[rom:replyOf_Message]-(cm:Comment) COLUMNS (m.id AS x))"
+        ),
+        "lsqb_q5": (
+            "SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
+            "(tag1:Tag)<-[ht:Message_hasTag]-(m:Message)<-[ro:replyOf_Message]-(cm:Comment)"
+            "-[ht1:Comment_hasTag]->(tag2:Tag) WHERE tag1.id <> tag2.id COLUMNS (m.id AS x))"
+        ),
+        "lsqb_q6": (
+            "SELECT count(*) AS n FROM GRAPH_TABLE (pg MATCH "
+            "(p1:Person)-[k1:knows]-(p2:Person)-[k2:knows]-(p3:Person)-[hi:hasInterest]->(t:Tag) "
+            "WHERE p1.id <> p3.id COLUMNS (p1.id AS x))"
+        ),
         # lsqb_q7 is handled specially in run_olap (its two OPTIONAL MATCHes are
         # a left-join fan-out, not a single GRAPH_TABLE pattern).
-        "lsqb_q8": ("SELECT count(*) AS n FROM ("
-                    "SELECT g.t1 AS t1, g.cid AS cid, g.t2 AS t2 FROM GRAPH_TABLE (pg MATCH "
-                    "(tag1:Tag)<-[ht:Message_hasTag]-(m:Message)<-[ro:replyOf_Message]-(cm:Comment)"
-                    "-[ht1:Comment_hasTag]->(tag2:Tag) COLUMNS (tag1.id AS t1, cm.id AS cid, tag2.id AS t2)) g "
-                    "LEFT JOIN dp_comment_hastag_tag cht ON cht.s = g.cid AND cht.d = g.t1 "
-                    "WHERE g.t2 <> g.t1 AND cht.s IS NULL)"),
-        "lsqb_q9": ("SELECT count(*) AS n FROM ("
-                    "SELECT g.p1 AS p1, g.p3 AS p3 FROM GRAPH_TABLE (pg MATCH "
-                    "(p1:Person)-[k1:knows]-(p2:Person)-[k2:knows]-(p3:Person)-[hi:hasInterest]->(t:Tag) "
-                    "COLUMNS (p1.id AS p1, p3.id AS p3)) g "
-                    "LEFT JOIN knows ka ON ka.src = g.p1 AND ka.dst = g.p3 "
-                    "LEFT JOIN knows kb ON kb.src = g.p3 AND kb.dst = g.p1 "
-                    "WHERE g.p1 <> g.p3 AND ka.src IS NULL AND kb.src IS NULL)"),
+        "lsqb_q8": (
+            "SELECT count(*) AS n FROM ("
+            "SELECT g.t1 AS t1, g.cid AS cid, g.t2 AS t2 FROM GRAPH_TABLE (pg MATCH "
+            "(tag1:Tag)<-[ht:Message_hasTag]-(m:Message)<-[ro:replyOf_Message]-(cm:Comment)"
+            "-[ht1:Comment_hasTag]->(tag2:Tag) COLUMNS (tag1.id AS t1, cm.id AS cid, tag2.id AS t2)) g "
+            "LEFT JOIN dp_comment_hastag_tag cht ON cht.s = g.cid AND cht.d = g.t1 "
+            "WHERE g.t2 <> g.t1 AND cht.s IS NULL)"
+        ),
+        "lsqb_q9": (
+            "SELECT count(*) AS n FROM ("
+            "SELECT g.p1 AS p1, g.p3 AS p3 FROM GRAPH_TABLE (pg MATCH "
+            "(p1:Person)-[k1:knows]-(p2:Person)-[k2:knows]-(p3:Person)-[hi:hasInterest]->(t:Tag) "
+            "COLUMNS (p1.id AS p1, p3.id AS p3)) g "
+            "LEFT JOIN knows ka ON ka.src = g.p1 AND ka.dst = g.p3 "
+            "LEFT JOIN knows kb ON kb.src = g.p3 AND kb.dst = g.p1 "
+            "WHERE g.p1 <> g.p3 AND ka.src IS NULL AND kb.src IS NULL)"
+        ),
     }
 
     # THE ONE ENGINE ON THIS TABLE WHOSE READS PASTE THEIR VALUE (DECISIONS
@@ -1723,14 +1750,13 @@ class DuckpgqGraph(Base):
                 "(t:Tag)<-[mht:Message_hasTag]-(m:Message)-[mhc:Message_hasCreator]->(creator:Person) "
                 "COLUMNS (m.id AS mid, t.id AS tid)) g "
                 "LEFT JOIN dp_person_likes_message lm ON lm.d = g.mid "
-                "LEFT JOIN dp_message_replyof_message rm ON rm.d = g.mid)").fetchall()
+                "LEFT JOIN dp_message_replyof_message rm ON rm.d = g.mid)"
+            ).fetchall()
         q = self.LSQB.get(qname)
         return self.cx.execute(q).fetchall() if q else self.cx.execute(self.OLAP[qname]).fetchall()
 
     def person_scan(self, id_from):
-        return self.cx.execute(
-            "SELECT id, name, age, city FROM Person WHERE id >= ? "
-            "ORDER BY id", [int(id_from)]).fetchall()
+        return self.cx.execute("SELECT id, name, age, city FROM Person WHERE id >= ? ORDER BY id", [int(id_from)]).fetchall()
 
     def edge_scan(self, id_from):
         return self.cx.execute("SELECT src, dst FROM knows WHERE dst >= ? ORDER BY dst", [int(id_from)]).fetchall()
@@ -1739,8 +1765,7 @@ class DuckpgqGraph(Base):
         # One transaction, the Cypher's CREATE-and-link: the person and the edge
         # either both exist or neither does.
         self.cx.execute("BEGIN")
-        self.cx.execute("INSERT INTO Person VALUES (?, ?, 33, 'city_0')",
-                        [new_id, f"w{new_id}"])
+        self.cx.execute("INSERT INTO Person VALUES (?, ?, 33, 'city_0')", [new_id, f"w{new_id}"])
         self.cx.execute("INSERT INTO knows VALUES (?, ?, 2026)", [pid, new_id])
         self.cx.execute("COMMIT")
 
@@ -1759,8 +1784,6 @@ class DuckpgqGraph(Base):
 
     def close(self):
         self.cx.close()
-
-
 
 
 class PgAgeGraph(Base):
@@ -1826,26 +1849,37 @@ class PgAgeGraph(Base):
     the row; synchronous_commit=off in the relaxed class, and durability is
     the server's own answer (DECISIONS #81, #90).
     """
+
     QUERY_LANGUAGE = "Cypher through Apache AGE (cypher() in SQL)"
     name = "pgage_graph"
     GRAPH = "l2g"
     # Read back onto the row: the settings that decide a plan or a cache.
-    _SHOW = ("shared_buffers", "effective_cache_size", "work_mem", "hash_mem_multiplier",
-             "maintenance_work_mem", "max_parallel_workers_per_gather", "max_parallel_workers",
-             "max_parallel_maintenance_workers", "max_worker_processes", "jit", "synchronous_commit")
+    _SHOW = (
+        "shared_buffers",
+        "effective_cache_size",
+        "work_mem",
+        "hash_mem_multiplier",
+        "maintenance_work_mem",
+        "max_parallel_workers_per_gather",
+        "max_parallel_workers",
+        "max_parallel_maintenance_workers",
+        "max_worker_processes",
+        "jit",
+        "synchronous_commit",
+    )
 
     def _open(self):
         import psycopg
+
         host = os.environ["BENCH_SERVER_HOST"]
         port = os.environ.get("BENCH_SERVER_PORT", "5432")
         # Autocommit: every lane statement is one cypher() call, one statement,
         # so each is its own transaction, as the write's MATCH + two CREATEs
         # must be (DECISIONS #82a).
-        self.cx = psycopg.connect(f"host={host} port={port} dbname=bench user=postgres "
-                                  "password=dbbenchpass", autocommit=True)
+        self.cx = psycopg.connect(f"host={host} port={port} dbname=bench user=postgres password=dbbenchpass", autocommit=True)
         self.cx.execute("LOAD 'age'")
         self.cx.execute('SET search_path = ag_catalog, "$user", public')
-        self._sql = {}   # lane text -> wrapped SQL, built once per text
+        self._sql = {}  # lane text -> wrapped SQL, built once per text
 
     def connect(self):
         self._open()
@@ -1870,9 +1904,8 @@ class PgAgeGraph(Base):
         fn = "create_vlabel" if kind == "v" else "create_elabel"
         self.cx.execute(f"SELECT {fn}(%s, %s)", (self.GRAPH, name))
         self._labels[name] = self.cx.execute(
-            "SELECT id FROM ag_catalog.ag_label WHERE name = %s AND graph = "
-            "(SELECT graphid FROM ag_catalog.ag_graph WHERE name = %s)",
-            (name, self.GRAPH)).fetchone()[0]
+            "SELECT id FROM ag_catalog.ag_label WHERE name = %s AND graph = (SELECT graphid FROM ag_catalog.ag_graph WHERE name = %s)", (name, self.GRAPH)
+        ).fetchone()[0]
 
     def _gid(self, label, n):
         """The graphid AGE's sequence for `label` assigns to its n-th row."""
@@ -1881,8 +1914,7 @@ class PgAgeGraph(Base):
     def _copy_vertices(self, label, rows):
         """COPY (property dict, ...) into a vertex label; returns {lane id: graphid}."""
         gids, n = {}, 0
-        with self.cx.cursor() as cur, cur.copy(
-                f'COPY {self.GRAPH}."{label}" (id, properties) FROM STDIN') as cp:
+        with self.cx.cursor() as cur, cur.copy(f'COPY {self.GRAPH}."{label}" (id, properties) FROM STDIN') as cp:
             for props in rows:
                 n += 1
                 g = self._gid(label, n)
@@ -1895,8 +1927,7 @@ class PgAgeGraph(Base):
         """COPY (start graphid, end graphid, property dict) into an edge label,
         continuing the label's sequence from wherever an earlier stream left it."""
         n = self._edge_n.get(label, 0)
-        with self.cx.cursor() as cur, cur.copy(
-                f'COPY {self.GRAPH}."{label}" (id, start_id, end_id, properties) FROM STDIN') as cp:
+        with self.cx.cursor() as cur, cur.copy(f'COPY {self.GRAPH}."{label}" (id, start_id, end_id, properties) FROM STDIN') as cp:
             for s, d, props in triples:
                 n += 1
                 cp.write_row((self._gid(label, n), s, d, json.dumps(props)))
@@ -1907,16 +1938,16 @@ class PgAgeGraph(Base):
 
     def build(self, n_persons):
         self._edge_n = {}
-        self._gids = {"Person": self._copy_vertices(
-            "Person", ({"id": i, "name": name, "age": age, "city": city}
-                       for i, name, age, city in gen_persons(n_persons)))}
+        self._gids = {
+            "Person": self._copy_vertices("Person", ({"id": i, "name": name, "age": age, "city": city} for i, name, age, city in gen_persons(n_persons)))
+        }
         pg = self._gids["Person"]
         self._copy_edges("KNOWS", ((pg[s], pg[d], {"since": y}) for s, d, y in gen_edges(n_persons)))
-        self.cx.execute(f'CREATE INDEX person_id ON {self.GRAPH}."Person" USING btree '
-                        "(ag_catalog.agtype_access_operator(properties, '\"id\"'::agtype))")
+        self.cx.execute(f'CREATE INDEX person_id ON {self.GRAPH}."Person" USING btree (ag_catalog.agtype_access_operator(properties, \'"id"\'::agtype))')
 
     def build_messages(self):
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         self._make_label("Message", "v")
         vcount = ecount = 0
@@ -1949,10 +1980,11 @@ class PgAgeGraph(Base):
     def _columns(text):
         """The result columns of a lane text: its last RETURN's aliases."""
         import re
+
         m = list(re.finditer(r"\bRETURN\b", text, re.I))
         if not m:
             return ["v"]
-        tail = re.split(r"\b(?:ORDER\s+BY|LIMIT|SKIP)\b", text[m[-1].end():], flags=re.I)[0]
+        tail = re.split(r"\b(?:ORDER\s+BY|LIMIT|SKIP)\b", text[m[-1].end() :], flags=re.I)[0]
         items, depth, cur = [], 0, ""
         for ch in tail:
             depth += ch in "([{"
@@ -1974,9 +2006,7 @@ class PgAgeGraph(Base):
         hit = self._sql.get((text, bound))
         if hit is None:
             cols = self._columns(text)
-            sql = (f"SELECT * FROM cypher('{self.GRAPH}', $$ {text} $$"
-                   + (", %s" if bound else "") + ") AS ("
-                   + ", ".join(f"{c} agtype" for c in cols) + ")")
+            sql = f"SELECT * FROM cypher('{self.GRAPH}', $$ {text} $$" + (", %s" if bound else "") + ") AS (" + ", ".join(f"{c} agtype" for c in cols) + ")"
             hit = self._sql[(text, bound)] = (sql, cols)
         return hit
 
@@ -2010,13 +2040,17 @@ class PgAgeGraph(Base):
     # honors the limit inside a long operator is the engine's behaviour, shown only by a real cell.
     SERVER_SIDE_LIMIT = True
     SERVER_LIMIT_NAME = "statement_timeout"
-    SERVER_LIMIT_STAMP = ("PostgreSQL statement_timeout = the query's budget_s, set with SET before and RESET after each analytics "
-                          "statement, on the cold pass and every timed iteration (two extra statements inside the timed call); every "
-                          "lane text is one cypher() statement, so the limit covers the whole query")
+    SERVER_LIMIT_STAMP = (
+        "PostgreSQL statement_timeout = the query's budget_s, set with SET before and RESET after each analytics "
+        "statement, on the cold pass and every timed iteration (two extra statements inside the timed call); every "
+        "lane text is one cypher() statement, so the limit covers the whole query"
+    )
     VISITED_PROBE_LIMIT = True
-    VISITED_LIMIT_STAMP = ("PostgreSQL statement_timeout = the seconds left of the probe's budget (graph_common.READ_WARMUP_BUDGET_SHARE "
-                           "of the hop3f read budget), set with SET before and RESET after each probe query; the probe stops between "
-                           "queries once the budget is spent")
+    VISITED_LIMIT_STAMP = (
+        "PostgreSQL statement_timeout = the seconds left of the probe's budget (graph_common.READ_WARMUP_BUDGET_SHARE "
+        "of the hop3f read budget), set with SET before and RESET after each probe query; the probe stops between "
+        "queries once the budget is spent"
+    )
 
     def _under_timeout(self, seconds, what, call):
         """`call()` with statement_timeout set to `seconds`, reset after it, a server cut raised as QueryKilled."""
@@ -2051,6 +2085,7 @@ class SurrealGraph(Base):
     (SDK 3.0.0, which carries core 4.0.0), the same LDBC questions in SurrealQL: person records with
     record ids, KNOWS as a RELATE edge table (2026-09-11). The served twin
     below runs the 3.2.4 server on RocksDB."""
+
     QUERY_LANGUAGE = "SurrealQL, embedded"
     name = "surrealdb_graph"
     URL = "surrealkv://" + bench_common.workdir_path("l2_surrealkv")
@@ -2060,10 +2095,11 @@ class SurrealGraph(Base):
         self.durability = bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED)
         import shutil
         from surrealdb import Surreal
+
         shutil.rmtree(bench_common.workdir_path("l2_surrealkv"), ignore_errors=True)
         self.db = Surreal(surreal_common.with_sync(self.URL))
         self.db.use("bench", "bench")
-        self.version = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
+        self.version = surreal_common.engine_stamp(self.db)  # core version, not the SDK's (F39)
 
     def connect(self):
         self._open()
@@ -2074,11 +2110,13 @@ class SurrealGraph(Base):
         # RecordID, not "person:7": the SDK stores a string id as a string
         # KEY, and person:7 then names nothing (laptop smoke, 2026-09-11).
         from surrealdb import RecordID
+
         buf = []
         for i, name, age, city in gen_persons(n_persons):
             buf.append({"id": RecordID("person", i), "pid": i, "name": name, "age": age, "city": city})
             if len(buf) >= INGEST_BATCH:
-                self.db.insert("person", buf); buf = []
+                self.db.insert("person", buf)
+                buf = []
         if buf:
             self.db.insert("person", buf)
         # insert_relation, not RELATE statements: 5,000 edges took 34.6 s as
@@ -2088,7 +2126,8 @@ class SurrealGraph(Base):
         for src, dst, since in gen_edges(n_persons):
             buf.append({"in": RecordID("person", src), "out": RecordID("person", dst), "since": since})
             if len(buf) >= INGEST_BATCH:
-                self.db.insert("knows", buf, relation=True); buf = []
+                self.db.insert("knows", buf, relation=True)
+                buf = []
         if buf:
             self.db.insert("knows", buf, relation=True)
 
@@ -2096,60 +2135,22 @@ class SurrealGraph(Base):
     # and Comments share a `message` table (an `mtype` field marks which); each
     # relationship is a RELATION edge table; vertices carry their LDBC id as
     # `pid`. The three September questions read person and knows only.
-    _MSG_REL = {   # generic (rel, src, dst) -> (relation table, in table, out table)
-        ("IS_LOCATED_IN", "Person", "City"):  ("islocatedin", "person", "city"),
-        ("IS_PART_OF", "City", "Country"):     ("ispartof", "city", "country"),
-        ("HAS_MEMBER", "Forum", "Person"):     ("hasmember", "forum", "person"),
-        ("CONTAINER_OF", "Forum", "Post"):     ("containerof", "forum", "message"),
-        ("REPLY_OF", "Comment", "Post"):       ("replyof", "message", "message"),
-        ("REPLY_OF", "Comment", "Comment"):    ("replyof", "message", "message"),
-        ("HAS_TAG", "Post", "Tag"):            ("hastag", "message", "tag"),
-        ("HAS_TAG", "Comment", "Tag"):         ("hastag", "message", "tag"),
-        ("HAS_TYPE", "Tag", "TagClass"):       ("hastype", "tag", "tagclass"),
-        ("HAS_CREATOR", "Post", "Person"):     ("hascreator", "message", "person"),
-        ("HAS_CREATOR", "Comment", "Person"):  ("hascreator", "message", "person"),
-        ("LIKES", "Person", "Post"):           ("likes", "person", "message"),
-        ("LIKES", "Person", "Comment"):        ("likes", "person", "message"),
-        ("HAS_INTEREST", "Person", "Tag"):     ("hasinterest", "person", "tag"),
+    _MSG_REL = {  # generic (rel, src, dst) -> (relation table, in table, out table)
+        ("IS_LOCATED_IN", "Person", "City"): ("islocatedin", "person", "city"),
+        ("IS_PART_OF", "City", "Country"): ("ispartof", "city", "country"),
+        ("HAS_MEMBER", "Forum", "Person"): ("hasmember", "forum", "person"),
+        ("CONTAINER_OF", "Forum", "Post"): ("containerof", "forum", "message"),
+        ("REPLY_OF", "Comment", "Post"): ("replyof", "message", "message"),
+        ("REPLY_OF", "Comment", "Comment"): ("replyof", "message", "message"),
+        ("HAS_TAG", "Post", "Tag"): ("hastag", "message", "tag"),
+        ("HAS_TAG", "Comment", "Tag"): ("hastag", "message", "tag"),
+        ("HAS_TYPE", "Tag", "TagClass"): ("hastype", "tag", "tagclass"),
+        ("HAS_CREATOR", "Post", "Person"): ("hascreator", "message", "person"),
+        ("HAS_CREATOR", "Comment", "Person"): ("hascreator", "message", "person"),
+        ("LIKES", "Person", "Post"): ("likes", "person", "message"),
+        ("LIKES", "Person", "Comment"): ("likes", "person", "message"),
+        ("HAS_INTEREST", "Person", "Tag"): ("hasinterest", "person", "tag"),
     }
-
-    def build_messages(self):
-        from surrealdb import RecordID
-        mc = _ldbc.MessageCorpus(self._scale)
-        for t in ("message", "country", "city", "forum", "tag", "tagclass"):
-            self.db.query(f"DEFINE TABLE {t} SCHEMALESS").execute()
-        rel_tables = {}
-        for (_k, (rt, itbl, otbl)) in self._MSG_REL.items():
-            if rt not in rel_tables:
-                self.db.query(f"DEFINE TABLE {rt} TYPE RELATION IN {itbl} OUT {otbl} SCHEMALESS").execute()
-                rel_tables[rt] = (itbl, otbl)
-        vcount = ecount = 0
-        by_label = {label: g for label, g in mc.vertex_spec()}
-
-        def _ins(table, docs):
-            nonlocal vcount
-            buf = []
-            for d in docs:
-                buf.append(d); vcount += 1
-                if len(buf) >= INGEST_BATCH:
-                    self.db.insert(table, buf); buf = []
-            if buf:
-                self.db.insert(table, buf)
-        for label, t in [("Country", "country"), ("City", "city"), ("Forum", "forum"),
-                         ("Tag", "tag"), ("TagClass", "tagclass")]:
-            _ins(t, ({"id": RecordID(t, v), "pid": v} for v in by_label[label]))
-        _ins("message", ({"id": RecordID("message", v), "pid": v, "mtype": "post"} for v in by_label["Post"]))
-        _ins("message", ({"id": RecordID("message", v), "pid": v, "mtype": "comment"} for v in by_label["Comment"]))
-        for rel, src_label, dst_label, gen in mc.edge_spec():
-            rt, itbl, otbl = self._MSG_REL[(rel, src_label, dst_label)]
-            buf = []
-            for s, d in gen():
-                buf.append({"in": RecordID(itbl, s), "out": RecordID(otbl, d)}); ecount += 1
-                if len(buf) >= INGEST_BATCH:
-                    self.db.insert(rt, buf, relation=True); buf = []
-            if buf:
-                self.db.insert(rt, buf, relation=True)
-        self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     @staticmethod
     def _rows(res):
@@ -2175,8 +2176,7 @@ class SurrealGraph(Base):
     # knows is. The reads count DISTINCT ends, so path multiplicity drops out.
     _FRIENDS = "array::concat(->knows->person, <-knows<-person)"
     # walks p-a-b: b is not p; and p-a-b-x: x is not a.
-    _HOP2 = ("array::complement(array::flatten(array::map(" + _FRIENDS + ", |$a| "
-             + "array::concat($a->knows->person, $a<-knows<-person))), [$p])")
+    _HOP2 = "array::complement(array::flatten(array::map(" + _FRIENDS + ", |$a| " + "array::concat($a->knows->person, $a<-knows<-person))), [$p])"
     # TWO THINGS THE ENGINE DOES NOT DO INSIDE A CLOSURE (found by comparing every start of the SF1 slice with a DuckDB
     # reference, 26 of 96 present starts off by one or more, probed on core 2.3.10): a QUERY PARAMETER (`$p`) reads as NONE, and
     # an OUTER closure's variable (`$a`) is not visible inside an INNER closure. So `complement(..., [$p])` and
@@ -2185,22 +2185,25 @@ class SurrealGraph(Base):
     # therefore written `[id]`, and the exclusion of `a` is applied to the union over b in the OUTER closure, where `$a` is
     # its own variable (for one fixed a, the union over b minus {a} is exactly the ends of the walks p-a-b-x with b not p and
     # x not a). The 2-hop's `[$p]` is outside any closure and was right.
-    _HOP3 = ("array::flatten(array::map(" + _FRIENDS + ", |$a| array::complement(array::flatten(array::map("
-             + "array::complement(array::concat($a->knows->person, $a<-knows<-person), [id]), |$b| "
-             + "array::concat($b->knows->person, $b<-knows<-person))), [$a])))")
+    _HOP3 = (
+        "array::flatten(array::map("
+        + _FRIENDS
+        + ", |$a| array::complement(array::flatten(array::map("
+        + "array::complement(array::concat($a->knows->person, $a<-knows<-person), [id]), |$b| "
+        + "array::concat($b->knows->person, $b<-knows<-person))), [$a])))"
+    )
     READS = {
         "point": "SELECT name, age FROM ONLY $p",
-        "hop1": ("SELECT array::len(" + _FRIENDS + ") AS n, "
-                 "math::mean(array::concat(->knows->person.age, <-knows<-person.age)) AS a FROM ONLY $p"),
+        "hop1": ("SELECT array::len(" + _FRIENDS + ") AS n, math::mean(array::concat(->knows->person.age, <-knows<-person.age)) AS a FROM ONLY $p"),
         "hop2": "SELECT array::len(array::distinct(" + _HOP2 + ")) AS n FROM ONLY $p",
-        "hop3f": ("SELECT array::len(array::distinct(array::filter(" + _HOP3 + ", |$x| $x.age > "
-                  + str(HOP3F_MIN_AGE) + "))) AS n FROM ONLY $p"),
+        "hop3f": ("SELECT array::len(array::distinct(array::filter(" + _HOP3 + ", |$x| $x.age > " + str(HOP3F_MIN_AGE) + "))) AS n FROM ONLY $p"),
     }
     VISITED = "SELECT array::len(array::distinct(" + _HOP3 + ")) AS n FROM ONLY $p"
 
     @staticmethod
     def _rid(i):
         from surrealdb import RecordID
+
         return RecordID("person", int(i))
 
     def run_read(self, op, pid):
@@ -2213,22 +2216,20 @@ class SurrealGraph(Base):
         self.db.query("UPDATE $p SET age = $a", {"p": self._rid(new_id), "a": UPDATE_AGE}).execute()
 
     def person_scan(self, id_from):
-        return self._rows(self.db.query(
-            "SELECT pid, name, age, city FROM person WHERE pid >= $f", {"f": int(id_from)}).execute()[-1])
+        return self._rows(self.db.query("SELECT pid, name, age, city FROM person WHERE pid >= $f", {"f": int(id_from)}).execute()[-1])
 
     def edge_scan(self, id_from):
-        return self._rows(self.db.query(
-            "SELECT in.pid AS src, out.pid AS dst FROM knows WHERE out.pid >= $f", {"f": int(id_from)}).execute()[-1])
+        return self._rows(self.db.query("SELECT in.pid AS src, out.pid AS dst FROM knows WHERE out.pid >= $f", {"f": int(id_from)}).execute()[-1])
 
     def run_write(self, pid, new_id):
         # ONE TRANSACTION, as on every other engine. Until the re-pin the two
         # statements went without BEGIN/COMMIT, and SurrealDB runs each
         # statement of a request in its own transaction: a failed RELATE left
         # the person behind, and the SDK did not raise (BUGS F130).
-        self.db.query("BEGIN; CREATE $n SET pid = $nid, name = $name, age = 33, city = 'city_0'; "
-                      "RELATE $p->knows->$n SET since = 2026; COMMIT;",
-                      {"n": self._rid(new_id), "nid": int(new_id), "name": f"w{int(new_id)}",
-                       "p": self._rid(pid)}).execute()[-1]
+        self.db.query(
+            "BEGIN; CREATE $n SET pid = $nid, name = $name, age = 33, city = 'city_0'; RELATE $p->knows->$n SET since = 2026; COMMIT;",
+            {"n": self._rid(new_id), "nid": int(new_id), "name": f"w{int(new_id)}", "p": self._rid(pid)},
+        ).execute()[-1]
 
     def run_delete(self, new_id):
         # One transaction: the edges into the record, then the record.
@@ -2250,11 +2251,13 @@ class SurrealGraph(Base):
         # ends of every friendship. THE SUM IS CAST: SurrealQL divides two integers as
         # integers (5 / 2 is 2), so `S / N` returned 41 for 41.79 and the digest, which
         # rounds at the sixth digit, disagreed with every other engine on the SF1 slice.
-        "friend_age_by_city": ("SELECT * FROM (SELECT c, <float> S / N AS a, N AS n FROM (SELECT c, "
-                               "math::sum(s) AS S, math::sum(n) AS N FROM (SELECT city AS c, "
-                               "array::len(array::concat(->knows->person, <-knows<-person)) AS n, "
-                               "math::sum(array::concat(->knows->person.age, <-knows<-person.age)) AS s "
-                               "FROM person) GROUP BY c) WHERE N > 0) ORDER BY n DESC, c ASC LIMIT 10"),
+        "friend_age_by_city": (
+            "SELECT * FROM (SELECT c, <float> S / N AS a, N AS n FROM (SELECT c, "
+            "math::sum(s) AS S, math::sum(n) AS N FROM (SELECT city AS c, "
+            "array::len(array::concat(->knows->person, <-knows<-person)) AS n, "
+            "math::sum(array::concat(->knows->person.age, <-knows<-person.age)) AS s "
+            "FROM person) GROUP BY c) WHERE N > 0) ORDER BY n DESC, c ASC LIMIT 10"
+        ),
         # 2026-10 (#82b). The degree distribution is a group-by over a computed
         # friend count; degree zero is excluded to match the Cypher MATCH, which
         # does not reach a person with no friends.
@@ -2266,9 +2269,9 @@ class SurrealGraph(Base):
         # #88 is for. The degree is computed in the inner query and grouped in
         # the outer one, so the group key is a plain field by the time GROUP BY
         # sees it.
-        "degree_dist": ("SELECT * FROM (SELECT deg, count() AS n FROM "
-                        "(SELECT count(->knows) + count(<-knows) AS deg FROM person) WHERE deg > 0 "
-                        "GROUP BY deg) ORDER BY deg"),
+        "degree_dist": (
+            "SELECT * FROM (SELECT deg, count() AS n FROM (SELECT count(->knows) + count(<-knows) AS deg FROM person) WHERE deg > 0 GROUP BY deg) ORDER BY deg"
+        ),
         # THE TRIANGLE COUNT, WHICH THIS ADAPTER DECLARED UNEXPRESSIBLE UNTIL
         # 2026-09-14. The old reason -- "arrow traversal returns a path's
         # endpoint set and names no intermediate vertex, so the per-path id
@@ -2317,12 +2320,14 @@ class SurrealGraph(Base):
         # overrides this entry for that reason. Extrapolated, not measured, for
         # SF10: the cost of a triangle count is sum(deg(u)*deg(v)) over the
         # edges and LDBC's degree distribution is not the generator's.
-        "triangles": ("SELECT math::sum(n) AS n FROM ("
-                      "SELECT array::len(array::filter(array::intersect("
-                      "array::concat(in->knows.out, in<-knows.in), "
-                      "array::concat(out->knows.out, out<-knows.in)), "
-                      "|$c| $c > (IF in < out THEN out ELSE in END))) AS n "
-                      "FROM knows) GROUP ALL"),
+        "triangles": (
+            "SELECT math::sum(n) AS n FROM ("
+            "SELECT array::len(array::filter(array::intersect("
+            "array::concat(in->knows.out, in<-knows.in), "
+            "array::concat(out->knows.out, out<-knows.in)), "
+            "|$c| $c > (IF in < out THEN out ELSE in END))) AS n "
+            "FROM knows) GROUP ALL"
+        ),
     }
     # Nothing on this lane is unexpressible in SurrealQL any more. The hook
     # stays, and stays empty, because DECISIONS #88 is about declaring an
@@ -2340,31 +2345,32 @@ class SurrealGraph(Base):
     # translations for the bench host to CONFIRM against the Cypher arms or, per
     # DECISIONS #92, to replace with a declared unexpressible carrying the real
     # error -- they are NOT claimed correct here (COMPARATOR-DIALECTS.md).
-    _MSG_REL = {   # generic (rel, src, dst) -> (relation table, in table, out table)
-        ("IS_LOCATED_IN", "Person", "City"):  ("islocatedin", "person", "city"),
-        ("IS_PART_OF", "City", "Country"):     ("ispartof", "city", "country"),
-        ("HAS_MEMBER", "Forum", "Person"):     ("hasmember", "forum", "person"),
-        ("CONTAINER_OF", "Forum", "Post"):     ("containerof", "forum", "message"),
-        ("REPLY_OF", "Comment", "Post"):       ("replyof", "message", "message"),
-        ("REPLY_OF", "Comment", "Comment"):    ("replyof", "message", "message"),
-        ("HAS_TAG", "Post", "Tag"):            ("hastag", "message", "tag"),
-        ("HAS_TAG", "Comment", "Tag"):         ("hastag", "message", "tag"),
-        ("HAS_TYPE", "Tag", "TagClass"):       ("hastype", "tag", "tagclass"),
-        ("HAS_CREATOR", "Post", "Person"):     ("hascreator", "message", "person"),
-        ("HAS_CREATOR", "Comment", "Person"):  ("hascreator", "message", "person"),
-        ("LIKES", "Person", "Post"):           ("likes", "person", "message"),
-        ("LIKES", "Person", "Comment"):        ("likes", "person", "message"),
-        ("HAS_INTEREST", "Person", "Tag"):     ("hasinterest", "person", "tag"),
+    _MSG_REL = {  # generic (rel, src, dst) -> (relation table, in table, out table)
+        ("IS_LOCATED_IN", "Person", "City"): ("islocatedin", "person", "city"),
+        ("IS_PART_OF", "City", "Country"): ("ispartof", "city", "country"),
+        ("HAS_MEMBER", "Forum", "Person"): ("hasmember", "forum", "person"),
+        ("CONTAINER_OF", "Forum", "Post"): ("containerof", "forum", "message"),
+        ("REPLY_OF", "Comment", "Post"): ("replyof", "message", "message"),
+        ("REPLY_OF", "Comment", "Comment"): ("replyof", "message", "message"),
+        ("HAS_TAG", "Post", "Tag"): ("hastag", "message", "tag"),
+        ("HAS_TAG", "Comment", "Tag"): ("hastag", "message", "tag"),
+        ("HAS_TYPE", "Tag", "TagClass"): ("hastype", "tag", "tagclass"),
+        ("HAS_CREATOR", "Post", "Person"): ("hascreator", "message", "person"),
+        ("HAS_CREATOR", "Comment", "Person"): ("hascreator", "message", "person"),
+        ("LIKES", "Person", "Post"): ("likes", "person", "message"),
+        ("LIKES", "Person", "Comment"): ("likes", "person", "message"),
+        ("HAS_INTEREST", "Person", "Tag"): ("hasinterest", "person", "tag"),
     }
 
     def build_messages(self):
         from surrealdb import RecordID
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         for t in ("message", "country", "city", "forum", "tag", "tagclass"):
             self.db.query(f"DEFINE TABLE {t} SCHEMALESS").execute()
         rel_tables = {}
-        for (_k, (rt, itbl, otbl)) in self._MSG_REL.items():
+        for _k, (rt, itbl, otbl) in self._MSG_REL.items():
             if rt not in rel_tables:
                 self.db.query(f"DEFINE TABLE {rt} TYPE RELATION IN {itbl} OUT {otbl} SCHEMALESS").execute()
                 rel_tables[rt] = (itbl, otbl)
@@ -2375,13 +2381,15 @@ class SurrealGraph(Base):
             nonlocal vcount
             buf = []
             for d in docs:
-                buf.append(d); vcount += 1
+                buf.append(d)
+                vcount += 1
                 if len(buf) >= INGEST_BATCH:
-                    self.db.insert(table, buf); buf = []
+                    self.db.insert(table, buf)
+                    buf = []
             if buf:
                 self.db.insert(table, buf)
-        for label, t in [("Country", "country"), ("City", "city"), ("Forum", "forum"),
-                         ("Tag", "tag"), ("TagClass", "tagclass")]:
+
+        for label, t in [("Country", "country"), ("City", "city"), ("Forum", "forum"), ("Tag", "tag"), ("TagClass", "tagclass")]:
             _ins(t, ({"id": RecordID(t, v), "pid": v} for v in by_label[label]))
         _ins("message", ({"id": RecordID("message", v), "pid": v, "mtype": "post"} for v in by_label["Post"]))
         _ins("message", ({"id": RecordID("message", v), "pid": v, "mtype": "comment"} for v in by_label["Comment"]))
@@ -2389,9 +2397,11 @@ class SurrealGraph(Base):
             rt, itbl, otbl = self._MSG_REL[(rel, src_label, dst_label)]
             buf = []
             for s, d in gen():
-                buf.append({"in": RecordID(itbl, s), "out": RecordID(otbl, d)}); ecount += 1
+                buf.append({"in": RecordID(itbl, s), "out": RecordID(otbl, d)})
+                ecount += 1
                 if len(buf) >= INGEST_BATCH:
-                    self.db.insert(rt, buf, relation=True); buf = []
+                    self.db.insert(rt, buf, relation=True)
+                    buf = []
             if buf:
                 self.db.insert(rt, buf, relation=True)
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
@@ -2424,49 +2434,66 @@ class SurrealGraph(Base):
     LSQB = {
         # q1: pin the comment->post REPLY_OF edge; the tag/tagclass legs hang
         # off the comment, the forum/person/city/country legs off the post.
-        "lsqb_q1": ("SELECT math::sum(array::len(in->hastag->tag->hastype->tagclass) * "
-                    "array::len(out<-containerof<-forum->hasmember->person->islocatedin->city"
-                    "->ispartof->country)) AS n FROM replyof WHERE out.mtype = 'post' GROUP ALL"),
+        "lsqb_q1": (
+            "SELECT math::sum(array::len(in->hastag->tag->hastype->tagclass) * "
+            "array::len(out<-containerof<-forum->hasmember->person->islocatedin->city"
+            "->ispartof->country)) AS n FROM replyof WHERE out.mtype = 'post' GROUP ALL"
+        ),
         # q2: the comment's creator is a KNOWS-neighbour (either direction) of
         # the post's creator. One creator each, so the intersection is 0 or 1.
-        "lsqb_q2": ("SELECT math::sum(array::len(array::intersect(in->hascreator->person, "
-                    "out->hascreator->person->knows->person)) + array::len(array::intersect("
-                    "in->hascreator->person, out->hascreator->person<-knows<-person))) AS n "
-                    "FROM replyof WHERE out.mtype = 'post' GROUP ALL"),
+        "lsqb_q2": (
+            "SELECT math::sum(array::len(array::intersect(in->hascreator->person, "
+            "out->hascreator->person->knows->person)) + array::len(array::intersect("
+            "in->hascreator->person, out->hascreator->person<-knows<-person))) AS n "
+            "FROM replyof WHERE out.mtype = 'post' GROUP ALL"
+        ),
         # q3: per KNOWS edge whose ends share a country, the common neighbours
         # in that country; each triangle sits on three edges and the Cypher
         # counts its six orderings, hence the 2x.
-        "lsqb_q3": ("SELECT math::sum(2 * array::len(array::filter(array::intersect(" + _NIN + ", " + _NOUT + "), "
-                    "|$c| $c->islocatedin->city->ispartof->country = in->islocatedin->city->ispartof->country))) AS n "
-                    "FROM knows WHERE in->islocatedin->city->ispartof->country = "
-                    "out->islocatedin->city->ispartof->country GROUP ALL"),
+        "lsqb_q3": (
+            "SELECT math::sum(2 * array::len(array::filter(array::intersect(" + _NIN + ", " + _NOUT + "), "
+            "|$c| $c->islocatedin->city->ispartof->country = in->islocatedin->city->ispartof->country))) AS n "
+            "FROM knows WHERE in->islocatedin->city->ispartof->country = "
+            "out->islocatedin->city->ispartof->country GROUP ALL"
+        ),
         # q4: four independent legs off one message, so the product.
-        "lsqb_q4": ("SELECT math::sum(array::len(->hastag->tag) * array::len(->hascreator->person) * "
-                    "array::len(<-likes<-person) * array::len(<-replyof<-message)) AS n FROM message GROUP ALL"),
+        "lsqb_q4": (
+            "SELECT math::sum(array::len(->hastag->tag) * array::len(->hascreator->person) * "
+            "array::len(<-likes<-person) * array::len(<-replyof<-message)) AS n FROM message GROUP ALL"
+        ),
         # q5: pairs (tag1 of the message, tag2 of the reply) with tag1 <> tag2.
-        "lsqb_q5": ("SELECT math::sum(array::len(out->hastag->tag) * array::len(in->hastag->tag) - "
-                    "array::len(array::intersect(out->hastag->tag, in->hastag->tag))) AS n FROM replyof GROUP ALL"),
+        "lsqb_q5": (
+            "SELECT math::sum(array::len(out->hastag->tag) * array::len(in->hastag->tag) - "
+            "array::len(array::intersect(out->hastag->tag, in->hastag->tag))) AS n FROM replyof GROUP ALL"
+        ),
         # q6: for the middle person, every ordered (person1, person3) pair of
         # distinct neighbours, weighted by person3's interests: (deg - 1)
         # times the interests summed over the neighbourhood.
-        "lsqb_q6": ("SELECT math::sum((count(->knows) + count(<-knows) - 1) * "
-                    "(array::len(->knows->person->hasinterest->tag) + "
-                    "array::len(<-knows<-person->hasinterest->tag))) AS n FROM person GROUP ALL"),
+        "lsqb_q6": (
+            "SELECT math::sum((count(->knows) + count(<-knows) - 1) * "
+            "(array::len(->knows->person->hasinterest->tag) + "
+            "array::len(<-knows<-person->hasinterest->tag))) AS n FROM person GROUP ALL"
+        ),
         # q7: q4 with the liker and reply legs OPTIONAL, so each contributes
         # max(count, 1).
-        "lsqb_q7": ("SELECT math::sum(array::len(->hastag->tag) * "
-                    "math::max([array::len(<-likes<-person), 1]) * "
-                    "math::max([array::len(<-replyof<-message), 1])) AS n FROM message "
-                    "WHERE array::len(->hascreator->person) > 0 GROUP ALL"),
+        "lsqb_q7": (
+            "SELECT math::sum(array::len(->hastag->tag) * "
+            "math::max([array::len(<-likes<-person), 1]) * "
+            "math::max([array::len(<-replyof<-message), 1])) AS n FROM message "
+            "WHERE array::len(->hascreator->person) > 0 GROUP ALL"
+        ),
         # q8: q5 where tag1 is not also on the reply: |tags(message) minus
         # tags(reply)| times |tags(reply)|.
-        "lsqb_q8": ("SELECT math::sum(array::len(array::complement(out->hastag->tag, in->hastag->tag)) * "
-                    "array::len(in->hastag->tag)) AS n FROM replyof GROUP ALL"),
+        "lsqb_q8": (
+            "SELECT math::sum(array::len(array::complement(out->hastag->tag, in->hastag->tag)) * array::len(in->hastag->tag)) AS n FROM replyof GROUP ALL"
+        ),
         # q9: per KNOWS edge (person1, person2) in both roles, person3 ranges
         # over person2's neighbours minus person1's neighbours minus person1.
-        "lsqb_q9": ("SELECT math::sum(array::len((array::complement(" + _NOUT + ", array::append(" + _NIN + ", in)))"
-                    "->hasinterest->tag) + array::len((array::complement(" + _NIN + ", array::append(" + _NOUT + ", out)))"
-                    "->hasinterest->tag)) AS n FROM knows GROUP ALL"),
+        "lsqb_q9": (
+            "SELECT math::sum(array::len((array::complement(" + _NOUT + ", array::append(" + _NIN + ", in)))"
+            "->hasinterest->tag) + array::len((array::complement(" + _NIN + ", array::append(" + _NOUT + ", out)))"
+            "->hasinterest->tag)) AS n FROM knows GROUP ALL"
+        ),
     }
 
     def run_olap(self, qname):
@@ -2504,13 +2531,17 @@ class SurrealGraphServer(SurrealGraph):
     # defined before the TPC load (BUGS F37): a per-engine path is chosen for
     # each engine, not for the one we measured first. Both texts are here so
     # the choice can be checked rather than trusted.
-    OLAP = dict(SurrealGraph.OLAP,
-                triangles=("SELECT math::sum(n) AS n FROM ("
-                           "SELECT array::len(array::filter(array::intersect("
-                           "array::concat(in->knows->person, in<-knows<-person), "
-                           "array::concat(out->knows->person, out<-knows<-person)), "
-                           "|$c| $c > (IF in < out THEN out ELSE in END))) AS n "
-                           "FROM knows) GROUP ALL"))
+    OLAP = dict(
+        SurrealGraph.OLAP,
+        triangles=(
+            "SELECT math::sum(n) AS n FROM ("
+            "SELECT array::len(array::filter(array::intersect("
+            "array::concat(in->knows->person, in<-knows<-person), "
+            "array::concat(out->knows->person, out<-knows<-person)), "
+            "|$c| $c > (IF in < out THEN out ELSE in END))) AS n "
+            "FROM knows) GROUP ALL"
+        ),
+    )
 
     # THE SERVED 3.2.4 SPELLS THREE OF THE NINE DIFFERENTLY (2026-09-18,
     # DECISIONS #93 applied to LSQB), each proven against the reference on the
@@ -2527,19 +2558,32 @@ class SurrealGraphServer(SurrealGraph):
     #     therefore came out 160,637 against 7,952,866. array::map with the
     #     traversal inside the closure keeps multiplicity on both versions.
     # The other six run the embedded text unchanged.
-    LSQB = dict(SurrealGraph.LSQB,
-        lsqb_q6=("SELECT math::sum((array::len(->knows) + array::len(<-knows) - 1) * "
-                 "(array::len(->knows->person->hasinterest->tag) + "
-                 "array::len(<-knows<-person->hasinterest->tag))) AS n FROM person GROUP ALL"),
-        lsqb_q7=("SELECT math::sum(array::len(->hastag->tag) * "
-                 "array::max([array::len(<-likes<-person), 1]) * "
-                 "array::max([array::len(<-replyof<-message), 1])) AS n FROM message "
-                 "WHERE array::len(->hascreator->person) > 0 GROUP ALL"),
-        lsqb_q9=("SELECT math::sum(array::len(array::flatten(array::map(array::complement("
-                 + SurrealGraph._NOUT + ", array::append(" + SurrealGraph._NIN + ", in)), "
-                 "|$p| $p->hasinterest->tag))) + array::len(array::flatten(array::map(array::complement("
-                 + SurrealGraph._NIN + ", array::append(" + SurrealGraph._NOUT + ", out)), "
-                 "|$p| $p->hasinterest->tag)))) AS n FROM knows GROUP ALL"),
+    LSQB = dict(
+        SurrealGraph.LSQB,
+        lsqb_q6=(
+            "SELECT math::sum((array::len(->knows) + array::len(<-knows) - 1) * "
+            "(array::len(->knows->person->hasinterest->tag) + "
+            "array::len(<-knows<-person->hasinterest->tag))) AS n FROM person GROUP ALL"
+        ),
+        lsqb_q7=(
+            "SELECT math::sum(array::len(->hastag->tag) * "
+            "array::max([array::len(<-likes<-person), 1]) * "
+            "array::max([array::len(<-replyof<-message), 1])) AS n FROM message "
+            "WHERE array::len(->hascreator->person) > 0 GROUP ALL"
+        ),
+        lsqb_q9=(
+            "SELECT math::sum(array::len(array::flatten(array::map(array::complement("
+            + SurrealGraph._NOUT
+            + ", array::append("
+            + SurrealGraph._NIN
+            + ", in)), "
+            "|$p| $p->hasinterest->tag))) + array::len(array::flatten(array::map(array::complement("
+            + SurrealGraph._NIN
+            + ", array::append("
+            + SurrealGraph._NOUT
+            + ", out)), "
+            "|$p| $p->hasinterest->tag)))) AS n FROM knows GROUP ALL"
+        ),
     )
 
     def _open(self):
@@ -2558,6 +2602,7 @@ class ArangoGraph(Base):
     the bulk import API; the same LDBC questions in AQL traversals through
     the name-based hooks. The write is one AQL query (two INSERTs), which
     ArangoDB runs as one transaction."""
+
     QUERY_LANGUAGE = "AQL"
     name = "arangodb_graph"
 
@@ -2574,14 +2619,16 @@ class ArangoGraph(Base):
         for i, name, age, city in gen_persons(n_persons):
             buf.append({"_key": str(i), "id": i, "name": name, "age": age, "city": city})
             if len(buf) >= INGEST_BATCH:
-                self.person.import_bulk(buf); buf = []
+                self.person.import_bulk(buf)
+                buf = []
         if buf:
             self.person.import_bulk(buf)
         buf = []
         for src, dst, since in gen_edges(n_persons):
             buf.append({"_from": f"person/{src}", "_to": f"person/{dst}", "since": since})
             if len(buf) >= INGEST_BATCH:
-                self.knows.import_bulk(buf); buf = []
+                self.knows.import_bulk(buf)
+                buf = []
         if buf:
             self.knows.import_bulk(buf)
 
@@ -2593,57 +2640,21 @@ class ArangoGraph(Base):
     _MSG_VCOLL = ["country", "city", "forum", "message", "tag", "tagclass"]
     # generic (rel, src, dst) -> (edge collection, _from coll, _to coll)
     _MSG_ECOLL = {
-        ("IS_LOCATED_IN", "Person", "City"):   ("e_islocatedin", "person", "city"),
-        ("IS_PART_OF", "City", "Country"):      ("e_ispartof", "city", "country"),
-        ("HAS_MEMBER", "Forum", "Person"):      ("e_hasmember", "forum", "person"),
-        ("CONTAINER_OF", "Forum", "Post"):      ("e_containerof", "forum", "message"),
-        ("REPLY_OF", "Comment", "Post"):        ("e_replyof", "message", "message"),
-        ("REPLY_OF", "Comment", "Comment"):     ("e_replyof", "message", "message"),
-        ("HAS_TAG", "Post", "Tag"):             ("e_hastag", "message", "tag"),
-        ("HAS_TAG", "Comment", "Tag"):          ("e_hastag", "message", "tag"),
-        ("HAS_TYPE", "Tag", "TagClass"):        ("e_hastype", "tag", "tagclass"),
-        ("HAS_CREATOR", "Post", "Person"):      ("e_hascreator", "message", "person"),
-        ("HAS_CREATOR", "Comment", "Person"):   ("e_hascreator", "message", "person"),
-        ("LIKES", "Person", "Post"):            ("e_likes", "person", "message"),
-        ("LIKES", "Person", "Comment"):         ("e_likes", "person", "message"),
-        ("HAS_INTEREST", "Person", "Tag"):      ("e_hasinterest", "person", "tag"),
+        ("IS_LOCATED_IN", "Person", "City"): ("e_islocatedin", "person", "city"),
+        ("IS_PART_OF", "City", "Country"): ("e_ispartof", "city", "country"),
+        ("HAS_MEMBER", "Forum", "Person"): ("e_hasmember", "forum", "person"),
+        ("CONTAINER_OF", "Forum", "Post"): ("e_containerof", "forum", "message"),
+        ("REPLY_OF", "Comment", "Post"): ("e_replyof", "message", "message"),
+        ("REPLY_OF", "Comment", "Comment"): ("e_replyof", "message", "message"),
+        ("HAS_TAG", "Post", "Tag"): ("e_hastag", "message", "tag"),
+        ("HAS_TAG", "Comment", "Tag"): ("e_hastag", "message", "tag"),
+        ("HAS_TYPE", "Tag", "TagClass"): ("e_hastype", "tag", "tagclass"),
+        ("HAS_CREATOR", "Post", "Person"): ("e_hascreator", "message", "person"),
+        ("HAS_CREATOR", "Comment", "Person"): ("e_hascreator", "message", "person"),
+        ("LIKES", "Person", "Post"): ("e_likes", "person", "message"),
+        ("LIKES", "Person", "Comment"): ("e_likes", "person", "message"),
+        ("HAS_INTEREST", "Person", "Tag"): ("e_hasinterest", "person", "tag"),
     }
-
-    def build_messages(self):
-        mc = _ldbc.MessageCorpus(self._scale)
-        colls = {c: self.db.create_collection(c) for c in self._MSG_VCOLL}
-        ecolls = {}
-        for _key, (ec, _f, _t) in self._MSG_ECOLL.items():
-            if ec not in ecolls:
-                ecolls[ec] = self.db.create_collection(ec, edge=True)
-        vcount = ecount = 0
-        vlabel_to_coll = {"Country": "country", "City": "city", "Forum": "forum",
-                          "Tag": "tag", "TagClass": "tagclass"}
-        by_label = {label: g for label, g in mc.vertex_spec()}
-
-        def _load_docs(coll, docs):
-            nonlocal vcount
-            buf = []
-            for doc in docs:
-                buf.append(doc); vcount += 1
-                if len(buf) >= INGEST_BATCH:
-                    colls[coll].import_bulk(buf); buf = []
-            if buf:
-                colls[coll].import_bulk(buf)
-        for label, coll in vlabel_to_coll.items():
-            _load_docs(coll, ({"_key": str(v), "id": v} for v in by_label[label]))
-        _load_docs("message", ({"_key": str(v), "id": v, "mtype": "post"} for v in by_label["Post"]))
-        _load_docs("message", ({"_key": str(v), "id": v, "mtype": "comment"} for v in by_label["Comment"]))
-        for rel, src_label, dst_label, gen in mc.edge_spec():
-            ec, fc, tc = self._MSG_ECOLL[(rel, src_label, dst_label)]
-            buf = []
-            for s, d in gen():
-                buf.append({"_from": f"{fc}/{s}", "_to": f"{tc}/{d}"}); ecount += 1
-                if len(buf) >= INGEST_BATCH:
-                    ecolls[ec].import_bulk(buf); buf = []
-            if buf:
-                ecolls[ec].import_bulk(buf)
-        self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     # UNDIRECTED (CAMPAIGN section 7 row 56, graph_common.KNOWS_DIRECTION): every
     # traversal is `ANY`, over the one stored edge per friendship. AQL's default
@@ -2652,38 +2663,38 @@ class ArangoGraph(Base):
     # out; each friendship counts once per walk, whichever way it is stored.
     READS = {
         "point": "FOR p IN person FILTER p._key == @k RETURN {name: p.name, age: p.age}",
-        "hop1": ("FOR f IN 1..1 ANY CONCAT('person/', @k) knows "
-                 "COLLECT AGGREGATE n = COUNT(1), a = AVG(f.age) RETURN {n, a}"),
+        "hop1": ("FOR f IN 1..1 ANY CONCAT('person/', @k) knows COLLECT AGGREGATE n = COUNT(1), a = AVG(f.age) RETURN {n, a}"),
         # DISTINCT at depth two, like count(DISTINCT fof): the default path
         # uniqueness matches Cypher's relationship isomorphism.
-        "hop2": ("LET s = (FOR v IN 2..2 ANY CONCAT('person/', @k) knows RETURN DISTINCT v._key) "
-                 "RETURN LENGTH(s)"),
-        "hop3f": ("LET s = (FOR v IN 3..3 ANY CONCAT('person/', @k) knows FILTER v.age > " + str(HOP3F_MIN_AGE) + " RETURN DISTINCT v._key) "
-                  "RETURN LENGTH(s)"),
+        "hop2": ("LET s = (FOR v IN 2..2 ANY CONCAT('person/', @k) knows RETURN DISTINCT v._key) RETURN LENGTH(s)"),
+        "hop3f": ("LET s = (FOR v IN 3..3 ANY CONCAT('person/', @k) knows FILTER v.age > " + str(HOP3F_MIN_AGE) + " RETURN DISTINCT v._key) RETURN LENGTH(s)"),
     }
-    VISITED = ("LET s = (FOR v IN 3..3 ANY CONCAT('person/', @k) knows RETURN DISTINCT v._key) "
-               "RETURN LENGTH(s)")
+    VISITED = "LET s = (FOR v IN 3..3 ANY CONCAT('person/', @k) knows RETURN DISTINCT v._key) RETURN LENGTH(s)"
     OLAP = {
-        "top_degree": ("FOR p IN person FOR f IN 1..1 ANY p knows "
-                       "COLLECT id = p.id WITH COUNT INTO d SORT d DESC, id ASC LIMIT 10 RETURN {id, d}"),
+        "top_degree": ("FOR p IN person FOR f IN 1..1 ANY p knows COLLECT id = p.id WITH COUNT INTO d SORT d DESC, id ASC LIMIT 10 RETURN {id, d}"),
         # One row per friendship: the pair is ordered (a.id < b.id) so ANY counts it once.
-        "same_city_edges": ("FOR a IN person FOR b IN 1..1 ANY a knows FILTER a.city == b.city AND a.id < b.id "
-                            "COLLECT c = a.city WITH COUNT INTO n SORT n DESC, c ASC LIMIT 10 RETURN {c, n}"),
-        "friend_age_by_city": ("FOR p IN person FOR f IN 1..1 ANY p knows "
-                               "COLLECT c = p.city AGGREGATE a = AVG(f.age), n = COUNT(1) "
-                               "SORT n DESC, c ASC LIMIT 10 RETURN {c, a, n}"),
+        "same_city_edges": (
+            "FOR a IN person FOR b IN 1..1 ANY a knows FILTER a.city == b.city AND a.id < b.id "
+            "COLLECT c = a.city WITH COUNT INTO n SORT n DESC, c ASC LIMIT 10 RETURN {c, n}"
+        ),
+        "friend_age_by_city": (
+            "FOR p IN person FOR f IN 1..1 ANY p knows COLLECT c = p.city AGGREGATE a = AVG(f.age), n = COUNT(1) SORT n DESC, c ASC LIMIT 10 RETURN {c, a, n}"
+        ),
         # 2026-10 (#82b), the same two questions in AQL. degree zero is filtered
         # out to match the Cypher MATCH.
-        "degree_dist": ("FOR p IN person LET d = LENGTH(FOR f IN 1..1 ANY p knows RETURN 1) "
-                        "FILTER d > 0 COLLECT deg = d WITH COUNT INTO n SORT deg RETURN {deg, n}"),
+        "degree_dist": (
+            "FOR p IN person LET d = LENGTH(FOR f IN 1..1 ANY p knows RETURN 1) FILTER d > 0 COLLECT deg = d WITH COUNT INTO n SORT deg RETURN {deg, n}"
+        ),
         # a < b < c, so each triangle is counted once of its six walks; the
         # closing traversal is back to `a`.
-        "triangles": ("RETURN {n: LENGTH("
-                      "FOR a IN person "
-                      "FOR b IN 1..1 ANY a knows FILTER b.id > a.id "
-                      "FOR c IN 1..1 ANY b knows FILTER c.id > b.id "
-                      "FOR d IN 1..1 ANY c knows FILTER d._key == a._key "
-                      "RETURN 1)}"),
+        "triangles": (
+            "RETURN {n: LENGTH("
+            "FOR a IN person "
+            "FOR b IN 1..1 ANY a knows FILTER b.id > a.id "
+            "FOR c IN 1..1 ANY b knows FILTER c.id > b.id "
+            "FOR d IN 1..1 ANY c knows FILTER d._key == a._key "
+            "RETURN 1)}"
+        ),
     }
 
     # MESSAGE-HALF loader + LSQB in AQL (DECISIONS #103b/#104). INFERRED, NOT
@@ -2699,24 +2710,25 @@ class ArangoGraph(Base):
     _MSG_VCOLL = ["country", "city", "forum", "message", "tag", "tagclass"]
     # generic (rel, src, dst) -> (edge collection, _from coll, _to coll)
     _MSG_ECOLL = {
-        ("IS_LOCATED_IN", "Person", "City"):   ("e_islocatedin", "person", "city"),
-        ("IS_PART_OF", "City", "Country"):      ("e_ispartof", "city", "country"),
-        ("HAS_MEMBER", "Forum", "Person"):      ("e_hasmember", "forum", "person"),
-        ("CONTAINER_OF", "Forum", "Post"):      ("e_containerof", "forum", "message"),
-        ("REPLY_OF", "Comment", "Post"):        ("e_replyof", "message", "message"),
-        ("REPLY_OF", "Comment", "Comment"):     ("e_replyof", "message", "message"),
-        ("HAS_TAG", "Post", "Tag"):             ("e_hastag", "message", "tag"),
-        ("HAS_TAG", "Comment", "Tag"):          ("e_hastag", "message", "tag"),
-        ("HAS_TYPE", "Tag", "TagClass"):        ("e_hastype", "tag", "tagclass"),
-        ("HAS_CREATOR", "Post", "Person"):      ("e_hascreator", "message", "person"),
-        ("HAS_CREATOR", "Comment", "Person"):   ("e_hascreator", "message", "person"),
-        ("LIKES", "Person", "Post"):            ("e_likes", "person", "message"),
-        ("LIKES", "Person", "Comment"):         ("e_likes", "person", "message"),
-        ("HAS_INTEREST", "Person", "Tag"):      ("e_hasinterest", "person", "tag"),
+        ("IS_LOCATED_IN", "Person", "City"): ("e_islocatedin", "person", "city"),
+        ("IS_PART_OF", "City", "Country"): ("e_ispartof", "city", "country"),
+        ("HAS_MEMBER", "Forum", "Person"): ("e_hasmember", "forum", "person"),
+        ("CONTAINER_OF", "Forum", "Post"): ("e_containerof", "forum", "message"),
+        ("REPLY_OF", "Comment", "Post"): ("e_replyof", "message", "message"),
+        ("REPLY_OF", "Comment", "Comment"): ("e_replyof", "message", "message"),
+        ("HAS_TAG", "Post", "Tag"): ("e_hastag", "message", "tag"),
+        ("HAS_TAG", "Comment", "Tag"): ("e_hastag", "message", "tag"),
+        ("HAS_TYPE", "Tag", "TagClass"): ("e_hastype", "tag", "tagclass"),
+        ("HAS_CREATOR", "Post", "Person"): ("e_hascreator", "message", "person"),
+        ("HAS_CREATOR", "Comment", "Person"): ("e_hascreator", "message", "person"),
+        ("LIKES", "Person", "Post"): ("e_likes", "person", "message"),
+        ("LIKES", "Person", "Comment"): ("e_likes", "person", "message"),
+        ("HAS_INTEREST", "Person", "Tag"): ("e_hasinterest", "person", "tag"),
     }
 
     def build_messages(self):
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         _sync = arango_common.sync_flag()
         colls = {c: self.db.create_collection(c, sync=_sync) for c in self._MSG_VCOLL}
@@ -2726,18 +2738,21 @@ class ArangoGraph(Base):
                 ecolls[ec] = self.db.create_collection(ec, edge=True, sync=_sync)
         vcount = ecount = 0
         # vertices: Post and Comment both land in `message` with an mtype field
-        vlabel_to_coll = {"Country": "country", "City": "city", "Forum": "forum",
-                          "Tag": "tag", "TagClass": "tagclass"}
+        vlabel_to_coll = {"Country": "country", "City": "city", "Forum": "forum", "Tag": "tag", "TagClass": "tagclass"}
         by_label = {label: g for label, g in mc.vertex_spec()}
+
         def _load_docs(coll, docs):
             nonlocal vcount
             buf = []
             for doc in docs:
-                buf.append(doc); vcount += 1
+                buf.append(doc)
+                vcount += 1
                 if len(buf) >= INGEST_BATCH:
-                    colls[coll].import_bulk(buf); buf = []
+                    colls[coll].import_bulk(buf)
+                    buf = []
             if buf:
                 colls[coll].import_bulk(buf)
+
         for label, coll in vlabel_to_coll.items():
             _load_docs(coll, ({"_key": str(v), "id": v} for v in by_label[label]))
         _load_docs("message", ({"_key": str(v), "id": v, "mtype": "post"} for v in by_label["Post"]))
@@ -2747,75 +2762,95 @@ class ArangoGraph(Base):
             ec, fc, tc = self._MSG_ECOLL[(rel, src_label, dst_label)]
             buf = []
             for s, d in gen():
-                buf.append({"_from": f"{fc}/{s}", "_to": f"{tc}/{d}"}); ecount += 1
+                buf.append({"_from": f"{fc}/{s}", "_to": f"{tc}/{d}"})
+                ecount += 1
                 if len(buf) >= INGEST_BATCH:
-                    ecolls[ec].import_bulk(buf); buf = []
+                    ecolls[ec].import_bulk(buf)
+                    buf = []
             if buf:
                 ecolls[ec].import_bulk(buf)
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
     LSQB = {
-        "lsqb_q1": ("RETURN {n: LENGTH("
-                    "FOR ci IN city "
-                    "FOR co IN 1..1 OUTBOUND ci e_ispartof "
-                    "FOR p IN 1..1 INBOUND ci e_islocatedin "
-                    "FOR f IN 1..1 INBOUND p e_hasmember "
-                    "FOR po IN 1..1 OUTBOUND f e_containerof "
-                    "FOR cm IN 1..1 INBOUND po e_replyof "
-                    "FOR t IN 1..1 OUTBOUND cm e_hastag "
-                    "FOR tc IN 1..1 OUTBOUND t e_hastype RETURN 1)}"),
-        "lsqb_q2": ("RETURN {n: LENGTH("
-                    "FOR p1 IN person "
-                    "FOR p2 IN 1..1 ANY p1 knows "
-                    "FOR cm IN 1..1 INBOUND p1 e_hascreator FILTER cm.mtype == 'comment' "
-                    "FOR po IN 1..1 OUTBOUND cm e_replyof FILTER po.mtype == 'post' "
-                    "FOR pc IN 1..1 OUTBOUND po e_hascreator FILTER pc._key == p2._key RETURN 1)}"),
-        "lsqb_q3": ("RETURN {n: LENGTH("
-                    "FOR co IN country "
-                    "FOR p1 IN person FILTER LENGTH(FOR c1 IN 1..1 OUTBOUND p1 e_islocatedin "
-                    "  FOR x IN 1..1 OUTBOUND c1 e_ispartof FILTER x._key == co._key RETURN 1) > 0 "
-                    "FOR p2 IN 1..1 ANY p1 knows FILTER LENGTH(FOR c2 IN 1..1 OUTBOUND p2 e_islocatedin "
-                    "  FOR x IN 1..1 OUTBOUND c2 e_ispartof FILTER x._key == co._key RETURN 1) > 0 "
-                    "FOR p3 IN 1..1 ANY p2 knows FILTER LENGTH(FOR c3 IN 1..1 OUTBOUND p3 e_islocatedin "
-                    "  FOR x IN 1..1 OUTBOUND c3 e_ispartof FILTER x._key == co._key RETURN 1) > 0 "
-                    "  AND LENGTH(FOR b IN 1..1 ANY p3 knows FILTER b._key == p1._key RETURN 1) > 0 "
-                    "RETURN 1)}"),
-        "lsqb_q4": ("RETURN {n: LENGTH("
-                    "FOR m IN message "
-                    "FOR t IN 1..1 OUTBOUND m e_hastag "
-                    "FOR creator IN 1..1 OUTBOUND m e_hascreator "
-                    "FOR liker IN 1..1 INBOUND m e_likes "
-                    "FOR cm IN 1..1 INBOUND m e_replyof RETURN 1)}"),
-        "lsqb_q5": ("RETURN {n: LENGTH("
-                    "FOR m IN message "
-                    "FOR tag1 IN 1..1 OUTBOUND m e_hastag "
-                    "FOR cm IN 1..1 INBOUND m e_replyof "
-                    "FOR tag2 IN 1..1 OUTBOUND cm e_hastag FILTER tag1._key != tag2._key RETURN 1)}"),
-        "lsqb_q6": ("RETURN {n: LENGTH("
-                    "FOR p1 IN person "
-                    "FOR p2 IN 1..1 ANY p1 knows "
-                    "FOR p3 IN 1..1 ANY p2 knows FILTER p1._key != p3._key "
-                    "FOR t IN 1..1 OUTBOUND p3 e_hasinterest RETURN 1)}"),
-        "lsqb_q7": ("RETURN {n: SUM("
-                    "FOR m IN message "
-                    "FOR t IN 1..1 OUTBOUND m e_hastag "
-                    "FOR creator IN 1..1 OUTBOUND m e_hascreator "
-                    "LET likers = LENGTH(FOR l IN 1..1 INBOUND m e_likes RETURN 1) "
-                    "LET replies = LENGTH(FOR r IN 1..1 INBOUND m e_replyof RETURN 1) "
-                    "RETURN MAX([likers, 1]) * MAX([replies, 1]))}"),
-        "lsqb_q8": ("RETURN {n: LENGTH("
-                    "FOR m IN message "
-                    "FOR tag1 IN 1..1 OUTBOUND m e_hastag "
-                    "FOR cm IN 1..1 INBOUND m e_replyof "
-                    "FOR tag2 IN 1..1 OUTBOUND cm e_hastag FILTER tag1._key != tag2._key "
-                    "FILTER LENGTH(FOR x IN 1..1 OUTBOUND cm e_hastag FILTER x._key == tag1._key RETURN 1) == 0 "
-                    "RETURN 1)}"),
-        "lsqb_q9": ("RETURN {n: LENGTH("
-                    "FOR p1 IN person "
-                    "FOR p2 IN 1..1 ANY p1 knows "
-                    "FOR p3 IN 1..1 ANY p2 knows FILTER p1._key != p3._key "
-                    "  AND LENGTH(FOR b IN 1..1 ANY p1 knows FILTER b._key == p3._key RETURN 1) == 0 "
-                    "FOR t IN 1..1 OUTBOUND p3 e_hasinterest RETURN 1)}"),
+        "lsqb_q1": (
+            "RETURN {n: LENGTH("
+            "FOR ci IN city "
+            "FOR co IN 1..1 OUTBOUND ci e_ispartof "
+            "FOR p IN 1..1 INBOUND ci e_islocatedin "
+            "FOR f IN 1..1 INBOUND p e_hasmember "
+            "FOR po IN 1..1 OUTBOUND f e_containerof "
+            "FOR cm IN 1..1 INBOUND po e_replyof "
+            "FOR t IN 1..1 OUTBOUND cm e_hastag "
+            "FOR tc IN 1..1 OUTBOUND t e_hastype RETURN 1)}"
+        ),
+        "lsqb_q2": (
+            "RETURN {n: LENGTH("
+            "FOR p1 IN person "
+            "FOR p2 IN 1..1 ANY p1 knows "
+            "FOR cm IN 1..1 INBOUND p1 e_hascreator FILTER cm.mtype == 'comment' "
+            "FOR po IN 1..1 OUTBOUND cm e_replyof FILTER po.mtype == 'post' "
+            "FOR pc IN 1..1 OUTBOUND po e_hascreator FILTER pc._key == p2._key RETURN 1)}"
+        ),
+        "lsqb_q3": (
+            "RETURN {n: LENGTH("
+            "FOR co IN country "
+            "FOR p1 IN person FILTER LENGTH(FOR c1 IN 1..1 OUTBOUND p1 e_islocatedin "
+            "  FOR x IN 1..1 OUTBOUND c1 e_ispartof FILTER x._key == co._key RETURN 1) > 0 "
+            "FOR p2 IN 1..1 ANY p1 knows FILTER LENGTH(FOR c2 IN 1..1 OUTBOUND p2 e_islocatedin "
+            "  FOR x IN 1..1 OUTBOUND c2 e_ispartof FILTER x._key == co._key RETURN 1) > 0 "
+            "FOR p3 IN 1..1 ANY p2 knows FILTER LENGTH(FOR c3 IN 1..1 OUTBOUND p3 e_islocatedin "
+            "  FOR x IN 1..1 OUTBOUND c3 e_ispartof FILTER x._key == co._key RETURN 1) > 0 "
+            "  AND LENGTH(FOR b IN 1..1 ANY p3 knows FILTER b._key == p1._key RETURN 1) > 0 "
+            "RETURN 1)}"
+        ),
+        "lsqb_q4": (
+            "RETURN {n: LENGTH("
+            "FOR m IN message "
+            "FOR t IN 1..1 OUTBOUND m e_hastag "
+            "FOR creator IN 1..1 OUTBOUND m e_hascreator "
+            "FOR liker IN 1..1 INBOUND m e_likes "
+            "FOR cm IN 1..1 INBOUND m e_replyof RETURN 1)}"
+        ),
+        "lsqb_q5": (
+            "RETURN {n: LENGTH("
+            "FOR m IN message "
+            "FOR tag1 IN 1..1 OUTBOUND m e_hastag "
+            "FOR cm IN 1..1 INBOUND m e_replyof "
+            "FOR tag2 IN 1..1 OUTBOUND cm e_hastag FILTER tag1._key != tag2._key RETURN 1)}"
+        ),
+        "lsqb_q6": (
+            "RETURN {n: LENGTH("
+            "FOR p1 IN person "
+            "FOR p2 IN 1..1 ANY p1 knows "
+            "FOR p3 IN 1..1 ANY p2 knows FILTER p1._key != p3._key "
+            "FOR t IN 1..1 OUTBOUND p3 e_hasinterest RETURN 1)}"
+        ),
+        "lsqb_q7": (
+            "RETURN {n: SUM("
+            "FOR m IN message "
+            "FOR t IN 1..1 OUTBOUND m e_hastag "
+            "FOR creator IN 1..1 OUTBOUND m e_hascreator "
+            "LET likers = LENGTH(FOR l IN 1..1 INBOUND m e_likes RETURN 1) "
+            "LET replies = LENGTH(FOR r IN 1..1 INBOUND m e_replyof RETURN 1) "
+            "RETURN MAX([likers, 1]) * MAX([replies, 1]))}"
+        ),
+        "lsqb_q8": (
+            "RETURN {n: LENGTH("
+            "FOR m IN message "
+            "FOR tag1 IN 1..1 OUTBOUND m e_hastag "
+            "FOR cm IN 1..1 INBOUND m e_replyof "
+            "FOR tag2 IN 1..1 OUTBOUND cm e_hastag FILTER tag1._key != tag2._key "
+            "FILTER LENGTH(FOR x IN 1..1 OUTBOUND cm e_hastag FILTER x._key == tag1._key RETURN 1) == 0 "
+            "RETURN 1)}"
+        ),
+        "lsqb_q9": (
+            "RETURN {n: LENGTH("
+            "FOR p1 IN person "
+            "FOR p2 IN 1..1 ANY p1 knows "
+            "FOR p3 IN 1..1 ANY p2 knows FILTER p1._key != p3._key "
+            "  AND LENGTH(FOR b IN 1..1 ANY p1 knows FILTER b._key == p3._key RETURN 1) == 0 "
+            "FOR t IN 1..1 OUTBOUND p3 e_hasinterest RETURN 1)}"
+        ),
     }
 
     def _n(self, q, **bv):
@@ -2832,17 +2867,14 @@ class ArangoGraph(Base):
         # `UPDATE {_key: ...}` raises "document not found" instead, which the
         # anchored write (above) makes reachable on a capped slice. The
         # FILTER on _key reads the primary index.
-        self._n("FOR p IN person FILTER p._key == @nk UPDATE p WITH {age: @a} IN person",
-                nk=str(new_id), a=UPDATE_AGE)
+        self._n("FOR p IN person FILTER p._key == @nk UPDATE p WITH {age: @a} IN person", nk=str(new_id), a=UPDATE_AGE)
 
     def person_scan(self, id_from):
-        return self._n("FOR p IN person FILTER p.id >= @f "
-                       "RETURN {id: p.id, name: p.name, age: p.age, city: p.city}", f=id_from)
+        return self._n("FOR p IN person FILTER p.id >= @f RETURN {id: p.id, name: p.name, age: p.age, city: p.city}", f=id_from)
 
     def edge_scan(self, id_from):
         # the edges INTO the written persons: the edge collection's _to index, from the persons read back
-        return self._n("FOR p IN person FILTER p.id >= @f "
-                       "FOR a IN 1..1 INBOUND p knows RETURN {src: a.id, dst: p.id}", f=id_from)
+        return self._n("FOR p IN person FILTER p.id >= @f FOR a IN 1..1 INBOUND p knows RETURN {src: a.id, dst: p.id}", f=id_from)
 
     def run_write(self, pid, new_id):
         # THE ANCHOR IS LOOKED UP FIRST, as the Cypher's MATCH does, and
@@ -2850,19 +2882,25 @@ class ArangoGraph(Base):
         # MongoDB's): on a capped LDBC slice the read set names persons the
         # slice did not load, and the unconditional inserts created a person
         # the Cypher engines did not. Still one AQL query, so one transaction.
-        self._n("LET a = DOCUMENT('person', @k) FILTER a != null "
-                "INSERT {_key: @nk, id: @n, name: CONCAT('w', @nk), age: 33, city: 'city_0'} INTO person "
-                "INSERT {_from: CONCAT('person/', @k), _to: CONCAT('person/', @nk), since: 2026} INTO knows",
-                k=str(pid), nk=str(new_id), n=new_id)
+        self._n(
+            "LET a = DOCUMENT('person', @k) FILTER a != null "
+            "INSERT {_key: @nk, id: @n, name: CONCAT('w', @nk), age: 33, city: 'city_0'} INTO person "
+            "INSERT {_from: CONCAT('person/', @k), _to: CONCAT('person/', @nk), since: 2026} INTO knows",
+            k=str(pid),
+            nk=str(new_id),
+            n=new_id,
+        )
 
     def run_delete(self, new_id):
         # One AQL query, so one transaction: the edges touching the vertex, then the vertex.
         # Both removals are no-ops when the person is absent, as Cypher's
         # MATCH ... DETACH DELETE is (`REMOVE {_key: ...}` raised instead).
-        self._n("LET v = CONCAT('person/', @nk) "
-                "LET gone = (FOR e IN knows FILTER e._from == v OR e._to == v REMOVE e IN knows) "
-                "FOR p IN person FILTER p._key == @nk REMOVE p IN person",
-                nk=str(new_id))
+        self._n(
+            "LET v = CONCAT('person/', @nk) "
+            "LET gone = (FOR e IN knows FILTER e._from == v OR e._to == v REMOVE e IN knows) "
+            "FOR p IN person FILTER p._key == @nk REMOVE p IN person",
+            nk=str(new_id),
+        )
 
     # The analytics budget is enforced by the SERVER here (DECISIONS #179): the AQL option
     # maxRuntime, in seconds, kills the query and answers error 1500 "query killed". Without it the
@@ -2881,8 +2919,7 @@ class ArangoGraph(Base):
             return list(self.db.aql.execute(text, max_runtime=float(limit)))
         except Exception as e:  # noqa: BLE001
             if arango_common.is_query_killed(e):
-                raise graph_common.QueryKilled(
-                    f"arangodb killed {qname} at its {limit:g} s maxRuntime: {e}") from e
+                raise graph_common.QueryKilled(f"arangodb killed {qname} at its {limit:g} s maxRuntime: {e}") from e
             raise
 
     def run_cypher(self, text, params=None):
@@ -2931,6 +2968,7 @@ class MongoGraph(Base):
     labelled chains) that $graphLookup cannot state, since it neither returns
     paths nor closes a cycle.
     """
+
     QUERY_LANGUAGE = "the aggregation pipeline ($lookup joins over both ends of each friendship)"
     name = "mongodb_graph"
 
@@ -2946,14 +2984,16 @@ class MongoGraph(Base):
         for i, name, age, city in gen_persons(n_persons):
             buf.append({"_id": i, "name": name, "age": age, "city": city})
             if len(buf) >= INGEST_BATCH:
-                self.person.insert_many(buf, ordered=False); buf = []
+                self.person.insert_many(buf, ordered=False)
+                buf = []
         if buf:
             self.person.insert_many(buf, ordered=False)
         buf = []
         for src, dst, since in gen_edges(n_persons):
             buf.append({"src": src, "dst": dst, "since": since})
             if len(buf) >= INGEST_BATCH:
-                self.knows.insert_many(buf, ordered=False); buf = []
+                self.knows.insert_many(buf, ordered=False)
+                buf = []
         if buf:
             self.knows.insert_many(buf, ordered=False)
         # AFTER the load, which is what every other arm does: an index
@@ -2986,28 +3026,35 @@ class MongoGraph(Base):
 
     def run_read(self, op, pid):
         if op == "point":
-            return self._agg(self.person, [
-                {"$match": {"_id": pid}},
-                {"$project": {"_id": 0, "name": 1, "age": 1}}])
+            return self._agg(self.person, [{"$match": {"_id": pid}}, {"$project": {"_id": 0, "name": 1, "age": 1}}])
         if op == "hop1":
-            rows = self._agg(self.knows, self._first_hop(pid) + [
-                {"$lookup": {"from": "person", "localField": "f", "foreignField": "_id", "as": "fp"}},
-                {"$unwind": "$fp"},
-                {"$group": {"_id": None, "n": {"$sum": 1}, "a": {"$avg": "$fp.age"}}},
-                {"$project": {"_id": 0, "n": 1, "a": 1}}])
+            rows = self._agg(
+                self.knows,
+                self._first_hop(pid)
+                + [
+                    {"$lookup": {"from": "person", "localField": "f", "foreignField": "_id", "as": "fp"}},
+                    {"$unwind": "$fp"},
+                    {"$group": {"_id": None, "n": {"$sum": 1}, "a": {"$avg": "$fp.age"}}},
+                    {"$project": {"_id": 0, "n": 1, "a": 1}},
+                ],
+            )
             return rows if rows else [{"n": 0, "a": None}]
         if op == "hop2":
-            return self._count_or_zero(self._agg(self.knows, self._second_hop(pid) + [
-                {"$group": {"_id": "$f2"}},
-                {"$count": "n"}]))
+            return self._count_or_zero(self._agg(self.knows, self._second_hop(pid) + [{"$group": {"_id": "$f2"}}, {"$count": "n"}]))
         if op == "hop3f":
-            return self._count_or_zero(self._agg(self.knows, self._third_hop(pid) + [
-                {"$group": {"_id": "$f3"}},
-                {"$lookup": {"from": "person", "localField": "_id",
-                             "foreignField": "_id", "as": "x"}},
-                {"$unwind": "$x"},
-                {"$match": {"x.age": {"$gt": HOP3F_MIN_AGE}}},
-                {"$count": "n"}]))
+            return self._count_or_zero(
+                self._agg(
+                    self.knows,
+                    self._third_hop(pid)
+                    + [
+                        {"$group": {"_id": "$f3"}},
+                        {"$lookup": {"from": "person", "localField": "_id", "foreignField": "_id", "as": "x"}},
+                        {"$unwind": "$x"},
+                        {"$match": {"x.age": {"$gt": HOP3F_MIN_AGE}}},
+                        {"$count": "n"},
+                    ],
+                )
+            )
         raise KeyError(op)
 
     # THE UNDIRECTED HOPS. A friendship is one `knows` document, so a person's
@@ -3036,11 +3083,17 @@ class MongoGraph(Base):
         return [
             {"$lookup": {"from": "knows", "localField": local, "foreignField": "src", "as": "_o"}},
             {"$lookup": {"from": "knows", "localField": local, "foreignField": "dst", "as": "_i"}},
-            {"$project": {**{c: 1 for c in carry}, "nxt": {"$concatArrays": [
-                {"$map": {"input": {"$filter": {"input": "$_o", "cond": keep}},
-                          "in": {"v": "$$this.dst", "e": "$$this._id"}}},
-                {"$map": {"input": {"$filter": {"input": "$_i", "cond": keep}},
-                          "in": {"v": "$$this.src", "e": "$$this._id"}}}]}}},
+            {
+                "$project": {
+                    **{c: 1 for c in carry},
+                    "nxt": {
+                        "$concatArrays": [
+                            {"$map": {"input": {"$filter": {"input": "$_o", "cond": keep}}, "in": {"v": "$$this.dst", "e": "$$this._id"}}},
+                            {"$map": {"input": {"$filter": {"input": "$_i", "cond": keep}}, "in": {"v": "$$this.src", "e": "$$this._id"}}},
+                        ]
+                    },
+                }
+            },
             {"$unwind": "$nxt"},
             {"$project": {**{c: 1 for c in carry}, into: "$nxt.v", into + "_e": "$nxt.e"}},
         ]
@@ -3048,19 +3101,15 @@ class MongoGraph(Base):
     @staticmethod
     def _second_hop(pid):
         """Every walk of two distinct friendships from `pid`: `f2` is its far end."""
-        return (MongoGraph._first_hop(pid)
-                + MongoGraph._step("$f", ["$e1"], "f2", ["e1", "f"]))
+        return MongoGraph._first_hop(pid) + MongoGraph._step("$f", ["$e1"], "f2", ["e1", "f"])
 
     @staticmethod
     def _third_hop(pid):
         """Every walk of three distinct friendships from `pid`: `f3` is its far end."""
-        return (MongoGraph._second_hop(pid)
-                + MongoGraph._step("$f2", ["$e1", "$f2_e"], "f3", ["e1", "f", "f2", "f2_e"]))
+        return MongoGraph._second_hop(pid) + MongoGraph._step("$f2", ["$e1", "$f2_e"], "f3", ["e1", "f", "f2", "f2_e"])
 
     def run_visited(self, pid):
-        return self._count_or_zero(self._agg(self.knows, self._third_hop(pid) + [
-            {"$group": {"_id": "$f3"}},
-            {"$count": "n"}]))
+        return self._count_or_zero(self._agg(self.knows, self._third_hop(pid) + [{"$group": {"_id": "$f3"}}, {"$count": "n"}]))
 
     # ---- writes ------------------------------------------------------
     def run_write(self, pid, new_id):
@@ -3080,11 +3129,8 @@ class MongoGraph(Base):
             with s.start_transaction(write_concern=self._wc):
                 if self.db["person"].find_one({"_id": pid}, {"_id": 1}, session=s) is None:
                     return
-                self.db["person"].insert_one(
-                    {"_id": new_id, "name": f"w{new_id}", "age": 33, "city": "city_0"},
-                    session=s)
-                self.db["knows"].insert_one(
-                    {"src": pid, "dst": new_id, "since": 2026}, session=s)
+                self.db["person"].insert_one({"_id": new_id, "name": f"w{new_id}", "age": 33, "city": "city_0"}, session=s)
+                self.db["knows"].insert_one({"src": pid, "dst": new_id, "since": 2026}, session=s)
 
     def run_update(self, new_id):
         # NO SESSION, deliberately: one field of one document is atomic in
@@ -3098,14 +3144,11 @@ class MongoGraph(Base):
         # one transaction.
         with self.cl.start_session() as s:
             with s.start_transaction(write_concern=self._wc):
-                self.db["knows"].delete_many(
-                    {"$or": [{"src": new_id}, {"dst": new_id}]}, session=s)
+                self.db["knows"].delete_many({"$or": [{"src": new_id}, {"dst": new_id}]}, session=s)
                 self.db["person"].delete_one({"_id": new_id}, session=s)
 
     def person_scan(self, id_from):
-        return self._agg(self.person, [
-            {"$match": {"_id": {"$gte": id_from}}},
-            {"$project": {"_id": 0, "id": "$_id", "name": 1, "age": 1, "city": 1}}])
+        return self._agg(self.person, [{"$match": {"_id": {"$gte": id_from}}}, {"$project": {"_id": 0, "id": "$_id", "name": 1, "age": 1, "city": 1}}])
 
     def edge_scan(self, id_from):
         return list(self.knows.find({"dst": {"$gte": id_from}}, {"_id": 0, "src": 1, "dst": 1}))
@@ -3116,37 +3159,53 @@ class MongoGraph(Base):
     # from each end) rather than reading a second, symmetric copy of the edges.
     _BOTH_ENDS = [{"$project": {"v": ["$src", "$dst"]}}, {"$unwind": "$v"}]
     OLAP = {
-        "top_degree": ("knows", _BOTH_ENDS + [
-            {"$group": {"_id": "$v", "d": {"$sum": 1}}},
-            {"$sort": {"d": -1, "_id": 1}}, {"$limit": 10},
-            {"$project": {"_id": 0, "id": "$_id", "d": 1}}]),
+        "top_degree": (
+            "knows",
+            _BOTH_ENDS
+            + [{"$group": {"_id": "$v", "d": {"$sum": 1}}}, {"$sort": {"d": -1, "_id": 1}}, {"$limit": 10}, {"$project": {"_id": 0, "id": "$_id", "d": 1}}],
+        ),
         # One document per friendship already, which is what a.id < b.id asks
         # for: the stored direction does not matter, so the scan is unchanged.
-        "same_city_edges": ("knows", [
-            {"$lookup": {"from": "person", "localField": "src", "foreignField": "_id", "as": "a"}},
-            {"$unwind": "$a"},
-            {"$lookup": {"from": "person", "localField": "dst", "foreignField": "_id", "as": "b"}},
-            {"$unwind": "$b"},
-            {"$match": {"$expr": {"$eq": ["$a.city", "$b.city"]}}},
-            {"$group": {"_id": "$a.city", "n": {"$sum": 1}}},
-            {"$sort": {"n": -1, "_id": 1}}, {"$limit": 10},
-            {"$project": {"_id": 0, "c": "$_id", "n": 1}}]),
+        "same_city_edges": (
+            "knows",
+            [
+                {"$lookup": {"from": "person", "localField": "src", "foreignField": "_id", "as": "a"}},
+                {"$unwind": "$a"},
+                {"$lookup": {"from": "person", "localField": "dst", "foreignField": "_id", "as": "b"}},
+                {"$unwind": "$b"},
+                {"$match": {"$expr": {"$eq": ["$a.city", "$b.city"]}}},
+                {"$group": {"_id": "$a.city", "n": {"$sum": 1}}},
+                {"$sort": {"n": -1, "_id": 1}},
+                {"$limit": 10},
+                {"$project": {"_id": 0, "c": "$_id", "n": 1}},
+            ],
+        ),
         # Each friendship is a (person, friend) pair from both ends.
-        "friend_age_by_city": ("knows", [
-            {"$lookup": {"from": "person", "localField": "src", "foreignField": "_id", "as": "a"}},
-            {"$unwind": "$a"},
-            {"$lookup": {"from": "person", "localField": "dst", "foreignField": "_id", "as": "f"}},
-            {"$unwind": "$f"},
-            {"$project": {"r": [{"c": "$a.city", "age": "$f.age"}, {"c": "$f.city", "age": "$a.age"}]}},
-            {"$unwind": "$r"},
-            {"$group": {"_id": "$r.c", "a": {"$avg": "$r.age"}, "n": {"$sum": 1}}},
-            {"$sort": {"n": -1, "_id": 1}}, {"$limit": 10},
-            {"$project": {"_id": 0, "c": "$_id", "a": 1, "n": 1}}]),
-        "degree_dist": ("knows", _BOTH_ENDS + [
-            {"$group": {"_id": "$v", "d": {"$sum": 1}}},
-            {"$group": {"_id": "$d", "n": {"$sum": 1}}},
-            {"$sort": {"_id": 1}},
-            {"$project": {"_id": 0, "deg": "$_id", "n": 1}}]),
+        "friend_age_by_city": (
+            "knows",
+            [
+                {"$lookup": {"from": "person", "localField": "src", "foreignField": "_id", "as": "a"}},
+                {"$unwind": "$a"},
+                {"$lookup": {"from": "person", "localField": "dst", "foreignField": "_id", "as": "f"}},
+                {"$unwind": "$f"},
+                {"$project": {"r": [{"c": "$a.city", "age": "$f.age"}, {"c": "$f.city", "age": "$a.age"}]}},
+                {"$unwind": "$r"},
+                {"$group": {"_id": "$r.c", "a": {"$avg": "$r.age"}, "n": {"$sum": 1}}},
+                {"$sort": {"n": -1, "_id": 1}},
+                {"$limit": 10},
+                {"$project": {"_id": 0, "c": "$_id", "a": 1, "n": 1}},
+            ],
+        ),
+        "degree_dist": (
+            "knows",
+            _BOTH_ENDS
+            + [
+                {"$group": {"_id": "$v", "d": {"$sum": 1}}},
+                {"$group": {"_id": "$d", "n": {"$sum": 1}}},
+                {"$sort": {"_id": 1}},
+                {"$project": {"_id": 0, "deg": "$_id", "n": 1}},
+            ],
+        ),
         # THE SET-INTERSECTION FORM, not a triple $unwind. One document of `knows`
         # is a friendship (lo, hi); N(lo) and N(hi) are each two indexed $lookups
         # (the friendships touching the person, on either end), and the third
@@ -3154,21 +3213,46 @@ class MongoGraph(Base):
         # at its (a, b) friendship, a < b < c, whichever way the three are stored.
         # The same shape SurrealDB's triangle count uses, and for the same reason:
         # the nested-unwind spelling materialises every three-path.
-        "triangles": ("knows", [
-            {"$project": {"lo": {"$min": ["$src", "$dst"]}, "hi": {"$max": ["$src", "$dst"]}}},
-            {"$lookup": {"from": "knows", "localField": "lo", "foreignField": "src", "as": "lo_o"}},
-            {"$lookup": {"from": "knows", "localField": "lo", "foreignField": "dst", "as": "lo_i"}},
-            {"$lookup": {"from": "knows", "localField": "hi", "foreignField": "src", "as": "hi_o"}},
-            {"$lookup": {"from": "knows", "localField": "hi", "foreignField": "dst", "as": "hi_i"}},
-            {"$project": {"hi": 1, "n": {"$size": {"$filter": {
-                "input": {"$setIntersection": [
-                    {"$concatArrays": [{"$map": {"input": "$lo_o", "in": "$$this.dst"}},
-                                       {"$map": {"input": "$lo_i", "in": "$$this.src"}}]},
-                    {"$concatArrays": [{"$map": {"input": "$hi_o", "in": "$$this.dst"}},
-                                       {"$map": {"input": "$hi_i", "in": "$$this.src"}}]}]},
-                "cond": {"$gt": ["$$this", "$hi"]}}}}}},
-            {"$group": {"_id": None, "n": {"$sum": "$n"}}},
-            {"$project": {"_id": 0, "n": 1}}]),
+        "triangles": (
+            "knows",
+            [
+                {"$project": {"lo": {"$min": ["$src", "$dst"]}, "hi": {"$max": ["$src", "$dst"]}}},
+                {"$lookup": {"from": "knows", "localField": "lo", "foreignField": "src", "as": "lo_o"}},
+                {"$lookup": {"from": "knows", "localField": "lo", "foreignField": "dst", "as": "lo_i"}},
+                {"$lookup": {"from": "knows", "localField": "hi", "foreignField": "src", "as": "hi_o"}},
+                {"$lookup": {"from": "knows", "localField": "hi", "foreignField": "dst", "as": "hi_i"}},
+                {
+                    "$project": {
+                        "hi": 1,
+                        "n": {
+                            "$size": {
+                                "$filter": {
+                                    "input": {
+                                        "$setIntersection": [
+                                            {
+                                                "$concatArrays": [
+                                                    {"$map": {"input": "$lo_o", "in": "$$this.dst"}},
+                                                    {"$map": {"input": "$lo_i", "in": "$$this.src"}},
+                                                ]
+                                            },
+                                            {
+                                                "$concatArrays": [
+                                                    {"$map": {"input": "$hi_o", "in": "$$this.dst"}},
+                                                    {"$map": {"input": "$hi_i", "in": "$$this.src"}},
+                                                ]
+                                            },
+                                        ]
+                                    },
+                                    "cond": {"$gt": ["$$this", "$hi"]},
+                                }
+                            }
+                        },
+                    }
+                },
+                {"$group": {"_id": None, "n": {"$sum": "$n"}}},
+                {"$project": {"_id": 0, "n": 1}},
+            ],
+        ),
     }
 
     # MESSAGE-HALF loader + LSQB as aggregation pipelines (DECISIONS #103b/#104).
@@ -3185,24 +3269,25 @@ class MongoGraph(Base):
     # $lookup with a `$match` on an empty result. THE BENCH HOST MUST CONFIRM OR,
     # where a shape is genuinely inexpressible, DECLARE IT WITH THE ERROR (#92).
     _MSG_ECOLL = {
-        ("IS_LOCATED_IN", "Person", "City"):  "e_islocatedin",
-        ("IS_PART_OF", "City", "Country"):     "e_ispartof",
-        ("HAS_MEMBER", "Forum", "Person"):     "e_hasmember",
-        ("CONTAINER_OF", "Forum", "Post"):     "e_containerof",
-        ("REPLY_OF", "Comment", "Post"):       "e_replyof",
-        ("REPLY_OF", "Comment", "Comment"):    "e_replyof",
-        ("HAS_TAG", "Post", "Tag"):            "e_hastag",
-        ("HAS_TAG", "Comment", "Tag"):         "e_hastag",
-        ("HAS_TYPE", "Tag", "TagClass"):       "e_hastype",
-        ("HAS_CREATOR", "Post", "Person"):     "e_hascreator",
-        ("HAS_CREATOR", "Comment", "Person"):  "e_hascreator",
-        ("LIKES", "Person", "Post"):           "e_likes",
-        ("LIKES", "Person", "Comment"):        "e_likes",
-        ("HAS_INTEREST", "Person", "Tag"):     "e_hasinterest",
+        ("IS_LOCATED_IN", "Person", "City"): "e_islocatedin",
+        ("IS_PART_OF", "City", "Country"): "e_ispartof",
+        ("HAS_MEMBER", "Forum", "Person"): "e_hasmember",
+        ("CONTAINER_OF", "Forum", "Post"): "e_containerof",
+        ("REPLY_OF", "Comment", "Post"): "e_replyof",
+        ("REPLY_OF", "Comment", "Comment"): "e_replyof",
+        ("HAS_TAG", "Post", "Tag"): "e_hastag",
+        ("HAS_TAG", "Comment", "Tag"): "e_hastag",
+        ("HAS_TYPE", "Tag", "TagClass"): "e_hastype",
+        ("HAS_CREATOR", "Post", "Person"): "e_hascreator",
+        ("HAS_CREATOR", "Comment", "Person"): "e_hascreator",
+        ("LIKES", "Person", "Post"): "e_likes",
+        ("LIKES", "Person", "Comment"): "e_likes",
+        ("HAS_INTEREST", "Person", "Tag"): "e_hasinterest",
     }
 
     def build_messages(self):
         import ldbc_snb as _ldbc
+
         mc = _ldbc.MessageCorpus(self._scale)
         vcount = ecount = 0
         by_label = {label: g for label, g in mc.vertex_spec()}
@@ -3212,23 +3297,27 @@ class MongoGraph(Base):
             coll = self.db.get_collection(coll_name, write_concern=self._wc)
             buf = []
             for doc in docs:
-                buf.append(doc); vcount += 1
+                buf.append(doc)
+                vcount += 1
                 if len(buf) >= INGEST_BATCH:
-                    coll.insert_many(buf, ordered=False); buf = []
+                    coll.insert_many(buf, ordered=False)
+                    buf = []
             if buf:
                 coll.insert_many(buf, ordered=False)
+
         for label in ("Country", "City", "Forum", "Tag", "TagClass"):
             _fill(label.lower(), ({"_id": v} for v in by_label[label]))
         _fill("message", ({"_id": v, "mtype": "post"} for v in by_label["Post"]))
         _fill("message", ({"_id": v, "mtype": "comment"} for v in by_label["Comment"]))
         for rel, src_label, dst_label, gen in mc.edge_spec():
-            ec = self.db.get_collection(self._MSG_ECOLL[(rel, src_label, dst_label)],
-                                        write_concern=self._wc)
+            ec = self.db.get_collection(self._MSG_ECOLL[(rel, src_label, dst_label)], write_concern=self._wc)
             buf = []
             for s, d in gen():
-                buf.append({"s": s, "d": d}); ecount += 1
+                buf.append({"s": s, "d": d})
+                ecount += 1
                 if len(buf) >= INGEST_BATCH:
-                    ec.insert_many(buf, ordered=False); buf = []
+                    ec.insert_many(buf, ordered=False)
+                    buf = []
             if buf:
                 ec.insert_many(buf, ordered=False)
         # undirected KNOWS for q2/q3/q6/q9, both directions, in its own
@@ -3239,13 +3328,24 @@ class MongoGraph(Base):
             buf.append({"s": e["src"], "d": e["dst"]})
             buf.append({"s": e["dst"], "d": e["src"]})
             if len(buf) >= INGEST_BATCH:
-                ku.insert_many(buf, ordered=False); buf = []
+                ku.insert_many(buf, ordered=False)
+                buf = []
         if buf:
             ku.insert_many(buf, ordered=False)
-        for c in ("e_islocatedin", "e_ispartof", "e_hasmember", "e_containerof",
-                  "e_replyof", "e_hastag", "e_hastype", "e_hascreator", "e_likes",
-                  "e_hasinterest"):
-            self.db[c].create_index("s"); self.db[c].create_index("d")
+        for c in (
+            "e_islocatedin",
+            "e_ispartof",
+            "e_hasmember",
+            "e_containerof",
+            "e_replyof",
+            "e_hastag",
+            "e_hastype",
+            "e_hascreator",
+            "e_likes",
+            "e_hasinterest",
+        ):
+            self.db[c].create_index("s")
+            self.db[c].create_index("d")
         ku.create_index("s")
         self.msg_counts = {"msg_vertices": vcount, "msg_edges": ecount}
 
@@ -3255,66 +3355,96 @@ class MongoGraph(Base):
     # $count is count(*). Anti-joins keep the rows whose lookup came back empty.
     _LSQB = {
         # q1: the eight-label chain, started from the small end (TagClass).
-        "lsqb_q1": ("tagclass", [
-            {"$lookup": {"from": "e_hastype", "localField": "_id", "foreignField": "d", "as": "ht"}},
-            {"$unwind": "$ht"},  # tag -> tagclass
-            {"$lookup": {"from": "e_hastag", "localField": "ht.s", "foreignField": "d", "as": "mt"}},
-            {"$unwind": "$mt"},  # message -> tag
-            # THE TAG IS ON THE COMMENT (LSQB q1: ...Post<-REPLY_OF-Comment-HAS_TAG->Tag).
-            # The first version looked up replies TO mt.s and the forum OF
-            # mt.s, i.e. it put the tag on the post (found by reading the
-            # pipeline against the Cypher, 2026-09-18).
-            {"$lookup": {"from": "e_replyof", "localField": "mt.s", "foreignField": "s", "as": "ro"}},
-            {"$unwind": "$ro"},  # comment(=mt.s) -> post(=ro.d)
-            {"$lookup": {"from": "e_containerof", "localField": "ro.d", "foreignField": "d", "as": "co"}},
-            {"$unwind": "$co"},  # forum -> post; only a Post is contained, so ro.d is one
-            {"$lookup": {"from": "e_hasmember", "localField": "co.s", "foreignField": "s", "as": "hm"}},
-            {"$unwind": "$hm"},  # forum -> person
-            {"$lookup": {"from": "e_islocatedin", "localField": "hm.d", "foreignField": "s", "as": "il"}},
-            {"$unwind": "$il"},  # person -> city
-            {"$lookup": {"from": "e_ispartof", "localField": "il.d", "foreignField": "s", "as": "ip"}},
-            {"$unwind": "$ip"},  # city -> country
-            {"$count": "n"}]),
+        "lsqb_q1": (
+            "tagclass",
+            [
+                {"$lookup": {"from": "e_hastype", "localField": "_id", "foreignField": "d", "as": "ht"}},
+                {"$unwind": "$ht"},  # tag -> tagclass
+                {"$lookup": {"from": "e_hastag", "localField": "ht.s", "foreignField": "d", "as": "mt"}},
+                {"$unwind": "$mt"},  # message -> tag
+                # THE TAG IS ON THE COMMENT (LSQB q1: ...Post<-REPLY_OF-Comment-HAS_TAG->Tag).
+                # The first version looked up replies TO mt.s and the forum OF
+                # mt.s, i.e. it put the tag on the post (found by reading the
+                # pipeline against the Cypher, 2026-09-18).
+                {"$lookup": {"from": "e_replyof", "localField": "mt.s", "foreignField": "s", "as": "ro"}},
+                {"$unwind": "$ro"},  # comment(=mt.s) -> post(=ro.d)
+                {"$lookup": {"from": "e_containerof", "localField": "ro.d", "foreignField": "d", "as": "co"}},
+                {"$unwind": "$co"},  # forum -> post; only a Post is contained, so ro.d is one
+                {"$lookup": {"from": "e_hasmember", "localField": "co.s", "foreignField": "s", "as": "hm"}},
+                {"$unwind": "$hm"},  # forum -> person
+                {"$lookup": {"from": "e_islocatedin", "localField": "hm.d", "foreignField": "s", "as": "il"}},
+                {"$unwind": "$il"},  # person -> city
+                {"$lookup": {"from": "e_ispartof", "localField": "il.d", "foreignField": "s", "as": "ip"}},
+                {"$unwind": "$ip"},  # city -> country
+                {"$count": "n"},
+            ],
+        ),
         # q5: message with two differently-tagged sides (message, its reply, two tags).
-        "lsqb_q5": ("e_replyof", [
-            {"$lookup": {"from": "e_hastag", "localField": "d", "foreignField": "s", "as": "t1"}},
-            {"$unwind": "$t1"},  # message(=d) -> tag1
-            {"$lookup": {"from": "e_hastag", "localField": "s", "foreignField": "s", "as": "t2"}},
-            {"$unwind": "$t2"},  # comment(=s) -> tag2
-            {"$match": {"$expr": {"$ne": ["$t1.d", "$t2.d"]}}},
-            {"$count": "n"}]),
+        "lsqb_q5": (
+            "e_replyof",
+            [
+                {"$lookup": {"from": "e_hastag", "localField": "d", "foreignField": "s", "as": "t1"}},
+                {"$unwind": "$t1"},  # message(=d) -> tag1
+                {"$lookup": {"from": "e_hastag", "localField": "s", "foreignField": "s", "as": "t2"}},
+                {"$unwind": "$t2"},  # comment(=s) -> tag2
+                {"$match": {"$expr": {"$ne": ["$t1.d", "$t2.d"]}}},
+                {"$count": "n"},
+            ],
+        ),
         # q8: q5 with the comment NOT itself carrying tag1 (anti-join).
-        "lsqb_q8": ("e_replyof", [
-            {"$lookup": {"from": "e_hastag", "localField": "d", "foreignField": "s", "as": "t1"}},
-            {"$unwind": "$t1"},
-            {"$lookup": {"from": "e_hastag", "localField": "s", "foreignField": "s", "as": "t2"}},
-            {"$unwind": "$t2"},
-            {"$match": {"$expr": {"$ne": ["$t1.d", "$t2.d"]}}},
-            {"$lookup": {"from": "e_hastag", "let": {"c": "$s", "tg": "$t1.d"},
-                         "pipeline": [{"$match": {"$expr": {"$and": [
-                             {"$eq": ["$s", "$$c"]}, {"$eq": ["$d", "$$tg"]}]}}}], "as": "chk"}},
-            {"$match": {"chk": {"$size": 0}}},
-            {"$count": "n"}]),
+        "lsqb_q8": (
+            "e_replyof",
+            [
+                {"$lookup": {"from": "e_hastag", "localField": "d", "foreignField": "s", "as": "t1"}},
+                {"$unwind": "$t1"},
+                {"$lookup": {"from": "e_hastag", "localField": "s", "foreignField": "s", "as": "t2"}},
+                {"$unwind": "$t2"},
+                {"$match": {"$expr": {"$ne": ["$t1.d", "$t2.d"]}}},
+                {
+                    "$lookup": {
+                        "from": "e_hastag",
+                        "let": {"c": "$s", "tg": "$t1.d"},
+                        "pipeline": [{"$match": {"$expr": {"$and": [{"$eq": ["$s", "$$c"]}, {"$eq": ["$d", "$$tg"]}]}}}],
+                        "as": "chk",
+                    }
+                },
+                {"$match": {"chk": {"$size": 0}}},
+                {"$count": "n"},
+            ],
+        ),
         # q6: two-hop friend chain (undirected) whose far end has a tag interest.
-        "lsqb_q6": ("knows_undir", [
-            {"$lookup": {"from": "knows_undir", "localField": "d", "foreignField": "s", "as": "k2"}},
-            {"$unwind": "$k2"},  # p2 -> p3
-            {"$match": {"$expr": {"$ne": ["$s", "$k2.d"]}}},  # person1 <> person3
-            {"$lookup": {"from": "e_hasinterest", "localField": "k2.d", "foreignField": "s", "as": "hi"}},
-            {"$unwind": "$hi"},  # p3 -> tag
-            {"$count": "n"}]),
+        "lsqb_q6": (
+            "knows_undir",
+            [
+                {"$lookup": {"from": "knows_undir", "localField": "d", "foreignField": "s", "as": "k2"}},
+                {"$unwind": "$k2"},  # p2 -> p3
+                {"$match": {"$expr": {"$ne": ["$s", "$k2.d"]}}},  # person1 <> person3
+                {"$lookup": {"from": "e_hasinterest", "localField": "k2.d", "foreignField": "s", "as": "hi"}},
+                {"$unwind": "$hi"},  # p3 -> tag
+                {"$count": "n"},
+            ],
+        ),
         # q9: q6 with person1 NOT directly KNOWS person3 (anti-join).
-        "lsqb_q9": ("knows_undir", [
-            {"$lookup": {"from": "knows_undir", "localField": "d", "foreignField": "s", "as": "k2"}},
-            {"$unwind": "$k2"},
-            {"$match": {"$expr": {"$ne": ["$s", "$k2.d"]}}},
-            {"$lookup": {"from": "knows_undir", "let": {"a": "$s", "c": "$k2.d"},
-                         "pipeline": [{"$match": {"$expr": {"$and": [
-                             {"$eq": ["$s", "$$a"]}, {"$eq": ["$d", "$$c"]}]}}}], "as": "chk"}},
-            {"$match": {"chk": {"$size": 0}}},
-            {"$lookup": {"from": "e_hasinterest", "localField": "k2.d", "foreignField": "s", "as": "hi"}},
-            {"$unwind": "$hi"},
-            {"$count": "n"}]),
+        "lsqb_q9": (
+            "knows_undir",
+            [
+                {"$lookup": {"from": "knows_undir", "localField": "d", "foreignField": "s", "as": "k2"}},
+                {"$unwind": "$k2"},
+                {"$match": {"$expr": {"$ne": ["$s", "$k2.d"]}}},
+                {
+                    "$lookup": {
+                        "from": "knows_undir",
+                        "let": {"a": "$s", "c": "$k2.d"},
+                        "pipeline": [{"$match": {"$expr": {"$and": [{"$eq": ["$s", "$$a"]}, {"$eq": ["$d", "$$c"]}]}}}],
+                        "as": "chk",
+                    }
+                },
+                {"$match": {"chk": {"$size": 0}}},
+                {"$lookup": {"from": "e_hasinterest", "localField": "k2.d", "foreignField": "s", "as": "hi"}},
+                {"$unwind": "$hi"},
+                {"$count": "n"},
+            ],
+        ),
     }
 
     # The analytics budget is enforced by the SERVER here (DECISIONS #179): the aggregate option maxTimeMS, in
@@ -3337,8 +3467,7 @@ class MongoGraph(Base):
             return self._run_olap(qname)
         except Exception as e:  # noqa: BLE001
             if self.olap_limit_s and mongo_common.is_query_killed(e):
-                raise graph_common.QueryKilled(
-                    f"mongodb killed {qname} at its {self.olap_limit_s:g} s maxTimeMS: {e}") from e
+                raise graph_common.QueryKilled(f"mongodb killed {qname} at its {self.olap_limit_s:g} s maxTimeMS: {e}") from e
             raise
 
     def _run_olap(self, qname):
@@ -3360,68 +3489,101 @@ class MongoGraph(Base):
         q2's two-creator + reply chain, q3's country triangle, q4's three-way
         message fan-in, q7's OPTIONAL-MATCH left-join count. INFERRED."""
         if qname == "lsqb_q4":
-            return self._count_or_zero(list(self.db["message"].aggregate([
-                {"$lookup": {"from": "e_hastag", "localField": "_id", "foreignField": "s", "as": "t"}},
-                {"$unwind": "$t"},
-                {"$lookup": {"from": "e_hascreator", "localField": "_id", "foreignField": "s", "as": "cr"}},
-                {"$unwind": "$cr"},
-                {"$lookup": {"from": "e_likes", "localField": "_id", "foreignField": "d", "as": "lk"}},
-                {"$unwind": "$lk"},
-                {"$lookup": {"from": "e_replyof", "localField": "_id", "foreignField": "d", "as": "ro"}},
-                {"$unwind": "$ro"},
-                {"$count": "n"}], **self._olap_kw())))
+            return self._count_or_zero(
+                list(
+                    self.db["message"].aggregate(
+                        [
+                            {"$lookup": {"from": "e_hastag", "localField": "_id", "foreignField": "s", "as": "t"}},
+                            {"$unwind": "$t"},
+                            {"$lookup": {"from": "e_hascreator", "localField": "_id", "foreignField": "s", "as": "cr"}},
+                            {"$unwind": "$cr"},
+                            {"$lookup": {"from": "e_likes", "localField": "_id", "foreignField": "d", "as": "lk"}},
+                            {"$unwind": "$lk"},
+                            {"$lookup": {"from": "e_replyof", "localField": "_id", "foreignField": "d", "as": "ro"}},
+                            {"$unwind": "$ro"},
+                            {"$count": "n"},
+                        ],
+                        **self._olap_kw(),
+                    )
+                )
+            )
         if qname == "lsqb_q7":
             # OPTIONAL MATCH: one row per (message,tag,creator) times max(likers,1)
             # times max(replies,1); computed as a sum of that product.
-            rows = list(self.db["message"].aggregate([
-                {"$lookup": {"from": "e_hastag", "localField": "_id", "foreignField": "s", "as": "t"}},
-                {"$unwind": "$t"},
-                {"$lookup": {"from": "e_hascreator", "localField": "_id", "foreignField": "s", "as": "cr"}},
-                {"$unwind": "$cr"},
-                {"$lookup": {"from": "e_likes", "localField": "_id", "foreignField": "d", "as": "lk"}},
-                {"$lookup": {"from": "e_replyof", "localField": "_id", "foreignField": "d", "as": "ro"}},
-                {"$group": {"_id": None, "n": {"$sum": {"$multiply": [
-                    {"$max": [{"$size": "$lk"}, 1]}, {"$max": [{"$size": "$ro"}, 1]}]}}}},
-                {"$project": {"_id": 0, "n": 1}}], **self._olap_kw()))
+            rows = list(
+                self.db["message"].aggregate(
+                    [
+                        {"$lookup": {"from": "e_hastag", "localField": "_id", "foreignField": "s", "as": "t"}},
+                        {"$unwind": "$t"},
+                        {"$lookup": {"from": "e_hascreator", "localField": "_id", "foreignField": "s", "as": "cr"}},
+                        {"$unwind": "$cr"},
+                        {"$lookup": {"from": "e_likes", "localField": "_id", "foreignField": "d", "as": "lk"}},
+                        {"$lookup": {"from": "e_replyof", "localField": "_id", "foreignField": "d", "as": "ro"}},
+                        {"$group": {"_id": None, "n": {"$sum": {"$multiply": [{"$max": [{"$size": "$lk"}, 1]}, {"$max": [{"$size": "$ro"}, 1]}]}}}},
+                        {"$project": {"_id": 0, "n": 1}},
+                    ],
+                    **self._olap_kw(),
+                )
+            )
             return self._count_or_zero(rows)
         if qname == "lsqb_q2":
-            return self._count_or_zero(list(self.db["knows_undir"].aggregate([
-                {"$lookup": {"from": "e_hascreator", "localField": "s", "foreignField": "d", "as": "cm"}},
-                {"$unwind": "$cm"},  # comment/post created by person1
-                {"$lookup": {"from": "e_replyof", "localField": "cm.s", "foreignField": "s", "as": "ro"}},
-                {"$unwind": "$ro"},  # that message replies to ro.d, a post OR a comment
-                # (post:Post): REPLY_OF also links comment to comment, and the
-                # Cypher counts only replies to a Post (2026-09-18).
-                {"$lookup": {"from": "message", "localField": "ro.d", "foreignField": "_id", "as": "pm"}},
-                {"$unwind": "$pm"},
-                {"$match": {"pm.mtype": "post"}},
-                {"$lookup": {"from": "e_hascreator", "localField": "ro.d", "foreignField": "s", "as": "pc"}},
-                {"$unwind": "$pc"},  # post's creator
-                {"$match": {"$expr": {"$eq": ["$pc.d", "$d"]}}},  # == person2
-                {"$count": "n"}], **self._olap_kw())))
+            return self._count_or_zero(
+                list(
+                    self.db["knows_undir"].aggregate(
+                        [
+                            {"$lookup": {"from": "e_hascreator", "localField": "s", "foreignField": "d", "as": "cm"}},
+                            {"$unwind": "$cm"},  # comment/post created by person1
+                            {"$lookup": {"from": "e_replyof", "localField": "cm.s", "foreignField": "s", "as": "ro"}},
+                            {"$unwind": "$ro"},  # that message replies to ro.d, a post OR a comment
+                            # (post:Post): REPLY_OF also links comment to comment, and the
+                            # Cypher counts only replies to a Post (2026-09-18).
+                            {"$lookup": {"from": "message", "localField": "ro.d", "foreignField": "_id", "as": "pm"}},
+                            {"$unwind": "$pm"},
+                            {"$match": {"pm.mtype": "post"}},
+                            {"$lookup": {"from": "e_hascreator", "localField": "ro.d", "foreignField": "s", "as": "pc"}},
+                            {"$unwind": "$pc"},  # post's creator
+                            {"$match": {"$expr": {"$eq": ["$pc.d", "$d"]}}},  # == person2
+                            {"$count": "n"},
+                        ],
+                        **self._olap_kw(),
+                    )
+                )
+            )
         if qname == "lsqb_q3":
-            return self._count_or_zero(list(self.db["knows_undir"].aggregate([
-                {"$lookup": {"from": "knows_undir", "localField": "d", "foreignField": "s", "as": "k2"}},
-                {"$unwind": "$k2"},
-                {"$lookup": {"from": "knows_undir", "let": {"c": "$k2.d", "a": "$s"},
-                             "pipeline": [{"$match": {"$expr": {"$and": [
-                                 {"$eq": ["$s", "$$c"]}, {"$eq": ["$d", "$$a"]}]}}}], "as": "close"}},
-                {"$unwind": "$close"},  # p3 knows p1 -> triangle
-                {"$lookup": {"from": "e_islocatedin", "localField": "s", "foreignField": "s", "as": "l1"}},
-                {"$unwind": "$l1"},
-                {"$lookup": {"from": "e_ispartof", "localField": "l1.d", "foreignField": "s", "as": "c1"}},
-                {"$unwind": "$c1"},
-                {"$lookup": {"from": "e_islocatedin", "localField": "d", "foreignField": "s", "as": "l2"}},
-                {"$unwind": "$l2"},
-                {"$lookup": {"from": "e_ispartof", "localField": "l2.d", "foreignField": "s", "as": "c2"}},
-                {"$unwind": "$c2"},
-                {"$lookup": {"from": "e_islocatedin", "localField": "k2.d", "foreignField": "s", "as": "l3"}},
-                {"$unwind": "$l3"},
-                {"$lookup": {"from": "e_ispartof", "localField": "l3.d", "foreignField": "s", "as": "c3"}},
-                {"$unwind": "$c3"},
-                {"$match": {"$expr": {"$and": [{"$eq": ["$c1.d", "$c2.d"]},
-                                               {"$eq": ["$c2.d", "$c3.d"]}]}}},
-                {"$count": "n"}], **self._olap_kw())))
+            return self._count_or_zero(
+                list(
+                    self.db["knows_undir"].aggregate(
+                        [
+                            {"$lookup": {"from": "knows_undir", "localField": "d", "foreignField": "s", "as": "k2"}},
+                            {"$unwind": "$k2"},
+                            {
+                                "$lookup": {
+                                    "from": "knows_undir",
+                                    "let": {"c": "$k2.d", "a": "$s"},
+                                    "pipeline": [{"$match": {"$expr": {"$and": [{"$eq": ["$s", "$$c"]}, {"$eq": ["$d", "$$a"]}]}}}],
+                                    "as": "close",
+                                }
+                            },
+                            {"$unwind": "$close"},  # p3 knows p1 -> triangle
+                            {"$lookup": {"from": "e_islocatedin", "localField": "s", "foreignField": "s", "as": "l1"}},
+                            {"$unwind": "$l1"},
+                            {"$lookup": {"from": "e_ispartof", "localField": "l1.d", "foreignField": "s", "as": "c1"}},
+                            {"$unwind": "$c1"},
+                            {"$lookup": {"from": "e_islocatedin", "localField": "d", "foreignField": "s", "as": "l2"}},
+                            {"$unwind": "$l2"},
+                            {"$lookup": {"from": "e_ispartof", "localField": "l2.d", "foreignField": "s", "as": "c2"}},
+                            {"$unwind": "$c2"},
+                            {"$lookup": {"from": "e_islocatedin", "localField": "k2.d", "foreignField": "s", "as": "l3"}},
+                            {"$unwind": "$l3"},
+                            {"$lookup": {"from": "e_ispartof", "localField": "l3.d", "foreignField": "s", "as": "c3"}},
+                            {"$unwind": "$c3"},
+                            {"$match": {"$expr": {"$and": [{"$eq": ["$c1.d", "$c2.d"]}, {"$eq": ["$c2.d", "$c3.d"]}]}}},
+                            {"$count": "n"},
+                        ],
+                        **self._olap_kw(),
+                    )
+                )
+            )
 
     def run_cypher(self, text, params=None):
         raise NotImplementedError("MongoDB runs aggregation pipelines through the name-based hooks")
@@ -3430,10 +3592,23 @@ class MongoGraph(Base):
         mongo_common.close(self.cl)
 
 
-ADAPTERS = {a.name: a for a in
-            [ArcadeGraphEmbedded, ArcadeGraphServer, Neo4jGraph, LadybugGraph,
-             SurrealGraph, SurrealGraphServer, ArangoGraph, MongoGraph,
-             MemgraphGraph, FalkorGraph, DuckpgqGraph, PgAgeGraph]}
+ADAPTERS = {
+    a.name: a
+    for a in [
+        ArcadeGraphEmbedded,
+        ArcadeGraphServer,
+        Neo4jGraph,
+        LadybugGraph,
+        SurrealGraph,
+        SurrealGraphServer,
+        ArangoGraph,
+        MongoGraph,
+        MemgraphGraph,
+        FalkorGraph,
+        DuckpgqGraph,
+        PgAgeGraph,
+    ]
+}
 
 # DECISIONS #81: what each arm runs at commit, recorded on the row. Neo4j and
 # LadybugDB cannot be relaxed and are the named exceptions on this table; the
@@ -3497,8 +3672,20 @@ SAMPLES_FORMAT = 1
 # (A SurrealDB start taken across a reconnect is also left out of the percentiles, by surreal_common.keep, and is not marked here.)
 SAMPLES_DISCARDED_FIRST = 5
 # What of the row names the run: copied when the row has it. The host, the cgroup and the wheel come from bench_common.run_conditions().
-SAMPLES_ROW_FIELDS = ("engine_version", "engine_backend", "graph_source", "query_language", "instrument", "durability",
-                      "durability_class", "n_persons", "n_persons_ingested", "n_edges_ingested", "jpype_version", "knows_direction")
+SAMPLES_ROW_FIELDS = (
+    "engine_version",
+    "engine_backend",
+    "graph_source",
+    "query_language",
+    "instrument",
+    "durability",
+    "durability_class",
+    "n_persons",
+    "n_persons_ingested",
+    "n_edges_ingested",
+    "jpype_version",
+    "knows_direction",
+)
 
 
 def samples_target(workload, environ=None):
@@ -3519,18 +3706,39 @@ def check_samples_path(path):
     except OSError as e:
         raise SystemExit(f"{SAMPLES_ENV}={path!r} cannot be written ({e.__class__.__name__}: {e}); nothing has run yet")
     if not existed:
-        os.remove(path)         # only the empty file this check just made
+        os.remove(path)  # only the empty file this check just made
 
 
 def samples_header(row, backend, workload, scale, row_file):
     """What names the run: the row's own identifying fields, and the conditions bench_common reads from the process."""
     cond = bench_common.run_conditions()
-    head = {"lane": "l2", "cell": f"l2_{backend}_{workload}_{scale}", "backend": backend, "workload": workload, "scale": scale,
-            "row_file": os.path.basename(row_file)}
+    head = {
+        "lane": "l2",
+        "cell": f"l2_{backend}_{workload}_{scale}",
+        "backend": backend,
+        "workload": workload,
+        "scale": scale,
+        "row_file": os.path.basename(row_file),
+    }
     head.update({k: row[k] for k in SAMPLES_ROW_FIELDS if k in row})
-    head["wheel_version"] = cond.get("engine_version")      # the installed distribution; "unknown (...)" for an arm with no wheel
-    head.update({k: cond.get(k) for k in ("host", "cpuset", "mem_cap", "heap", "image", "server_image", "engine_commit",
-                                          "native_isolate_args", "jvm_input_args", "jvm_java_version")})
+    head["wheel_version"] = cond.get("engine_version")  # the installed distribution; "unknown (...)" for an arm with no wheel
+    head.update(
+        {
+            k: cond.get(k)
+            for k in (
+                "host",
+                "cpuset",
+                "mem_cap",
+                "heap",
+                "image",
+                "server_image",
+                "engine_commit",
+                "native_isolate_args",
+                "jvm_input_args",
+                "jvm_java_version",
+            )
+        }
+    )
     head["written_utc"] = cond.get("ts_utc")
     return head
 
@@ -3546,8 +3754,16 @@ def sample_records(header, passes, ids):
     for pass_no, op, latencies, answers, bounds in passes:
         lo = 0
         for pos, (ms, hi) in enumerate(zip(latencies, bounds)):
-            yield {"record": "sample", "op": op, "pass": pass_no, "position": pos, "start_id": int(ids[pos]),
-                   "latency_ms": ms, "answer": answers[lo:hi], "discarded": pos < SAMPLES_DISCARDED_FIRST}
+            yield {
+                "record": "sample",
+                "op": op,
+                "pass": pass_no,
+                "position": pos,
+                "start_id": int(ids[pos]),
+                "latency_ms": ms,
+                "answer": answers[lo:hi],
+                "discarded": pos < SAMPLES_DISCARDED_FIRST,
+            }
             lo = hi
 
 
@@ -3594,18 +3810,23 @@ def main():
     # silently run on the projection under the full network's label.
     _load_messages = _GRAPH_SOURCE == "ldbc" and _ldbc.loads_messages(args.scale)
     if _load_messages and args.workload != "olap":
-        raise SystemExit(
-            f"scale {args.scale} is the full-network tier for the analytics "
-            f"workload only; the interactive workload runs at sf1 or sf10.")
+        raise SystemExit(f"scale {args.scale} is the full-network tier for the analytics workload only; the interactive workload runs at sf1 or sf10.")
 
     write_id_base = 10_000_000
     if _GRAPH_SOURCE == "ldbc":
         # Rebind generators to scale-aware LDBC streams. Adapters resolve these
         # names from module globals at call time, so rebinding here is enough.
         global gen_persons, gen_edges, pick_query_ids
-        gen_persons = lambda _n: _ldbc.gen_persons(args.scale)
-        gen_edges = lambda _n: _ldbc.gen_edges(args.scale)
-        pick_query_ids = lambda _n, k: _ldbc.pick_query_ids(args.scale, k)
+
+        def gen_persons(_n):
+            return _ldbc.gen_persons(args.scale)
+
+        def gen_edges(_n):
+            return _ldbc.gen_edges(args.scale)
+
+        def pick_query_ids(_n, k):
+            return _ldbc.pick_query_ids(args.scale, k)
+
         # LDBC person ids are sparse longs; harness-invented ids must not collide
         write_id_base = _ldbc.write_id_base(args.scale)
         # The row names the corpus it read, WITH the tier, because "ldbc" alone
@@ -3628,12 +3849,12 @@ def main():
     # the bench host and failed every l2 cell.
     _persons_src, _edges_src = gen_persons, gen_edges
 
-    def gen_persons(n, *a, **kw):        # noqa: F811 - deliberate shadow, counted
+    def gen_persons(n, *a, **kw):  # noqa: F811 - deliberate shadow, counted
         for item in _persons_src(n, *a, **kw):
             _ingested["persons"] += 1
             yield item
 
-    def gen_edges(n, *a, **kw):          # noqa: F811 - deliberate shadow, counted
+    def gen_edges(n, *a, **kw):  # noqa: F811 - deliberate shadow, counted
         for item in _edges_src(n, *a, **kw):
             _ingested["edges"] += 1
             yield item
@@ -3642,8 +3863,7 @@ def main():
     # names the phase it was in. Entered and left AROUND the timed work, never
     # inside a timed loop.
     _beat = bench_common.PhaseBeat()
-    _beat.mark("cell-start", backend=args.backend, workload=args.workload,
-               scale=args.scale, n_persons=n_persons)
+    _beat.mark("cell-start", backend=args.backend, workload=args.workload, scale=args.scale, n_persons=n_persons)
 
     ad = ADAPTERS[args.backend]()
     ad._scale = args.scale
@@ -3694,8 +3914,7 @@ def main():
     with _beat.phase("build", n=n_persons):
         ad.build(n_persons)
         if _load_messages:
-            _beat.mark("build-messages-start", scale=args.scale,
-                       msg_limit=_MSG_LIMIT, person_limit=_PERSON_LIMIT)
+            _beat.mark("build-messages-start", scale=args.scale, msg_limit=_MSG_LIMIT, person_limit=_PERSON_LIMIT)
             ad.build_messages()
             _beat.mark("build-messages-done", **getattr(ad, "msg_counts", {}))
     with _beat.phase("post-build", workload=args.workload):
@@ -3719,8 +3938,7 @@ def main():
     # AFTER THE BUILD (DECISIONS #90). ArangoDB's waitForSync is a collection
     # property, so it can only be read back once build() has created one; an
     # adapter that read its value out of its own engine wins over the map.
-    bench_common.stamp_durability(out, getattr(ad, "durability", None)
-                                  or DURABILITY.get(args.backend))
+    bench_common.stamp_durability(out, getattr(ad, "durability", None) or DURABILITY.get(args.backend))
     # BUILD-ONLY MODE (post1_rows.py, runner.py --build-only): stop here, after build() and before any timed work, and write the row
     # marked row_kind=build_only. Unset by default, so nothing below changes for any run that does not ask for it.
     if os.environ.get("BENCH_BUILD_ONLY") == "1":
@@ -3730,6 +3948,7 @@ def main():
             if not out["gav"]:
                 out["backend_arm"] = "nogav"
         import post1_rows
+
         post1_rows.finish_build_only(out, args.out, ad)
 
     if args.workload == "oltp":
@@ -3742,11 +3961,11 @@ def main():
         # lookup as the analytics queries' (measured when the bench host has a
         # number for this tier, otherwise the lane default clamped to the
         # read's share of the cell cap), never per engine.
-        read_budget = {op: budget_lookup.budget_for(
-            "l2", args.scale, op, OLTP_READ_BUDGET_S, "BENCH_GRAPH_READ_BUDGET_S",
-            n_queries=len(OLTP_READS)) for op in OLTP_READS}
+        read_budget = {
+            op: budget_lookup.budget_for("l2", args.scale, op, OLTP_READ_BUDGET_S, "BENCH_GRAPH_READ_BUDGET_S", n_queries=len(OLTP_READS)) for op in OLTP_READS
+        }
         read_spent = {op: 0.0 for op in OLTP_READS}
-        read_cut = {}       # op -> (the pass it stopped in, starts it answered there)
+        read_cut = {}  # op -> (the pass it stopped in, starts it answered there)
 
         def _read_pass(prefix=""):
             """One full pass over the read set, identical on both calls.
@@ -3770,7 +3989,7 @@ def main():
                 lat = []
                 raw = []
                 answers = []
-                _bounds = [] if _samples is not None else None      # per-start samples: len(answers) after each start
+                _bounds = [] if _samples is not None else None  # per-start samples: len(answers) after each start
                 if op in read_cut:
                     # Spent its budget in the first pass: nothing left to time.
                     for q in (0.50, 0.95, 0.99):
@@ -3780,8 +3999,7 @@ def main():
                 for w, pid in enumerate(ids):
                     if read_spent[op] > read_budget[op][0]:
                         read_cut[op] = (prefix, answered)
-                        _beat.mark(f"oltp-{op}-censored", answered=answered,
-                                   budget_s=read_budget[op][0])
+                        _beat.mark(f"oltp-{op}-censored", answered=answered, budget_s=read_budget[op][0])
                         break
                     t = time.perf_counter()
                     rows = ad.run_read(op, pid)
@@ -3830,7 +4048,7 @@ def main():
         # as amended); every other warm-up read is untimed, per operation, in the order the timed
         # pass runs them. Bounded by a share of each read's own budget, so the slowest engine's
         # three-hop read cannot spend the cell in its warm-up.
-        _universe = (_ldbc.person_ids(args.scale) if _GRAPH_SOURCE == "ldbc" else range(n_persons))
+        _universe = _ldbc.person_ids(args.scale) if _GRAPH_SOURCE == "ldbc" else range(n_persons)
         _warm_ids = warmup_ids(_universe, ids)
         assert not set(_warm_ids) & set(ids), "the warm-up ids must be disjoint from the timed ones"
         _beat.mark("reads-warmup-start", n=len(_warm_ids), ops=len(OLTP_READS))
@@ -3849,15 +4067,14 @@ def main():
                     bench_common.record_first_query(out, op, (time.perf_counter() - _t) * 1000)
                 _warm_n[op] += 1
         out["read_warmup_s"] = round(time.perf_counter() - _w0, 2)
-        out["read_warmup"] = (f"up to {READ_WARMUP_IDS} untimed reads of each operation on start persons "
-                              f"outside the timed set, before the timed passes")
+        out["read_warmup"] = f"up to {READ_WARMUP_IDS} untimed reads of each operation on start persons outside the timed set, before the timed passes"
         for op in OLTP_READS:
             out[f"{op}_warmup_n"] = _warm_n[op]
         _beat.mark("reads-warmup-done", t=f"{out['read_warmup_s']}s")
         _beat.mark("reads-cold-start", n=len(ids), ops=len(OLTP_READS))
-        out.update(_read_pass())            # the table's column: timed after the warm-up
+        out.update(_read_pass())  # the table's column: timed after the warm-up
         _beat.mark("reads-warm-start", n=len(ids), ops=len(OLTP_READS))
-        out.update(_read_pass("warm_"))     # a second timed pass over the same ids: the check that the warm-up was enough
+        out.update(_read_pass("warm_"))  # a second timed pass over the same ids: the check that the warm-up was enough
         _beat.mark("reads-done")
         # THE ANSWERS THE WARM PASS RETURNED (DECISIONS #88): every row of
         # every read, over the same seeded id list on every engine, hashed
@@ -3876,8 +4093,7 @@ def main():
             if op in collected:
                 bench_common.record_result(out, op, collected.get(op), **READ_DIGEST[op])
             else:
-                bench_common.record_censored_answer(
-                    out, op, f"stopped at its {b_s:g} s budget after {answered} of {len(ids)} starts")
+                bench_common.record_censored_answer(out, op, f"stopped at its {b_s:g} s budget after {answered} of {len(ids)} starts")
         # HOW LOCAL IS THE THREE-HOP READ? Untimed, over the first
         # VISITED_SAMPLE ids: the distinct persons at three hops before the
         # age filter, which is the set hop3f filters. The page can now say
@@ -3891,7 +4107,7 @@ def main():
         _probe_ids = ids[:VISITED_SAMPLE]
         _probe_limited = bool(getattr(ad, "VISITED_PROBE_LIMIT", False)) and read_budget["hop3f"][0] > 0
         _probe_budget = read_budget["hop3f"][0] * READ_WARMUP_BUDGET_SHARE if _probe_limited else None
-        _probe_stop = None          # None, or why the probe stopped before every start was asked
+        _probe_stop = None  # None, or why the probe stopped before every start was asked
         _probe_t0 = time.perf_counter()
         for pid in _probe_ids:
             if _probe_limited:
@@ -3904,11 +4120,14 @@ def main():
                 visited.append((pid, first_value(ad.run_visited(pid))))
             except Exception as e:  # noqa: BLE001
                 out["hop3_visited_error"] = f"{e.__class__.__name__}: {e}"
-                _probe_stop = (f"killed by the server at its {_probe_budget:g} s probe budget"
-                               if isinstance(e, graph_common.QueryKilled) else f"stopped by {e.__class__.__name__}")
+                _probe_stop = (
+                    f"killed by the server at its {_probe_budget:g} s probe budget"
+                    if isinstance(e, graph_common.QueryKilled)
+                    else f"stopped by {e.__class__.__name__}"
+                )
                 break
         if _probe_limited:
-            ad.visited_limit_s = None       # the limit does not leak past the probe
+            ad.visited_limit_s = None  # the limit does not leak past the probe
             out["hop3_visited_budget_s"] = _probe_budget
             if getattr(ad, "VISITED_LIMIT_STAMP", None):
                 out["hop3_visited_server_limit"] = ad.VISITED_LIMIT_STAMP
@@ -3924,8 +4143,7 @@ def main():
             # A PROBE CUT SHORT IS DECLARED, NOT DIGESTED, as a read cut at its budget is (DECISIONS #120): the answered part is
             # fewer starts than every other engine's and a digest of it could only disagree with them.
             out["hop3_visited_censored"] = True
-            bench_common.record_censored_answer(
-                out, "hop3_visited", f"{_probe_stop} after {len(visited)} of {len(_probe_ids)} starts")
+            bench_common.record_censored_answer(out, "hop3_visited", f"{_probe_stop} after {len(visited)} of {len(_probe_ids)} starts")
         _beat.mark("visited-probe-done", p50=out.get("hop3_visited_p50"))
         # Writes stay single-pass on purpose. A second write pass is not a
         # warm repeat, it is a different workload against a larger graph.
@@ -3957,11 +4175,9 @@ def main():
         _beat.mark("writes-done", n=n_writes, p50=out["write_p50_ms"])
         # WHAT THE WRITES LEFT BEHIND (#88): the persons they created, read
         # back untimed. A create that silently wrote nothing fails the gate.
-        bench_common.record_result(out, "graph_insert", ad.person_scan(write_id_base),
-                                   **PERSON_STATE_DIGEST)
+        bench_common.record_result(out, "graph_insert", ad.person_scan(write_id_base), **PERSON_STATE_DIGEST)
         # ...and the edge into each of them (row 58): the other half of the write transaction.
-        bench_common.record_result(out, "graph_insert_edges", ad.edge_scan(write_id_base),
-                                   **EDGE_STATE_DIGEST)
+        bench_common.record_result(out, "graph_insert_edges", ad.edge_scan(write_id_base), **EDGE_STATE_DIGEST)
         # UPDATE, the third of the four (DECISIONS #82a): one property of one
         # record, set to a fixed value, over the same ids the writes created.
         ulat = []
@@ -3978,8 +4194,7 @@ def main():
         out["update_p99_ms"] = round(pct(ulat, 0.99), 3)
         out["update_ops"] = n_writes
         _beat.mark("updates-done", n=n_writes, p50=out["update_p50_ms"])
-        bench_common.record_result(out, "graph_update", ad.person_scan(write_id_base),
-                                   **PERSON_STATE_DIGEST)
+        bench_common.record_result(out, "graph_update", ad.person_scan(write_id_base), **PERSON_STATE_DIGEST)
         # DELETE (2026-10, DECISIONS #82): the write's partner, over the same
         # ids the write pass created, in the same order. Single pass, like the
         # write, and for the same reason: a delete is not repeatable.
@@ -3999,11 +4214,9 @@ def main():
         _beat.mark("deletes-done", n=n_writes, p50=out["delete_p50_ms"])
         # Nothing must be left: a delete that deleted nothing is a fast number
         # over a graph that still holds the rows (#82a).
-        bench_common.record_result(out, "graph_delete", ad.person_scan(write_id_base),
-                                   **PERSON_STATE_DIGEST)
+        bench_common.record_result(out, "graph_delete", ad.person_scan(write_id_base), **PERSON_STATE_DIGEST)
         # DETACH DELETE removed the edges too (row 58): none may be left into a deleted person.
-        bench_common.record_result(out, "graph_delete_edges", ad.edge_scan(write_id_base),
-                                   **EDGE_STATE_DIGEST)
+        bench_common.record_result(out, "graph_delete_edges", ad.edge_scan(write_id_base), **EDGE_STATE_DIGEST)
         # DECISIONS #89: where a split does not apply the row says why. Not on this lane any more
         # (row 55): its reads are timed warm and the first query of the session is the cold
         # column, so the "already warm by construction" reason would be false, and
@@ -4059,15 +4272,14 @@ def main():
             # TIER runs, not every query the lane defines: dividing by the
             # excluded ones would hand the survivors a smaller share than the
             # cell actually has to give.
-            _QUERIES_THIS_TIER = [q for q in OLAP_QUERIES
-                                  if not graph_common.tier_excluded(args.scale, q)]
+            _QUERIES_THIS_TIER = [q for q in OLAP_QUERIES if not graph_common.tier_excluded(args.scale, q)]
             _excl = graph_common.tier_excluded(args.scale, qname)
             if _excl:
                 out[f"{qname}_excluded_at_tier"] = _excl
                 continue
             _budget_s, _budget_src = budget_lookup.budget_for(
-                "l2", args.scale, qname, OLAP_BUDGET_S, "BENCH_GRAPH_OLAP_BUDGET_S",
-                n_queries=len(_QUERIES_THIS_TIER))
+                "l2", args.scale, qname, OLAP_BUDGET_S, "BENCH_GRAPH_OLAP_BUDGET_S", n_queries=len(_QUERIES_THIS_TIER)
+            )
             # THE SERVER ENFORCES THE BUDGET WHERE THE ENGINE CAN BE ASKED TO (DECISIONS #179).
             # The checks below are between iterations, so they cannot stop one that never ends;
             # the cold pass and every timed iteration of an adapter with a server-side limit
@@ -4076,7 +4288,7 @@ def main():
             # answer. Every other engine runs as before.
             _server_limit = bool(getattr(ad, "SERVER_SIDE_LIMIT", False)) and _budget_s > 0
             ad.olap_limit_s = _budget_s if _server_limit else None
-            _killed = None          # None, or where the server cut this query
+            _killed = None  # None, or where the server cut this query
             _budget_t0 = time.perf_counter()
             _c0 = time.perf_counter()
             try:
@@ -4087,11 +4299,10 @@ def main():
             out[f"cold_{qname}_ms"] = round((time.perf_counter() - _c0) * 1000, 2)
             bench_common.record_first_query(out, qname, out[f"cold_{qname}_ms"])
             if _killed and out.get("cold_first_query_name") == qname:
-                out["cold_first_query_censored"] = True    # a lower bound, cut at the budget
+                out["cold_first_query_censored"] = True  # a lower bound, cut at the budget
             # Abandon here rather than spend the whole budget proving what the
             # cold pass already showed (DECISIONS #107).
-            _aband, _aband_why = (False, "") if _killed else budget_lookup.abandon(
-                out[f"cold_{qname}_ms"] / 1000.0, _budget_s, OLAP_ITERATIONS)
+            _aband, _aband_why = (False, "") if _killed else budget_lookup.abandon(out[f"cold_{qname}_ms"] / 1000.0, _budget_s, OLAP_ITERATIONS)
             lat = []
             for _i in range(0 if (_aband or _killed) else OLAP_ITERATIONS):
                 if time.perf_counter() - _budget_t0 > _budget_s:
@@ -4111,16 +4322,15 @@ def main():
                 # The query was still running when its budget ran out: the time on this row
                 # is a floor, not a duration (the true latency is above it).
                 out[f"{qname}_server_killed"] = (
-                    f"killed by the server in the {_killed} at its {_budget_s:g} s budget "
-                    f"({ad.SERVER_LIMIT_NAME}, DECISIONS #179); the time is a lower bound")
+                    f"killed by the server in the {_killed} at its {_budget_s:g} s budget ({ad.SERVER_LIMIT_NAME}, DECISIONS #179); the time is a lower bound"
+                )
             out[f"{qname}_budget_s"] = _budget_s
             out[f"{qname}_budget_source"] = _budget_src
             out[f"{qname}_censored"] = len(lat) < OLAP_ITERATIONS
             if _aband:
                 out[f"{qname}_abandoned"] = _aband_why
             if out[f"{qname}_censored"]:
-                _beat.mark(f"olap-{qname}-censored", iters=len(lat),
-                           budget_s=_budget_s)
+                _beat.mark(f"olap-{qname}-censored", iters=len(lat), budget_s=_budget_s)
             if not lat:
                 # THE COLD PASS ALONE EXCEEDED THE BUDGET (or the server cut the first timed
                 # iteration, which leaves the cold pass the only sample). A censored cell with
@@ -4136,10 +4346,8 @@ def main():
             # published number and a median would not have noticed.
             lat_sorted = sorted(lat)
             out[f"{qname}_p50_ms"] = round(statistics.median(lat_sorted), 2)
-            out[f"{qname}_p95_ms"] = round(
-                lat_sorted[max(0, int(0.95 * (len(lat_sorted) - 1)))], 2)
-            out[f"{qname}_p99_ms"] = round(
-                lat_sorted[max(0, int(0.99 * (len(lat_sorted) - 1)))], 2)
+            out[f"{qname}_p95_ms"] = round(lat_sorted[max(0, int(0.95 * (len(lat_sorted) - 1)))], 2)
+            out[f"{qname}_p99_ms"] = round(lat_sorted[max(0, int(0.99 * (len(lat_sorted) - 1)))], 2)
             out[f"{qname}_mean_ms"] = round(statistics.mean(lat), 2)
             out[f"{qname}_min_ms"] = round(min(lat), 2)
             out[f"{qname}_iters"] = 0 if out.get(f"{qname}_warm_missing") else len(lat)
@@ -4148,26 +4356,24 @@ def main():
             # cold pass above is separate already, so the warm percentiles come
             # from the loop that follows it.
             if not out.get(f"{qname}_warm_missing"):
-                bench_common.record_cold_warm(out, qname, lat,
-                                              cold_ms=out[f"cold_{qname}_ms"], digits=2)
+                bench_common.record_cold_warm(out, qname, lat, cold_ms=out[f"cold_{qname}_ms"], digits=2)
             else:
                 out[f"cold_warm_{qname}_na"] = (
-                    f"no warm pass: the server killed the query at the {_budget_s:.0f}s budget "
-                    f"(DECISIONS #179)" if _killed else
-                    f"no warm pass: the cold one alone exceeded the "
-                    f"{_budget_s:.0f}s budget (DECISIONS #82b, #106)")
+                    f"no warm pass: the server killed the query at the {_budget_s:.0f}s budget (DECISIONS #179)"
+                    if _killed
+                    else f"no warm pass: the cold one alone exceeded the {_budget_s:.0f}s budget (DECISIONS #82b, #106)"
+                )
             # THE ANSWER (DECISIONS #88), from the first touch's rows, outside
             # every timed section.
             if rows0 is None:
                 # KILLED BEFORE IT ANSWERED: there is no answer to digest, and the row says so the
                 # way the interactive reads do when they stop at their budget.
                 bench_common.record_censored_answer(
-                    out, qname, f"killed by the server at its {_budget_s:g} s budget ({ad.SERVER_LIMIT_NAME}) "
-                                f"before the cold pass answered")
+                    out, qname, f"killed by the server at its {_budget_s:g} s budget ({ad.SERVER_LIMIT_NAME}) before the cold pass answered"
+                )
             else:
                 bench_common.record_result(out, qname, rows0, **OLAP_DIGEST[qname])
-            _beat.mark(f"olap-{qname}-done", p50=out[f"{qname}_p50_ms"],
-                       digest=out[f"res_{qname}_digest"])
+            _beat.mark(f"olap-{qname}-done", p50=out[f"{qname}_p50_ms"], digest=out[f"res_{qname}_digest"])
         # STAMP THE ARM. BENCH_GAV=0 changes what was measured and, until this
         # line, changed nothing that was recorded: an ablation run wrote the
         # same lane/scale/n_persons/workload/backend/rep as the published cell
@@ -4207,12 +4413,12 @@ def main():
     _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
         if _v12:
-            _t = time.perf_counter()      # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
+            _t = time.perf_counter()  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         ad.close()
         if _v12:
             out["close_s"] = round(time.perf_counter() - _t, 3)
     if not _v12:
-        out["close_s"] = round(time.perf_counter() - _t, 3)      # 2026-11: read after the mark's exit work, as every earlier row was
+        out["close_s"] = round(time.perf_counter() - _t, 3)  # 2026-11: read after the mark's exit work, as every earlier row was
     # `reconnects` on every SurrealDB row, zero when nothing happened
     # (DECISIONS #91): a dropped connection has to be visible as a number on
     # the row, not as a traceback in a log nobody reads until a cell dies.
@@ -4236,26 +4442,27 @@ def main():
     if _GRAPH_SOURCE == "ldbc":
         _expected = _ldbc.persons_in_corpus(args.scale)
     if _expected is None:
-        _expected = n_persons                      # synthetic: the generator IS the corpus
+        _expected = n_persons  # synthetic: the generator IS the corpus
     out["n_persons_in_corpus"] = _expected
     if _ingested["persons"] and _ingested["persons"] < _expected:
         raise SystemExit(
             f"ingested {_ingested['persons']:,} persons against {_expected:,} in the "
             f"corpus for scale {args.scale}: the load is short, so every per-second "
-            f"figure in this row is inflated by {_expected/_ingested['persons']:.2f}x.")
+            f"figure in this row is inflated by {_expected / _ingested['persons']:.2f}x."
+        )
     # The same refusal for the message half, against the corpus README's
     # counts, whenever the load was not capped: a full-network row whose
     # loader dropped a stream would otherwise publish an inflated ingest rate
     # under the full network's label.
     if _load_messages and not (_MSG_LIMIT or _PERSON_LIMIT):
         _want = _ldbc.FULL_NETWORK_COUNTS[args.scale]
-        _short = {k: (out.get(k), _want[k]) for k in ("msg_vertices", "msg_edges")
-                  if (out.get(k) or 0) < _want[k]}
+        _short = {k: (out.get(k), _want[k]) for k in ("msg_vertices", "msg_edges") if (out.get(k) or 0) < _want[k]}
         if _short:
             raise SystemExit(
                 f"the message half loaded short of the corpus for {args.scale}: "
                 f"{_short} (loaded, expected); the row would publish an inflated "
-                f"ingest rate under the full network's label.")
+                f"ingest rate under the full network's label."
+            )
 
     # THE JPYPE THIS PROCESS RAN (CAMPAIGN 7 row 73): empty when the arm never imported it
     # (every comparator, every served ArcadeDB client), read after the arm has run.
@@ -4283,6 +4490,7 @@ if __name__ == "__main__":
         main()
     except BaseException:
         import traceback
+
         traceback.print_exc()
         sys.stdout.flush()
         sys.stderr.flush()

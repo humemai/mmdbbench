@@ -14,6 +14,7 @@ every call (urllib), where requests.Session keeps one alive. Since CAMPAIGN sect
 BOTH that client and lean_http's persistent connection, names the client of each arm in the artifact (`meta.arm_clients`, `meta.client_names`), and
 the row lists the clients it ran (`arcadedb_http_clients`). BENCH_ARCADEDB_HTTP_CLIENT does not apply to this lane: it measures both.
 """
+
 import argparse
 import json
 import os
@@ -32,9 +33,11 @@ def _shim_requests():
     class _Resp:
         def __init__(self, status, body, headers):
             self.status_code, self._body, self.headers = status, body, headers
+
         def raise_for_status(self):
             if self.status_code >= 400:
                 raise RuntimeError(f"HTTP {self.status_code}: {self._body[:200]!r}")
+
         def json(self):
             return json.loads(self._body or "{}")
 
@@ -43,6 +46,7 @@ def _shim_requests():
         # NAMED SO THE ARTIFACT CAN SAY WHICH CLIENT AN ARM RAN THROUGH (row 72): deployment_decomp_probe.legacy_client reads these
         client_key = "urllib_shim"
         client_name = "urllib shim (e4_decomp._shim_requests, one connection per call)"
+
         def _do(self, method, url, auth=None, json_body=None, headers=None, timeout=300):
             data = json.dumps(json_body).encode() if json_body is not None else None
             req = urllib.request.Request(url, data=data, method=method)
@@ -57,14 +61,18 @@ def _shim_requests():
                     return _Resp(r.status, r.read().decode(), dict(r.headers))
             except urllib.error.HTTPError as e:
                 return _Resp(e.code, e.read().decode(errors="replace"), dict(e.headers))
+
         def get(self, url, auth=None, timeout=300, headers=None):
             return self._do("GET", url, auth, None, headers, timeout)
+
         def post(self, url, auth=None, json=None, timeout=300, headers=None):
             return self._do("POST", url, auth, json, headers, timeout)
+
         def close(self):
             pass
 
     import types
+
     m = types.ModuleType("requests")
     m.Session = Session
     sys.modules["requests"] = m
@@ -96,9 +104,20 @@ def main():
     sys.path.insert(0, HERE)
     import bench_common
     import deployment_decomp_probe as probe
-    sys.argv = ["deployment_decomp_probe.py", "--docker", f"http://{host}:{port}",
-                "--docker-password", "dbbenchpass", "--heap", heap,
-                "--out", args.out, "--root", bench_common.workdir_path("e4_root")]
+
+    sys.argv = [
+        "deployment_decomp_probe.py",
+        "--docker",
+        f"http://{host}:{port}",
+        "--docker-password",
+        "dbbenchpass",
+        "--heap",
+        heap,
+        "--out",
+        args.out,
+        "--root",
+        bench_common.workdir_path("e4_root"),
+    ]
     # THE PROBE'S VERDICT IS THE CELL'S. It returns 1 when its paths disagree
     # (row counts, and since F129 the rows themselves), and this wrapper used to
     # discard that, so a void comparison still produced an ordinary row. The
@@ -109,6 +128,7 @@ def main():
     # The runner's row: what the lane measured, in fields a reader of runs.jsonl
     # expects; the full artifact stays in the file.
     import _arcadedb_import
+
     payload["engine_version"] = _arcadedb_import.dist_version()
     payload["engine_backend"] = _arcadedb_import.loaded_backend()
     # THE DURABILITY THE ARM RAN AT, read out of the engine rather than
@@ -138,8 +158,9 @@ def main():
     # A VOID REP NEVER REACHES THE PAGE'S ARTIFACT DIRECTORY: fail before the copy
     # below, since export_web reads every rep file it finds there.
     if probe_rc:
-        raise SystemExit(f"E4: the deployment paths disagree (rows {meta.get('row_count_agreement')}, "
-                         f"answers {meta.get('answer_agreement')}); this comparison is void")
+        raise SystemExit(
+            f"E4: the deployment paths disagree (rows {meta.get('row_count_agreement')}, answers {meta.get('answer_agreement')}); this comparison is void"
+        )
     pin = os.environ.get("ARCADEDB_ENGINE_COMMIT", "").strip()
     m = re.search(r"_r(\d+)$", os.environ.get("RUN_LABEL", ""))
     if pin and m:
@@ -148,8 +169,7 @@ def main():
         dst = os.path.join(dst_dir, f"decomp3m_{pin}_rep{m.group(1)}.json")
         shutil.copyfile(args.out, dst)
         print(f"artifact -> {dst}", flush=True)
-    print(f"E4 rep done: rows={meta.get('rows')} arms={sorted(payload.get('results', {}))} "
-          f"answers={meta.get('answer_agreement')}", flush=True)
+    print(f"E4 rep done: rows={meta.get('rows')} arms={sorted(payload.get('results', {}))} answers={meta.get('answer_agreement')}", flush=True)
 
 
 if __name__ == "__main__":

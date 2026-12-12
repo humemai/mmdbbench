@@ -23,6 +23,7 @@ puts the client after the arm (`label_for`): `mp_arcsrv_clientlean_b1.json`, `mp
 `pick()`: it gets the file named for the lean client when there is one, else the plain file (the files of the 26.11.1 campaign), and never a file
 named for another client. A plain file beside a lean-named one follows the same rule as the merge.
 """
+
 import fnmatch
 import hashlib
 import json
@@ -128,8 +129,10 @@ def files(directory, pattern="*.json"):
         if len(g) == 2:
             chosen, _, problem = _decide(plain, [(os.path.basename(g[k]), g[k], client_of(g[k]), _sha(g[k])) for k in ("named", "plain")])
             if problem:
-                raise SystemExit(f"REFUSING to read {os.path.basename(d)}: a file named for the lean client and a plain file of the same arm and "
-                                 f"repetition differ, and the plain one is not a vendor-driver or PostgreSQL-wire file:\n  {problem}")
+                raise SystemExit(
+                    f"REFUSING to read {os.path.basename(d)}: a file named for the lean client and a plain file of the same arm and "
+                    f"repetition differ, and the plain one is not a vendor-driver or PostgreSQL-wire file:\n  {problem}"
+                )
             out.append(chosen[1])
         else:
             out.append(g.get("named") or g["plain"])
@@ -165,7 +168,7 @@ def is_excluded(arm, source_label, arms, per_source):
         return False
     if arm in arms:
         return True
-    return any(a == arm and l in (source_label, source_label.split("@", 1)[0]) for a, l in per_source)
+    return any(a == arm and ln in (source_label, source_label.split("@", 1)[0]) for a, ln in per_source)
 
 
 def merge(sources, out, exclude_arms=()):
@@ -198,8 +201,10 @@ def merge(sources, out, exclude_arms=()):
         if repl:
             replaced.append(repl)
     if problems:
-        raise SystemExit("REFUSING to merge the overlay directories: one file name, different contents, and not (one lean file beside vendor-driver or "
-                         "PostgreSQL-wire files):\n  " + "\n  ".join(problems))
+        raise SystemExit(
+            "REFUSING to merge the overlay directories: one file name, different contents, and not (one lean file beside vendor-driver or "
+            "PostgreSQL-wire files):\n  " + "\n  ".join(problems)
+        )
     out.mkdir(parents=True, exist_ok=True)
     lines = []
     for _plain, (label, fp, client, sha) in sorted(chosen.items()):
@@ -207,7 +212,11 @@ def merge(sources, out, exclude_arms=()):
         if not (dest.exists() and dest.resolve() == fp.resolve()):
             shutil.copyfile(fp, dest)
         lines.append(f"{fp.name}\t{label}\t{client or '-'}\t{sha[:12]}")
-    manifest = (["# file\tsource@pin\tclient\tsha256[:12]"] + lines + [f"# replaced: {r}" for r in replaced]
-                + [f"# not merged, named for another client: {x}" for x in left])
+    manifest = (
+        ["# file\tsource@pin\tclient\tsha256[:12]"]
+        + lines
+        + [f"# replaced: {r}" for r in replaced]
+        + [f"# not merged, named for another client: {x}" for x in left]
+    )
     (out / "MANIFEST.txt").write_text("\n".join(manifest) + "\n", encoding="utf-8")
     return lines

@@ -13,6 +13,7 @@ also offline), so the cell's own `INSTALL vector` keeps working and keeps the ba
 (1) the downloaded file's sha256 is not the pin, or (2) `LOAD` rejects it (the 2026-10-25 failure mode: an undefined
 symbol against the core), so a replaced binary stops the build instead of changing the engine under a pinned pass.
 """
+
 import glob
 import hashlib
 import os

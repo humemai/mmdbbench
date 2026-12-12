@@ -4,6 +4,7 @@
 Stdlib-only (so every backend image can import it): latency summary stats,
 on-disk size, a raw-latency sidecar dump, and a small timing context manager.
 """
+
 import contextlib
 import datetime as _dt
 import decimal as _decimal
@@ -46,7 +47,8 @@ INSTRUMENT = os.environ.get("BENCH_INSTRUMENT", "2026-11")
 if INSTRUMENT not in INSTRUMENTS:
     raise SystemExit(
         f"BENCH_INSTRUMENT={INSTRUMENT!r}: this harness measures only {', '.join(INSTRUMENTS)} "
-        "(the 2026-10 and September instruments are retired, DECISIONS #196). Unset it, or set it to the instrument above.")
+        "(the 2026-10 and September instruments are retired, DECISIONS #196). Unset it, or set it to the instrument above."
+    )
 
 
 def instrument_at_least(version):
@@ -76,6 +78,7 @@ def duckpgq_enable(cx):
     "registers no syntax". With it, 2.0.0 and 2.0.1 parse CREATE PROPERTY GRAPH and GRAPH_TABLE ... MATCH (laptop probe, 2026-11-25).
     DuckDB 1.x has no such setting, so the call is a no-op there. Returns True when the setting was made."""
     import duckdb
+
     if int(duckdb.__version__.split(".")[0]) < 2:
         return False
     cx.execute("SET active_grammar_extensions = ['duckpgq']")
@@ -96,6 +99,7 @@ def engine_release(version):
     Reads the string a row already stamps as `engine_version` ("26.11.1", "server:26.11.1", "26.11.1-SNAPSHOT (build ...)"); never a wheel file
     name. A SNAPSHOT of release X counts as X, as the exporter does."""
     import re
+
     m = re.search(r"(\d+)\.(\d+)\.(\d+)", str(version or ""))
     return tuple(int(x) for x in m.groups()) if m else None
 
@@ -105,8 +109,8 @@ def engine_release(version):
 # target, an index on the dense lane's vector id, the embedded ArcadeDB JVM's initial heap left unset, large l4 results read on
 # each engine's documented bulk path, and the official ArcadeDB driver as the served headline with the lean client as the labelled
 # sensitivity twin. One place holds the numeric defaults so a test can read them.
-SPARSE_WARMUP_DEFAULT = 1000       # untimed searches per engine: one full round, as the study that motivated the warm-up used
-CPU_DMA_LATENCY_DEFAULT_US = 0     # idle-exit latency target held for each timed cell: no sleep state deeper than polling
+SPARSE_WARMUP_DEFAULT = 1000  # untimed searches per engine: one full round, as the study that motivated the warm-up used
+CPU_DMA_LATENCY_DEFAULT_US = 0  # idle-exit latency target held for each timed cell: no sleep state deeper than polling
 
 
 # PRODUCT QUANTIZATION ARMS OF THE DENSE LANE (QUANTIZATION.md, the PQ column).
@@ -139,8 +143,8 @@ def drop_unstamped_pq_rows(rows):
     PQ is a next-instrument row family. A PQ row without that stamp (a smoke, a
     hand-run cell) must not reach a page whose other rows are the current
     instrument, and the other rows pass untouched."""
-    return [r for r in rows
-            if r.get("backend") not in DENSE_PQ_ARMS or str(r.get("instrument") or "") == "2026-11"]
+    return [r for r in rows if r.get("backend") not in DENSE_PQ_ARMS or str(r.get("instrument") or "") == "2026-11"]
+
 
 # THE JPYPE VERSION THE CAMPAIGN MEASURES (CAMPAIGN 7 row 73). The embedded
 # ArcadeDB arms cross from Python into the JVM through JPype, so its per-call
@@ -211,12 +215,14 @@ def client_path_fields():
     if "neo4j" in sys.modules:
         try:
             from neo4j._codec.packstream import RUST_AVAILABLE
+
             out["neo4j_rust_ext"] = bool(RUST_AVAILABLE)
         except Exception:
             out["neo4j_rust_ext"] = None
     if "redis" in sys.modules:
         try:
             import redis.utils
+
             out["redis_hiredis"] = bool(redis.utils.HIREDIS_AVAILABLE)
         except Exception:
             out["redis_hiredis"] = None
@@ -231,6 +237,7 @@ def es_json_serializer(es):
         return type(es.transport.serializers.get_serializer("application/json")).__name__
     except Exception:
         return None
+
 
 # DECISIONS #81: the matched durability class is "relaxed" (a commit returns
 # without waiting for the disk). An engine that cannot be relaxed declares a
@@ -250,12 +257,21 @@ UNVERIFIED_MARK = "not verified"
 # asked for; this classifies what the ENGINE reported, and fairness_check
 # compares the two. A mismatch is a cell that asked for one setting and got
 # another, which is the failure mode a flag the server ignores produces.
-STRICT_MARKS = ("txWalFlush=2", "txWalFlush=1:", "synchronous=FULL", "j=true", "commit.mode=sync",
-                "SURREAL_SYNC_DATA=true",  # the rows measured on SDK 2.0.0 (published before #501) carry this text
-                "waitForSync=true", "synchronous_commit=on",
-                # the colon keeps "=1:" from matching the relaxed "=100000"
-                "flush-every-n-tx=1:", "appendfsync=always", "sync=every",
-                "translog.durability=REQUEST")
+STRICT_MARKS = (
+    "txWalFlush=2",
+    "txWalFlush=1:",
+    "synchronous=FULL",
+    "j=true",
+    "commit.mode=sync",
+    "SURREAL_SYNC_DATA=true",  # the rows measured on SDK 2.0.0 (published before #501) carry this text
+    "waitForSync=true",
+    "synchronous_commit=on",
+    # the colon keeps "=1:" from matching the relaxed "=100000"
+    "flush-every-n-tx=1:",
+    "appendfsync=always",
+    "sync=every",
+    "translog.durability=REQUEST",
+)
 
 
 def durability_class(text):
@@ -368,20 +384,19 @@ DURABILITY_MONGODB = "write concern w=1, j=false (journal flushed every 100 ms)"
 DURABILITY_QUESTDB = "cairo.commit.mode=nosync (default): no fsync at commit"
 DURABILITY_SURREAL_EMBEDDED = "SurrealKV, sync=1s on the store path: background flush, no sync at commit"
 DURABILITY_SURREAL_SERVER = "RocksDB, sync=never: no sync at commit (the OS flushes)"
-DURABILITY_NEO4J = ("fsync at commit, not configurable (no durability setting in "
-                    "SHOW SETTINGS at 2026.08.1)")
+DURABILITY_NEO4J = "fsync at commit, not configurable (no durability setting in SHOW SETTINGS at 2026.08.1)"
 DURABILITY_PG_OFF = "synchronous_commit=off"
 # Defined here, not in arango_common, so at_class() can map it like every other
 # engine's; arango_common re-exports this name as its DURABILITY.
 DURABILITY_ARANGO = "waitForSync=false (default); RocksDB WAL synced every 100 ms"
-DURABILITY_MEMGRAPH = ("storage-wal-enabled=true, storage-wal-file-flush-every-n-tx=100000 "
-                       "(image default): the WAL is fsynced every 100,000 transactions, not at commit")
-DURABILITY_FALKORDB = ("appendonly=no, RDB save '3600 1 300 100 60 10000' (image default): "
-                       "nothing is synced at commit")
-DURABILITY_REDIS = ("appendonly=no, RDB save '3600 1 300 100 60 10000' (image default): "
-                    "nothing is synced at commit")
-DURABILITY_CRATEDB = ("translog.durability=ASYNC, translog.sync_interval=5s (set on every table): the translog "
-                      "is fsynced in the background every 5 s, not at commit")
+DURABILITY_MEMGRAPH = (
+    "storage-wal-enabled=true, storage-wal-file-flush-every-n-tx=100000 (image default): the WAL is fsynced every 100,000 transactions, not at commit"
+)
+DURABILITY_FALKORDB = "appendonly=no, RDB save '3600 1 300 100 60 10000' (image default): nothing is synced at commit"
+DURABILITY_REDIS = "appendonly=no, RDB save '3600 1 300 100 60 10000' (image default): nothing is synced at commit"
+DURABILITY_CRATEDB = (
+    "translog.durability=ASYNC, translog.sync_interval=5s (set on every table): the translog is fsynced in the background every 5 s, not at commit"
+)
 DURABILITY_CHROMA = "fsync at commit, not configurable (Chroma's SQLite in rollback-journal mode)"
 DURABILITY_LANCEDB = "no sync at commit, not configurable (LanceDB writes each table version unsynced)"
 
@@ -418,7 +433,7 @@ if DURABILITY_CLASS not in (CLASS_RELAXED, CLASS_STRICT):
 # for as long as such a row stands behind a table (export_web._ARCADEDB_FULL_SYNC).
 ARCADE_STRICT_TX_WAL_FLUSH = 1
 DURABILITY_ARCADEDB_STRICT = "txWalFlush=1: the WAL is flushed with a data-only sync (fdatasync) at every commit"
-DURABILITY_ARCADEDB_STRICT_FULL_SYNC = "txWalFlush=2: the WAL is flushed and synced at every commit"   # the October rows
+DURABILITY_ARCADEDB_STRICT_FULL_SYNC = "txWalFlush=2: the WAL is flushed and synced at every commit"  # the October rows
 DURABILITY_SQLITE_STRICT = "WAL, synchronous=FULL: synced at every commit"
 DURABILITY_MONGODB_STRICT = "write concern w=1, j=true (the journal is synced before the ack)"
 DURABILITY_QUESTDB_STRICT = "cairo.commit.mode=sync: fsync at commit"
@@ -427,8 +442,7 @@ DURABILITY_SURREAL_SERVER_STRICT = "RocksDB, sync=every (the engine default): sy
 DURABILITY_ARANGO_STRICT = "waitForSync=true: the commit waits for the WAL sync"
 DURABILITY_PG_ON = "synchronous_commit=on"
 DURABILITY_MEMGRAPH_STRICT = "storage-wal-file-flush-every-n-tx=1: the WAL is fsynced at every commit"
-DURABILITY_CRATEDB_STRICT = ("translog.durability=REQUEST (the engine default): the translog is fsynced "
-                             "before every commit is acknowledged")
+DURABILITY_CRATEDB_STRICT = "translog.durability=REQUEST (the engine default): the translog is fsynced before every commit is acknowledged"
 DURABILITY_FALKORDB_STRICT = "appendonly=yes, appendfsync=always: the AOF is fdatasynced at every write"
 DURABILITY_REDIS_STRICT = "appendonly=yes, appendfsync=always: the AOF is fdatasynced at every write"
 
@@ -501,11 +515,10 @@ def pg_durability_string(value, cls=None):
     """Read, not asserted: the server's own answer, with a mark when it is not
     the setting this cell asked for."""
     want = pg_expected(cls)
-    return f"synchronous_commit={value}" + ("" if value == want
-                                            else f" (NOT the #90 {cls or DURABILITY_CLASS} setting)")
+    return f"synchronous_commit={value}" + ("" if value == want else f" (NOT the #90 {cls or DURABILITY_CLASS} setting)")
 
 
-CRATEDB_SYNC_INTERVAL_MS = 5000      # translog.sync_interval, the engine default (create-table.rst), left unset on the table
+CRATEDB_SYNC_INTERVAL_MS = 5000  # translog.sync_interval, the engine default (create-table.rst), left unset on the table
 
 
 def cratedb_expected(cls=None):
@@ -521,8 +534,7 @@ def cratedb_durability_string(durability, sync_interval_ms, cls=None):
     want = cratedb_expected(cls)
     if str(durability).upper() == want and (want == "REQUEST" or int(sync_interval_ms) == CRATEDB_SYNC_INTERVAL_MS):
         return DURABILITY_CRATEDB_STRICT if want == "REQUEST" else DURABILITY_CRATEDB
-    return (f"translog.durability={durability}, translog.sync_interval={sync_interval_ms}ms "
-            f"(NOT the #90 {cls or DURABILITY_CLASS} setting)")
+    return f"translog.durability={durability}, translog.sync_interval={sync_interval_ms}ms (NOT the #90 {cls or DURABILITY_CLASS} setting)"
 
 
 def arcade_jvm_args(base="", cls=None):
@@ -578,18 +590,22 @@ def arcade_query_ram_readback():
         return {}
     try:
         import jpype
+
         gc = jpype.JClass("com.arcadedb.GlobalConfiguration")
         got = int(gc.QUERY_MAX_HEAP_RAM.getValueAsLong())
-        return {"arcadedb_query_max_heap_ram_mb": got,
-                "arcadedb_query_max_heap_ram_source": "read from the engine (GlobalConfiguration.QUERY_MAX_HEAP_RAM)"}
+        return {"arcadedb_query_max_heap_ram_mb": got, "arcadedb_query_max_heap_ram_source": "read from the engine (GlobalConfiguration.QUERY_MAX_HEAP_RAM)"}
     except Exception as e:  # noqa: BLE001
         if engine_backend() == "native":
             # arcadedb.queryMaxHeapRAM is SCOPE.JVM: schema:database does not list it, and the native build has no JPype to ask with.
-            return {"arcadedb_query_max_heap_ram_mb": n,
-                    "arcadedb_query_max_heap_ram_source": "requested as the isolate argument -Darcadedb.queryMaxHeapRAM (a JVM-scope setting: "
-                                                          "SELECT settings FROM schema:database does not list it, so the engine cannot be asked)"}
-        return {"arcadedb_query_max_heap_ram_mb": n,
-                "arcadedb_query_max_heap_ram_source": f"requested via the JVM argument (the engine could not be asked, {e.__class__.__name__})"}
+            return {
+                "arcadedb_query_max_heap_ram_mb": n,
+                "arcadedb_query_max_heap_ram_source": "requested as the isolate argument -Darcadedb.queryMaxHeapRAM (a JVM-scope setting: "
+                "SELECT settings FROM schema:database does not list it, so the engine cannot be asked)",
+            }
+        return {
+            "arcadedb_query_max_heap_ram_mb": n,
+            "arcadedb_query_max_heap_ram_source": f"requested via the JVM argument (the engine could not be asked, {e.__class__.__name__})",
+        }
 
 
 def arcade_async_sync(cls=None):
@@ -608,8 +624,7 @@ def arcade_async_sync(cls=None):
 # runner.py for the strict class and recorded on the row as
 # durability_server_flags. The server exposes no read-back for it, so its
 # string says the flag was SET rather than implying the engine was asked.
-ARCADE_SERVER_DURABILITY_NOTE = (" (set on the server's JAVA_OPTS by runner.py and recorded as "
-                                 "durability_server_flags; the server exposes no read-back)")
+ARCADE_SERVER_DURABILITY_NOTE = " (set on the server's JAVA_OPTS by runner.py and recorded as durability_server_flags; the server exposes no read-back)"
 
 
 _ENGINE_SETTINGS = {}
@@ -660,6 +675,7 @@ def arcade_durability_readback(fallback_cls=None, db=None):
             value = int(settings["arcadedb.txWalFlush"])
         else:
             import jpype
+
             gc = jpype.JClass("com.arcadedb.GlobalConfiguration")
             value = int(gc.TX_WAL_FLUSH.getValue())
     except Exception as e:  # noqa: BLE001
@@ -669,7 +685,7 @@ def arcade_durability_readback(fallback_cls=None, db=None):
     if value == ARCADE_STRICT_TX_WAL_FLUSH:
         return DURABILITY_ARCADEDB_STRICT
     if value == 2:
-        return DURABILITY_ARCADEDB_STRICT_FULL_SYNC     # the October class; no lane asks for it any more
+        return DURABILITY_ARCADEDB_STRICT_FULL_SYNC  # the October class; no lane asks for it any more
     return f"txWalFlush={value}, which is neither class (DECISIONS #90)"
 
 
@@ -706,8 +722,7 @@ def index_split(adapter, total_s):
     print a near-zero that reads as free.
     """
     idx = round(getattr(adapter, "index_s", 0.0) or 0.0, 2)
-    return (round(max(total_s - idx, 0.0), 2), idx,
-            bool(getattr(adapter, "index_before_load", False)))
+    return (round(max(total_s - idx, 0.0), 2), idx, bool(getattr(adapter, "index_before_load", False)))
 
 
 def sqlite_synchronous(cls=None):
@@ -791,8 +806,7 @@ def duckdb_readback(cx, vss=False):
     try:
         out["duckdb_threads"] = int(cx.execute("SELECT current_setting('threads')").fetchone()[0])
         if vss:
-            out["duckdb_hnsw_persistence"] = bool(cx.execute(
-                "SELECT current_setting('hnsw_enable_experimental_persistence')").fetchone()[0])
+            out["duckdb_hnsw_persistence"] = bool(cx.execute("SELECT current_setting('hnsw_enable_experimental_persistence')").fetchone()[0])
     except Exception as e:  # noqa: BLE001
         out["duckdb_readback_error"] = f"{type(e).__name__}: {e}"
     return out
@@ -804,9 +818,10 @@ def neo4j_readback(session, checkpoint=False):
     out = {}
     names = ["server.memory.pagecache.size"] + (["db.checkpoint.interval.time"] if checkpoint else [])
     try:
-        got = {r["name"]: (r["value"], r["defaultValue"]) for r in session.run(
-            "SHOW SETTINGS YIELD name, value, defaultValue WHERE name IN $names "
-            "RETURN name, value, defaultValue", names=names)}
+        got = {
+            r["name"]: (r["value"], r["defaultValue"])
+            for r in session.run("SHOW SETTINGS YIELD name, value, defaultValue WHERE name IN $names RETURN name, value, defaultValue", names=names)
+        }
         out["neo4j_pagecache"] = got["server.memory.pagecache.size"][0]
         if checkpoint:
             out["neo4j_checkpoint_interval"] = got["db.checkpoint.interval.time"][0]
@@ -907,8 +922,9 @@ def hierarchy_from_schema_json(db_dir, index_name):
     except (OSError, ValueError) as e:
         raise HierarchyStampError(f"cannot read {path}: {type(e).__name__}: {e}") from e
     entries = ((schema.get("types") or {}).get(type_name) or {}).get("indexes") or {}
-    found = {name: ix for name, ix in entries.items()
-             if isinstance(ix, dict) and str(ix.get("type")) == "LSM_VECTOR" and list(ix.get("properties") or []) == props}
+    found = {
+        name: ix for name, ix in entries.items() if isinstance(ix, dict) and str(ix.get("type")) == "LSM_VECTOR" and list(ix.get("properties") or []) == props
+    }
     if not found:
         raise HierarchyStampError(f"{path} lists no LSM_VECTOR index on {type_name}({', '.join(props)})")
     values = {}
@@ -960,7 +976,8 @@ def arcadedb_hierarchy_closed(db_dir, index_name, tried):
     except HierarchyStampError as e:
         raise HierarchyStampError(
             f"`addHierarchy` of {index_name} could not be read back by any source, so the row would carry no stamp for the override "
-            f"(FAIRNESS F15): " + "; ".join(list(tried) + [f"{HIERARCHY_SOURCE_FILE}: {e}"])) from e
+            f"(FAIRNESS F15): " + "; ".join(list(tried) + [f"{HIERARCHY_SOURCE_FILE}: {e}"])
+        ) from e
 
 
 def arcadedb_hierarchy_after_close(db_dir, index_name, tried, err=None):
@@ -1035,7 +1052,9 @@ def arcadedb_hierarchy_served(ddl, index_name, query):
     if stamp:
         stamp["arcadedb_add_hierarchy_source"] = f"{HIERARCHY_SOURCE_REQUEST} ({HIERARCHY_SOURCE_SQL} gave nothing: {why[:200]})"
         return stamp
-    return {"arcadedb_readback_error": f"`addHierarchy` of {index_name}: {HIERARCHY_SOURCE_SQL} gave nothing ({why[:200]}) and no CREATE INDEX statement was kept"}
+    return {
+        "arcadedb_readback_error": f"`addHierarchy` of {index_name}: {HIERARCHY_SOURCE_SQL} gave nothing ({why[:200]}) and no CREATE INDEX statement was kept"
+    }
 
 
 def arcadedb_hierarchy_cross_check(db_dir, index_name, stamp, err=None):
@@ -1050,8 +1069,7 @@ def arcadedb_hierarchy_cross_check(db_dir, index_name, stamp, err=None):
         return {}
     out = {"arcadedb_add_hierarchy_schema_json": in_file}
     if in_file != stamp["arcadedb_add_hierarchy"]:
-        msg = (f"`addHierarchy` of {index_name}: {HIERARCHY_SOURCE_SQL} says {stamp['arcadedb_add_hierarchy']}, "
-               f"{HIERARCHY_SOURCE_FILE} says {in_file}")
+        msg = f"`addHierarchy` of {index_name}: {HIERARCHY_SOURCE_SQL} says {stamp['arcadedb_add_hierarchy']}, {HIERARCHY_SOURCE_FILE} says {in_file}"
         print(f"HIERARCHY SOURCES DISAGREE: {msg}", file=err, flush=True)
         out["arcadedb_readback_error"] = msg
     return out
@@ -1062,8 +1080,7 @@ def arcadedb_hierarchy_requested(ddl):
     m = re.search(r'"addHierarchy"\s*:\s*(true|false)', ddl)
     if not m:
         return {}
-    return {"arcadedb_add_hierarchy": m.group(1) == "true",
-            "arcadedb_add_hierarchy_source": HIERARCHY_SOURCE_REQUEST}
+    return {"arcadedb_add_hierarchy": m.group(1) == "true", "arcadedb_add_hierarchy_source": HIERARCHY_SOURCE_REQUEST}
 
 
 def _host_identity():
@@ -1090,9 +1107,10 @@ def _host_identity():
 
 
 def engine_backend():
-    """"native" or "jvm": the package this process loaded, else the build of the ArcadeDB server it talks to (BENCH_ARCADEDB_SERVER_BUILD, set by the runner on a served ArcadeDB arm's client), else None. Lanes that set engine_version by hand stamp it too."""
+    """ "native" or "jvm": the package this process loaded, else the build of the ArcadeDB server it talks to (BENCH_ARCADEDB_SERVER_BUILD, set by the runner on a served ArcadeDB arm's client), else None. Lanes that set engine_version by hand stamp it too."""
     try:
         import _arcadedb_import
+
         got = _arcadedb_import.loaded_backend()
     except Exception:
         got = None
@@ -1134,6 +1152,7 @@ def run_conditions(**extra):
 
     Pass role= to make which side was measured explicit rather than implied.
     """
+
     def _read(path):
         try:
             with open(path) as f:
@@ -1147,8 +1166,7 @@ def run_conditions(**extra):
     elif mem == "max":
         mem = None
 
-    cpus = (_read("/sys/fs/cgroup/cpuset.cpus.effective")
-            or _read("/sys/fs/cgroup/cpuset.cpus"))
+    cpus = _read("/sys/fs/cgroup/cpuset.cpus.effective") or _read("/sys/fs/cgroup/cpuset.cpus")
 
     out = {
         "cpuset": cpus,
@@ -1166,9 +1184,7 @@ def run_conditions(**extra):
         # "engine" when this process IS the engine, "client" when it drives one
         # over the wire. Without it, a reader cannot tell whether the cgroup
         # fields above describe the thing being measured.
-        "role": os.environ.get("BENCH_ROLE",
-                               "client" if os.environ.get("BENCH_SERVER_HOST")
-                               else "engine"),
+        "role": os.environ.get("BENCH_ROLE", "client" if os.environ.get("BENCH_SERVER_HOST") else "engine"),
         # WHICH MACHINE. This used to be os.environ.get("BENCH_HOST", "mini"),
         # which is the exact self-assertion this function was written to stop:
         # a laptop run with BENCH_HOST unset stamped host="mini" and the
@@ -1223,6 +1239,7 @@ def run_conditions(**extra):
     }
     try:
         import _arcadedb_import
+
         out["engine_version"] = _arcadedb_import.dist_version()
     except Exception as e:
         out["engine_version"] = f"unknown ({e.__class__.__name__})"
@@ -1236,6 +1253,7 @@ def run_conditions(**extra):
     # native counterpart of the JVM's -Xmx/-D arguments, which the native package ignores. None on the JVM build and for every other arm.
     try:
         import _arcadedb_import
+
         out["native_isolate_args"] = _arcadedb_import.effective_native_args()
     except Exception:
         out["native_isolate_args"] = None
@@ -1306,6 +1324,7 @@ def dump_latencies(run_label, lat_by_op):
 
 class timed:
     """`with timed() as t: ...` then read t.s (elapsed seconds)."""
+
     def __enter__(self):
         self._t0 = time.time()
         self.s = 0.0
@@ -1314,6 +1333,7 @@ class timed:
     def __exit__(self, *exc):
         self.s = time.time() - self._t0
         return False
+
 
 class PhaseBeat:
     """Say which phase a cell is in, and keep saying it while it lasts.
@@ -1370,8 +1390,9 @@ class PhaseBeat:
     def mark(self, name, **fields):
         kv = "".join(f" {k}={v}" for k, v in fields.items())
         print(f"PHASE {name}{kv}{self._extra()}", file=self.out, flush=True)
-        if os.environ.get("BENCH_MEMPROBE_DIR"):   # set by the runner only under instrument 2026-11
+        if os.environ.get("BENCH_MEMPROBE_DIR"):  # set by the runner only under instrument 2026-11
             import memory_probe
+
             memory_probe.lane_on_mark(name)
 
     @contextlib.contextmanager
@@ -1379,13 +1400,13 @@ class PhaseBeat:
         self.mark(f"{name}-start", **fields)
         t0 = time.perf_counter()
         import threading
+
         self._stop = threading.Event()
 
         def beat():
             while not self._stop.wait(self.every_s):
                 el = round(time.perf_counter() - t0, 1)
-                print(f"PHASE {name}-running t={el}s{self._extra()}",
-                      file=self.out, flush=True)
+                print(f"PHASE {name}-running t={el}s{self._extra()}", file=self.out, flush=True)
 
         self._thread = threading.Thread(target=beat, daemon=True)
         self._thread.start()
@@ -1440,6 +1461,7 @@ class SelfMemorySampler:
 
     def __init__(self, interval=None):
         import threading
+
         self.interval = interval or self.INTERVAL
         self._stop = threading.Event()
         self._thread = None
@@ -1468,8 +1490,9 @@ class SelfMemorySampler:
 
     def start(self):
         import threading
+
         if self._anon() is None:
-            return self          # nothing to sample; finish() reports None
+            return self  # nothing to sample; finish() reports None
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._thread.start()
         return self
@@ -1610,8 +1633,7 @@ def _fmt_value(v, float_digits):
         except Exception:  # noqa: BLE001  (not a scalar after all)
             pass
     if isinstance(v, dict):
-        return "{" + ",".join(f"{k}={_fmt_value(v[k], float_digits)}"
-                              for k in sorted(v, key=str)) + "}"
+        return "{" + ",".join(f"{k}={_fmt_value(v[k], float_digits)}" for k in sorted(v, key=str)) + "}"
     if isinstance(v, (list, tuple, set, frozenset)):
         items = [_fmt_value(x, float_digits) for x in v]
         if isinstance(v, (set, frozenset)):
@@ -1697,7 +1719,7 @@ def _lookup(row, spec):
     reach into a sub-document ("_id.f"), which is how Mongo's composite group
     keys are read without a per-engine digest.
     """
-    for cand in (spec if isinstance(spec, (tuple, list)) else (spec,)):
+    for cand in spec if isinstance(spec, (tuple, list)) else (spec,):
         cur = row
         ok = True
         for part in str(cand).split("."):
@@ -1787,9 +1809,7 @@ def _key_positions(columns, key):
     return tuple(pos)
 
 
-def result_digest(rows, columns=None, order_matters=False, float_digits=6,
-                  order_key=None, id_key=None, sample_rows=SAMPLE_ROWS,
-                  coerce=None):
+def result_digest(rows, columns=None, order_matters=False, float_digits=6, order_key=None, id_key=None, sample_rows=SAMPLE_ROWS, coerce=None):
     """Canonical digest of one query's answer: {"digest", "sample", "n"}.
 
     `digest` is a short stable hash (16 hex characters of SHA-256 over the
@@ -1812,25 +1832,26 @@ def result_digest(rows, columns=None, order_matters=False, float_digits=6,
         pos = _key_positions(columns, order_key)
         idp = _key_positions(columns, id_key)
         if pos is not None:
+
             def _k(r):
                 head = tuple(r[i] for i in pos if i < len(r))
                 tail = tuple(r[i] for i in idp if i < len(r)) if idp else r
                 return (head, tail)
+
             canon = sorted(canon, key=_k)
         # order_key not declared: the engine's own order is the canonical one.
     else:
         canon = sorted(canon)
     names = [c[0] if isinstance(c, (tuple, list)) else str(c) for c in (columns or ())]
-    marks = ",".join(f"{k}:{v if isinstance(v, str) else 'fn'}"
-                     for k, v in sorted((coerce or {}).items(), key=lambda kv: str(kv[0])))
-    blob = "\x1d".join([DIGEST_VERSION, ",".join(names), marks,
-                        "ordered" if order_matters else "unordered",
-                        str(float_digits), str(len(canon))]
-                       + ["\x1f".join(r) for r in canon])
+    marks = ",".join(f"{k}:{v if isinstance(v, str) else 'fn'}" for k, v in sorted((coerce or {}).items(), key=lambda kv: str(kv[0])))
+    blob = "\x1d".join(
+        [DIGEST_VERSION, ",".join(names), marks, "ordered" if order_matters else "unordered", str(float_digits), str(len(canon))]
+        + ["\x1f".join(r) for r in canon]
+    )
     h = hashlib.sha256(blob.encode("utf-8", "replace")).hexdigest()[:16]
     shown = " ; ".join("(" + ",".join(r) + ")" for r in canon[:sample_rows])
     if len(shown) > SAMPLE_MAX_CHARS:
-        shown = shown[:SAMPLE_MAX_CHARS - 1] + "…"
+        shown = shown[: SAMPLE_MAX_CHARS - 1] + "…"
     return {"digest": h, "sample": shown, "n": len(canon)}
 
 
@@ -1844,9 +1865,7 @@ def record_result(out, name, rows, **kw):
     out[f"res_{name}_digest"] = d["digest"]
     out[f"res_{name}_sample"] = d["sample"]
     out[f"res_{name}_n"] = d["n"]
-    out[f"res_{name}_profile"] = answer_profile(rows, columns=kw.get("columns"),
-                                                coerce=kw.get("coerce"),
-                                                float_digits=kw.get("float_digits", 6))
+    out[f"res_{name}_profile"] = answer_profile(rows, columns=kw.get("columns"), coerce=kw.get("coerce"), float_digits=kw.get("float_digits", 6))
     return d
 
 
@@ -1871,8 +1890,7 @@ def answer_profile(rows, columns=None, coerce=None, float_digits=6):
     prof = {}
     for i, nm in enumerate(names):
         vals = [r[i] for r in canon if i < len(r)]
-        prof[nm] = {"distinct": len(set(vals)),
-                    "zero_or_null": sum(1 for v in vals if v in ("0", NULL_TOKEN))}
+        prof[nm] = {"distinct": len(set(vals)), "zero_or_null": sum(1 for v in vals if v in ("0", NULL_TOKEN))}
     return prof
 
 
@@ -1922,27 +1940,24 @@ def is_censored_answer(value):
 # enforces the way it enforces the other page invariants." A blank cell is
 # read as "not measured"; these strings say which of the two it is, and they
 # live here so two lanes cannot phrase the same exemption differently.
-NA_COLD_WARM_TXN = ("no cold/warm split: each operation runs against an "
-                    "already-built, already-warm database by construction "
-                    "(DECISIONS #89)")
-NA_COLD_WARM_LIFECYCLE = ("no cold/warm split: this measurement IS the cold "
-                          "one -- it times opening a database "
-                          "(DECISIONS #89)")
-NA_COLD_WARM_INGEST = ("no cold/warm split: the timed work is a single "
-                       "ingest, which happens once (DECISIONS #89)")
-NA_INDEX_SPLIT_NONE = ("ingest and index are one timer: this engine indexes "
-                       "while it ingests and has no boundary to split "
-                       "(DECISIONS #66, #74 item 2)")
-NA_COLD_WARM_DENSE_LANE = ("no cold/warm split on this row: this benchmark warms on a "
-                           "held-out query slice before it times anything, so "
-                           "every timed query here is warm. The dense table's "
-                           "cold and warm columns come from the multipass "
-                           "driver, whose pass 0 is the cold pass and whose "
-                           "passes 1 to 5 are the warm ones (DECISIONS #89)")
-NA_COLD_WARM_SPARSE_LANE = ("no cold/warm split on this row: this benchmark warms "
-                            "before it times, so every timed query here is "
-                            "warm. The sparse table's cold and warm columns "
-                            "come from the multipass driver (DECISIONS #89)")
+NA_COLD_WARM_TXN = "no cold/warm split: each operation runs against an already-built, already-warm database by construction (DECISIONS #89)"
+NA_COLD_WARM_LIFECYCLE = "no cold/warm split: this measurement IS the cold one -- it times opening a database (DECISIONS #89)"
+NA_COLD_WARM_INGEST = "no cold/warm split: the timed work is a single ingest, which happens once (DECISIONS #89)"
+NA_INDEX_SPLIT_NONE = "ingest and index are one timer: this engine indexes while it ingests and has no boundary to split (DECISIONS #66, #74 item 2)"
+NA_COLD_WARM_DENSE_LANE = (
+    "no cold/warm split on this row: this benchmark warms on a "
+    "held-out query slice before it times anything, so "
+    "every timed query here is warm. The dense table's "
+    "cold and warm columns come from the multipass "
+    "driver, whose pass 0 is the cold pass and whose "
+    "passes 1 to 5 are the warm ones (DECISIONS #89)"
+)
+NA_COLD_WARM_SPARSE_LANE = (
+    "no cold/warm split on this row: this benchmark warms "
+    "before it times, so every timed query here is "
+    "warm. The sparse table's cold and warm columns "
+    "come from the multipass driver (DECISIONS #89)"
+)
 
 
 def record_first_query(out, name, ms):

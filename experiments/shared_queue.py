@@ -31,6 +31,7 @@ The rules (issue #378, design decided with the owner on 2026-12-06):
   rule, because the harness itself decides it: the old rule "all workers busy for 90 percent of the run" voided 443 document runs, since a top-up
   block with few runs cannot keep the host busy. The neighbours and the load are recorded and reported.
 """
+
 import glob
 import math
 import os
@@ -38,15 +39,15 @@ import random
 import subprocess
 import time
 
-NEEDED = 5              # valid runs per cell
-SPARE_SHARE = 0.2       # spare runs queued per cell: ceil(needed * SPARE_SHARE), at least 1 (5 needed gives 6 queued)
-TRIES = 300             # seeded shuffles drawn by `build_queue`
+NEEDED = 5  # valid runs per cell
+SPARE_SHARE = 0.2  # spare runs queued per cell: ceil(needed * SPARE_SHARE), at least 1 (5 needed gives 6 queued)
+TRIES = 300  # seeded shuffles drawn by `build_queue`
 CONFLICT_WEIGHT = 1_000_000
-MAX_OWN_INVALID = 3     # invalid runs of one cell before the cell is broken
-MAX_STALL = 3           # top-up blocks in a row without a new valid run of a short cell before the pass stops
-THROTTLE_MAX_SHARE = 0.03       # a run whose host was throttled for more than this share of its wall time is invalid (PREREGs, amendments of 2026-12-12; #596)
-THROTTLE_PREFIX = "throttled"   # its reason starts so: the host's heat, not the cell's, so it never breaks a cell either
-FOREIGN_PREFIX = "foreign"      # a reason that starts so (foreign CPU, foreign container, foreign load) is the host's, not the cell's: it never breaks a cell
+MAX_OWN_INVALID = 3  # invalid runs of one cell before the cell is broken
+MAX_STALL = 3  # top-up blocks in a row without a new valid run of a short cell before the pass stops
+THROTTLE_MAX_SHARE = 0.03  # a run whose host was throttled for more than this share of its wall time is invalid (PREREGs, amendments of 2026-12-12; #596)
+THROTTLE_PREFIX = "throttled"  # its reason starts so: the host's heat, not the cell's, so it never breaks a cell either
+FOREIGN_PREFIX = "foreign"  # a reason that starts so (foreign CPU, foreign container, foreign load) is the host's, not the cell's: it never breaks a cell
 
 
 class QueueError(Exception):
@@ -54,6 +55,7 @@ class QueueError(Exception):
 
 
 # ---------------------------------------------------------------- config
+
 
 def parse_cpus(spec):
     """'0-5,8,10-11' to a sorted list of cpu numbers."""
@@ -90,7 +92,9 @@ class QueueConfig:
 
     def __init__(self, workers, budget_mb, margin_mb):
         if not workers:
-            raise QueueError("the queue driver needs the workers (their number and cpus); there is no default, set it after the placement study (humem-ops#771)")
+            raise QueueError(
+                "the queue driver needs the workers (their number and cpus); there is no default, set it after the placement study (humem-ops#771)"
+            )
         sets = [parse_cpus(w) for w in workers]
         if any(not s for s in sets):
             raise QueueError("a worker has no cpus")
@@ -151,6 +155,7 @@ def cgroup_prefix(limit_mb, name):
 
 # ---------------------------------------------------------------- the queue
 
+
 def spares_for(needed):
     return max(1, int(math.ceil(needed * SPARE_SHARE)))
 
@@ -180,7 +185,7 @@ def neighbour_score(order, n_workers, durations=None, classes=None):
     pair, per_class, conflicts = {}, {}, 0
     for a, i in enumerate(idx):
         si, ei = iv[i]
-        for j in idx[a + 1:]:
+        for j in idx[a + 1 :]:
             sj, ej = iv[j]
             if sj >= ei:
                 break
@@ -208,14 +213,14 @@ def _shuffle_apart(jobs, rng, k, prev=()):
         left.setdefault(c, []).append(r)
     for rs in left.values():
         rng.shuffle(rs)
-    out, recent = [], list(prev)[-(k - 1):] if k > 1 else []
+    out, recent = [], list(prev)[-(k - 1) :] if k > 1 else []
     while left:
         elig = [c for c in sorted(left) if c not in recent] or sorted(left)
         c = rng.choices(elig, weights=[len(left[x]) ** 2 for x in elig])[0]
         out.append((c, left[c].pop()))
         if not left[c]:
             del left[c]
-        recent = (recent + [c])[-(k - 1):] if k > 1 else []
+        recent = (recent + [c])[-(k - 1) :] if k > 1 else []
     return out
 
 
@@ -242,8 +247,17 @@ def build_queue(cells, n_workers, needed=NEEDED, seed=20261207, tries=TRIES, dur
         if score == 0:
             break
     score, variant, order, conflicts, imbalance = best
-    return {"seed": seed, "variant": variant, "tries": tries, "n_workers": n_workers, "needed": need, "score": score, "conflicts": conflicts,
-            "imbalance": imbalance, "jobs": [{"job": f"q{i:04d}", "cell": c, "rep": r, "block": 1 if r <= need[c] else 2} for i, (c, r) in enumerate(order)]}
+    return {
+        "seed": seed,
+        "variant": variant,
+        "tries": tries,
+        "n_workers": n_workers,
+        "needed": need,
+        "score": score,
+        "conflicts": conflicts,
+        "imbalance": imbalance,
+        "jobs": [{"job": f"q{i:04d}", "cell": c, "rep": r, "block": 1 if r <= need[c] else 2} for i, (c, r) in enumerate(order)],
+    }
 
 
 def check_queue(q):
@@ -264,7 +278,7 @@ def check_queue(q):
     k = q["n_workers"]
     jobs = q["jobs"]
     for i in range(len(jobs)):
-        window = [j["cell"] for j in jobs[i:i + k]]
+        window = [j["cell"] for j in jobs[i : i + k]]
         if len(window) != len(set(window)):
             problems.append(f"position {i}: a cell twice among {k} consecutive runs")
             break
@@ -272,6 +286,7 @@ def check_queue(q):
 
 
 # ---------------------------------------------------------------- overlaps
+
 
 def _end(o):
     """The end of a run; one that is still running ends after everything judged now."""
@@ -320,6 +335,7 @@ def busy_fraction(rec, others, n_workers, t_from=None, t_to=None):
 
 # ---------------------------------------------------------------- the runner
 
+
 def sysfs_throttle_ms(root="/sys/devices/system/cpu"):
     """The host's package throttle counter in ms (the largest `package_throttle_total_time_ms` of any cpu), or None where the kernel has none."""
     vals = []
@@ -357,10 +373,10 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         if need_mb(cfg, peaks_mb[j["cell"]]) > cfg.budget_mb:
             raise QueueError(f"{j['cell']}: need {need_mb(cfg, peaks_mb[j['cell']])} MiB is above the budget {cfg.budget_mb} MiB; it stays solo")
     pending = list(queue["jobs"])
-    running = {}            # worker index -> (job, proc, rec)
-    valid = {c: (have or {}).get(c, 0) for c in needed}      # `have`: valid runs of a cell already on disk (a restart of the pass)
+    running = {}  # worker index -> (job, proc, rec)
+    valid = {c: (have or {}).get(c, 0) for c in needed}  # `have`: valid runs of a cell already on disk (a restart of the pass)
     records = []
-    own_bad = {}            # cell -> reasons of its runs invalid for their own reason
+    own_bad = {}  # cell -> reasons of its runs invalid for their own reason
     broken = {}
     stopped = {}
     topups = []
@@ -401,17 +417,17 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         last = 2 + state["blocks"]
         block_open = any(j["block"] == last for j, _, _ in running.values()) or any(j["block"] == last for j in pending)
         if block_open:
-            return      # the newest block still has runs: evaluate it, then append, once it has ended (else completions that alternate could keep a block open forever and the stop never runs)
+            return  # the newest block still has runs: evaluate it, then append, once it has ended (else completions that alternate could keep a block open forever and the stop never runs)
         if short_cells and state["valid_at_block"] is not None and state["evaluated"] != state["blocks"]:
             state["evaluated"] = state["blocks"]
             state["stall"] = state["stall"] + 1 if total_valid == state["valid_at_block"] else 0
         if state["stall"] >= MAX_STALL:
-            gave_up = sorted(c for c in protected if c not in run_cells)     # a cell with a run in flight is never stopped under that run
+            gave_up = sorted(c for c in protected if c not in run_cells)  # a cell with a run in flight is never stopped under that run
             for c in gave_up:
                 stopped[c] = f"{MAX_STALL} top-up blocks in a row gave no new valid run"
             if gave_up:
                 log(f"queue: stop {gave_up}, {MAX_STALL} top-up blocks in a row gave no new valid run")
-            state["stall"], state["valid_at_block"] = 0, total_valid     # the cells still in flight get their own MAX_STALL blocks
+            state["stall"], state["valid_at_block"] = 0, total_valid  # the cells still in flight get their own MAX_STALL blocks
             return
         k = state["blocks"] + 1
 
@@ -458,8 +474,18 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
                 return
             pending.remove(pick)
             need = need_mb(cfg, peaks_mb[pick["cell"]])
-            rec = {"job": pick["job"], "cell": pick["cell"], "rep": pick["rep"], "block": pick["block"], "worker": w, "cpus": cfg.workers[w],
-                   "need_mb": need, "t0": clock(), "t1": None, "extra": valid[pick["cell"]] >= needed[pick["cell"]]}
+            rec = {
+                "job": pick["job"],
+                "cell": pick["cell"],
+                "rep": pick["rep"],
+                "block": pick["block"],
+                "worker": w,
+                "cpus": cfg.workers[w],
+                "need_mb": need,
+                "t0": clock(),
+                "t1": None,
+                "extra": valid[pick["cell"]] >= needed[pick["cell"]],
+            }
             rec["throttle_at_start"] = throttle_read() if throttle_read else None
             proc = start(pick, cfg.workers[w], need)
             running[w] = (pick, proc, rec)
@@ -486,7 +512,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
             reason = finish(job, proc, rec)
             del rec["window"]
             if reason is None:
-                reason = rec["throttle_reason"]     # a backstop: the drivers' `finish` read `rec["throttle_reason"]` themselves, before they persisted the row
+                reason = rec["throttle_reason"]  # a backstop: the drivers' `finish` read `rec["throttle_reason"]` themselves, before they persisted the row
             rec["valid"] = reason is None
             if reason:
                 rec["invalid_reason"] = reason
@@ -506,7 +532,7 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         if not complete():
             admit()
         if not running:
-            break           # complete, or nothing left that could start (the queue is used up)
+            break  # complete, or nothing left that could start (the queue is used up)
         sleep(poll_s)
     dropped = [j["job"] for j in pending] + dropped_extra
     short = {c: n - valid[c] for c, n in needed.items() if valid[c] < n}
@@ -515,9 +541,11 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
 
 def popen_start(argv_for, cwd=None, env=None, cgroup=False):
     """A `start` for `run_queue` that runs `argv_for(job, cpus, need_mb)` under taskset (and a cgroup scope when `cgroup`) as a child process."""
+
     def start(job, cpus, need):
         argv = ["taskset", "-c", cpus] + argv_for(job, cpus, need)
         if cgroup:
             argv = cgroup_prefix(need, "mmdbq-" + job["job"]) + argv
         return subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=True)
+
     return start

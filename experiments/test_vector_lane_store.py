@@ -1,5 +1,6 @@
 """vector_lane: build once, measure on a copy (humemai/mmdbbench#326). No docker, no server; the stand-in engine keeps its vectors in a real SQLite file, so the copy,
 the two SHA-256 and the reopen are the real code paths, and `sqlite_vec` runs the same checks when it is installed."""
+
 import dataclasses
 import json
 import os
@@ -20,6 +21,7 @@ def _no_container_sweep(monkeypatch):
 
 class FileEngine(engines.Engine):
     """Exact search over vectors kept in one SQLite file: the whole of `Engine` an in-process engine needs for a store copy."""
+
     arm = "fake_file"
     metrics = frozenset({"l2"})
     breadth_kind = "ef"
@@ -178,7 +180,7 @@ def test_a_store_is_not_rebuilt_in_place_and_a_half_built_one_is_replaced(toy):
     with pytest.raises(FileExistsError, match="not rebuilt in place"):
         build(toy)
     sdir = toy[0] / "stores" / "fake_file" / "toy5"
-    os.remove(sdir / store.META)                # a build that stopped before its record
+    os.remove(sdir / store.META)  # a build that stopped before its record
     assert build(toy)["n"] == 300
 
 
@@ -204,8 +206,17 @@ def test_every_scheduled_engine_declares_its_copy_or_why_it_has_none():
         cls = engines.ENGINES[arm]
         assert cls.COPY_KIND in ("file", "directory", None) and cls.COPY_NOTE
     assert {a: engines.ENGINES[a].COPY_KIND for a in engines.SCHEDULED} == {
-        "arcadedb_native": "directory", "arcadedb_jvm": "directory", "duckdb_vss": "file", "sqlite_vec": "file", "pgvector": None,
-        "qdrant": None, "redis": None, "mongodb": None, "arangodb": None, "ladybugdb": None}
+        "arcadedb_native": "directory",
+        "arcadedb_jvm": "directory",
+        "duckdb_vss": "file",
+        "sqlite_vec": "file",
+        "pgvector": None,
+        "qdrant": None,
+        "redis": None,
+        "mongodb": None,
+        "arangodb": None,
+        "ladybugdb": None,
+    }
     assert "volume" in engines.PgVector.COPY_NOTE and "one claim" in engines.PgVector.COPY_NOTE
 
 
@@ -232,8 +243,12 @@ def test_real_sqlite_vec_builds_once_and_measures_on_a_copy(tmp_path):
         except AttributeError:
             pytest.skip("this Python's sqlite3 has no load-extension support")
         assert mono["outcome"] == "reached", mono
-        meta = cell.build_cell("sqlite_vec", "toy6", str(tmp_path / "stores"), kw["data_root"], kw["workdir"], None, smoke_base=kw["smoke_base"], n_base=400, n_queries=25)
-        row = cell.run_cell("sqlite_vec", "toy6", 1, "solo", calibrate=True, oppoints_path=str(tmp_path / "op2.json"), store_root=str(tmp_path / "stores"), **kw)
+        meta = cell.build_cell(
+            "sqlite_vec", "toy6", str(tmp_path / "stores"), kw["data_root"], kw["workdir"], None, smoke_base=kw["smoke_base"], n_base=400, n_queries=25
+        )
+        row = cell.run_cell(
+            "sqlite_vec", "toy6", 1, "solo", calibrate=True, oppoints_path=str(tmp_path / "op2.json"), store_root=str(tmp_path / "stores"), **kw
+        )
         assert row["store_phase"] == "measure" and row["answers_sha256"] == mono["answers_sha256"] and row["recall10"] == mono["recall10"]
         assert row["store_sha256"] == meta["store_sha256"] and row["index_s"] == meta["index_s"] == 0.0
     finally:

@@ -15,10 +15,11 @@ arguing from digit counts: exact top-10 by brute force on full-precision
 float32 vs on %.6f-rounded vectors, same queries, and how often the returned
 set differs.
 """
+
 import numpy as np
 
-DIMENSIONS = 128          # l3d_dense.DIM
-DOC_SEED = 20260709       # dense_common
+DIMENSIONS = 128  # l3d_dense.DIM
+DOC_SEED = 20260709  # dense_common
 QUERY_SEED = 515151
 K = 10
 N_DOCS = 200_000
@@ -56,8 +57,7 @@ def main():
     comp_rel = comp_abs[nz] / np.abs(docs)[nz]
     print(f"component abs error : max {comp_abs.max():.3e}  mean {comp_abs.mean():.3e}")
     print(f"component rel error : max {comp_rel.max():.3e}  mean {comp_rel.mean():.3e}")
-    print(f"typical |component| : {np.abs(docs).mean():.4f} "
-          f"(unit vectors in {DIMENSIONS}d)")
+    print(f"typical |component| : {np.abs(docs).mean():.4f} (unit vectors in {DIMENSIONS}d)")
     print(f"significant digits kept: ~{-np.log10(comp_rel.mean()):.1f}")
 
     exact = topk_euclidean(docs, queries, K)
@@ -73,19 +73,19 @@ def main():
         elif a.tolist() != b.tolist():
             order_diff += 1
     print()
-    print(f"queries with a DIFFERENT top-{K} set   : {set_diff}/{len(queries)} "
-          f"({100.0*set_diff/len(queries):.1f}%)")
+    print(f"queries with a DIFFERENT top-{K} set   : {set_diff}/{len(queries)} ({100.0 * set_diff / len(queries):.1f}%)")
     print(f"queries same set, different order     : {order_diff}/{len(queries)}")
     print(f"total documents swapped out of top-{K}: {swapped}")
     print()
     if set_diff:
-        print("VERDICT: %.6f changes the ground truth. The server and embedded "
-              "dense indexes are built over different numbers, so recall is not "
-              "comparable across the deployment axis and latency is measured on "
-              "non-identical indexes.")
+        print(
+            "VERDICT: %.6f changes the ground truth. The server and embedded "
+            "dense indexes are built over different numbers, so recall is not "
+            "comparable across the deployment axis and latency is measured on "
+            "non-identical indexes."
+        )
     else:
-        print("VERDICT: no top-K change at this scale. Still worth fixing for "
-              "consistency with the sparse adapter, but not a comparability bug.")
+        print("VERDICT: no top-K change at this scale. Still worth fixing for consistency with the sparse adapter, but not a comparability bug.")
 
 
 if __name__ == "__main__":

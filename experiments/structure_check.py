@@ -33,6 +33,7 @@ code holds.
 
 Usage:  python structure_check.py        # exit 1 on any drift
 """
+
 import os
 import re
 from pathlib import Path
@@ -55,9 +56,11 @@ def check_gates():
     # the sentence that spells the list out: `a`, `b`, `c`, ... backticked
     m = re.search(r"`refresh_web_page\.GATES` is ((?:`[a-z_]+`(?:, | and )?)+)", doc)
     if not m:
-        return ["PAGE-SPEC.md no longer spells out `refresh_web_page.GATES`; either the "
-                "sentence moved or this check has gone blind, and a blind check is worse "
-                "than none"]
+        return [
+            "PAGE-SPEC.md no longer spells out `refresh_web_page.GATES`; either the "
+            "sentence moved or this check has gone blind, and a blind check is worse "
+            "than none"
+        ]
     stated = re.findall(r"`([a-z_]+)`", m.group(1))
     actual = list(refresh_web_page.GATES)
     if stated != actual:
@@ -93,10 +96,11 @@ def check_citations():
     cited_d, cited_b = set(), set()
     for f in sorted(Path(HERE).glob("*.py")) + sorted(Path(HERE).glob("*.md")):
         if f.name == "structure_check.py":
-            continue                      # this file names the example that motivated it
+            continue  # this file names the example that motivated it
         text = f.read_text(encoding="utf-8", errors="ignore")
         cited_d |= {f"#{n}" for n in re.findall(r"DECISIONS?[^\n]{0,12}?#(\d+[a-z]?)", text)}
         cited_b |= {f"F{n}" for n in re.findall(r"BUGS?[^\n]{0,12}?F(\d+[a-z]?)", text)}
+
     # A LETTERED ID IS A SUB-REFERENCE, NOT A MISSING ENTRY. F63's entry
     # describes four defects and labels them a. to d., so `BUGS F63c` points
     # at something a reader can find even though the index table lists only
@@ -107,18 +111,14 @@ def check_citations():
         return cid in have or (cid[-1].isalpha() and cid[:-1] in have)
 
     bad = []
-    for label, cited, have in (("DECISIONS", cited_d, known["DECISIONS"]),
-                               ("BUGS", cited_b, known["BUGS"])):
-        missing = sorted((c for c in cited if not _resolves(c, have)),
-                         key=lambda x: (len(x), x))
+    for label, cited, have in (("DECISIONS", cited_d, known["DECISIONS"]), ("BUGS", cited_b, known["BUGS"])):
+        missing = sorted((c for c in cited if not _resolves(c, have)), key=lambda x: (len(x), x))
         if missing:
-            bad.append(f"cites {label} {missing} and {label}.md has no such entry; a citation "
-                       f"to something never written reads as a decision that was taken")
+            bad.append(f"cites {label} {missing} and {label}.md has no such entry; a citation to something never written reads as a decision that was taken")
     if not bad:
         # main() prints the ok/DRIFTED line for every check; this adds the
         # counts under it rather than printing a second verdict.
-        print(f"               {len(cited_d)} decision(s) and {len(cited_b)} bug(s) cited, "
-              f"all present")
+        print(f"               {len(cited_d)} decision(s) and {len(cited_b)} bug(s) cited, all present")
     return bad
 
 
@@ -132,10 +132,27 @@ def check_ingest_sentences():
     import runner as R
     import re
 
-    ENGINES = ("ArcadeDB", "Neo4j", "Memgraph", "FalkorDB", "LadybugDB", "DuckPGQ",
-               "DuckDB", "ArangoDB", "MongoDB", "SurrealDB", "QuestDB", "SQLite",
-               "TimescaleDB", "Qdrant", "Milvus", "Elasticsearch", "PostgreSQL",
-               "Chroma", "LanceDB")
+    ENGINES = (
+        "ArcadeDB",
+        "Neo4j",
+        "Memgraph",
+        "FalkorDB",
+        "LadybugDB",
+        "DuckPGQ",
+        "DuckDB",
+        "ArangoDB",
+        "MongoDB",
+        "SurrealDB",
+        "QuestDB",
+        "SQLite",
+        "TimescaleDB",
+        "Qdrant",
+        "Milvus",
+        "Elasticsearch",
+        "PostgreSQL",
+        "Chroma",
+        "LanceDB",
+    )
 
     def named(text):
         return {e for e in ENGINES if re.search(rf"\b{e}\b", text)}
@@ -158,15 +175,15 @@ def check_ingest_sentences():
             arms |= named(E.display_name(be) if be in E.DISPLAY_NAMES else be)
         missing = sorted(arms - named(oct_))
         if missing:
-            bad.append(f"{tid}: the ingest sentence does not name {missing}, "
-                       f"which lane {lane} runs -- a reader is told how every other "
-                       f"arm on that table was loaded and not that one")
+            bad.append(
+                f"{tid}: the ingest sentence does not name {missing}, "
+                f"which lane {lane} runs -- a reader is told how every other "
+                f"arm on that table was loaded and not that one"
+            )
     return bad
 
 
-CHECKS = (("gates", check_gates),
-          ("ingest prose", check_ingest_sentences),
-          ("citations", check_citations))
+CHECKS = (("gates", check_gates), ("ingest prose", check_ingest_sentences), ("citations", check_citations))
 
 
 def main() -> int:

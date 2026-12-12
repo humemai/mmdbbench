@@ -44,6 +44,7 @@ WHERE EACH PART COMES FROM
 No sentence here says which way a setting moves a number: the registry says why
 it does not.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -85,16 +86,31 @@ PAGE_LANES = (
 # Each is read from the rows; none is a constant here. Fields an override
 # registers (`Carrier.field` and `Override.companions`) are added per arm.
 SETTING_FIELDS = (
-    "topology", "mem_cap", "client_mem_cap", "server_mem_cap",
-    "heap", "server_heap", "server_pagecache", "cpuset", "server_cpuset",
-    "server_jvm_gc", "server_jvm_flags", "quantization", "query_language", "store",
-    "surreal_sync_mode", "memgraph_storage_mode", "memgraph_wal_enabled",
-    "memgraph_query_timeout_s", "memgraph_storage_access_timeout_s",
-    "falkordb_appendonly", "falkordb_appendfsync", "falkordb_save",
+    "topology",
+    "mem_cap",
+    "client_mem_cap",
+    "server_mem_cap",
+    "heap",
+    "server_heap",
+    "server_pagecache",
+    "cpuset",
+    "server_cpuset",
+    "server_jvm_gc",
+    "server_jvm_flags",
+    "quantization",
+    "query_language",
+    "store",
+    "surreal_sync_mode",
+    "memgraph_storage_mode",
+    "memgraph_wal_enabled",
+    "memgraph_query_timeout_s",
+    "memgraph_storage_access_timeout_s",
+    "falkordb_appendonly",
+    "falkordb_appendfsync",
+    "falkordb_save",
 )
 
-BANNER = ("Generated from the result rows and the override registry; do not edit by hand. "
-          "Regenerated at every landing.")
+BANNER = "Generated from the result rows and the override registry; do not edit by hand. Regenerated at every landing."
 
 INTRO = (
     "For every engine in every lane, this page states what we run: the version, the container image "
@@ -117,17 +133,18 @@ WRONG_SETTING = (
 # ---------------------------------------------------------------------------
 # constants the exporter holds, read without running it
 
+
 @functools.lru_cache(maxsize=1)
 def export_web_constants():
     """DISPLAY_NAMES, OFF_PAGE_ARMS, _TABLE_LANE, SCALE_ORDER and a `display_name`
     function, taken from export_web.py by parsing it."""
     src = (HERE / "export_web.py").read_text(encoding="utf-8")
     want = {"DISPLAY_NAMES", "OFF_PAGE_ARMS", "_TABLE_LANE", "SCALE_ORDER"}
-    code_names = {"_INTERNAL", "_REF_PAREN", "_REF_TAIL", "_REF_BARE", "_REF_SCAN"}   # assigned from re.compile(...)
+    code_names = {"_INTERNAL", "_REF_PAREN", "_REF_TAIL", "_REF_BARE", "_REF_SCAN"}  # assigned from re.compile(...)
     funcs = {"display_name", "_public_prose"}
     consts, segments = {}, []
     for node in ast.parse(src).body:
-        if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             name = node.targets[0].id
             if name in want:
                 consts[name] = ast.literal_eval(node.value)
@@ -137,14 +154,13 @@ def export_web_constants():
             segments.append((node.name, ast.get_source_segment(src, node)))
     missing = (want - set(consts)) | ((code_names | funcs) - {n for n, _ in segments})
     if missing:
-        raise SystemExit(f"export_web.py no longer defines {sorted(missing)} in a form gen_engines_doc can "
-                         "read; fix the reader, do not copy the names here.")
+        raise SystemExit(f"export_web.py no longer defines {sorted(missing)} in a form gen_engines_doc can read; fix the reader, do not copy the names here.")
     ns = {"re": re, "DISPLAY_NAMES": consts["DISPLAY_NAMES"]}
-    for name, seg in segments:       # the repo's own definitions, in file order
+    for name, seg in segments:  # the repo's own definitions, in file order
         exec(compile(seg, f"export_web.py:{name}", "exec"), ns)  # noqa: S102
     consts["display_name"] = ns["display_name"]
-    consts["public_prose"] = ns["_public_prose"]    # takes our internal citations out of a row's prose
-    consts["internal_ref"] = ns["_REF_SCAN"]        # what must not survive to a page
+    consts["public_prose"] = ns["_public_prose"]  # takes our internal citations out of a row's prose
+    consts["internal_ref"] = ns["_REF_SCAN"]  # what must not survive to a page
     return consts
 
 
@@ -165,6 +181,7 @@ def lane_codes_in_page_order():
 
 # ---------------------------------------------------------------------------
 # the row selection
+
 
 @contextlib.contextmanager
 def _env(**kw):
@@ -200,8 +217,7 @@ def _is_failure(r):
 
 
 def _cell(r):
-    return (r.get("lane"), str(r.get("scale")), r.get("workload"), r.get("backend"),
-            r.get("durability_class") or "relaxed")
+    return (r.get("lane"), str(r.get("scale")), r.get("workload"), r.get("backend"), r.get("durability_class") or "relaxed")
 
 
 def select_rows(runs_path):
@@ -261,6 +277,7 @@ def row_set_identity(rows):
 
 # ---------------------------------------------------------------------------
 # small helpers for printing row values
+
 
 def code(v):
     s = " ".join(export_web_constants()["public_prose"](str(v)).split())
@@ -351,17 +368,17 @@ def setting_line(rows, field):
         return None
     if len(by) == 1:
         return f"{code(field)}: {code(next(iter(by)))}"
-    shown = "; ".join(f"{code(v)} ({tiers_text(t)})"
-                      for v, t in sorted(by.items(), key=lambda kv: (min(tier_key(s) for s in kv[1]), kv[0])))
+    shown = "; ".join(f"{code(v)} ({tiers_text(t)})" for v, t in sorted(by.items(), key=lambda kv: (min(tier_key(s) for s in kv[1]), kv[0])))
     return f"{code(field)}: {shown}"
 
 
 # ---------------------------------------------------------------------------
 # one arm
 
+
 class Gaps:
     def __init__(self):
-        self.items = defaultdict(set)      # heading -> {line}
+        self.items = defaultdict(set)  # heading -> {line}
 
     def add(self, heading, line):
         self.items[heading].add(line)
@@ -377,8 +394,7 @@ def render_arm(code_, backend, rows, fails, gaps, names):
     out = [f"#### {display}: {code(backend)}", ""]
     where = f"{display} ({backend}), lane {code_}"
     if off_page:
-        out += ["This arm is an ablation of one engine's image defaults. It is measured and kept in the rows, "
-                "and it is not printed in the result tables.", ""]
+        out += ["This arm is an ablation of one engine's image defaults. It is measured and kept in the rows, and it is not printed in the result tables.", ""]
 
     if not rows:
         out += ["No clean row yet; the failed cells below are all there is.", ""]
@@ -402,14 +418,15 @@ def render_arm(code_, backend, rows, fails, gaps, names):
                 vtxt = code(ver) + ("" if vfield == "engine_version" else f" (from {code(vfield)})")
             if commit:
                 vtxt += f", commit {code(commit)}"
-            out.append(f"| {tiers_text(g['scales'])} | {vtxt} | {image_text(ref, dig, tag)} | "
-                       f"{', '.join(code(c) for c in sorted(g['classes']))} |")
+            out.append(f"| {tiers_text(g['scales'])} | {vtxt} | {image_text(ref, dig, tag)} | {', '.join(code(c) for c in sorted(g['classes']))} |")
         out.append("")
         if any(k[0] is None for k in groups):
             gaps.add("Rows with no version", f"{where}: no `engine_version` or `backend_version` on some of its rows")
         if any(not has_digest(k[3], k[4]) for k in groups):
-            gaps.add("Rows with no image digest", f"{where}: the rows carry "
-                     + ("a tag only" if any(k[5] for k in groups if not has_digest(k[3], k[4])) else "no image field"))
+            gaps.add(
+                "Rows with no image digest",
+                f"{where}: the rows carry " + ("a tag only" if any(k[5] for k in groups if not has_digest(k[3], k[4])) else "no image field"),
+            )
         by_tier = defaultdict(set)
         for k, g in groups.items():
             for s in g["scales"]:
@@ -455,7 +472,7 @@ def render_arm(code_, backend, rows, fails, gaps, names):
         for o in _overrides_for(code_, backend):
             sel = [r for r in rows if o.applies is None or o.applies(r)]
             if not sel:
-                continue          # not in force for any row of this arm: a sentence about it would be false
+                continue  # not in force for any row of this arm: a sentence about it would be false
             try:
                 text, _values = o.sentence(sel)
             except Exception as exc:  # noqa: BLE001 - say it on the page, do not hide the override
@@ -480,24 +497,28 @@ def render_arm(code_, backend, rows, fails, gaps, names):
         # stamps the registry expects and the rows lack or contradict
         for f in OV.stamp_findings(rows)[0]:
             scale = f["where"].split()[1]
-            gaps.add("Override stamps that at least one row lacks or contradicts",
-                     f"{where}: `{f['field']}` for `{f['key']}` is {'missing' if f['kind'] == 'NOT STAMPED' else 'wrong'}, tier {scale}")
+            gaps.add(
+                "Override stamps that at least one row lacks or contradicts",
+                f"{where}: `{f['field']}` for `{f['key']}` is {'missing' if f['kind'] == 'NOT STAMPED' else 'wrong'}, tier {scale}",
+            )
 
     if fails:
         out += ["Failed cells (a failure is a result):", ""]
-        for r in sorted(fails, key=lambda r: (tier_key(r.get("scale")), str(r.get("workload")),
-                                              str(r.get("durability_class")), r.get("rep") or 0)):
+        for r in sorted(fails, key=lambda r: (tier_key(r.get("scale")), str(r.get("workload")), str(r.get("durability_class")), r.get("rep") or 0)):
             flags = ", killed for memory" if r.get("oom_killed") is True else ""
             cls = r.get("durability_class")
-            out.append(f"- {code(r.get('scale'))} / {code(r.get('workload'))}"
-                       + (f" / {code(cls)}" if _present(cls) else "")
-                       + f" / rep {r.get('rep')}: rc {r.get('rc')}{flags}: {code(error_summary(r.get('error')))}")
+            out.append(
+                f"- {code(r.get('scale'))} / {code(r.get('workload'))}"
+                + (f" / {code(cls)}" if _present(cls) else "")
+                + f" / rep {r.get('rep')}: rc {r.get('rc')}{flags}: {code(error_summary(r.get('error')))}"
+            )
         out.append("")
     return out
 
 
 # ---------------------------------------------------------------------------
 # the page
+
 
 def render(clean, failed, registered, date):
     """The page as text. `clean` and `failed` are row lists, `registered` maps a lane
@@ -518,22 +539,32 @@ def render(clean, failed, registered, date):
     n, digest = row_set_identity(list(clean) + list(failed))
     instruments = sorted({str(r.get("instrument")) for r in clean if _present(r.get("instrument"))})
 
-    lines = ["# Engines", "", '!!! note "Generated page"', f"    {BANNER}", "",
-             f"    Generated on {date}. Row set: {n} rows, sha256 {digest} "
-             "(of the sorted row ids, one per line: the clean rows of the selection and the failed cells listed below).",
-             "", INTRO, ""]
+    lines = [
+        "# Engines",
+        "",
+        '!!! note "Generated page"',
+        f"    {BANNER}",
+        "",
+        f"    Generated on {date}. Row set: {n} rows, sha256 {digest} "
+        "(of the sorted row ids, one per line: the clean rows of the selection and the failed cells listed below).",
+        "",
+        INTRO,
+        "",
+    ]
     if instruments:
-        lines += [f"The rows are those of the campaign with instrument {', '.join(code(i) for i in instruments)}, "
-                  "selected as the published tables are: the newest clean row of each cell, on the serial CPU set. "
-                  "A failed attempt is listed as the result it is.", ""]
+        lines += [
+            f"The rows are those of the campaign with instrument {', '.join(code(i) for i in instruments)}, "
+            "selected as the published tables are: the newest clean row of each cell, on the serial CPU set. "
+            "A failed attempt is listed as the result it is.",
+            "",
+        ]
     lines += ["## What we run", ""]
 
     no_rows_lanes = []
     for slug, title, _tids in PAGE_LANES:
         codes = [c for c in order if page_of[c] == slug]
         lines += [f"### {title}", ""]
-        lane_arms = sorted((k for k in arms if k[0] in codes),
-                           key=lambda k: (codes.index(k[0]), names["display_name"](k[1]).lower(), k[1]))
+        lane_arms = sorted((k for k in arms if k[0] in codes), key=lambda k: (codes.index(k[0]), names["display_name"](k[1]).lower(), k[1]))
         if not lane_arms:
             lines += ["No rows yet for this lane.", ""]
             no_rows_lanes.append(title)
@@ -546,14 +577,17 @@ def render(clean, failed, registered, date):
                 if b not in have:
                     waiting.append((names["display_name"](b).lower(), b, c))
         if waiting:
-            lines += ["Registered for this lane, no row yet: "
-                      + ", ".join(f"{names['display_name'](b)} ({code(b)}, lane {code(c)})" for _n, b, c in sorted(waiting)) + ".", ""]
+            lines += [
+                "Registered for this lane, no row yet: "
+                + ", ".join(f"{names['display_name'](b)} ({code(b)}, lane {code(c)})" for _n, b, c in sorted(waiting))
+                + ".",
+                "",
+            ]
             for _n, b, c in waiting:
                 gaps.add("Arms registered in the runner with no row yet", f"lane {c}: {b}")
 
     # the gap list
-    lines += ["## Gaps in the rows", "",
-              "What the rows do not yet say, found by reading them. An empty list would mean the rows are complete.", ""]
+    lines += ["## Gaps in the rows", "", "What the rows do not yet say, found by reading them. An empty list would mean the rows are complete.", ""]
     if no_rows_lanes:
         lines.append("- Lanes with no rows yet: " + ", ".join(no_rows_lanes) + ".")
     else:
@@ -565,11 +599,11 @@ def render(clean, failed, registered, date):
     lines += [""]
     lines.append(WRONG_SETTING)
     text = "\n".join(lines).rstrip("\n") + "\n"
-    leak = next((ln for ln in text.splitlines()
-                 if names["internal_ref"].search(ln) or ".notes" in ln), None)
+    leak = next((ln for ln in text.splitlines() if names["internal_ref"].search(ln) or ".notes" in ln), None)
     if leak:
-        raise SystemExit(f"REFUSING: an internal citation reached the page: {leak[:160]!r}. "
-                         "It comes from a row value or a registry sentence; take it out at the source.")
+        raise SystemExit(
+            f"REFUSING: an internal citation reached the page: {leak[:160]!r}. It comes from a row value or a registry sentence; take it out at the source."
+        )
     return text
 
 
@@ -596,10 +630,10 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out", nargs="?", help="write the page here (default: stdout)")
     ap.add_argument("--runs", default=str(RUNS), help="the canonical row log (default: results/runs.jsonl)")
-    ap.add_argument("--date", default=datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
-                    help="the generation date written on the page (default: today, UTC)")
-    ap.add_argument("--check", action="store_true",
-                    help="regenerate and exit 1 when the page at `out` differs, ignoring the generation date")
+    ap.add_argument(
+        "--date", default=datetime.datetime.now(datetime.timezone.utc).date().isoformat(), help="the generation date written on the page (default: today, UTC)"
+    )
+    ap.add_argument("--check", action="store_true", help="regenerate and exit 1 when the page at `out` differs, ignoring the generation date")
     a = ap.parse_args(argv)
     text = build(a.runs, a.date)
     if a.check:

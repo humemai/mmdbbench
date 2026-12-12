@@ -1,4 +1,5 @@
 """Tests of the quantization screen kit (humemai/mmdbbench#106): the A/A rule, the matched-recall reading, the plan, and the exact truth. Synthetic rows, no engine, numpy only."""
+
 import json
 import os
 import subprocess
@@ -19,8 +20,39 @@ def rows(layer, kind, arm, rep, hits_by_setting, dataset="sift128", n=100000):
     out = [dict(layer=layer, kind=kind, arm=arm, rep=rep, phase="engine", dataset=dataset, n=n, dim=128, wheel="1.0", engine="1.0")]
     for (ef, rr), hits in hits_by_setting.items():
         hits = [int(x) for x in hits]
-        out.append(dict(layer=layer, kind=kind, arm=arm, rep=rep, phase="query", dataset=dataset, n=n, dim=128, ef=ef, rerank=rr, recall10=sum(hits) / (10 * len(hits)), nq=len(hits), hits=list(hits)))
-    out.append(dict(layer=layer, kind=kind, arm=arm, rep=rep, phase="mem", dataset=dataset, n=n, dim=128, db_bytes=2 << 20, files={"lsmvecidx": 1 << 20}, vmhwm_mb=300, heap_used_gc_mb=40))
+        out.append(
+            dict(
+                layer=layer,
+                kind=kind,
+                arm=arm,
+                rep=rep,
+                phase="query",
+                dataset=dataset,
+                n=n,
+                dim=128,
+                ef=ef,
+                rerank=rr,
+                recall10=sum(hits) / (10 * len(hits)),
+                nq=len(hits),
+                hits=list(hits),
+            )
+        )
+    out.append(
+        dict(
+            layer=layer,
+            kind=kind,
+            arm=arm,
+            rep=rep,
+            phase="mem",
+            dataset=dataset,
+            n=n,
+            dim=128,
+            db_bytes=2 << 20,
+            files={"lsmvecidx": 1 << 20},
+            vmhwm_mb=300,
+            heap_used_gc_mb=40,
+        )
+    )
     return out
 
 
@@ -56,7 +88,7 @@ def test_identical_builds_are_a_valid_aa(tmp_path):
 def test_shifted_replica_is_an_invalid_aa(tmp_path):
     rng = np.random.default_rng(2)
     ha = {(20, "default"): rng.integers(8, 11, NQ)}
-    hb = {(20, "default"): np.roll(ha[(20, "default")], 1)}   # the injected fault: the next query's answer
+    hb = {(20, "default"): np.roll(ha[(20, "default")], 1)}  # the injected fault: the next query's answer
     hb[(20, "default")][:] = np.clip(hb[(20, "default")] - 2, 0, 10)
     rc, out = run_report(tmp_path, rows("python", "jvm", "NONE", "a", ha) + rows("python", "jvm", "NONE", "b", hb))
     assert rc == 3
@@ -64,7 +96,8 @@ def test_shifted_replica_is_an_invalid_aa(tmp_path):
 
 
 def test_a_difference_of_exactly_the_limit_is_valid():
-    import importlib.util   # not `import report`: other experiments tests put their own report.py on sys.path
+    import importlib.util  # not `import report`: other experiments tests put their own report.py on sys.path
+
     spec = importlib.util.spec_from_file_location("quant_screen_report", os.path.join(HERE, "report.py"))
     report = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(report)
@@ -89,13 +122,13 @@ def test_one_replica_only_is_invalid(tmp_path):
 
 def test_matched_recall_needs_both_builds(tmp_path):
     n = np.full(NQ, 10)
-    low = np.full(NQ, 9)    # recall 0.9
+    low = np.full(NQ, 9)  # recall 0.9
     ha = {(20, "default"): low, (50, "default"): n}
     hb = {(20, "default"): n, (50, "default"): n}
     allrows = rows("java", "arcadedb", "NONE", "a", ha) + rows("java", "arcadedb", "NONE", "b", hb)
     rc, out = run_report(tmp_path, allrows)
     line = [x for x in out.splitlines() if x.startswith("| NONE | default |") and "not reached" not in x and x.count("|") == 5]
-    assert any("| 50 | 50 |" in x for x in line), out   # build a reaches the target only at 50, so the pair does too
+    assert any("| 50 | 50 |" in x for x in line), out  # build a reaches the target only at 50, so the pair does too
 
 
 def test_missing_planned_cell_is_reported(tmp_path):
@@ -135,7 +168,7 @@ def test_full_plan_is_thirty_six_cells_and_pq_divides_the_dimension():
 def test_smoke_plan_is_small():
     p = plan.plan("smoke")
     assert len(p["cells"]) == 11 and p["n"] == 10000
-    for ly in plan.LAYERS:   # a smoke group without a reference arm would be INVALID by rule 2
+    for ly in plan.LAYERS:  # a smoke group without a reference arm would be INVALID by rule 2
         assert {c["arm"] for c in p["cells"] if c["layer"] == ly} & {"NONE", "jv-FP32"}, ly
 
 

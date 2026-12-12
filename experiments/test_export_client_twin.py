@@ -5,6 +5,7 @@ the sparse warm-up).
 
 Run with `python -m pytest test_export_client_twin.py -q` from this directory (needs numpy and pandas, as the exporter does).
 """
+
 import csv
 import gzip
 import json
@@ -19,7 +20,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 FIXTURE = HERE / "fixtures" / "publish_2611" / "results"
 PIN = "261100fix"
-LEAN = "lean_http (http.client, keep-alive)"   # lean_http.LEAN_NAME
+LEAN = "lean_http (http.client, keep-alive)"  # lean_http.LEAN_NAME
 
 
 def _run(script, results, **extra):
@@ -57,7 +58,7 @@ def _table(p, tid):
 
 
 def _raw_rows(results):
-    return [json.loads(l) for l in (results / "runs.jsonl").open() if l.strip()]
+    return [json.loads(ln) for ln in (results / "runs.jsonl").open() if ln.strip()]
 
 
 def test_the_fixture_holds_both_clients_and_the_freeze_keeps_only_the_lean_rows(built):
@@ -79,6 +80,7 @@ def test_no_twin_and_no_vendor_driver_anywhere_on_the_page(built):
     for banned in ("arcadedb-driver", "official driver", "official Python client", "sensitivity", "httpx"):
         assert banned not in text, banned
     import page_check
+
     assert page_check._check_banned_terms(p) == 0
 
 
@@ -132,6 +134,7 @@ def test_the_exporter_refuses_an_overlay_of_the_other_client(built, tmp_path):
 
 def test_the_banned_term_gate_flags_the_driver_and_nothing_else():
     import page_check
+
     assert page_check._check_banned_terms({"conditions": ["through the official ArcadeDB Python driver"]}) == 1
     assert page_check._check_banned_terms({"tables": [{"conditions": ["arcadedb-driver 0.2.0"]}]}) == 1
     assert page_check._check_banned_terms({"conditions": ["through the benchmark's own minimal HTTP client"]}) == 0

@@ -1,4 +1,5 @@
 """The page builder and its checker (humemai/mmdbbench#254): the committed page of every run is current, lanes without rows say so, and the checker fails what it exists for."""
+
 from __future__ import annotations
 
 import copy

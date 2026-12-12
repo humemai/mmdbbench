@@ -21,6 +21,7 @@ Environment, all optional:
     BENCH_FOURARM_RESULTS   the results directory below each of them (default experiments/results, this repository's layout; the four-arm worktrees of 2026-11-14
                             were checkouts of the old repository, where it is benchmarks/experiments/results)
 """
+
 import argparse
 import json
 import os
@@ -29,8 +30,7 @@ import subprocess
 import sys
 import tempfile
 
-PULL = os.environ.get("BENCH_FOURARM_PULL",
-                      "~/fourarm-wt/jvm:~/fourarm-wt/native:~/fourarm-catchup-wt/jvm:~/fourarm-catchup-wt/native").split(":")
+PULL = os.environ.get("BENCH_FOURARM_PULL", "~/fourarm-wt/jvm:~/fourarm-wt/native:~/fourarm-catchup-wt/jvm:~/fourarm-catchup-wt/native").split(":")
 HOST = os.environ.get("BENCH_LAND_HOST", "mini")
 RESULTS = os.environ.get("BENCH_FOURARM_RESULTS", "experiments/results")
 
@@ -71,9 +71,11 @@ def merge(paths, dropped=None):
                 order.append(rid)
             clean = not r.get("error")
             cur = best.get(rid)
-            if cur is None or clean or not cur[0]:   # a clean row always replaces; an error row replaces only another error row
+            if cur is None or clean or not cur[0]:  # a clean row always replaces; an error row replaces only another error row
                 if cur is not None and dropped is not None:
-                    dropped.append((cur[1], r, "a row superseded by a later clean row of the same key" if clean else "an error row superseded by a later error row"))
+                    dropped.append(
+                        (cur[1], r, "a row superseded by a later clean row of the same key" if clean else "an error row superseded by a later error row")
+                    )
                 best[rid] = (clean, r)
             elif dropped is not None:
                 dropped.append((r, cur[1], "an error row dropped: a clean row of the same key exists"))
@@ -92,7 +94,7 @@ def main():
     a = ap.parse_args()
     srcs = list(a.sources)
     d = tempfile.mkdtemp(prefix="fourarm-rows-") if a.pull else None
-    try:                                  # the pulled copies are removed whatever happens (a failed scp used to leave /tmp/fourarm-rows-* behind)
+    try:  # the pulled copies are removed whatever happens (a failed scp used to leave /tmp/fourarm-rows-* behind)
         if a.pull:
             for i, (base, remote) in enumerate(pull_targets(a.pull, a.rows_name, a.worktrees)):
                 dst = os.path.join(d, local_name(i, base))
@@ -110,7 +112,8 @@ def main():
         pairs = []
         rows, seen = merge(srcs, dropped=pairs)
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        import landing_gates as G              # G2 (humemai/mmdbbench#78): every drop is reported and written beside the output; a drop that is not a retry is refused
+        import landing_gates as G  # G2 (humemai/mmdbbench#78): every drop is reported and written beside the output; a drop that is not a retry is refused
+
         bad = G.drop_problems(pairs)
         if bad:
             sys.exit("REFUSING: the merge would drop " + str(len(bad)) + " row(s) that are not a retry of one row:\n  " + "\n  ".join(bad[:10]))

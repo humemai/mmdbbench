@@ -3,6 +3,7 @@
 This module is the extension point for a second dataset: a module with the same names (`TABLES`, `read_table`, `load_queries`, `answers`,
 `workset`) can stand in for it (the OpenAlex tables, when they are ready).
 """
+
 import datetime
 import decimal
 import glob
@@ -16,32 +17,91 @@ from table_core import OPS, SEED, WARM_SHARE, parse_answer_file
 TABLES = {
     "region": [("r_regionkey", "int"), ("r_name", "text"), ("r_comment", "text")],
     "nation": [("n_nationkey", "int"), ("n_name", "text"), ("n_regionkey", "int"), ("n_comment", "text")],
-    "supplier": [("s_suppkey", "int"), ("s_name", "text"), ("s_address", "text"), ("s_nationkey", "int"), ("s_phone", "text"),
-                 ("s_acctbal", "dec"), ("s_comment", "text")],
-    "customer": [("c_custkey", "int"), ("c_name", "text"), ("c_address", "text"), ("c_nationkey", "int"), ("c_phone", "text"),
-                 ("c_acctbal", "dec"), ("c_mktsegment", "text"), ("c_comment", "text")],
-    "part": [("p_partkey", "int"), ("p_name", "text"), ("p_mfgr", "text"), ("p_brand", "text"), ("p_type", "text"), ("p_size", "int"),
-             ("p_container", "text"), ("p_retailprice", "dec"), ("p_comment", "text")],
+    "supplier": [
+        ("s_suppkey", "int"),
+        ("s_name", "text"),
+        ("s_address", "text"),
+        ("s_nationkey", "int"),
+        ("s_phone", "text"),
+        ("s_acctbal", "dec"),
+        ("s_comment", "text"),
+    ],
+    "customer": [
+        ("c_custkey", "int"),
+        ("c_name", "text"),
+        ("c_address", "text"),
+        ("c_nationkey", "int"),
+        ("c_phone", "text"),
+        ("c_acctbal", "dec"),
+        ("c_mktsegment", "text"),
+        ("c_comment", "text"),
+    ],
+    "part": [
+        ("p_partkey", "int"),
+        ("p_name", "text"),
+        ("p_mfgr", "text"),
+        ("p_brand", "text"),
+        ("p_type", "text"),
+        ("p_size", "int"),
+        ("p_container", "text"),
+        ("p_retailprice", "dec"),
+        ("p_comment", "text"),
+    ],
     "partsupp": [("ps_partkey", "int"), ("ps_suppkey", "int"), ("ps_availqty", "int"), ("ps_supplycost", "dec"), ("ps_comment", "text")],
-    "orders": [("o_orderkey", "int"), ("o_custkey", "int"), ("o_orderstatus", "text"), ("o_totalprice", "dec"), ("o_orderdate", "date"),
-               ("o_orderpriority", "text"), ("o_clerk", "text"), ("o_shippriority", "int"), ("o_comment", "text")],
-    "lineitem": [("l_orderkey", "int"), ("l_partkey", "int"), ("l_suppkey", "int"), ("l_linenumber", "int"), ("l_quantity", "dec"),
-                 ("l_extendedprice", "dec"), ("l_discount", "dec"), ("l_tax", "dec"), ("l_returnflag", "text"), ("l_linestatus", "text"),
-                 ("l_shipdate", "date"), ("l_commitdate", "date"), ("l_receiptdate", "date"), ("l_shipinstruct", "text"),
-                 ("l_shipmode", "text"), ("l_comment", "text")],
+    "orders": [
+        ("o_orderkey", "int"),
+        ("o_custkey", "int"),
+        ("o_orderstatus", "text"),
+        ("o_totalprice", "dec"),
+        ("o_orderdate", "date"),
+        ("o_orderpriority", "text"),
+        ("o_clerk", "text"),
+        ("o_shippriority", "int"),
+        ("o_comment", "text"),
+    ],
+    "lineitem": [
+        ("l_orderkey", "int"),
+        ("l_partkey", "int"),
+        ("l_suppkey", "int"),
+        ("l_linenumber", "int"),
+        ("l_quantity", "dec"),
+        ("l_extendedprice", "dec"),
+        ("l_discount", "dec"),
+        ("l_tax", "dec"),
+        ("l_returnflag", "text"),
+        ("l_linestatus", "text"),
+        ("l_shipdate", "date"),
+        ("l_commitdate", "date"),
+        ("l_receiptdate", "date"),
+        ("l_shipinstruct", "text"),
+        ("l_shipmode", "text"),
+        ("l_comment", "text"),
+    ],
 }
 LOAD_ORDER = ["region", "nation", "supplier", "customer", "part", "partsupp", "orders", "lineitem"]
 
 # One index list for every engine, after the load: primary keys, foreign keys and date columns (the rule of the TPC-H specification as the
 # draft states it; to verify against the specification before freeze). (table, columns, unique)
 INDEXES = [
-    ("region", ("r_regionkey",), True), ("nation", ("n_nationkey",), True), ("supplier", ("s_suppkey",), True),
-    ("customer", ("c_custkey",), True), ("part", ("p_partkey",), True), ("partsupp", ("ps_partkey", "ps_suppkey"), True),
-    ("orders", ("o_orderkey",), True), ("lineitem", ("l_orderkey", "l_linenumber"), True),
-    ("nation", ("n_regionkey",), False), ("supplier", ("s_nationkey",), False), ("customer", ("c_nationkey",), False),
-    ("partsupp", ("ps_suppkey",), False), ("orders", ("o_custkey",), False), ("lineitem", ("l_partkey",), False),
-    ("lineitem", ("l_suppkey",), False), ("lineitem", ("l_partkey", "l_suppkey"), False),
-    ("orders", ("o_orderdate",), False), ("lineitem", ("l_shipdate",), False), ("lineitem", ("l_commitdate",), False),
+    ("region", ("r_regionkey",), True),
+    ("nation", ("n_nationkey",), True),
+    ("supplier", ("s_suppkey",), True),
+    ("customer", ("c_custkey",), True),
+    ("part", ("p_partkey",), True),
+    ("partsupp", ("ps_partkey", "ps_suppkey"), True),
+    ("orders", ("o_orderkey",), True),
+    ("lineitem", ("l_orderkey", "l_linenumber"), True),
+    ("nation", ("n_regionkey",), False),
+    ("supplier", ("s_nationkey",), False),
+    ("customer", ("c_nationkey",), False),
+    ("partsupp", ("ps_suppkey",), False),
+    ("orders", ("o_custkey",), False),
+    ("lineitem", ("l_partkey",), False),
+    ("lineitem", ("l_suppkey",), False),
+    ("lineitem", ("l_partkey", "l_suppkey"), False),
+    ("orders", ("o_orderdate",), False),
+    ("lineitem", ("l_shipdate",), False),
+    ("lineitem", ("l_commitdate",), False),
     ("lineitem", ("l_receiptdate",), False),
 ]
 
@@ -55,7 +115,7 @@ def convert(kind, text):
         return int(text)
     if kind == "dec":
         return decimal.Decimal(text)
-    return text   # text and date (ISO strings; each engine casts a date on load)
+    return text  # text and date (ISO strings; each engine casts a date on load)
 
 
 def read_table(path, table, as_decimal=True):
@@ -86,6 +146,7 @@ def read_text_rows(path, table):
 
 # ---------------------------------------------------------------- query texts and rewrites
 
+
 def load_queries(qdir):
     """{n: {"stmts": [sql, ...], "limit": N or None}} from `qgen` files. Dialect step `limit`: the Oracle `where rownum <= N;` line becomes LIMIT N."""
     out = {}
@@ -96,7 +157,7 @@ def load_queries(qdir):
         m = re.search(r"^\s*where\s+rownum\s*<=\s*(-?\d+)\s*;\s*$", text, re.M | re.I)
         if m:
             limit = int(m.group(1))
-            text = text[:m.start()] + text[m.end():]
+            text = text[: m.start()] + text[m.end() :]
         stmts = [s.strip() for s in text.split(";") if s.strip()]
         if limit and limit > 0:
             stmts[-1] = stmts[-1] + f"\nlimit {limit}"
@@ -129,6 +190,7 @@ def _r_fold_date_arith(s):
     def arith(m):
         d = datetime.date.fromisoformat(m.group(1))
         return "'" + _add_interval(d, int(m.group(3)), m.group(4).lower(), 1 if m.group(2) == "+" else -1).isoformat() + "'"
+
     s = _DATE_ARITH.sub(arith, s)
     return _DATE_LIT.sub(lambda m: "'" + m.group(1) + "'", s)
 
@@ -143,6 +205,7 @@ def _r_fold_literal_arith(s):
         a, b = decimal.Decimal(m.group(1)), decimal.Decimal(m.group(3))
         v = a + b if m.group(2) == "+" else a - b
         return format(v.normalize(), "f")
+
     return _LITARITH.sub(fold, s)
 
 
@@ -172,7 +235,7 @@ def chain(rules):
     """Cumulative forms: ["suite", "a", "a+b", ...] for the engine's ordered rule list."""
     forms = ["suite"]
     for i in range(len(rules)):
-        forms.append("+".join(rules[:i + 1]))
+        forms.append("+".join(rules[: i + 1]))
     return forms
 
 
@@ -214,15 +277,19 @@ def workset(data_dir, update_dir, seed=SEED):
     rng = random.Random(seed)
     okeys = list(_first_col(os.path.join(data_dir, "orders.tbl")))
     ckeys = list(_first_col(os.path.join(data_dir, "customer.tbl")))
+
     def sets(prefix):
         return sorted(glob.glob(os.path.join(update_dir, prefix)), key=lambda p: int(p.rsplit(".", 1)[1].lstrip("u")))
+
     def split(items, want):
         """(warm-up items, timed items): 10 percent of the ops run untimed on disjoint keys; short lists keep the same proportion."""
         total = min(len(items), want + max(1, int(round(want * WARM_SHARE))))
         warm = max(1, int(round(total * WARM_SHARE / (1 + WARM_SHARE)))) if total >= 2 else 0
         return items[:warm], items[warm:total]
+
     def take(seq, cell):
         return split(rng.sample(seq, min(len(seq), OPS[cell] + int(round(OPS[cell] * WARM_SHARE)))), OPS[cell])
+
     ws = {"seed": seed, "n_orders": len(okeys), "n_customers": len(ckeys)}
     ws["point_read"] = take(okeys, "point_read")
     ws["update"] = take(ckeys, "update")

@@ -5,6 +5,7 @@ document tables) got a sentence under the document analytics table, and page_che
 Every other builder skips OFF_PAGE_ARMS at its own site; this one now does too, and the engine that is printed keeps its sentence.
 Light: no files. Run with pytest, or as plain functions from this directory.
 """
+
 import os
 import sys
 import tempfile
@@ -18,8 +19,17 @@ import export_web as EW  # noqa: E402
 
 
 def _row(backend, rep):
-    return {"lane": "l1tpc", "scale": "tpch10", "workload": "olap", "backend": backend, "rep": rep, "by_month_censored": "True",
-            "by_month_iters": 95, "by_month_budget_s": 900.0, "by_month_elapsed_s": 868.0}
+    return {
+        "lane": "l1tpc",
+        "scale": "tpch10",
+        "workload": "olap",
+        "backend": backend,
+        "rep": rep,
+        "by_month_censored": "True",
+        "by_month_iters": 95,
+        "by_month_budget_s": 900.0,
+        "by_month_elapsed_s": 868.0,
+    }
 
 
 def test_an_off_page_arm_gets_no_budget_sentence_and_the_printed_arm_keeps_its():

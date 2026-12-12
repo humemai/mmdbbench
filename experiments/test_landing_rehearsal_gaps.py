@@ -2,6 +2,7 @@
 
 Light: temporary directories only, no store, no overlay of the repository. Run with pytest from this directory.
 """
+
 import json
 import sys
 from pathlib import Path
@@ -93,4 +94,4 @@ def test_the_script_entry_switches_to_the_repository_interpreter_before_main(mon
     monkeypatch.setattr(LS, "main", lambda: seen.append("main") or 0)
     monkeypatch.setattr(sys, "argv", ["land_stage.py", "--dry-run"])
     assert LS._entry() == 0
-    assert seen == [(other, ["--dry-run"]), "main"]          # a real execv does not return, so main() runs in the new process only
+    assert seen == [(other, ["--dry-run"]), "main"]  # a real execv does not return, so main() runs in the new process only

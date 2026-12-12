@@ -55,6 +55,7 @@ JVM). The cold-start columns come from two fresh subprocesses (_cold_start_code,
 Library load = import_ms + engine_load_ms on either build. cold_open_ms / cold_close_ms (a verified page-cache eviction, then a
 cycle in the lane's own process) are measured identically on both builds and are the only cold-cache numbers.
 """
+
 import argparse
 import json
 import os
@@ -77,8 +78,7 @@ ALL_MODES = ("clean", "read", "write", "write_read", "write_own", "write_own_rea
 # The default is ALL_MODES verbatim: an unset knob must reproduce the runs that
 # were collected before this knob was honoured, byte for byte, or the filter
 # silently becomes an instrument change.
-MODES = [m for m in os.environ.get(
-    "BENCH_LC_MODES", ",".join(ALL_MODES)).split(",") if m]
+MODES = [m for m in os.environ.get("BENCH_LC_MODES", ",".join(ALL_MODES)).split(",") if m]
 _unknown = [m for m in MODES if m not in ALL_MODES]
 if _unknown:
     raise SystemExit(f"BENCH_LC_MODES: unknown mode(s) {_unknown}; known: {list(ALL_MODES)}")
@@ -89,11 +89,9 @@ if "clean" not in MODES:
     MODES.insert(0, "clean")
 WARMUP = int(os.environ.get("BENCH_LC_WARMUP", "1"))
 
-SCALE_ROWS = {"lc10k": 10_000, "lc100k": 100_000, "lc1m": 1_000_000,
-              "lc10m": 10_000_000}
+SCALE_ROWS = {"lc10k": 10_000, "lc100k": 100_000, "lc1m": 1_000_000, "lc10m": 10_000_000}
 
-SITUATIONS = ["empty", "doc", "doc_idx10", "graph", "graph_gav",
-              "vector", "sparse", "ts"]
+SITUATIONS = ["empty", "doc", "doc_idx10", "graph", "graph_gav", "vector", "sparse", "ts"]
 
 
 def _assert_fs():
@@ -119,13 +117,15 @@ def _assert_fs():
             f"l5_lifecycle: {os.path.dirname(DB)} is {fs!r}. A cold open cannot "
             "be measured there: fadvise does not evict an overlay upper layer, "
             "and tmpfs pages are memory. The bind mount is missing or points at "
-            "the wrong host directory. Refusing to fabricate a cold column.\n")
+            "the wrong host directory. Refusing to fabricate a cold column.\n"
+        )
         os._exit(1)
     return fs
 
 
 def _rm(p):
     import shutil
+
     if os.path.isdir(p):
         shutil.rmtree(p)
 
@@ -136,10 +136,10 @@ def build(situation, n, heap):
     Returns the build session's close time in ms.
     """
     import _arcadedb_import
+
     arcadedb = _arcadedb_import.load()
     _rm(DB)
-    db = arcadedb.create_database(
-        DB, jvm_kwargs={"heap_size": heap, "jvm_args": None})
+    db = arcadedb.create_database(DB, jvm_kwargs={"heap_size": heap, "jvm_args": None})
     c = db.command
     # ONE scratch type in every situation, holding no rows, so the write mode
     # is the SAME operation everywhere: insert one document, commit, close.
@@ -161,8 +161,7 @@ def build(situation, n, heap):
         for i in range(10):
             c("sql", f"CREATE PROPERTY D.p{i} INTEGER")
             c("sql", f"CREATE INDEX ON D (p{i}) NOTUNIQUE")
-        _bulk(db, "INSERT INTO D SET " + ", ".join(
-            f"p{i} = %d" for i in range(10)), n, nargs=10)
+        _bulk(db, "INSERT INTO D SET " + ", ".join(f"p{i} = %d" for i in range(10)), n, nargs=10)
     elif situation in ("graph", "graph_gav"):
         c("sql", "CREATE VERTEX TYPE P")
         c("sql", "CREATE PROPERTY P.id INTEGER")
@@ -181,44 +180,40 @@ def build(situation, n, heap):
         db.begin()
         for i in range(n):
             for f in range(1, 5):
-                c("sql", f"CREATE EDGE E FROM (SELECT FROM P WHERE id = {i}) "
-                         f"TO (SELECT FROM P WHERE id = {(i + f * 7919) % n})")
+                c("sql", f"CREATE EDGE E FROM (SELECT FROM P WHERE id = {i}) TO (SELECT FROM P WHERE id = {(i + f * 7919) % n})")
             if (i + 1) % 2000 == 0:
-                db.commit(); db.begin()
+                db.commit()
+                db.begin()
         db.commit()
         c("sql", "DROP INDEX `P[id]`")
         if situation == "graph_gav":
-            c("sql", "CREATE GRAPH ANALYTICAL VIEW lcv VERTEX TYPES (P) "
-                     "EDGE TYPES (E) PROPERTIES (id) UPDATE MODE OFF")
+            c("sql", "CREATE GRAPH ANALYTICAL VIEW lcv VERTEX TYPES (P) EDGE TYPES (E) PROPERTIES (id) UPDATE MODE OFF")
             _await_gav(db)
     elif situation == "vector":
         c("sql", "CREATE VERTEX TYPE V")
         c("sql", "CREATE PROPERTY V.id INTEGER")
         c("sql", "CREATE PROPERTY V.emb ARRAY_OF_FLOATS")
         _vectors(db, n)
-        c("sql", f'CREATE INDEX ON V (emb) LSM_VECTOR METADATA '
-                 f'{{ "dimensions": {DIM}, "similarity": "COSINE" }}')
+        c("sql", f'CREATE INDEX ON V (emb) LSM_VECTOR METADATA {{ "dimensions": {DIM}, "similarity": "COSINE" }}')
     elif situation == "sparse":
         c("sql", "CREATE DOCUMENT TYPE S")
         c("sql", "CREATE PROPERTY S.tokens ARRAY_OF_INTEGERS")
         c("sql", "CREATE PROPERTY S.weights ARRAY_OF_FLOATS")
         _sparse(db, n)
-        c("sql", "CREATE INDEX ON S (tokens, weights) LSM_SPARSE_VECTOR "
-                 'METADATA { "dimensions": 30000 }')
+        c("sql", 'CREATE INDEX ON S (tokens, weights) LSM_SPARSE_VECTOR METADATA { "dimensions": 30000 }')
     elif situation == "ts":
         # A TIMESERIES type declares its timestamp, tags and fields inline; it
         # is not a document type with properties added afterwards, and
         # "CREATE TIMESERIES TYPE T" alone fails with "requires a TIMESTAMP
         # column". Shape taken from the engine's own tests
         # (server/src/test/.../PostTimeSeriesWriteHandlerIT).
-        c("sql", "CREATE TIMESERIES TYPE T TIMESTAMP ts "
-                 "TAGS (sensor STRING) FIELDS (value DOUBLE)")
+        c("sql", "CREATE TIMESERIES TYPE T TIMESTAMP ts TAGS (sensor STRING) FIELDS (value DOUBLE)")
         db.begin()
         for i in range(n):
-            c("sql", f"INSERT INTO T SET ts = {1_700_000_000_000 + i * 1000}, "
-                     f"sensor = 's0', value = 1.0")
+            c("sql", f"INSERT INTO T SET ts = {1_700_000_000_000 + i * 1000}, sensor = 's0', value = 1.0")
             if (i + 1) % 5000 == 0:
-                db.commit(); db.begin()
+                db.commit()
+                db.begin()
         db.commit()
     else:
         raise SystemExit(f"unknown situation {situation}")
@@ -229,6 +224,7 @@ def build(situation, n, heap):
     # The engine's own settings, asked in SQL while the database is open (the same path on both builds; bench_common.arcade_durability_readback
     # reads this snapshot when it stamps the row, long after this session closed). Not inside the timed close below.
     import bench_common
+
     bench_common.remember_engine_settings(db)
     _bt = time.perf_counter()
     db.close()
@@ -240,24 +236,28 @@ def _bulk(db, tmpl, n, nargs=1):
     for i in range(n):
         db.command("sql", tmpl % ((i,) * nargs if nargs > 1 else i))
         if (i + 1) % 5000 == 0:
-            db.commit(); db.begin()
+            db.commit()
+            db.begin()
     db.commit()
 
 
 def _vectors(db, n):
     import random
+
     rnd = random.Random(17)
     db.begin()
     for i in range(n):
         v = ", ".join("%.6f" % rnd.random() for _ in range(DIM))
         db.command("sql", f"CREATE VERTEX V SET id = {i}, emb = [{v}]")
         if (i + 1) % 2000 == 0:
-            db.commit(); db.begin()
+            db.commit()
+            db.begin()
     db.commit()
 
 
 def _sparse(db, n):
     import random
+
     rnd = random.Random(23)
     db.begin()
     for i in range(n):
@@ -266,15 +266,15 @@ def _sparse(db, n):
         w = ", ".join("%.6f" % rnd.random() for _ in toks)
         db.command("sql", f"INSERT INTO S SET tokens = [{t}], weights = [{w}]")
         if (i + 1) % 2000 == 0:
-            db.commit(); db.begin()
+            db.commit()
+            db.begin()
     db.commit()
 
 
 def _await_gav(db, timeout_s=900):
     t0 = time.time()
     while True:
-        rs = db.query("sql", "SELECT FROM schema:graphAnalyticalViews "
-                             "WHERE name = 'lcv'")
+        rs = db.query("sql", "SELECT FROM schema:graphAnalyticalViews WHERE name = 'lcv'")
         rows = list(rs)
         if rows and str(rows[0].get("status")) == "READY":
             return
@@ -299,9 +299,9 @@ def _await_gav(db, timeout_s=900):
 #   CountFromTypeStep, which calls database.countType() and never touches the
 #   index, so the sparse read measured a row count.
 READS = {
-    "doc":       ("sql", "SELECT count(*) FROM D"),
+    "doc": ("sql", "SELECT count(*) FROM D"),
     "doc_idx10": ("sql", "SELECT FROM D WHERE p0 = 5 LIMIT 10"),
-    "graph":     ("sql", "SELECT count(*) FROM (SELECT expand(out('E')) FROM P LIMIT 100)"),
+    "graph": ("sql", "SELECT count(*) FROM (SELECT expand(out('E')) FROM P LIMIT 100)"),
     # BOUNDED to the same 100 seeds the SQL form used, and the same shape the
     # `graph` row asks. The first cypher version was an unbounded whole-graph
     # 2-hop: it did reach the view (1.6 ms in SQL against 234 ms in cypher at
@@ -309,18 +309,14 @@ READS = {
     # at 1M measured the query written rather than the view, and was comparable
     # to neither the `graph` row nor the numbers it replaced. Fixing the language
     # and the scope in one edit is rule 7 half-applied.
-    "graph_gav": ("cypher",
-                  "MATCH (a:P)-[:E]->()-[:E]->(c:P) WHERE a.id < 100 "
-                  "RETURN count(c) AS n"),
-    "vector":    None,     # filled in at runtime, needs a probe vector
+    "graph_gav": ("cypher", "MATCH (a:P)-[:E]->()-[:E]->(c:P) WHERE a.id < 100 RETURN count(c) AS n"),
+    "vector": None,  # filled in at runtime, needs a probe vector
     # The function is `vector.sparseNeighbors`, backticked because of the dot,
     # and it is what l3_sparse.py:190 calls. A first draft guessed
     # "sparseVectorNeighbors" and every sparse cell died on "Unknown function
     # name" -- which is exactly what the smoke run at the smallest tier is for.
-    "sparse":    ("sql", "SELECT expand(`vector.sparseNeighbors`("
-                         "'S[tokens,weights]', [1, 8, 15, 22], "
-                         "[0.5, 0.5, 0.5, 0.5], 10))"),
-    "ts":        ("sql", "SELECT count(*) FROM T"),
+    "sparse": ("sql", "SELECT expand(`vector.sparseNeighbors`('S[tokens,weights]', [1, 8, 15, 22], [0.5, 0.5, 0.5, 0.5], 10))"),
+    "ts": ("sql", "SELECT count(*) FROM T"),
 }
 
 
@@ -349,7 +345,7 @@ def _vector_stats(db):
         ti = db.schema.get_index_by_name("V[emb]")
         st = ti.getIndexesOnBuckets()[0].getStats()
         return {str(k): int(st.get(k)) for k in st.keySet()}
-    except Exception as e:                         # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
         return {"vector_stats_error": f"{type(e).__name__}: {e}"}
 
 
@@ -367,8 +363,7 @@ def _read(db, situation):
         return
     if situation == "vector":
         v = ", ".join("0.5" for _ in range(DIM))
-        list(db.query("sql", f"SELECT FROM (SELECT expand(vectorNeighbors("
-                             f"'V[emb]', [{v}], 10)))"))
+        list(db.query("sql", f"SELECT FROM (SELECT expand(vectorNeighbors('V[emb]', [{v}], 10)))"))
         return
     q = READS.get(situation)
     if q:
@@ -499,6 +494,7 @@ def _drop(db, situation):
 def cycle(situation, mode, cold=False):
     """One open/close cycle. Returns (open_ms, close_ms)."""
     import _arcadedb_import
+
     arcadedb = _arcadedb_import.load()
     if cold:
         # Verified eviction: evict() raises if pages survive, so a cold number
@@ -531,8 +527,7 @@ def cycle(situation, mode, cold=False):
         _rows = _LAST_READ.pop("raw")
         _LAST_READ["raw"] = None
         try:
-            _LAST_READ["rows"] = [r.to_dict() if hasattr(r, "to_dict") else dict(r)
-                                  for r in _rows]
+            _LAST_READ["rows"] = [r.to_dict() if hasattr(r, "to_dict") else dict(r) for r in _rows]
         except Exception:  # noqa: BLE001  (a driver row that is not a mapping)
             _LAST_READ["rows"] = [str(r) for r in _rows]
     # BEFORE close, because close is what the timer's rebuild used to land in
@@ -568,7 +563,9 @@ def measure(situation, mode, cold=False):
         a, b, act = cycle(situation, mode, cold=cold)
         if i < WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
@@ -600,11 +597,13 @@ def measure_stale(situation, mode):
     """
     o, c, w = [], [], []
     for i in range(WARMUP + ITERS):
-        cycle(situation, "write_own")        # a separate session commits...
-        a, b, act = cycle(situation, mode)   # ...and THIS one arrives to find it stale
+        cycle(situation, "write_own")  # a separate session commits...
+        a, b, act = cycle(situation, mode)  # ...and THIS one arrives to find it stale
         if i < WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
@@ -625,23 +624,17 @@ def _cold_start_code(native, db):
     "Library load" in the cold row is therefore import_ms + engine_load_ms on native and import_ms + jvm_start_ms on the JVM build.
     """
     if native:
-        head = ("import time; _t0 = time.perf_counter()\n"
-                "import @MOD@ as a\n"
-                "_ti = time.perf_counter()\n"
-                "from @MOD@._native import lib as _lib; _lib._load()\n")
+        head = "import time; _t0 = time.perf_counter()\nimport @MOD@ as a\n_ti = time.perf_counter()\nfrom @MOD@._native import lib as _lib; _lib._load()\n"
     else:
-        head = ("import time; _t0 = time.perf_counter()\n"
-                "from @MOD@.jvm import start_jvm\n"
-                "import @MOD@ as a\n"
-                "_ti = time.perf_counter()\n"
-                "start_jvm()\n")
+        head = "import time; _t0 = time.perf_counter()\nfrom @MOD@.jvm import start_jvm\nimport @MOD@ as a\n_ti = time.perf_counter()\nstart_jvm()\n"
     return head + (
         "_tj = time.perf_counter()\n"
         "db = a.open_database(%r)\n"
         "_to = time.perf_counter()\n"
         "db.close()\n"
         "print('%%.3f %%.3f %%.3f %%.3f' %% ((_ti-_t0)*1000, (_tj-_ti)*1000, (_to-_tj)*1000, "
-        "(time.perf_counter()-_t0)*1000))" % db)
+        "(time.perf_counter()-_t0)*1000))" % db
+    )
 
 
 def _cold_query_code(situation, db, here):
@@ -665,7 +658,8 @@ def _cold_query_code(situation, db, here):
         "_L._read(db, %r)\n"
         "_te = time.perf_counter()\n"
         "db.close()\n"
-        "print('%%.3f %%.3f' %% ((_te-_tq)*1000, (_te-_t0)*1000))" % (here, db, situation))
+        "print('%%.3f %%.3f' %% ((_te-_tq)*1000, (_te-_t0)*1000))" % (here, db, situation)
+    )
 
 
 def main():
@@ -683,23 +677,26 @@ def main():
         # through its SDK on SurrealKV, same situations, same sizes, same
         # session and mode set, the reads digested against this arm's.
         import l5_lifecycle_surreal
+
         return l5_lifecycle_surreal.main(args)
     if args.backend in ("sqlite_lifecycle", "duckdb_lifecycle"):
         # The in-process SQL engines (DECISIONS #131 item 5): same situations,
         # sizes, session, and mode set; each declares what its model lacks.
         import l5_lifecycle_sql
+
         return l5_lifecycle_sql.main(args)
-    if args.backend in ("ladybug_lifecycle", "chroma_lifecycle", "lancedb_lifecycle",
-                        "sqlite_vec_lifecycle"):
+    if args.backend in ("ladybug_lifecycle", "chroma_lifecycle", "lancedb_lifecycle", "sqlite_vec_lifecycle"):
         # The other in-process engines on the page (row 40, 2026-10-02): the
         # same session, each declaring what its model lacks.
         import l5_lifecycle_embedded
+
         return l5_lifecycle_embedded.main(args)
     if args.backend.endswith("_server"):
         # The served twin (2026-09-07): same situations, same generators, the
         # server's open/close database commands over HTTP. No filesystem
         # assertion: the database lives in the server container.
         import l5_lifecycle_server
+
         return l5_lifecycle_server.main(args)
 
     fs = _assert_fs()
@@ -729,23 +726,20 @@ def main():
     # are the same statements as before (`arcadedb_embedded` on the old wheels, `arcadedb` on the new
     # ones) and import_ms still times nothing else.
     import _arcadedb_import
+
     _native = _arcadedb_import.backend() == "native"
     _boot = subprocess.run(
-        [sys.executable, "-c", _cold_start_code(_native, DB)
-         .replace("@MOD@", _arcadedb_import.module_name())],
-        capture_output=True, text=True, timeout=900)
+        [sys.executable, "-c", _cold_start_code(_native, DB).replace("@MOD@", _arcadedb_import.module_name())], capture_output=True, text=True, timeout=900
+    )
     if _boot.returncode == 0 and _boot.stdout.strip():
-        import_ms, engine_load_ms, first_open_ms, cold_proc_ms = (
-            float(x) for x in _boot.stdout.strip().split()[-4:])
+        import_ms, engine_load_ms, first_open_ms, cold_proc_ms = (float(x) for x in _boot.stdout.strip().split()[-4:])
     else:
         # NOT -1.0. A sentinel that is a float goes into a median, a mean and a
         # ratio without anything objecting, and cold_start_penalty_ms clamped it
         # to 0.0 with max(), so a failed boot published four impossible columns
         # and a penalty of zero while the cell exited 0. None is what a missing
         # measurement is, and it makes every downstream consumer say so.
-        sys.stderr.write(
-            "cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
-            % (_boot.returncode, (_boot.stderr or "")[-2000:]))
+        sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n" % (_boot.returncode, (_boot.stderr or "")[-2000:]))
         import_ms = engine_load_ms = first_open_ms = cold_proc_ms = None
     # jvm_start_ms keeps its meaning (start_jvm() alone) and exists only where there is a JVM. The native build has none, so the
     # column is null there and engine_load_ms (below) carries the build's own start step.
@@ -753,23 +747,35 @@ def main():
     # The first query in a FRESH process (see _cold_query_code), a second subprocess so the one above keeps measuring
     # open-then-close without a query, as it always did.
     _q = subprocess.run(
-        [sys.executable, "-c", _cold_query_code(args.workload, DB, os.path.dirname(os.path.abspath(__file__)))
-         .replace("@MOD@", _arcadedb_import.module_name())],
-        capture_output=True, text=True, timeout=900)
+        [
+            sys.executable,
+            "-c",
+            _cold_query_code(args.workload, DB, os.path.dirname(os.path.abspath(__file__))).replace("@MOD@", _arcadedb_import.module_name()),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
     if _q.returncode == 0 and _q.stdout.strip():
         cold_first_query_ms, cold_query_process_ms = (float(x) for x in _q.stdout.strip().split()[-2:])
     else:
-        sys.stderr.write(
-            "cold-query subprocess failed (rc=%s); its columns will be null\n%s\n"
-            % (_q.returncode, (_q.stderr or "")[-2000:]))
+        sys.stderr.write("cold-query subprocess failed (rc=%s); its columns will be null\n%s\n" % (_q.returncode, (_q.stderr or "")[-2000:]))
         cold_first_query_ms = cold_query_process_ms = None
     if args.workload == "empty":
-        cold_first_query_ms = None       # the situation has no read to time (_read returns at once)
+        cold_first_query_ms = None  # the situation has no read to time (_read returns at once)
 
     out = bench_common.run_conditions(
-        lane="lifecycle", backend=args.backend, workload=args.workload,
-        scale=args.scale, n_rows=n, dims=DIM, fs_type=fs,
-        lc_iters=ITERS, lc_warmup=WARMUP, build_s=build_s)
+        lane="lifecycle",
+        backend=args.backend,
+        workload=args.workload,
+        scale=args.scale,
+        n_rows=n,
+        dims=DIM,
+        fs_type=fs,
+        lc_iters=ITERS,
+        lc_warmup=WARMUP,
+        build_s=build_s,
+    )
 
     # Cold FIRST, while the build's pages are the only thing that could be
     # cached: running it after the warm modes would measure an eviction of a
@@ -791,17 +797,20 @@ def main():
     o, c, w = measure(args.workload, "clean", cold=True)
     out["cold_open_ms"], out["cold_close_ms"] = round(o, 3), round(c, 3)
     out["build_close_ms"] = round(build_close_ms, 3)
+
     # The cold start decomposed, because "JVM boot" was being used for three different things.
     # Measured on this machine: a bare JVM is ~115 ms, so jvm_start_ms above that is JPype's overhead,
     # and first_open_ms is ArcadeDB's own initialisation with the JVM already up.
-    _r3 = lambda x: None if x is None else round(x, 3)
-    out["import_ms"] = _r3(import_ms)                    # interpreter + module import
-    out["jvm_start_ms"] = _r3(jvm_start_ms)              # start_jvm() alone, no database; null on the native build
-    out["engine_load_ms"] = _r3(engine_load_ms)          # the build's own start step: start_jvm() (jvm) or library load + isolate (native)
-    out["cold_first_query_ms"] = _r3(cold_first_query_ms)          # first query of the situation, fresh process, after the first open
-    out["cold_query_process_ms"] = _r3(cold_query_process_ms)      # that process: start through the end of the first query
-    out["first_open_ms"] = _r3(first_open_ms)            # first open, JVM already up
-    out["cold_process_ms"] = _r3(cold_proc_ms)           # what a CLI actually waits for
+    def _r3(x):
+        return None if x is None else round(x, 3)
+
+    out["import_ms"] = _r3(import_ms)  # interpreter + module import
+    out["jvm_start_ms"] = _r3(jvm_start_ms)  # start_jvm() alone, no database; null on the native build
+    out["engine_load_ms"] = _r3(engine_load_ms)  # the build's own start step: start_jvm() (jvm) or library load + isolate (native)
+    out["cold_first_query_ms"] = _r3(cold_first_query_ms)  # first query of the situation, fresh process, after the first open
+    out["cold_query_process_ms"] = _r3(cold_query_process_ms)  # that process: start through the end of the first query
+    out["first_open_ms"] = _r3(first_open_ms)  # first open, JVM already up
+    out["cold_process_ms"] = _r3(cold_proc_ms)  # what a CLI actually waits for
     # WHICH CACHE STATE THESE FOUR DESCRIBE. cold_open_ms above is measured after
     # a verified page-cache eviction; this subprocess is not evicted, so its
     # "cold" means a fresh PROCESS against a warm page cache. Two different
@@ -828,8 +837,9 @@ def main():
     # first-class column so no table can quote an open() without it.
     # Kept for continuity with earlier runs, but it is a COLD START penalty, not JVM boot: it is the
     # whole cold process minus a warm session. jvm_start_ms above is the JVM boot proper.
-    out["cold_start_penalty_ms"] = None if out["cold_process_ms"] is None else round(
-        max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+    out["cold_start_penalty_ms"] = (
+        None if out["cold_process_ms"] is None else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+    )
 
     # A stale reopen: the PREVIOUS session committed, so any persisted derived
     # structure is invalid on this open. Measured separately because it is the
@@ -865,16 +875,15 @@ def main():
     # situation records the reason instead, because its read is approximate.
     if args.workload == "vector":
         bench_common.record_unexpressible(
-            out, "lifecycle_read",
-            "the vector situation's read goes through an approximate index; "
-            "it is checked by recall on the dense vector table, not by an exact digest")
+            out,
+            "lifecycle_read",
+            "the vector situation's read goes through an approximate index; it is checked by recall on the dense vector table, not by an exact digest",
+        )
     elif _LAST_READ["rows"] is not None:
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
-        bench_common.record_unexpressible(
-            out, "lifecycle_read",
-            f"situation {args.workload!r} issues no read in the modes this cell ran")
+        bench_common.record_unexpressible(out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
     if args.workload == "graph_gav":
         out["gav_cypher_reads_issued"] = _gav_cypher_reads[0]
@@ -887,8 +896,7 @@ def main():
         #   None  - EXPLAIN itself failed: we learned nothing, and the row must
         #           not be read as either of the above
         out["gav_view_operator"] = _gav_plan[0]
-        out["gav_view_usage_verified"] = (
-            None if _gav_plan[0] is None else bool(_gav_plan[0]))
+        out["gav_view_usage_verified"] = None if _gav_plan[0] is None else bool(_gav_plan[0])
 
     # WHAT THE ENGINE DID, beside what the clock saw. #6857 removed the
     # inactivity-timer rebuilds that used to land inside these close timings, so
@@ -907,6 +915,8 @@ if __name__ == "__main__":
         main()
     except BaseException:
         import traceback
+
         traceback.print_exc()
-        sys.stdout.flush(); sys.stderr.flush()
+        sys.stdout.flush()
+        sys.stderr.flush()
         os._exit(1)

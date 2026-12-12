@@ -13,6 +13,7 @@ Usage (from experiments/, `uv` only):
 DuckDB installs its `tpch` extension from extensions.duckdb.org on the first call, so the machine needs network access once.
 `--sf 1` is the `tpch1` scale of the lane; `--sf 10` is its large size and takes about 15 GB of memory and 10 GB of disk.
 """
+
 import argparse
 import os
 import sys
@@ -23,8 +24,11 @@ import duckdb
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--sf", type=int, default=1, help="TPC-H scale factor (1 or 10)")
-    ap.add_argument("--out", default=os.environ.get("BENCH_TPC_DATA") or os.path.join(os.path.expanduser("~"), "bench-data", "tpch"),
-                    help="output directory (default: $BENCH_TPC_DATA, else ~/bench-data/tpch)")
+    ap.add_argument(
+        "--out",
+        default=os.environ.get("BENCH_TPC_DATA") or os.path.join(os.path.expanduser("~"), "bench-data", "tpch"),
+        help="output directory (default: $BENCH_TPC_DATA, else ~/bench-data/tpch)",
+    )
     args = ap.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
     cx = duckdb.connect(":memory:")

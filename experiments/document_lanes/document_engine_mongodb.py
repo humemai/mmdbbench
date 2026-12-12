@@ -57,6 +57,7 @@ Capabilities (untimed): replace a document (`replace_one`), transaction with rol
   (`$lookup`), time to live (a TTL index, `expireAfterSeconds`, on a probe collection; the TTL monitor's interval is set to 1 s on the probe's own server, which is a copy that is
   thrown away), text search (not run: it belongs to the text lane, as for every engine).
 """
+
 import json
 import os
 import re
@@ -112,7 +113,21 @@ def import_workers(spec):
 
 
 def mongoimport_args(cname, workers):
-    return ["docker", "exec", "-i", cname, "mongoimport", "--db", DBNAME, "--collection", COLL, "--numInsertionWorkers", str(workers), "--writeConcern", "{w: 1, j: false}"]
+    return [
+        "docker",
+        "exec",
+        "-i",
+        cname,
+        "mongoimport",
+        "--db",
+        DBNAME,
+        "--collection",
+        COLL,
+        "--numInsertionWorkers",
+        str(workers),
+        "--writeConcern",
+        "{w: 1, j: false}",
+    ]
 
 
 def prefix_regex(prefix):
@@ -127,9 +142,11 @@ class DocMongoDB(de.DocBase, tl.Engine):
     REPLACE_STMT = "replace_one({id: K}, <document>)"
     DESIGN_ROW = "mongodb"
     # design 6.6: bounded is w=1 with j=false and a journal commit interval of 100 ms; strict is w=1 with j=true. The keys are what this class reads back.
-    CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": JOURNAL_INTERVAL_MS},
-                      tl.CLASS_STRICT: {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": JOURNAL_INTERVAL_MS}}
-    SYNTAX_CODES = {2, 9, 168, 40324}      # BadValue, FailedToParse, InvalidPipelineOperator, an unrecognized pipeline stage
+    CLASS_SETTINGS = {
+        tl.CLASS_BOUNDED: {"write_concern_w": 1, "write_concern_j": False, "journalCommitInterval": JOURNAL_INTERVAL_MS},
+        tl.CLASS_STRICT: {"write_concern_w": 1, "write_concern_j": True, "journalCommitInterval": JOURNAL_INTERVAL_MS},
+    }
+    SYNTAX_CODES = {2, 9, 168, 40324}  # BadValue, FailedToParse, InvalidPipelineOperator, an unrecognized pipeline stage
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
@@ -138,13 +155,46 @@ class DocMongoDB(de.DocBase, tl.Engine):
     # ---------------------------------------------------------------- server
 
     def server_flags(self):
-        return ["--replSet", "rs0", "--bind_ip_all", "--nounixsocket", "--wiredTigerCacheSizeGB", str(cache_gb(self.mem_gb)),
-                "--journalCommitInterval", str(JOURNAL_INTERVAL_MS), "--oplogSize", str(OPLOG_MB)]
+        return [
+            "--replSet",
+            "rs0",
+            "--bind_ip_all",
+            "--nounixsocket",
+            "--wiredTigerCacheSizeGB",
+            str(cache_gb(self.mem_gb)),
+            "--journalCommitInterval",
+            str(JOURNAL_INTERVAL_MS),
+            "--oplogSize",
+            str(OPLOG_MB),
+        ]
 
     def _start(self, volume):
         cname = f"dl-mongo-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
-                "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", MONGO_IMAGE, "mongod", *self.server_flags()]
+        args = [
+            "docker",
+            "run",
+            *tl.JOB_LABEL,
+            "-d",
+            "--name",
+            cname,
+            "--label",
+            tl.LABEL,
+            "--label",
+            tl.RUN_LABEL,
+            "--cpuset-cpus",
+            self.cpus,
+            "--memory",
+            tl.docker_memory(self.mem_gb),
+            "-v",
+            f"{volume}:/data/db",
+            "--tmpfs",
+            "/data/configdb",
+            "-p",
+            "127.0.0.1::27017",
+            MONGO_IMAGE,
+            "mongod",
+            *self.server_flags(),
+        ]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
@@ -156,6 +206,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
         once the node is primary, because the first one is made while the node starts and carries no session timeout, so a transaction would be refused (the lesson of
         `mongo_common.connect`)."""
         import pymongo
+
         uri = f"mongodb://127.0.0.1:{self.port}/?directConnection=true"
         deadline = time.time() + wait_s
         cl = pymongo.MongoClient(uri, serverSelectionTimeoutMS=3000)
@@ -165,7 +216,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
                     try:
                         cl.admin.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": "localhost:27017"}]})
                     except pymongo.errors.OperationFailure as e:
-                        if e.code != 23:            # AlreadyInitialized
+                        if e.code != 23:  # AlreadyInitialized
                             raise
                 if cl.admin.command("hello").get("isWritablePrimary"):
                     break
@@ -196,6 +247,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     def load(self, data_dir, store):
         import pymongo
+
         os.makedirs(store, exist_ok=True)
         vol = f"dl_mongo_golden_{uuid.uuid4().hex[:8]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
@@ -236,21 +288,53 @@ class DocMongoDB(de.DocBase, tl.Engine):
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": MONGO_IMAGE}, fh)
-        return {"build_s": time.time() - t0, "import_s": import_s, "index_s": index_s, "rows": {"works": n}, "volume": vol, "indexes": self.index_plan(),
-                "storage_bytes": st.get("storageSize"), "index_bytes": st.get("totalIndexSize"), "server_version": version,
-                "ingest_path": f"`mongoimport` ({tool}, the database tools of the pinned image) streaming the records of the data root, {import_workers(self.cpus)} insertion workers, "
-                               f"write concern {{w: 1, j: false}}; indexes after the load in one `createIndexes`; `--wiredTigerCacheSizeGB {cache_gb(self.mem_gb)}`, "
-                               f"`--journalCommitInterval {JOURNAL_INTERVAL_MS}`, `--oplogSize {OPLOG_MB}`"}
+        return {
+            "build_s": time.time() - t0,
+            "import_s": import_s,
+            "index_s": index_s,
+            "rows": {"works": n},
+            "volume": vol,
+            "indexes": self.index_plan(),
+            "storage_bytes": st.get("storageSize"),
+            "index_bytes": st.get("totalIndexSize"),
+            "server_version": version,
+            "ingest_path": f"`mongoimport` ({tool}, the database tools of the pinned image) streaming the records of the data root, {import_workers(self.cpus)} insertion workers, "
+            f"write concern {{w: 1, j: false}}; indexes after the load in one `createIndexes`; `--wiredTigerCacheSizeGB {cache_gb(self.mem_gb)}`, "
+            f"`--journalCommitInterval {JOURNAL_INTERVAL_MS}`, `--oplogSize {OPLOG_MB}`",
+        }
 
     # ---------------------------------------------------------------- open, settings, close
 
     def open(self, store, run_dir, writable):
         from pymongo import WriteConcern
+
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"dl_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            MONGO_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                MONGO_IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
@@ -281,10 +365,15 @@ class DocMongoDB(de.DocBase, tl.Engine):
         wc = self.coll.write_concern.document
         adm = self.cl.admin
         ss = adm.command("serverStatus")
-        return {"write_concern_w": wc.get("w"), "write_concern_j": wc.get("j"),
-                "journalCommitInterval": adm.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
-                "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2 ** 30, 3), "storage_engine": ss["storageEngine"]["name"],
-                "replica_set": adm.command("hello").get("setName"), "oplogSizeMB": OPLOG_MB}
+        return {
+            "write_concern_w": wc.get("w"),
+            "write_concern_j": wc.get("j"),
+            "journalCommitInterval": adm.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+            "wiredTigerCacheSizeGB": round(ss["wiredTiger"]["cache"]["maximum bytes configured"] / 2**30, 3),
+            "storage_engine": ss["storageEngine"]["name"],
+            "replica_set": adm.command("hello").get("setName"),
+            "oplogSizeMB": OPLOG_MB,
+        }
 
     def expected_settings(self):
         return {**self.CLASS_SETTINGS[self.durability], "wiredTigerCacheSizeGB": cache_gb(self.mem_gb)}
@@ -297,7 +386,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
     def present_ids(self, ids):
         out = []
         for i in range(0, len(ids), de.IDS_CHUNK):
-            out += [r["id"] for r in self.coll.find({"id": {"$in": ids[i:i + de.IDS_CHUNK]}}, {"_id": 0, "id": 1})]
+            out += [r["id"] for r in self.coll.find({"id": {"$in": ids[i : i + de.IDS_CHUNK]}}, {"_id": 0, "id": 1})]
         return out
 
     def count(self):
@@ -322,15 +411,22 @@ class DocMongoDB(de.DocBase, tl.Engine):
         return [r["id"] for r in self.coll.find({"cited_by_count": {"$gte": lo, "$lt": hi}}, {"_id": 0, "id": 1}).sort("id", 1).limit(100)]
 
     def d10(self, s, y):
-        pipe = [{"$match": {"open_access.oa_status": s, "publication_year": {"$gte": y}}}, {"$sort": {"id": 1}}, {"$limit": 100},
-                {"$project": {"_id": 0, "id": 1, "oa_status": "$open_access.oa_status", "cited_by_count": 1}}]
+        pipe = [
+            {"$match": {"open_access.oa_status": s, "publication_year": {"$gte": y}}},
+            {"$sort": {"id": 1}},
+            {"$limit": 100},
+            {"$project": {"_id": 0, "id": 1, "oa_status": "$open_access.oa_status", "cited_by_count": 1}},
+        ]
         return list(self.coll.aggregate(pipe))
 
     def d11(self, t):
         return [r["id"] for r in self.coll.find({"topics.id": t}, {"_id": 0, "id": 1}).sort("id", 1).limit(100)]
 
     def d12(self):
-        pipe = [{"$group": {"_id": "$type", "count": {"$sum": 1}, "sum": {"$sum": "$cited_by_count"}, "avg": {"$avg": "$cited_by_count"}}}, {"$sort": {"_id": 1}}]
+        pipe = [
+            {"$group": {"_id": "$type", "count": {"$sum": 1}, "sum": {"$sum": "$cited_by_count"}, "avg": {"$avg": "$cited_by_count"}}},
+            {"$sort": {"_id": 1}},
+        ]
         return [{"type": r["_id"], "count": int(r["count"]), "sum": int(r["sum"]), "avg": float(r["avg"])} for r in self.coll.aggregate(pipe)]
 
     def d13(self, prefix):
@@ -361,7 +457,7 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     def cap_txn_rollback(self, doc):
         n = self.count()
-        works = self.db[COLL]          # a transaction takes the write concern at commit, so it uses a handle without one
+        works = self.db[COLL]  # a transaction takes the write concern at commit, so it uses a handle without one
         with self.cl.start_session() as s:
             s.start_transaction()
             works.delete_one({"id": doc["id"]}, session=s)
@@ -376,7 +472,11 @@ class DocMongoDB(de.DocBase, tl.Engine):
         return 'distinct("open_access.oa_status")'
 
     def cap_join_like(self, doc):
-        pipe = [{"$limit": 100}, {"$lookup": {"from": COLL, "localField": "id", "foreignField": "id", "as": "b"}}, {"$project": {"_id": 0, "id": 1, "n": {"$size": "$b"}}}]
+        pipe = [
+            {"$limit": 100},
+            {"$lookup": {"from": COLL, "localField": "id", "foreignField": "id", "as": "b"}},
+            {"$project": {"_id": 0, "id": 1, "n": {"$size": "$b"}}},
+        ]
         rows = list(self.coll.aggregate(pipe))
         if not rows or any(r["n"] != 1 for r in rows):
             raise RuntimeError("the lookup did not return one match per work")
@@ -384,9 +484,12 @@ class DocMongoDB(de.DocBase, tl.Engine):
 
     def cap_time_to_live(self, doc):
         import datetime
+
         probe = self.db["ttl_probe"]
         probe.drop()
-        self.cl.admin.command({"setParameter": 1, "ttlMonitorSleepSecs": 1})      # the monitor runs every 60 s by default; this server is a copy that is thrown away
+        self.cl.admin.command(
+            {"setParameter": 1, "ttlMonitorSleepSecs": 1}
+        )  # the monitor runs every 60 s by default; this server is a copy that is thrown away
         try:
             probe.create_index("expire_at", expireAfterSeconds=0)
             probe.insert_one({"_id": 1, "expire_at": datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=10)})

@@ -16,6 +16,7 @@ The files are read as downloaded: nothing here knows how they were sampled. Two 
 DIR holds `small/`, `large/`, `ids/` and `SHA256SUMS` as downloaded (`huggingface.co/datasets/humemai/mmdbbench-openalex`). Standard library only.
 Exit status 0 when every check passed, 1 when one failed.
 """
+
 import argparse
 import bisect
 import collections
@@ -64,6 +65,7 @@ def scan_file(path):
     raw = open(path, "rb").read()
     sha = hashlib.sha256(raw).hexdigest()
     import io
+
     lens = []
     type_year, status_year, topics, doi = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
     cbc_by_ty = {}
@@ -124,7 +126,10 @@ def cmd_stats(a):
                 if sums.get(rel) != r["sha256"]:
                     fail(f"{rel}: SHA-256 {r['sha256']} is not the one in SHA256SUMS ({sums.get(rel)})")
                 lens.extend(r["lens"])
-                ty.update(r["type_year"]); sy.update(r["status_year"]); tp.update(r["topics"]); dr.update(r["doi"])
+                ty.update(r["type_year"])
+                sy.update(r["status_year"])
+                tp.update(r["topics"])
+                dr.update(r["doi"])
                 for k, v in r["cbc"].items():
                     cbc.setdefault(k, collections.Counter()).update(v)
         lens.sort()
@@ -134,12 +139,22 @@ def cmd_stats(a):
             fail(f"{size}: {works} works and {total} JSON bytes, pinned {want_w} and {want_b}")
         d07 = sum(1 for k in sorted(cbc) if d07a_ok(cbc[k]))
         res = {
-            "works": works, "json_bytes": total, "bytes_per_work_mean": round(total / works, 1), "median": pct(lens, 0.5), "p99": pct(lens, 0.99),
-            "smallest": lens[0], "largest": lens[-1],
-            "values_with_at_least_20_works": {"D08 (type, year)": sum(1 for c in ty.values() if c >= FLOOR), "D10 (oa_status, year)": sum(1 for c in sy.values() if c >= FLOOR),
-                                              "D11 topic": sum(1 for c in tp.values() if c >= FLOOR), "D13 DOI registrant": sum(1 for c in dr.values() if c >= FLOOR)},
+            "works": works,
+            "json_bytes": total,
+            "bytes_per_work_mean": round(total / works, 1),
+            "median": pct(lens, 0.5),
+            "p99": pct(lens, 0.99),
+            "smallest": lens[0],
+            "largest": lens[-1],
+            "values_with_at_least_20_works": {
+                "D08 (type, year)": sum(1 for c in ty.values() if c >= FLOOR),
+                "D10 (oa_status, year)": sum(1 for c in sy.values() if c >= FLOOR),
+                "D11 topic": sum(1 for c in tp.values() if c >= FLOOR),
+                "D13 DOI registrant": sum(1 for c in dr.values() if c >= FLOOR),
+            },
             "values_in_all": {"D08 (type, year)": len(ty), "D10 (oa_status, year)": len(sy), "D11 topic": len(tp), "D13 DOI registrant": len(dr)},
-            "d07a_type_year_pairs_with_a_10_to_30_cut": d07, "seconds": round(time.time() - t0),
+            "d07a_type_year_pairs_with_a_10_to_30_cut": d07,
+            "seconds": round(time.time() - t0),
         }
         need = dd.PROFILES["small"]["d07a_ops"] + dd.warm_of(dd.PROFILES["small"]["d07a_ops"])
         for fam, n in res["values_with_at_least_20_works"].items():
@@ -155,14 +170,21 @@ def cmd_stats(a):
 
 def cmd_draw(a):
     load = files_of(a.root, a.size)
-    ins = load      # only the keys of D06 that must not exist come from it; no binding depends on it
+    ins = load  # only the keys of D06 that must not exist come from it; no binding depends on it
     t0 = time.time()
-    params, _ = dd.draw_params(load, ins, "small")   # raises SystemExit when a binding is outside its rule (check_floors)
+    params, _ = dd.draw_params(load, ins, "small")  # raises SystemExit when a binding is outside its rule (check_floors)
     counts = params["match_counts"]
-    res = {"size": a.size, "works": params["works"], "seed": params["seed"], "floor": params["floor"], "d07a_range": params["d07a_range"], "seconds": round(time.time() - t0),
-           "match_counts": {q: {"bindings": len(ns), "min": min(ns), "max": max(ns)} for q, ns in counts.items()}}
+    res = {
+        "size": a.size,
+        "works": params["works"],
+        "seed": params["seed"],
+        "floor": params["floor"],
+        "d07a_range": params["d07a_range"],
+        "seconds": round(time.time() - t0),
+        "match_counts": {q: {"bindings": len(ns), "min": min(ns), "max": max(ns)} for q, ns in counts.items()},
+    }
     for q, ns in counts.items():
-        lo, hi = (params["d07a_range"] if q == "D07a" else (params["floor"], None))
+        lo, hi = params["d07a_range"] if q == "D07a" else (params["floor"], None)
         if min(ns) < lo or (hi is not None and max(ns) > hi):
             fail(f"{a.size}: {q} has a binding outside its rule: {ns}")
     print(json.dumps(res), flush=True)

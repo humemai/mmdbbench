@@ -3,6 +3,7 @@
 It owes the arms the landing holds (BENCH_MP_ARMS; the default landing still owes all eight labels) and reads a page of two builds, where the
 in-process ArcadeDB entries carry their build and the paper table prints `[jvm]` and `[native]` rows. Light: synthetic payloads, the paper table
 is a dict. Run with pytest, or as plain functions from this directory."""
+
 import contextlib
 import io
 import os
@@ -14,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 _RES = tempfile.mkdtemp(prefix="pc-dense-")
 Path(_RES, "runs.jsonl").write_text("")
-Path(_RES, "e4decomp_abc123def").mkdir()      # export_web is pinned-only about the e4 directory when it is imported without the suite's fixture results
+Path(_RES, "e4decomp_abc123def").mkdir()  # export_web is pinned-only about the e4 directory when it is imported without the suite's fixture results
 os.environ.setdefault("BENCH_RESULTS_DIR", _RES)
 os.environ.setdefault("BENCH_ENGINE_COMMIT", "abc123def")
 import claims_check as C  # noqa: E402
@@ -31,6 +32,7 @@ def _isolated(fn):
             M.RESULTS, C.cell, C.cell_text, PC._dense_cache_set_by_campaign = saved[:4]
             for k, v in saved[4].items():
                 os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
     run.__name__ = fn.__name__
     return run
 
@@ -70,7 +72,7 @@ def test_a_landing_owes_only_the_arms_it_holds_and_reads_a_page_of_two_builds():
     _paper("ArcadeDB (emb, fp32) [jvm]", "ArcadeDB (emb, fp32) [native]", "Qdrant (fp32)")
     entries = [_entry("ArcadeDB (embedded, fp32, JVM build)", "jvm"), _entry("ArcadeDB (embedded, fp32, native build)", "native"), _entry("Qdrant (fp32)")]
     checked, bad, text = _run(entries, arms="fp32,qdrant")
-    assert bad == 0 and checked >= 9, text            # three arms x three columns
+    assert bad == 0 and checked >= 9, text  # three arms x three columns
 
 
 @_isolated

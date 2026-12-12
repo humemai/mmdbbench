@@ -8,6 +8,7 @@ A served engine is killed the way the design says (3.11): `docker kill --signal 
 same container is started again on the same data directory and a new worker reconnects. The old worker holds only a dead connection: it is ended with its own SIGKILL
 after the container is gone, which is housekeeping, not the fault.
 """
+
 import json
 import os
 import random
@@ -46,7 +47,9 @@ class WorkerProc:
         if nice is not None:
             cmd = ["nice", "-n", str(nice)] + cmd
         self.err = open(stderr_path or os.devnull, "ab")
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env={**os.environ, **(env or {})}, start_new_session=True)
+        self.proc = subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env={**os.environ, **(env or {})}, start_new_session=True
+        )
         self.pid = self.proc.pid
         self.buf = b""
 
@@ -105,11 +108,12 @@ class WorkerProc:
 
 # ---------------------------------------------------------------- the kill points
 
+
 @dataclass(frozen=True)
 class KillPoint:
     window: str
     op_no: int
-    frac: float       # the SIGKILL goes out `frac` times the expected duration of the operation after it was sent: inside it, or just after its acknowledgement
+    frac: float  # the SIGKILL goes out `frac` times the expected duration of the operation after it was sent: inside it, or just after its acknowledgement
 
 
 def plan_kills(sched, n_kills, seed=data.SEED):
@@ -130,14 +134,32 @@ def plan_kills(sched, n_kills, seed=data.SEED):
 
 # ---------------------------------------------------------------- one life with kills
 
+
 def state_of(rep):
-    if "pairs" not in rep:      # the worker answered ok: false with the engine's error text; name it, do not KeyError
+    if "pairs" not in rep:  # the worker answered ok: false with the engine's error text; name it, do not KeyError
         raise RuntimeError(f"engine state read failed after the kill: {rep.get('error', rep)}")
     return {i: v for i, v in rep["pairs"]}
 
 
-def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env=None, nice=None, taskset=None, log=lambda *_: None, model=None, expect=None, delay_floor_s=0.0,
-             cpus=None, mem_gb=None, vector_check=None):
+def run_life(
+    sched,
+    engine,
+    durability,
+    root,
+    kills,
+    seed=data.SEED,
+    dim=16,
+    env=None,
+    nice=None,
+    taskset=None,
+    log=lambda *_: None,
+    model=None,
+    expect=None,
+    delay_floor_s=0.0,
+    cpus=None,
+    mem_gb=None,
+    vector_check=None,
+):
     """Run the schedule on one engine in one class and kill the engine at `kills` (a list of KillPoint): the worker process for an embedded engine, the container for a served
     one (`cpus` and `mem_gb` are its cpuset and memory cap). Returns {"kills": [...], "final": {...}, "completed": bool}.
     `vector_check(worker, state)` runs INV6 after each restart for an engine with a vector part (None: INV6 does not apply).
@@ -166,7 +188,7 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
             return None, {"ok": False, "error": f"{type(e).__name__}: {e}"}
         if not rep.get("ok"):
             w.kill9()
-            return None, rep        # the engine did not open: INV1 fails with its error (the worker is gone, so nothing is sent to it)
+            return None, rep  # the engine did not open: INV1 fails with its error (the worker is gone, so nothing is sent to it)
         return w, rep
 
     w = None
@@ -180,12 +202,12 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
         raise
     if w is None or not info.get("ok"):
         if box is not None:
-            box.remove()        # the engine did not open on the first start: the container is still ours to remove
+            box.remove()  # the engine did not open on the first start: the container is still ours to remove
         log_.close()
         return {"kills": [], "completed": False, "error": info.get("error"), "info": info}
     by_op = {k.op_no: k for k in kills}
     est, out, nxt, completed = {}, [], 0, True
-    ack_t = {}                                       # operation number -> when the harness read its acknowledgement (perf_counter), for the age of a lost operation at a kill
+    ack_t = {}  # operation number -> when the harness read its acknowledgement (perf_counter), for the age of a lost operation at a kill
     window = engines.window_spec(engine) if durability == "bounded" else None
     try:
         while nxt < n_ops:
@@ -202,7 +224,7 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
                 nxt += 1
                 continue
             base = statistics.median(est[op["k"]]) if est.get(op["k"]) else 0.002
-            delay = max(delay_floor_s, kp.frac * base)      # the floor is for tests that need the kill to land inside a slow operation; a study leaves it 0
+            delay = max(delay_floor_s, kp.frac * base)  # the floor is for tests that need the kill to land inside a slow operation; a study leaves it 0
             rep = w.recv(delay)
             if rep is not None and rep.get("ok"):
                 log_.ack(nxt)
@@ -214,12 +236,22 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
                 raise RuntimeError(f"operation {nxt} failed: {rep}")
             t_kill = time.perf_counter()
             if box is not None:
-                box.kill()          # the fault: SIGKILL of the container, from outside
+                box.kill()  # the fault: SIGKILL of the container, from outside
             w.kill9()
             acked = oracle.acked_count(ackpath)
             w, info = spawn(False)
             opened = {"ok": bool(w) and info.get("ok", False), "s": info.get("open_s"), "manual": False, "error": info.get("error")}
-            row = {"kill": len(out) + 1, "window": kp.window, "op_no": nxt, "op_kind": op["k"], "frac": kp.frac, "landed": landed, "delay_s": delay, "issued": issued, "acked": acked}
+            row = {
+                "kill": len(out) + 1,
+                "window": kp.window,
+                "op_no": nxt,
+                "op_kind": op["k"],
+                "frac": kp.frac,
+                "landed": landed,
+                "delay_s": delay,
+                "issued": issued,
+                "acked": acked,
+            }
             if w is None:
                 row.update({"invariants": check_failed_open(opened), "recovery_s": None, "reopen_s": None, "continued": False})
                 out.append(row)
@@ -234,10 +266,26 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
                 raise RuntimeError(f"the integrity check failed after the kill: {native.get('error')}")
             ages = {j: (t_kill - t) * 1000.0 for j, t in ack_t.items()}
             vec = vector_check(w, state_of(st)) if vector_check and info.get("has_vector") else None
-            inv = oracle.check_invariants(model, state_of(st), st["bad"], st["ledger"], acked, issued, durability, opened, native=native, vector=vec, window=window, ack_ages_ms=ages, no_txn=cls.NO_TXN)
+            inv = oracle.check_invariants(
+                model,
+                state_of(st),
+                st["bad"],
+                st["ledger"],
+                acked,
+                issued,
+                durability,
+                opened,
+                native=native,
+                vector=vec,
+                window=window,
+                ack_ages_ms=ages,
+                no_txn=cls.NO_TXN,
+            )
             if expect is not None:
                 row["settings_ok"] = all(str(info.get("settings", {}).get(k)) == str(v) for k, v in expect.items())
-            row.update({"invariants": inv["invariants"], "diagnosis": inv["diagnosis"], "failures": oracle.failures(inv), "first_answer_count": first.get("count")})
+            row.update(
+                {"invariants": inv["invariants"], "diagnosis": inv["diagnosis"], "failures": oracle.failures(inv), "first_answer_count": first.get("count")}
+            )
             p = inv["diagnosis"]["prefix"]
             row["continued"] = p is not None
             if cls.NO_TXN:
@@ -259,8 +307,12 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
         if completed:
             st = w.call({"cmd": "state"}, 600)
             want = model.after(n_ops)
-            final = {"state_equal": state_of(st) == want, "bad_rows": len(st["bad"]), "ledger_ok": tuple(st["ledger"]) == (model.ledger_a(n_ops), data.LEDGER_TOTAL - model.ledger_a(n_ops)),
-                     "rows": len(st["pairs"])}
+            final = {
+                "state_equal": state_of(st) == want,
+                "bad_rows": len(st["bad"]),
+                "ledger_ok": tuple(st["ledger"]) == (model.ledger_a(n_ops), data.LEDGER_TOTAL - model.ledger_a(n_ops)),
+                "rows": len(st["pairs"]),
+            }
         return {"kills": out, "final": final, "completed": completed, "unplaced": sorted(by_op), "info": info}
     finally:
         try:
@@ -268,7 +320,7 @@ def run_life(sched, engine, durability, root, kills, seed=data.SEED, dim=16, env
                 w.kill9() if w.alive() and not completed else w.stop()
         finally:
             if box is not None:
-                box.remove()        # whatever the worker teardown did, the container goes
+                box.remove()  # whatever the worker teardown did, the container goes
             log_.close()
 
 
@@ -281,14 +333,19 @@ def summary(kill_rows, klass=None, no_txn=False):
     printed even when it fits the window, so that a window that was used is never written as 'no loss'."""
     n = len(kill_rows)
     lost = sum((k["invariants"].get("INV2", {}).get("lost_writes") or 0) for k in kill_rows if "INV2" in k["invariants"])
-    fails = sorted({f for k in kill_rows for f in k.get("failures", [])} | {"INV1" for k in kill_rows if k["invariants"].get("INV1", {}).get("status") == "fail"})
+    fails = sorted(
+        {f for k in kill_rows for f in k.get("failures", [])} | {"INV1" for k in kill_rows if k["invariants"].get("INV1", {}).get("status") == "fail"}
+    )
     if no_txn:
         torn = sum(k.get("torn") or 0 for k in kill_rows)
         tail = f"; torn in {sum(1 for k in kill_rows if k.get('torn'))} of {n} kills ({torn} torn parts): no multi-statement transaction"
         if fails:
             return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}{tail}"
-        return (f"{lost} acknowledged writes lost in {n} kills, each loss the last operations before its kill and within the disclosed window where the harness can check it{tail}" if klass == "bounded" and lost
-                else f"no loss in {n} kills{tail}")
+        return (
+            f"{lost} acknowledged writes lost in {n} kills, each loss the last operations before its kill and within the disclosed window where the harness can check it{tail}"
+            if klass == "bounded" and lost
+            else f"no loss in {n} kills{tail}"
+        )
     if fails:
         return f"{','.join(fails)} failed in {n} kills; lost acknowledged writes: {lost}"
     if klass == "bounded" and lost:

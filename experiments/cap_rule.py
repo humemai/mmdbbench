@@ -13,6 +13,7 @@ This file computes the rule from the bench host's log (the cell lines `  [i/n] <
 writes cap_rule_2610.json, which make_2611_stages.py (run-time caps and seeding) and export_web.py (report-time censoring)
 read. Run:  python3 cap_rule.py --status STATUS.txt --from-line 45558 --out cap_rule_2610.json
 """
+
 import argparse
 import collections
 import json
@@ -54,12 +55,13 @@ def smaller_scales(lane, scale):
     """The scales of the lane that are smaller than `scale`, in the chain `scale` is in."""
     for chain in SCALE_CHAINS.get(lane, []):
         if scale in chain:
-            return chain[:chain.index(scale)]
+            return chain[: chain.index(scale)]
     return []
 
 
 def known_backends():
-    import runner   # the registry of every arm any lane runs
+    import runner  # the registry of every arm any lane runs
+
     out = {b for spec in runner.LANES.values() for b in spec[1]}
     return sorted(out | {"surrealdb_lifecycle"}, key=len, reverse=True)
 
@@ -73,24 +75,34 @@ def parse_cells(lines, backends):
         if not m:
             continue
         name, secs, status = m.group(1), float(m.group(2)), m.group(3)
-        lane = next((l for l in LANES if name.startswith(l + "_")), None)
+        lane = next((ln_ for ln_ in LANES if name.startswith(ln_ + "_")), None)
         if not lane:
             continue
-        rest = name[len(lane) + 1:]
+        rest = name[len(lane) + 1 :]
         be = next((b for b in backends if rest.startswith(b + "_")), None)
         if not be:
             continue
-        rest = rest[len(be) + 1:]
+        rest = rest[len(be) + 1 :]
         mm = re.match(r"(.*?)_?(" + "|".join(map(re.escape, scales)) + r")_r(\d+)(.*)$", rest)
         if not mm:
             continue
-        cells.append(dict(lane=lane, backend=be, workload=mm.group(1), scale=mm.group(2), rep=int(mm.group(3)),
-                          cls="strict" if mm.group(4) == "_dstrict" else "", secs=secs, status=status))
+        cells.append(
+            dict(
+                lane=lane,
+                backend=be,
+                workload=mm.group(1),
+                scale=mm.group(2),
+                rep=int(mm.group(3)),
+                cls="strict" if mm.group(4) == "_dstrict" else "",
+                secs=secs,
+                status=status,
+            )
+        )
     return cells
 
 
 def compute(cells):
-    arms = collections.defaultdict(lambda: collections.defaultdict(list))   # cell key -> backend -> [(rep, secs, status)]
+    arms = collections.defaultdict(lambda: collections.defaultdict(list))  # cell key -> backend -> [(rep, secs, status)]
     for c in cells:
         arms[key_of(c["lane"], c["scale"], c["workload"], c["cls"])][c["backend"]].append((c["rep"], c["secs"], c["status"]))
     caps, over, timeouts = {}, [], []
@@ -103,20 +115,22 @@ def compute(cells):
                 med[be] = statistics.median(ok)
             first = [st for r, _, st in sorted(reps) if r == 1]
             if first and first[0].startswith("timeout_after_"):
-                timeouts.append(dict(lane=lane, scale=scale, backend=be, workload=wl, cls=cls,
-                                     cap_s=int(first[0].rsplit("_", 1)[1].rstrip("s"))))
+                timeouts.append(dict(lane=lane, scale=scale, backend=be, workload=wl, cls=cls, cap_s=int(first[0].rsplit("_", 1)[1].rstrip("s"))))
         arc = [m for b, m in med.items() if is_arcadedb(b)]
         if not arc:
-            continue    # no ArcadeDB reference, no rule for the cell
+            continue  # no ArcadeDB reference, no rule for the cell
         ref_arc, ref_med = max(arc), statistics.median(list(med.values()))
         cap = int(round(max(FLOOR_S, K * max(ref_arc, ref_med))))
-        caps[key] = dict(cap_s=cap, arcadedb_max_median_s=round(ref_arc, 1), engine_median_s=round(ref_med, 1),
-                         n_engines=len(med))
+        caps[key] = dict(cap_s=cap, arcadedb_max_median_s=round(ref_arc, 1), engine_median_s=round(ref_med, 1), n_engines=len(med))
         for be, m in sorted(med.items()):
             if not is_arcadedb(be) and m > cap:
                 over.append(dict(lane=lane, scale=scale, backend=be, workload=wl, cls=cls, median_s=round(m, 1), cap_s=cap))
-    return dict(rule=dict(k=K, floor_s=FLOOR_S, decision=DECISION), caps=caps, over_rule=over,
-                timeouts=sorted(timeouts, key=lambda t: (t["lane"], t["workload"], t["backend"], t["cls"], t["scale"])))
+    return dict(
+        rule=dict(k=K, floor_s=FLOOR_S, decision=DECISION),
+        caps=caps,
+        over_rule=over,
+        timeouts=sorted(timeouts, key=lambda t: (t["lane"], t["workload"], t["backend"], t["cls"], t["scale"])),
+    )
 
 
 _CACHE = {}
@@ -176,7 +190,7 @@ def over_rule_cells(data):
 def larger_scales(lane, scale):
     for chain in SCALE_CHAINS.get(lane, []):
         if scale in chain:
-            return chain[chain.index(scale) + 1:]
+            return chain[chain.index(scale) + 1 :]
     return []
 
 
@@ -187,13 +201,12 @@ def main(argv=None):
     ap.add_argument("--out", default=str(RULE_JSON))
     ap.add_argument("--pin", default="d36b4ca3a", help="the engine pin of the pass-1 rows (export_web reads the data only for it)")
     a = ap.parse_args(argv)
-    lines = pathlib.Path(a.status).read_text(errors="replace").splitlines()[a.from_line - 1:]
+    lines = pathlib.Path(a.status).read_text(errors="replace").splitlines()[a.from_line - 1 :]
     cells = parse_cells(lines, known_backends())
     data = compute(cells)
     data["rule"].update(pin=a.pin, source="pass-1 cell lines of the bench host's STATUS.txt", cell_runs=len(cells))
     pathlib.Path(a.out).write_text(json.dumps(data, indent=0, sort_keys=True) + "\n")
-    print(f"{len(cells)} cell runs, {len(data['caps'])} capped cells, {len(data['over_rule'])} over the rule, "
-          f"{len(data['timeouts'])} timeouts -> {a.out}")
+    print(f"{len(cells)} cell runs, {len(data['caps'])} capped cells, {len(data['over_rule'])} over the rule, {len(data['timeouts'])} timeouts -> {a.out}")
 
 
 if __name__ == "__main__":

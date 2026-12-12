@@ -7,6 +7,7 @@ the gates, refresh_web_page, land_stage) renders rows of exactly one instrument.
 `BENCH_RESULTS_DIR` moves the whole `results/` tree. It exists so a test can run the exporter on a fixture directory;
 a publish never sets it.
 """
+
 import os
 from pathlib import Path
 
@@ -35,5 +36,7 @@ def refuse_other_instruments(rows, where: str) -> None:
             seen[stamp or "(no stamp)"] = seen.get(stamp or "(no stamp)", 0) + 1
     if seen:
         found = ", ".join(f"{k}: {v}" for k, v in sorted(seen.items()))
-        raise SystemExit(f"REFUSING: {where} holds rows of another instrument ({found}). This tooling publishes "
-                         f"{PUBLISH_INSTRUMENT} rows only; re-freeze from a {PUBLISH_INSTRUMENT} run (DECISIONS #196).")
+        raise SystemExit(
+            f"REFUSING: {where} holds rows of another instrument ({found}). This tooling publishes "
+            f"{PUBLISH_INSTRUMENT} rows only; re-freeze from a {PUBLISH_INSTRUMENT} run (DECISIONS #196)."
+        )

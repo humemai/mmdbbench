@@ -19,3 +19,11 @@ repos:
           - --allow-multiple-documents
         exclude: ^mkdocs\.yml$
       - id: check-json
+
+  # Ruff reads its rules, line length and excluded folders from pyproject.toml ([tool.ruff]); no --fix, a finding is for a person to read.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4 # frozen: v0.17.7
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+        types_or: [python]

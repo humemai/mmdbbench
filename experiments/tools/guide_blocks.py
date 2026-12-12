@@ -9,6 +9,7 @@ rename in the harness breaks a test and not a reader.
   uv run --no-project python experiments/tools/guide_blocks.py docs/reproduce.md --list
   uv run --no-project python experiments/tools/guide_blocks.py docs/reproduce.md --name e2-arcadedb   # prints the block
 """
+
 import argparse
 import re
 import sys

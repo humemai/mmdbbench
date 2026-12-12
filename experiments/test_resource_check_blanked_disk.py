@@ -3,6 +3,7 @@
 The freeze blanks every field with "disk" in its name on a row whose `server_disk_settled` is False (PAGE-SPEC 4a rule 3), which includes
 `server_pre_disk`, the text of the command run before the reading. The check reads the frozen rows, so it must not flag a pre-disk step it
 can no longer see. Synthetic rows; light. Run with pytest, or as plain functions from this directory."""
+
 import sys
 from pathlib import Path
 
@@ -13,8 +14,20 @@ ENGINES = ("duckdb", "sqlite", "chroma", "redis")
 
 
 def _row(backend, **kw):
-    r = {"lane": "l3d", "scale": "deep10m", "workload": "search", "durability_class": "relaxed", "backend": backend, "instrument": "2026-11",
-         "rc": 0, "rep": 1, "disk_data_mb": 100.0, "peak_anon_mib_sum": 1000.0, "peak_shmem_mib_sum": 0.0, "peak_owned_mib_sum": 1000.0}
+    r = {
+        "lane": "l3d",
+        "scale": "deep10m",
+        "workload": "search",
+        "durability_class": "relaxed",
+        "backend": backend,
+        "instrument": "2026-11",
+        "rc": 0,
+        "rep": 1,
+        "disk_data_mb": 100.0,
+        "peak_anon_mib_sum": 1000.0,
+        "peak_shmem_mib_sum": 0.0,
+        "peak_owned_mib_sum": 1000.0,
+    }
     r.update(kw)
     return r
 

@@ -4,6 +4,7 @@ registration in the adapter smoke, and the shared passes reused from the table l
 
 No docker, no JVM, no DuckDB and no server here.
 """
+
 import json
 import os
 import re
@@ -31,8 +32,18 @@ import table_driver as driver  # noqa: E402
 
 DESIGN = open(os.path.join(HERE, "..", "docs", "next-design.md"), encoding="utf-8").read()
 PREREG = open(os.path.join(GL, "PREREG-graph-lanes.md"), encoding="utf-8").read()
-ROSTER_NAMES = {"ArangoDB": ["arangodb"], "ArcadeDB": ["arcadedb_embedded", "arcadedb_server"], "DuckDB with DuckPGQ": ["duckdb_duckpgq"], "LadybugDB": ["ladybugdb"],
-                "Memgraph": ["memgraph"], "MongoDB": ["mongodb"], "Neo4j": ["neo4j"], "PostgreSQL with AGE": ["postgresql_age"], "SurrealDB": ["surrealdb_embedded", "surrealdb_server"], "HumemDB": ["humemdb"]}
+ROSTER_NAMES = {
+    "ArangoDB": ["arangodb"],
+    "ArcadeDB": ["arcadedb_embedded", "arcadedb_server"],
+    "DuckDB with DuckPGQ": ["duckdb_duckpgq"],
+    "LadybugDB": ["ladybugdb"],
+    "Memgraph": ["memgraph"],
+    "MongoDB": ["mongodb"],
+    "Neo4j": ["neo4j"],
+    "PostgreSQL with AGE": ["postgresql_age"],
+    "SurrealDB": ["surrealdb_embedded", "surrealdb_server"],
+    "HumemDB": ["humemdb"],
+}
 
 
 @pytest.fixture
@@ -63,14 +74,43 @@ def prepared(root):
 
 # ---------------------------------------------------------------- the cells are the design page's
 
+
 def test_roster_of_the_design_is_the_roster_of_the_kit():
     row = [ln for ln in DESIGN.splitlines() if ln.startswith("| Graph OLTP and OLAP |")][0]
     named = [x.strip() for x in row.split("|")[2].split(",")]
     wanted = [re.sub(r" \(embedded and server\)", "", x) for x in named]
     assert set(wanted) == set(ROSTER_NAMES), wanted
     keys = {k for ks in ROSTER_NAMES.values() for k in ks}
-    assert keys == set(ge.STUBS) | {"neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb", "postgresql_age", "humemdb"}       # every engine of the roster has a class, real or a stub
-    assert set(ge.ENGINES) == {"sqlite", "humemdb", "duckdb", "neo4j", "memgraph", "arangodb", "ladybugdb", "duckdb_duckpgq", "arcadedb_embedded", "arcadedb_server", "surrealdb_embedded", "surrealdb_server", "mongodb", "postgresql_age"} and not (set(ge.ENGINES) & set(ge.STUBS))
+    assert keys == set(ge.STUBS) | {
+        "neo4j",
+        "memgraph",
+        "arangodb",
+        "ladybugdb",
+        "duckdb_duckpgq",
+        "arcadedb_embedded",
+        "arcadedb_server",
+        "surrealdb_embedded",
+        "surrealdb_server",
+        "mongodb",
+        "postgresql_age",
+        "humemdb",
+    }  # every engine of the roster has a class, real or a stub
+    assert set(ge.ENGINES) == {
+        "sqlite",
+        "humemdb",
+        "duckdb",
+        "neo4j",
+        "memgraph",
+        "arangodb",
+        "ladybugdb",
+        "duckdb_duckpgq",
+        "arcadedb_embedded",
+        "arcadedb_server",
+        "surrealdb_embedded",
+        "surrealdb_server",
+        "mongodb",
+        "postgresql_age",
+    } and not (set(ge.ENGINES) & set(ge.STUBS))
 
 
 def test_the_cells_are_in_the_graph_section_and_ids_are_sequential():
@@ -93,6 +133,7 @@ def test_cell_list_is_read_only_and_unique():
 
 # ---------------------------------------------------------------- the stand-in and its manifest
 
+
 def test_standin_manifest_and_determinism(tmp_path, root):
     man = json.load(open(os.path.join(root, "inputs.json")))
     assert man["generator"]["kind"] == "standin" and not core.verify_inputs(root, man)
@@ -101,7 +142,7 @@ def test_standin_manifest_and_determinism(tmp_path, root):
     assert data.generate(again, "smoke") == man
     t = data.read_tables(root)
     knows = {(a, b) for a, b, _ in t["knows"]}
-    assert all((b, a) in knows for a, b in knows) and not any(a == b for a, b in knows)      # both directions in the file, no self loop
+    assert all((b, a) in knows for a, b in knows) and not any(a == b for a, b in knows)  # both directions in the file, no self loop
     bad = dict(man, files={k: dict(v, bytes=v["bytes"] + 1) for k, v in man["files"].items()})
     assert core.verify_inputs(root, bad)
 
@@ -111,8 +152,13 @@ def test_oracle_on_a_graph_counted_by_hand():
     person = [(1, "Ada", 0), (2, "Bao", 0), (3, "Chen", 1), (4, "Ada", 1), (5, "Eli", 1)]
     pairs = [(1, 2, 10), (2, 3, 20), (1, 3, 30), (3, 4, 40)]
     knows = [(a, b, s) for a, b, s in pairs] + [(b, a, s) for a, b, s in pairs]
-    tables = {"person": person, "knows": knows, "message": [(1, 1), (2, 1), (3, 4)], "tag": [(1,), (2,), (3,)],
-              "has_tag": [(1, 1), (1, 2), (2, 1), (2, 2), (3, 3)]}
+    tables = {
+        "person": person,
+        "knows": knows,
+        "message": [(1, 1), (2, 1), (3, 4)],
+        "tag": [(1,), (2,), (3,)],
+        "has_tag": [(1, 1), (1, 2), (2, 1), (2, 2), (3, 3)],
+    }
     g = data.Graph(tables)
     assert g.friends_of(3) == [(4, 40), (1, 30), (2, 20)]
     assert g.friends_within_3_named(1, "Ada") == [(4, 2)]
@@ -120,7 +166,7 @@ def test_oracle_on_a_graph_counted_by_hand():
     assert g.reachable_within_4(1) == [(3,)]
     assert g.friend_message_counts(3) == [(1, 2), (4, 1), (2, 0)]
     assert g.triangle_count() == [(1,)]
-    assert g.two_hop_paths() == [(2 * 1 + 2 * 1 + 3 * 2 + 1 * 0,)]      # per middle person: its degree times its degree less one
+    assert g.two_hop_paths() == [(2 * 1 + 2 * 1 + 3 * 2 + 1 * 0,)]  # per middle person: its degree times its degree less one
     assert g.tag_cooccurrence_top() == [(1, 2, 2)]
     assert g.messages_per_city() == [(0, 2, 2), (1, 3, 1)]
 
@@ -133,8 +179,10 @@ def test_two_hop_paths_by_hand():
 
 # ---------------------------------------------------------------- the SQL reference engine, end to end
 
+
 def args(root, work, **kw):
     import argparse
+
     return argparse.Namespace(data_root=root, work=work, cpus="0-1", mem_gb=1, profile="smoke", backend="sqlite", **kw)
 
 
@@ -177,7 +225,9 @@ def test_a_form_the_engine_lacks_cannot_express(root, prepared, tmp_path, lanes)
 
 def test_the_smoke_runs_every_cell_once(tmp_path, lanes):
     work = str(tmp_path / "smoke")
-    ns = graph_cli.parser().parse_args(["smoke", "--work", work, "--backends", "sqlite", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"])
+    ns = graph_cli.parser().parse_args(
+        ["smoke", "--work", work, "--backends", "sqlite", "--profile", "micro", "--cpus", "0-1", "--slot-a", "0", "--slot-b", "1"]
+    )
     assert graph_cli.cmd_smoke(ns) == 0
     table = open(os.path.join(work, "study", "smoke_outcomes.md")).read().splitlines()
     assert len(table) == 2 + len(gc.QUERIES) and all(ln.endswith("| answered |") for ln in table[2:])
@@ -194,10 +244,11 @@ def test_setup_names_the_harness_and_the_lanes(lanes):
 
 # ---------------------------------------------------------------- the analytics options of #272
 
+
 def test_every_engine_of_the_registry_has_a_complete_option_entry():
     assert options.problems() == []
     for k in list(ge.ENGINES) + list(ge.STUBS):
-        e = (ge.ENGINES.get(k) or ge.STUBS[k])
+        e = ge.ENGINES.get(k) or ge.STUBS[k]
         assert (e.ANALYTICS_KEY or e.name) in options.OPTIONS, k
     for k in ("arcadedb_embedded", "arcadedb_server"):
         assert options.OPTIONS[k]["arms"] == ("on", "off")
@@ -220,9 +271,24 @@ def test_the_five_things_an_option_needs_are_the_issues_two():
 
 # ---------------------------------------------------------------- the adapter smoke and the files
 
+
 def test_the_adapter_smoke_has_a_graph_job_for_the_reference_engines():
     jobs, skipped = adapter_ci.build_matrix(only_lanes={"graph"})
-    assert [(j["name"], j["backends"]) for j in jobs] == [("neo4j", "neo4j"), ("memgraph", "memgraph"), ("arangodb", "arangodb"), ("ladybugdb", "ladybugdb"), ("duckdb_duckpgq", "duckdb_duckpgq"), ("arcadedb_embedded", "arcadedb_embedded"), ("arcadedb_server", "arcadedb_server"), ("surrealdb_embedded", "surrealdb_embedded"), ("surrealdb_server", "surrealdb_server"), ("mongodb", "mongodb"), ("postgresql_age", "postgresql_age"), ("humemdb", "humemdb"), ("reference", "sqlite,duckdb")] and not skipped
+    assert [(j["name"], j["backends"]) for j in jobs] == [
+        ("neo4j", "neo4j"),
+        ("memgraph", "memgraph"),
+        ("arangodb", "arangodb"),
+        ("ladybugdb", "ladybugdb"),
+        ("duckdb_duckpgq", "duckdb_duckpgq"),
+        ("arcadedb_embedded", "arcadedb_embedded"),
+        ("arcadedb_server", "arcadedb_server"),
+        ("surrealdb_embedded", "surrealdb_embedded"),
+        ("surrealdb_server", "surrealdb_server"),
+        ("mongodb", "mongodb"),
+        ("postgresql_age", "postgresql_age"),
+        ("humemdb", "humemdb"),
+        ("reference", "sqlite,duckdb"),
+    ] and not skipped
     assert {j["name"]: j["pull_image"] for j in jobs}["neo4j"] == bolt.NEO4J_IMAGE and "sha256:" in bolt.MEMGRAPH_IMAGE
     changed, _ = adapter_ci.build_matrix(["experiments/graph_lanes/graph_cells.py"])
     assert {j["lane"] for j in changed} == {"graph"}
@@ -241,6 +307,7 @@ def test_run_script_and_prereg_exist():
 
 
 # ---------------------------------------------------------------- Neo4j and Memgraph (the Cypher text; the engines run in the adapter smoke)
+
 
 def test_one_cypher_text_per_cell_and_every_form_is_a_method():
     assert sorted(bolt.CYPHER) == gc.QUERIES
@@ -267,21 +334,29 @@ def test_neo4j_memory_follows_the_vendor_table_and_the_smoke_falls_back():
 
 def test_the_arcadedb_classes_state_every_cell_in_opencypher_and_ask_for_their_own_wheel_and_java():
     import graph_engine_arcadedb as ga
+
     assert set(ga.CYPHER) == set(gc_ids()) and all(ga.CYPHER[q].count("AS c0") >= 1 for q in ga.CYPHER)
     emb, srv = ge.ENGINES["arcadedb_embedded"], ge.ENGINES["arcadedb_server"]
     assert emb.EXTRA_DEPS and emb.EXTRA_DEPS[0].startswith("arcadedb-jvm==") and emb.JAVA == "21"
     assert "@sha256:" in srv.IMAGE and srv.klass == "served" and emb.DESIGN_ROW == srv.DESIGN_ROW == "arcadedb"
     assert ga.wal_flush([{"key": "arcadedb.txWalFlush", "value": "1"}]) == 1 and ga.wal_flush([]) is None
-    assert [ln["@class"] for ln in ga.edge_lines({"edges": [("KNOWS", [("p1", "p2")], [{"since": 5}]), ("HAS_CREATOR", [("m7", "p1")], None), ("HAS_TAG", [("m7", "t3")], None)]})] == ["KNOWS", "HAS_CREATOR", "HAS_TAG"]
+    assert [
+        ln["@class"]
+        for ln in ga.edge_lines(
+            {"edges": [("KNOWS", [("p1", "p2")], [{"since": 5}]), ("HAS_CREATOR", [("m7", "p1")], None), ("HAS_TAG", [("m7", "t3")], None)]}
+        )
+    ] == ["KNOWS", "HAS_CREATOR", "HAS_TAG"]
 
 
 def gc_ids():
     import graph_cells
+
     return graph_cells.QUERIES
 
 
 def test_mongodb_pipelines_walk_the_edge_collection_with_graph_lookup():
     import graph_engine_mongodb as gm
+
     coll, pipe = gm.pipeline("G03", (1, 9))
     assert coll == "person" and pipe[1]["$graphLookup"]["from"] == "knows" and pipe[1]["$graphLookup"]["maxDepth"] == gm.DEPTH - 1
     assert gm.pipeline("G02", (1, "Ann"))[1][1]["$graphLookup"]["maxDepth"] == 2 and gm.pipeline("G04", (1,))[1][1]["$graphLookup"]["maxDepth"] == 3
@@ -290,8 +365,14 @@ def test_mongodb_pipelines_walk_the_edge_collection_with_graph_lookup():
 
 def test_the_postgresql_age_class_wraps_every_cell_as_one_cypher_call_and_builds_its_image():
     import graph_engine_postgresql_age as ga
+
     cls = ge.ENGINES["postgresql_age"]
-    assert cls.klass == "served" and cls.DESIGN_ROW == "postgresql" and cls.BUILD == ("dbbench:pg-age", "experiments/Dockerfile.pgage") and not hasattr(cls, "IMAGE")
+    assert (
+        cls.klass == "served"
+        and cls.DESIGN_ROW == "postgresql"
+        and cls.BUILD == ("dbbench:pg-age", "experiments/Dockerfile.pgage")
+        and not hasattr(cls, "IMAGE")
+    )
     assert set(ga.CYPHER) == {f"G0{i}" for i in range(1, 10)} and set(cls.FORMS) == set(ga.CYPHER)
     for q, text in ga.CYPHER.items():
         sql, cols = ga.wrap(text, bool(ga.params_of(q, (1, "Ada"))))
@@ -305,7 +386,9 @@ def test_the_postgresql_age_levels_form_answers_from_one_call_per_level():
     cls = ge.ENGINES["postgresql_age"]
     e = cls.__new__(cls)
     graph = {1: [2, 3], 2: [4], 3: [4], 4: [5], 5: []}
-    e.run = lambda text, params=None, timeout_s=None: [(b,) for a in params["f"] for b in graph[a]] if "DISTINCT b.id" in text else [(i,) for i in params["ids"]]
+    e.run = lambda text, params=None, timeout_s=None: (
+        [(b,) for a in params["f"] for b in graph[a]] if "DISTINCT b.id" in text else [(i,) for i in params["ids"]]
+    )
     assert e.levels(1, 8) == {1: 0, 2: 1, 3: 1, 4: 2, 5: 3}
     assert e.bfs("G03", (1, 5)) == [(3,)] and e.bfs("G03", (5, 1)) == [(-1,)] and e.bfs("G04", (1,)) == [(4,)]
 
@@ -317,5 +400,7 @@ def test_neo4j_initial_load_is_the_admin_import_from_csv_files_and_names_its_pat
     assert (tmp_path / "in" / "person.csv").read_text() == 'id:ID(Person),first_name,city:long\n1,Ann,7\n2,"Bo, Jr",8\n'
     assert (tmp_path / "in" / "tag.csv").read_text() == "id:ID(Tag)\n5\n" and (tmp_path / "in" / "knows.csv").read_text().splitlines()[1] == "1,2,2020"
     args = bolt.NEO4J_IMPORT_ARGS
-    assert args[:4] == ["database", "import", "full", "neo4j"] and "--id-type=integer" in args and "--bad-tolerance=0" in args      # the name before the options that take any number of files
+    assert (
+        args[:4] == ["database", "import", "full", "neo4j"] and "--id-type=integer" in args and "--bad-tolerance=0" in args
+    )  # the name before the options that take any number of files
     assert "neo4j-admin database import full" in bolt.GraphNeo4j.BULK_PATH and "UNWIND" in bolt.GraphMemgraph.BULK_PATH

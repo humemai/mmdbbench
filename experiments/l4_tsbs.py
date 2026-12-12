@@ -22,6 +22,7 @@ Queries (TSBS-flavored):
 
 Metrics per rep: ingest points/s, per-query p50 and p99 ms over QITER iterations.
 """
+
 import argparse
 import datetime as _dt
 import json
@@ -88,7 +89,7 @@ QITER = int(os.environ.get("BENCH_QITER") or 100)
 QUERY_BUDGET_S = float(os.environ.get("BENCH_TS_QUERY_BUDGET_S") or 600.0)
 HOST = "host_42"
 T0 = 1767225600  # 2026-01-01T00:00:00Z epoch seconds
-HIGH = 90.0      # the high-cpu threshold, TSBS's own
+HIGH = 90.0  # the high-cpu threshold, TSBS's own
 # THE SERVER TRUNCATES AT 20,000 ROWS UNLESS TOLD OTHERWISE, and until the #88
 # digests compared the two deployments nothing here knew that. Both served
 # ArcadeDB arms returned exactly 20,000 rows for the high-usage filter where
@@ -123,7 +124,7 @@ def ts_ndjson_enabled():
 
 
 QUERIES = ("q_last", "q_range", "q_global", "q_groupby", "q_high", "q_orderlimit")
-ORDERLIMIT_N = 5   # TSBS groupby-orderby-limit takes the last five buckets
+ORDERLIMIT_N = 5  # TSBS groupby-orderby-limit takes the last five buckets
 
 # ---------------------------------------------------------------------------
 # WHAT EACH ANSWER LOOKS LIKE (DECISIONS #88). Declared once per query, and the
@@ -145,16 +146,12 @@ ORDERLIMIT_N = 5   # TSBS groupby-orderby-limit takes the last five buckets
 # (2026-09-14). `num` says "this column is a measure"; the host name and the
 # bucket key stay what they are.
 Q_DIGEST = {
-    "q_last": dict(columns=(("ts", "timestamp"), "uu"),
-                   coerce={"ts": "epoch_s", "uu": "num"}),
+    "q_last": dict(columns=(("ts", "timestamp"), "uu"), coerce={"ts": "epoch_s", "uu": "num"}),
     "q_range": dict(columns=(("m", "_id"), "v"), coerce={"m": "epoch_s", "v": "num"}),
     "q_global": dict(columns=(("h", "_id"), "v"), coerce={"h": "epoch_s", "v": "num"}),
-    "q_groupby": dict(columns=(("host", "_id.host"), ("h", "_id.h"), "v"),
-                      coerce={"h": "epoch_s", "v": "num"}),
-    "q_high": dict(columns=("host", ("ts", "timestamp"), "uu"),
-                   coerce={"ts": "epoch_s", "uu": "num"}),
-    "q_orderlimit": dict(columns=(("h", "_id"), "v"), coerce={"h": "epoch_s", "v": "num"},
-                         order_matters=True, order_key="h"),
+    "q_groupby": dict(columns=(("host", "_id.host"), ("h", "_id.h"), "v"), coerce={"h": "epoch_s", "v": "num"}),
+    "q_high": dict(columns=("host", ("ts", "timestamp"), "uu"), coerce={"ts": "epoch_s", "uu": "num"}),
+    "q_orderlimit": dict(columns=(("h", "_id"), "v"), coerce={"h": "epoch_s", "v": "num"}, order_matters=True, order_key="h"),
 }
 
 
@@ -213,10 +210,7 @@ def parse_lp(path):
                 t = stamps.get(ts)
                 if t is None:
                     t = stamps[ts] = int(ts) // 1_000_000_000
-                pts.append((host, t,
-                            num(fd["usage_user"]),
-                            num(fd["usage_system"]),
-                            num(fd["usage_idle"])))
+                pts.append((host, t, num(fd["usage_user"]), num(fd["usage_system"]), num(fd["usage_idle"])))
             except Exception:
                 continue
     return pts
@@ -258,15 +252,19 @@ class BulkRead:
         if table is not None:
             self._used = "arrow"
             return ArrowResult(table)
-        self._used = "rows"          # pyarrow or the bridge jar is missing: the row says what ran
+        self._used = "rows"  # pyarrow or the bridge jar is missing: the row says what ran
         self._arrow_missing = True
         return rs.to_list()
 
     def read_path_fields(self):
         """What the row records, from what ran: the path each large query took, and the plain read's name for the sensitivity row."""
         used = getattr(self, "_used", "rows")
-        return {"read_path": used, "read_path_queries": list(self.LARGE),
-                "read_path_plain": self.PLAIN_NAME, **({"read_path_arrow_missing": True} if getattr(self, "_arrow_missing", False) else {})}
+        return {
+            "read_path": used,
+            "read_path_queries": list(self.LARGE),
+            "read_path_plain": self.PLAIN_NAME,
+            **({"read_path_arrow_missing": True} if getattr(self, "_arrow_missing", False) else {}),
+        }
 
 
 class ArcadeTS(BulkRead):
@@ -275,13 +273,15 @@ class ArcadeTS(BulkRead):
 
     def connect(self):
         import _arcadedb_import
+
         arcadedb = _arcadedb_import.load()
         self._arcadedb = arcadedb
         heap = os.environ.get("ARCADEDB_HEAP", "6g")
-        self.db = arcadedb.create_database(bench_common.workdir_path("l4_arcade"),
-                                           # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
-                                           jvm_kwargs={"heap_size": heap,
-                                                       "jvm_args": None})
+        self.db = arcadedb.create_database(
+            bench_common.workdir_path("l4_arcade"),
+            # -Xms is left unset; heap_size sets -Xmx from the cell's memory budget (the bindings' documented practice, PROTOCOL section 7).
+            jvm_kwargs={"heap_size": heap, "jvm_args": None},
+        )
 
     def version(self):
         return f"arcadedb {self._arcadedb.__version__}"
@@ -289,8 +289,7 @@ class ArcadeTS(BulkRead):
     def ingest(self, pts):
         db = self.db
         db.command("sql", "CREATE DOCUMENT TYPE Point")
-        for c, t in (("host", "STRING"), ("ts", "LONG"), ("uu", "DOUBLE"),
-                     ("us", "DOUBLE"), ("ui", "DOUBLE")):
+        for c, t in (("host", "STRING"), ("ts", "LONG"), ("uu", "DOUBLE"), ("us", "DOUBLE"), ("ui", "DOUBLE")):
             db.command("sql", f"CREATE PROPERTY Point.{c} {t}")
         with bench_common.index_timer(self):
             db.command("sql", "CREATE INDEX ON Point (host, ts) UNIQUE")
@@ -313,29 +312,25 @@ class ArcadeTS(BulkRead):
         # `commit_every` keeps the old cadence exactly, so the durability
         # argument in PROTOCOL.md section "bulk ingest runs at ONE setting"
         # still holds: this commits in batches of 10,000, not per row.
-        db.insert_many("Point",
-                       ({"host": h, "ts": ts, "uu": uu, "us": us, "ui": ui}
-                        for h, ts, uu, us, ui in pts),
-                       commit_every=10_000)
+        db.insert_many("Point", ({"host": h, "ts": ts, "uu": uu, "us": us, "ui": ui} for h, ts, uu, us, ui in pts), commit_every=10_000)
 
     def q_last(self):
-        return self.db.query("sql",
-            f"SELECT ts, uu FROM Point WHERE host='{HOST}' ORDER BY ts DESC LIMIT 1").to_list()
+        return self.db.query("sql", f"SELECT ts, uu FROM Point WHERE host='{HOST}' ORDER BY ts DESC LIMIT 1").to_list()
 
     def q_range(self):
-        return self.db.query("sql",
-            f"SELECT (ts - ts % 60) AS m, max(uu) AS v FROM Point WHERE host='{HOST}' "
-            f"AND ts >= {T0} AND ts < {T0+3600} GROUP BY m ORDER BY m").to_list()
+        return self.db.query(
+            "sql", f"SELECT (ts - ts % 60) AS m, max(uu) AS v FROM Point WHERE host='{HOST}' AND ts >= {T0} AND ts < {T0 + 3600} GROUP BY m ORDER BY m"
+        ).to_list()
 
     def q_global(self):
-        return self.db.query("sql",
-            f"SELECT (ts - ts % 3600) AS h, avg(uu) AS v FROM Point "
-            f"WHERE ts >= {T0} AND ts < {T0+43200} GROUP BY h ORDER BY h").to_list()
+        return self.db.query(
+            "sql", f"SELECT (ts - ts % 3600) AS h, avg(uu) AS v FROM Point WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY h ORDER BY h"
+        ).to_list()
 
     def _q_groupby_rs(self):
-        return self.db.query("sql",
-            f"SELECT host, (ts - ts % 3600) AS h, avg(uu) AS v FROM Point "
-            f"WHERE ts >= {T0} AND ts < {T0+43200} GROUP BY host, h ORDER BY host, h")
+        return self.db.query(
+            "sql", f"SELECT host, (ts - ts % 3600) AS h, avg(uu) AS v FROM Point WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY host, h ORDER BY host, h"
+        )
 
     def q_groupby(self):
         return self._large(self._q_groupby_rs())
@@ -344,8 +339,7 @@ class ArcadeTS(BulkRead):
         return self._q_groupby_rs().to_list()
 
     def _q_high_rs(self):
-        return self.db.query("sql",
-            f"SELECT host, ts, uu FROM Point WHERE ts >= {T0} AND ts < {T0+43200} AND uu > {HIGH}")
+        return self.db.query("sql", f"SELECT host, ts, uu FROM Point WHERE ts >= {T0} AND ts < {T0 + 43200} AND uu > {HIGH}")
 
     def q_high(self):
         return self._large(self._q_high_rs())
@@ -354,26 +348,28 @@ class ArcadeTS(BulkRead):
         return self._q_high_rs().to_list()
 
     def q_orderlimit(self):
-        return self.db.query("sql",
-            f"SELECT (ts - ts % 3600) AS h, max(uu) AS v FROM Point "
-            f"WHERE ts >= {T0} AND ts < {T0+43200} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}").to_list()
+        return self.db.query(
+            "sql",
+            f"SELECT (ts - ts % 3600) AS h, max(uu) AS v FROM Point WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}",
+        ).to_list()
 
     def close(self):
         self.db.close()
 
 
 class ArcadeTSServer(ArcadeTS):
-    bulk_read = False      # the served arms read over HTTP; the bulk path is an embedded API
+    bulk_read = False  # the served arms read over HTTP; the bulk path is an embedded API
     """The document path against the ArcadeDB SERVER over HTTP (2026-09-07).
     Same schema and the same three queries; the ingest goes as SQLSCRIPT
     batches of 5,000 INSERTs, so the ingest column measures the HTTP path a
     client without the wheel gets. The native TIMESERIES arm has no served
     form: it is an embedded API."""
     name = "arcadedb_ts_doc_server"
-    ndjson = False   # BENCH_ARCADEDB_TS_NDJSON=1, read at connect
+    ndjson = False  # BENCH_ARCADEDB_TS_NDJSON=1, read at connect
 
     def connect(self):
         import lean_http
+
         self.rq = lean_http.Session()
         self.rq.auth = ("root", "dbbenchpass")
         # WHICH HTTP CLIENT ran, read from the session (CAMPAIGN 7 row 72), on every row this arm writes
@@ -401,6 +397,7 @@ class ArcadeTSServer(ArcadeTS):
             body["limit"] = HTTP_LIMIT
             if self.ndjson:
                 import lean_http
+
                 return lean_http.post_ndjson(self.rq, f"{self.base}/{kind}/bench", body, timeout=timeout)
         r = self.rq.post(f"{self.base}/{kind}/bench", json=body, timeout=timeout)
         r.raise_for_status()
@@ -408,8 +405,7 @@ class ArcadeTSServer(ArcadeTS):
 
     def ingest(self, pts):
         self._post("command", "CREATE DOCUMENT TYPE Point")
-        for c, t in (("host", "STRING"), ("ts", "LONG"), ("uu", "DOUBLE"),
-                     ("us", "DOUBLE"), ("ui", "DOUBLE")):
+        for c, t in (("host", "STRING"), ("ts", "LONG"), ("uu", "DOUBLE"), ("us", "DOUBLE"), ("ui", "DOUBLE")):
             self._post("command", f"CREATE PROPERTY Point.{c} {t}")
         with bench_common.index_timer(self):
             self._post("command", "CREATE INDEX ON Point (host, ts) UNIQUE")
@@ -432,8 +428,8 @@ class ArcadeTSServer(ArcadeTS):
         for lo in range(0, len(pts), 5000):
             _t = time.perf_counter()
             body = "INSERT INTO Point CONTENT " + json.dumps(
-                [{"host": h, "ts": ts, "uu": uu, "us": us, "ui": ui}
-                 for h, ts, uu, us, ui in pts[lo:lo + 5000]], separators=(",", ":"))
+                [{"host": h, "ts": ts, "uu": uu, "us": us, "ui": ui} for h, ts, uu, us, ui in pts[lo : lo + 5000]], separators=(",", ":")
+            )
             _ser += time.perf_counter() - _t
             _body += len(body)
             _t = time.perf_counter()
@@ -447,24 +443,26 @@ class ArcadeTSServer(ArcadeTS):
         return self._post("query", f"SELECT ts, uu FROM Point WHERE host='{HOST}' ORDER BY ts DESC LIMIT 1")
 
     def q_range(self):
-        return self._post("query", f"SELECT (ts - ts % 60) AS m, max(uu) AS v FROM Point WHERE host='{HOST}' "
-                                   f"AND ts >= {T0} AND ts < {T0+3600} GROUP BY m ORDER BY m")
+        return self._post(
+            "query", f"SELECT (ts - ts % 60) AS m, max(uu) AS v FROM Point WHERE host='{HOST}' AND ts >= {T0} AND ts < {T0 + 3600} GROUP BY m ORDER BY m"
+        )
 
     def q_global(self):
-        return self._post("query", f"SELECT (ts - ts % 3600) AS h, avg(uu) AS v FROM Point "
-                                   f"WHERE ts >= {T0} AND ts < {T0+43200} GROUP BY h ORDER BY h")
+        return self._post("query", f"SELECT (ts - ts % 3600) AS h, avg(uu) AS v FROM Point WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY h ORDER BY h")
 
     def q_groupby(self):
-        return self._post("query", f"SELECT host, (ts - ts % 3600) AS h, avg(uu) AS v FROM Point "
-                                   f"WHERE ts >= {T0} AND ts < {T0+43200} GROUP BY host, h ORDER BY host, h")
+        return self._post(
+            "query", f"SELECT host, (ts - ts % 3600) AS h, avg(uu) AS v FROM Point WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY host, h ORDER BY host, h"
+        )
 
     def q_high(self):
-        return self._post("query", f"SELECT host, ts, uu FROM Point WHERE ts >= {T0} AND ts < {T0+43200} AND uu > {HIGH}")
+        return self._post("query", f"SELECT host, ts, uu FROM Point WHERE ts >= {T0} AND ts < {T0 + 43200} AND uu > {HIGH}")
 
     def q_orderlimit(self):
-        return self._post("query", f"SELECT (ts - ts % 3600) AS h, max(uu) AS v FROM Point "
-                                   f"WHERE ts >= {T0} AND ts < {T0+43200} "
-                                   f"GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}")
+        return self._post(
+            "query",
+            f"SELECT (ts - ts % 3600) AS h, max(uu) AS v FROM Point WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}",
+        )
 
     def close(self):
         self.rq.close()
@@ -477,9 +475,10 @@ def _mutable_samples(rows):
     missing field can never read as 'compacted'."""
     import json as _json
     import re as _re
+
     total, seen = 0, False
     for r in rows or []:
-        for sh in (r.get("shards") or []):
+        for sh in r.get("shards") or []:
             # A MAP, OR ITS TEXT. Over HTTP each shard arrives as a JSON object; the
             # embedded to_json_list() of the October wheel renders a nested result
             # as a string (the laptop smoke's AttributeError, 2026-09-28). Both are
@@ -580,8 +579,7 @@ class ArcadeNativeTS(ArcadeTS):
             return {"ts_compaction_interval_readback_error": f"{e.__class__.__name__}: {e}"}
         if ms is None:
             return {"ts_compaction_interval_readback_error": "schema:types reports no compactionBucketIntervalMs"}
-        return {"ts_compaction_interval": self.COMPACTION_INTERVAL, "ts_compaction_interval_ms": ms,
-                "ts_shard_count_effective": shards}
+        return {"ts_compaction_interval": self.COMPACTION_INTERVAL, "ts_compaction_interval_ms": ms, "ts_shard_count_effective": shards}
 
     def _type_report(self):
         return self.db.query("sql", "SELECT FROM schema:types WHERE name = 'Point'").to_json_list()
@@ -589,9 +587,7 @@ class ArcadeNativeTS(ArcadeTS):
     def declared(self):
         """What this arm turned on, for the row. The page must be able to say that this
         number used engine fast paths the comparators do not have."""
-        return {"ts_primitive": self.PRIMITIVE, "ts_numpy": self.NUMPY_COLS,
-                "ts_chunk": self.CHUNK, "ts_shards": self.SHARDS,
-                "ts_path": "native_timeseries"}
+        return {"ts_primitive": self.PRIMITIVE, "ts_numpy": self.NUMPY_COLS, "ts_chunk": self.CHUNK, "ts_shards": self.SHARDS, "ts_path": "native_timeseries"}
 
     def ingest(self, pts):
         db = self.db
@@ -599,21 +595,24 @@ class ArcadeNativeTS(ArcadeTS):
         # LocalTimeSeriesType, so inheriting the document arm's schema throws
         # ClassCastException at the first batch. This is the whole point of the arm: the
         # native path is a different STORAGE MODEL, not the same one with a faster writer.
-        db.command("sql",
-                   "CREATE TIMESERIES TYPE Point TIMESTAMP ts "
-                   "TAGS (host STRING) "
-                   "FIELDS (uu DOUBLE, us DOUBLE, ui DOUBLE) "
-                   f"{self.SHARDS_CLAUSE}COMPACTION_INTERVAL {self.COMPACTION_INTERVAL}")
+        db.command(
+            "sql",
+            "CREATE TIMESERIES TYPE Point TIMESTAMP ts "
+            "TAGS (host STRING) "
+            "FIELDS (uu DOUBLE, us DOUBLE, ui DOUBLE) "
+            f"{self.SHARDS_CLAUSE}COMPACTION_INTERVAL {self.COMPACTION_INTERVAL}",
+        )
         ex = db.async_executor()
         for lo in range(0, len(pts), self.CHUNK):
-            chunk = pts[lo:lo + self.CHUNK]
-            ts_col = [p[1] * 1000 for p in chunk]      # ms, as the engine expects
+            chunk = pts[lo : lo + self.CHUNK]
+            ts_col = [p[1] * 1000 for p in chunk]  # ms, as the engine expects
             host_col = [p[0] for p in chunk]
             uu_col = [p[2] for p in chunk]
             us_col = [p[3] for p in chunk]
             ui_col = [p[4] for p in chunk]
             if self.NUMPY_COLS:
                 import numpy as _np
+
                 ts_col = _np.asarray(ts_col, dtype=_np.int64)
                 uu_col = _np.asarray(uu_col, dtype=_np.float64)
                 us_col = _np.asarray(us_col, dtype=_np.float64)
@@ -643,9 +642,7 @@ class ArcadeNativeTS(ArcadeTS):
         the same measurement, so it gets its own field rather than the shared
         column.
         """
-        return self.db.query("sql",
-            f"SELECT ts, uu FROM Point WHERE host = '{HOST}' "
-            f"ORDER BY ts DESC LIMIT 1").to_list()
+        return self.db.query("sql", f"SELECT ts, uu FROM Point WHERE host = '{HOST}' ORDER BY ts DESC LIMIT 1").to_list()
 
     def q_last_windowed(self):
         """The bounded form, reported separately as q_last_windowed_ms.
@@ -655,10 +652,9 @@ class ArcadeNativeTS(ArcadeTS):
         unbounded column's name.
         """
         a = T0 * 1000
-        return self.db.query("sql",
-            f"SELECT ts, uu FROM Point WHERE host = '{HOST}' "
-            f"AND ts BETWEEN {a} AND {(T0 + 86400 * 40) * 1000} "
-            f"ORDER BY ts DESC LIMIT 1").to_list()
+        return self.db.query(
+            "sql", f"SELECT ts, uu FROM Point WHERE host = '{HOST}' AND ts BETWEEN {a} AND {(T0 + 86400 * 40) * 1000} ORDER BY ts DESC LIMIT 1"
+        ).to_list()
 
     # The two range queries use the half-open form (ts >= a AND ts < b), the
     # same text the served twin and the document arms send. This arm alone
@@ -668,23 +664,21 @@ class ArcadeNativeTS(ArcadeTS):
     # beside 3.8 ms for the server, a gap that was the query text.
     def q_range(self):
         a, b = T0 * 1000, (T0 + 3600) * 1000
-        return self.db.query("sql",
-            f"SELECT ts.timeBucket('1m', ts) AS m, max(uu) AS v FROM Point "
-            f"WHERE host = '{HOST}' AND ts >= {a} AND ts < {b} "
-            f"GROUP BY m ORDER BY m").to_list()
+        return self.db.query(
+            "sql", f"SELECT ts.timeBucket('1m', ts) AS m, max(uu) AS v FROM Point WHERE host = '{HOST}' AND ts >= {a} AND ts < {b} GROUP BY m ORDER BY m"
+        ).to_list()
 
     def q_global(self):
         a, b = T0 * 1000, (T0 + 43200) * 1000
-        return self.db.query("sql",
-            f"SELECT ts.timeBucket('1h', ts) AS h, avg(uu) AS v FROM Point "
-            f"WHERE ts >= {a} AND ts < {b} "
-            f"GROUP BY h ORDER BY h").to_list()
+        return self.db.query(
+            "sql", f"SELECT ts.timeBucket('1h', ts) AS h, avg(uu) AS v FROM Point WHERE ts >= {a} AND ts < {b} GROUP BY h ORDER BY h"
+        ).to_list()
 
     def _q_groupby_rs(self):
         a, b = T0 * 1000, (T0 + 43200) * 1000
-        return self.db.query("sql",
-            f"SELECT host, ts.timeBucket('1h', ts) AS h, avg(uu) AS v FROM Point "
-            f"WHERE ts >= {a} AND ts < {b} GROUP BY host, h ORDER BY host, h")
+        return self.db.query(
+            "sql", f"SELECT host, ts.timeBucket('1h', ts) AS h, avg(uu) AS v FROM Point WHERE ts >= {a} AND ts < {b} GROUP BY host, h ORDER BY host, h"
+        )
 
     def q_groupby(self):
         return self._large(self._q_groupby_rs())
@@ -694,8 +688,7 @@ class ArcadeNativeTS(ArcadeTS):
 
     def _q_high_rs(self):
         a, b = T0 * 1000, (T0 + 43200) * 1000
-        return self.db.query("sql",
-            f"SELECT host, ts, uu FROM Point WHERE ts >= {a} AND ts < {b} AND uu > {HIGH}")
+        return self.db.query("sql", f"SELECT host, ts, uu FROM Point WHERE ts >= {a} AND ts < {b} AND uu > {HIGH}")
 
     def q_high(self):
         return self._large(self._q_high_rs())
@@ -705,9 +698,9 @@ class ArcadeNativeTS(ArcadeTS):
 
     def q_orderlimit(self):
         a, b = T0 * 1000, (T0 + 43200) * 1000
-        return self.db.query("sql",
-            f"SELECT ts.timeBucket('1h', ts) AS h, max(uu) AS v FROM Point "
-            f"WHERE ts >= {a} AND ts < {b} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}").to_list()
+        return self.db.query(
+            "sql", f"SELECT ts.timeBucket('1h', ts) AS h, max(uu) AS v FROM Point WHERE ts >= {a} AND ts < {b} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}"
+        ).to_list()
 
     def settle(self):
         """OUTSIDE the ingest timer, like every other arm's settle.
@@ -718,6 +711,7 @@ class ArcadeNativeTS(ArcadeTS):
         ArcadeDB and in the direction that flatters us.
         """
         import time
+
         # BY THE ENGINE'S OWN STATE, NOT A GUESSED SLEEP (DECISIONS #121). A
         # TIMESERIES type holds new samples in a mutable tail until the
         # maintenance scheduler (every 60 s, not configurable) compacts them, and
@@ -753,8 +747,7 @@ class ArcadeNativeTS(ArcadeTS):
 
     def mutable_samples(self):
         """Samples still in the mutable tail, summed over every shard."""
-        return _mutable_samples(self.db.query(
-            "sql", "SELECT FROM schema:types WHERE name = 'Point'").to_json_list())
+        return _mutable_samples(self.db.query("sql", "SELECT FROM schema:types WHERE name = 'Point'").to_json_list())
 
 
 class ArcadeNativeTSServer(ArcadeNativeTS):
@@ -766,11 +759,12 @@ class ArcadeNativeTSServer(ArcadeNativeTS):
     `declared` says so: this is what a client without the wheel gets from the
     engine's own idiom."""
     name = "arcadedb_ts_native_server"
-    ndjson = False   # BENCH_ARCADEDB_TS_NDJSON=1, read at connect
+    ndjson = False  # BENCH_ARCADEDB_TS_NDJSON=1, read at connect
     CHUNK = int(os.environ.get("TS_CHUNK", "100000"))
 
     def connect(self):
         import lean_http
+
         self.rq = lean_http.Session()
         self.rq.auth = ("root", "dbbenchpass")
         # WHICH HTTP CLIENT ran, read from the session (CAMPAIGN 7 row 72), on every row this arm writes
@@ -791,8 +785,7 @@ class ArcadeNativeTSServer(ArcadeNativeTS):
         return self._ver
 
     def declared(self):
-        return {"ts_primitive": False, "ts_numpy": False, "ts_chunk": self.CHUNK,
-                "ts_shards": self.SHARDS, "ts_path": "native_timeseries_http_line_protocol"}
+        return {"ts_primitive": False, "ts_numpy": False, "ts_chunk": self.CHUNK, "ts_shards": self.SHARDS, "ts_path": "native_timeseries_http_line_protocol"}
 
     def _post(self, kind, command, language="sql", timeout=600):
         body = {"language": language, "command": command}
@@ -802,15 +795,19 @@ class ArcadeNativeTSServer(ArcadeNativeTS):
             body["limit"] = HTTP_LIMIT
             if self.ndjson:
                 import lean_http
+
                 return lean_http.post_ndjson(self.rq, f"{self.base}/{kind}/bench", body, timeout=timeout)
         r = self.rq.post(f"{self.base}/{kind}/bench", json=body, timeout=timeout)
         r.raise_for_status()
         return r.json().get("result", [])
 
     def ingest(self, pts):
-        self._post("command", "CREATE TIMESERIES TYPE Point TIMESTAMP ts "
-                              "TAGS (host STRING) FIELDS (uu DOUBLE, us DOUBLE, ui DOUBLE) "
-                              f"{self.SHARDS_CLAUSE}COMPACTION_INTERVAL {self.COMPACTION_INTERVAL}")
+        self._post(
+            "command",
+            "CREATE TIMESERIES TYPE Point TIMESTAMP ts "
+            "TAGS (host STRING) FIELDS (uu DOUBLE, us DOUBLE, ui DOUBLE) "
+            f"{self.SHARDS_CLAUSE}COMPACTION_INTERVAL {self.COMPACTION_INTERVAL}",
+        )
         url = f"{self.base}/ts/bench/write?precision=s"
         # WHICH SIDE OF THE WIRE THE TIME IS ON. `ingest_s` is the whole of
         # this method and keeps that meaning, but a served arm that posts line
@@ -829,8 +826,7 @@ class ArcadeNativeTSServer(ArcadeNativeTS):
         _ser = _post = 0.0
         for lo in range(0, len(pts), self.CHUNK):
             _t = time.perf_counter()
-            body = "\n".join(f"Point,host={h} uu={uu},us={us},ui={ui} {ts}"
-                             for h, ts, uu, us, ui in pts[lo:lo + self.CHUNK]).encode()
+            body = "\n".join(f"Point,host={h} uu={uu},us={us},ui={ui} {ts}" for h, ts, uu, us, ui in pts[lo : lo + self.CHUNK]).encode()
             _ser += time.perf_counter() - _t
             _t = time.perf_counter()
             r = self.rq.post(url, data=body, headers={"Content-Type": "text/plain"}, timeout=900)
@@ -844,32 +840,43 @@ class ArcadeNativeTSServer(ArcadeNativeTS):
         return self._post("query", f"SELECT ts, uu FROM Point WHERE host = '{HOST}' ORDER BY ts DESC LIMIT 1")
 
     def q_last_windowed(self):
-        return self._post("query", f"SELECT ts, uu FROM Point WHERE host = '{HOST}' "
-                                   f"AND ts BETWEEN {(T0 - 86400 * 40) * 1000} AND {(T0 + 86400 * 40) * 1000} "
-                                   "ORDER BY ts DESC LIMIT 1")
+        return self._post(
+            "query",
+            f"SELECT ts, uu FROM Point WHERE host = '{HOST}' AND ts BETWEEN {(T0 - 86400 * 40) * 1000} AND {(T0 + 86400 * 40) * 1000} ORDER BY ts DESC LIMIT 1",
+        )
 
     def q_range(self):
-        return self._post("query", f"SELECT ts.timeBucket('1m', ts) AS m, max(uu) AS v FROM Point "
-                                   f"WHERE host = '{HOST}' AND ts >= {T0 * 1000} AND ts < {(T0 + 3600) * 1000} "
-                                   "GROUP BY m ORDER BY m")
+        return self._post(
+            "query",
+            f"SELECT ts.timeBucket('1m', ts) AS m, max(uu) AS v FROM Point "
+            f"WHERE host = '{HOST}' AND ts >= {T0 * 1000} AND ts < {(T0 + 3600) * 1000} "
+            "GROUP BY m ORDER BY m",
+        )
 
     def q_global(self):
-        return self._post("query", f"SELECT ts.timeBucket('1h', ts) AS h, avg(uu) AS v FROM Point "
-                                   f"WHERE ts >= {T0 * 1000} AND ts < {(T0 + 43200) * 1000} GROUP BY h ORDER BY h")
+        return self._post(
+            "query",
+            f"SELECT ts.timeBucket('1h', ts) AS h, avg(uu) AS v FROM Point WHERE ts >= {T0 * 1000} AND ts < {(T0 + 43200) * 1000} GROUP BY h ORDER BY h",
+        )
 
     def q_groupby(self):
-        return self._post("query", f"SELECT host, ts.timeBucket('1h', ts) AS h, avg(uu) AS v FROM Point "
-                                   f"WHERE ts >= {T0 * 1000} AND ts < {(T0 + 43200) * 1000} "
-                                   "GROUP BY host, h ORDER BY host, h")
+        return self._post(
+            "query",
+            f"SELECT host, ts.timeBucket('1h', ts) AS h, avg(uu) AS v FROM Point "
+            f"WHERE ts >= {T0 * 1000} AND ts < {(T0 + 43200) * 1000} "
+            "GROUP BY host, h ORDER BY host, h",
+        )
 
     def q_high(self):
-        return self._post("query", f"SELECT host, ts, uu FROM Point WHERE ts >= {T0 * 1000} "
-                                   f"AND ts < {(T0 + 43200) * 1000} AND uu > {HIGH}")
+        return self._post("query", f"SELECT host, ts, uu FROM Point WHERE ts >= {T0 * 1000} AND ts < {(T0 + 43200) * 1000} AND uu > {HIGH}")
 
     def q_orderlimit(self):
-        return self._post("query", f"SELECT ts.timeBucket('1h', ts) AS h, max(uu) AS v FROM Point "
-                                   f"WHERE ts >= {T0 * 1000} AND ts < {(T0 + 43200) * 1000} "
-                                   f"GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}")
+        return self._post(
+            "query",
+            f"SELECT ts.timeBucket('1h', ts) AS h, max(uu) AS v FROM Point "
+            f"WHERE ts >= {T0 * 1000} AND ts < {(T0 + 43200) * 1000} "
+            f"GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}",
+        )
 
     # settle() is ArcadeNativeTS's: the same wait on the same engine state,
     # read over HTTP (DECISIONS #121). It used to be empty here.
@@ -889,6 +896,7 @@ class DuckTS(BulkRead):
 
     def connect(self):
         import duckdb
+
         self._duckdb = duckdb
         self.cx = duckdb.connect(bench_common.workdir_path("l4_duck.db"))
         # F6: DuckDB sizes its pool from the host (20 threads) under the 12-thread
@@ -905,14 +913,14 @@ class DuckTS(BulkRead):
         return f"duckdb {self._duckdb.__version__}"
 
     def ingest(self, pts):
-        self.cx.execute("CREATE TABLE p (host VARCHAR, ts BIGINT, uu DOUBLE, "
-                        "us DOUBLE, ui DOUBLE)")
+        self.cx.execute("CREATE TABLE p (host VARCHAR, ts BIGINT, uu DOUBLE, us DOUBLE, ui DOUBLE)")
         self.cx.executemany("INSERT INTO p VALUES (?,?,?,?,?)", pts) if len(pts) < 100_000 else None
         if len(pts) >= 100_000:
             import pyarrow as pa
-            t = pa.table({"host": [p[0] for p in pts], "ts": [p[1] for p in pts],
-                          "uu": [p[2] for p in pts], "us": [p[3] for p in pts],
-                          "ui": [p[4] for p in pts]})
+
+            t = pa.table(
+                {"host": [p[0] for p in pts], "ts": [p[1] for p in pts], "uu": [p[2] for p in pts], "us": [p[3] for p in pts], "ui": [p[4] for p in pts]}
+            )
             bench_common.duckdb_drain(self.cx)
             self.cx.register("src", t)
             self.cx.execute("INSERT INTO p SELECT * FROM src")
@@ -947,23 +955,18 @@ class DuckTS(BulkRead):
         self.cx.unregister("src")
 
     def q_last(self):
-        return self.cx.execute(
-            f"SELECT ts, uu FROM p WHERE host='{HOST}' ORDER BY ts DESC LIMIT 1").fetchall()
+        return self.cx.execute(f"SELECT ts, uu FROM p WHERE host='{HOST}' ORDER BY ts DESC LIMIT 1").fetchall()
 
     def q_range(self):
         return self.cx.execute(
-            f"SELECT (ts - ts % 60) AS m, max(uu) FROM p WHERE host='{HOST}' "
-            f"AND ts >= {T0} AND ts < {T0+3600} GROUP BY m ORDER BY m").fetchall()
+            f"SELECT (ts - ts % 60) AS m, max(uu) FROM p WHERE host='{HOST}' AND ts >= {T0} AND ts < {T0 + 3600} GROUP BY m ORDER BY m"
+        ).fetchall()
 
     def q_global(self):
-        return self.cx.execute(
-            f"SELECT (ts - ts % 3600) AS h, avg(uu) FROM p WHERE ts >= {T0} "
-            f"AND ts < {T0+43200} GROUP BY h ORDER BY h").fetchall()
+        return self.cx.execute(f"SELECT (ts - ts % 3600) AS h, avg(uu) FROM p WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY h ORDER BY h").fetchall()
 
     def _q_groupby_rel(self):
-        return self.cx.execute(
-            f"SELECT host, (ts - ts % 3600) AS h, avg(uu) FROM p WHERE ts >= {T0} "
-            f"AND ts < {T0+43200} GROUP BY host, h ORDER BY host, h")
+        return self.cx.execute(f"SELECT host, (ts - ts % 3600) AS h, avg(uu) FROM p WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY host, h ORDER BY host, h")
 
     def q_groupby(self):
         return self._large_duck(self._q_groupby_rel())
@@ -972,8 +975,7 @@ class DuckTS(BulkRead):
         return self._q_groupby_rel().fetchall()
 
     def _q_high_rel(self):
-        return self.cx.execute(
-            f"SELECT host, ts, uu FROM p WHERE ts >= {T0} AND ts < {T0+43200} AND uu > {HIGH}")
+        return self.cx.execute(f"SELECT host, ts, uu FROM p WHERE ts >= {T0} AND ts < {T0 + 43200} AND uu > {HIGH}")
 
     def q_high(self):
         return self._large_duck(self._q_high_rel())
@@ -983,8 +985,8 @@ class DuckTS(BulkRead):
 
     def q_orderlimit(self):
         return self.cx.execute(
-            f"SELECT (ts - ts % 3600) AS h, max(uu) FROM p WHERE ts >= {T0} "
-            f"AND ts < {T0+43200} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}").fetchall()
+            f"SELECT (ts - ts % 3600) AS h, max(uu) FROM p WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}"
+        ).fetchall()
 
     def close(self):
         self.cx.close()
@@ -995,13 +997,15 @@ class SQLiteTS:
     one table, executemany in one transaction per 50,000 points, then an
     index on (host, ts), which is what the ArcadeDB document path also
     carries (2026-09-11)."""
+
     name = "sqlite"
 
     def connect(self):
         import sqlite3
+
         self._sqlite3 = sqlite3
         self.cx = sqlite3.connect(bench_common.workdir_path("l4_sqlite.db"))
-        self.cx.execute("PRAGMA foreign_keys=ON")   # no schema here declares one; stated for completeness
+        self.cx.execute("PRAGMA foreign_keys=ON")  # no schema here declares one; stated for completeness
         self.cx.execute("PRAGMA journal_mode=WAL")
         self.cx.execute("PRAGMA synchronous=NORMAL")
 
@@ -1011,39 +1015,35 @@ class SQLiteTS:
     def ingest(self, pts):
         self.cx.execute("CREATE TABLE p (host TEXT, ts INTEGER, uu REAL, us REAL, ui REAL)")
         for lo in range(0, len(pts), 50_000):
-            self.cx.executemany("INSERT INTO p VALUES (?,?,?,?,?)", pts[lo:lo + 50_000])
+            self.cx.executemany("INSERT INTO p VALUES (?,?,?,?,?)", pts[lo : lo + 50_000])
             self.cx.commit()
         with bench_common.index_timer(self):
             self.cx.execute("CREATE INDEX p_host_ts ON p (host, ts)")
         self.cx.commit()
 
     def q_last(self):
-        return self.cx.execute(
-            f"SELECT ts, uu FROM p WHERE host='{HOST}' ORDER BY ts DESC LIMIT 1").fetchall()
+        return self.cx.execute(f"SELECT ts, uu FROM p WHERE host='{HOST}' ORDER BY ts DESC LIMIT 1").fetchall()
 
     def q_range(self):
         return self.cx.execute(
-            f"SELECT (ts - ts % 60) AS m, max(uu) FROM p WHERE host='{HOST}' "
-            f"AND ts >= {T0} AND ts < {T0+3600} GROUP BY m ORDER BY m").fetchall()
+            f"SELECT (ts - ts % 60) AS m, max(uu) FROM p WHERE host='{HOST}' AND ts >= {T0} AND ts < {T0 + 3600} GROUP BY m ORDER BY m"
+        ).fetchall()
 
     def q_global(self):
-        return self.cx.execute(
-            f"SELECT (ts - ts % 3600) AS h, avg(uu) FROM p WHERE ts >= {T0} "
-            f"AND ts < {T0+43200} GROUP BY h ORDER BY h").fetchall()
+        return self.cx.execute(f"SELECT (ts - ts % 3600) AS h, avg(uu) FROM p WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY h ORDER BY h").fetchall()
 
     def q_groupby(self):
         return self.cx.execute(
-            f"SELECT host, (ts - ts % 3600) AS h, avg(uu) FROM p WHERE ts >= {T0} "
-            f"AND ts < {T0+43200} GROUP BY host, h ORDER BY host, h").fetchall()
+            f"SELECT host, (ts - ts % 3600) AS h, avg(uu) FROM p WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY host, h ORDER BY host, h"
+        ).fetchall()
 
     def q_high(self):
-        return self.cx.execute(
-            f"SELECT host, ts, uu FROM p WHERE ts >= {T0} AND ts < {T0+43200} AND uu > {HIGH}").fetchall()
+        return self.cx.execute(f"SELECT host, ts, uu FROM p WHERE ts >= {T0} AND ts < {T0 + 43200} AND uu > {HIGH}").fetchall()
 
     def q_orderlimit(self):
         return self.cx.execute(
-            f"SELECT (ts - ts % 3600) AS h, max(uu) FROM p WHERE ts >= {T0} "
-            f"AND ts < {T0+43200} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}").fetchall()
+            f"SELECT (ts - ts % 3600) AS h, max(uu) FROM p WHERE ts >= {T0} AND ts < {T0 + 43200} GROUP BY h ORDER BY h DESC LIMIT {ORDERLIMIT_N}"
+        ).fetchall()
 
     def close(self):
         self.cx.close()
@@ -1053,13 +1053,14 @@ class MongoTS:
     """MongoDB 8.2 native time-series collection (timeField ts, metaField
     host, seconds granularity), insert_many in 50,000-point batches, the
     three queries as find/aggregate (2026-09-11)."""
+
     name = "mongodb"
 
     def connect(self):
         import pymongo
+
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
-        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true",
-                                      serverSelectionTimeoutMS=60000)
+        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true", serverSelectionTimeoutMS=60000)
         try:
             self.cl.admin.command("replSetInitiate", {"_id": "rs0", "members": [{"_id": 0, "host": f"{host}:27017"}]})
         except pymongo.errors.OperationFailure:
@@ -1079,8 +1080,7 @@ class MongoTS:
         # client discovers the primary as such; wait until it reports session
         # support before handing the connection to the workload.
         self.cl.close()
-        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true",
-                                      serverSelectionTimeoutMS=60000)
+        self.cl = pymongo.MongoClient(f"mongodb://{host}:27017/?directConnection=true", serverSelectionTimeoutMS=60000)
         for _ in range(120):
             try:
                 self.cl.admin.command("ping")
@@ -1097,49 +1097,73 @@ class MongoTS:
     def ingest(self, pts):
         import datetime as _dt
         from pymongo import WriteConcern
+
         self.db.drop_collection("p")
         self.db.create_collection("p", timeseries={"timeField": "ts", "metaField": "host", "granularity": "seconds"})
         # w=1, j=false (#81): the insert returns once applied in memory; the
         # journal is flushed by the storage engine's own 100 ms interval.
         col = self.db.get_collection("p", write_concern=WriteConcern(w=1, j=False))
         for lo in range(0, len(pts), 50_000):
-            col.insert_many([{"host": p[0], "ts": _dt.datetime.fromtimestamp(p[1], _dt.timezone.utc),
-                              "uu": p[2], "us": p[3], "ui": p[4]} for p in pts[lo:lo + 50_000]], ordered=False)
+            col.insert_many(
+                [{"host": p[0], "ts": _dt.datetime.fromtimestamp(p[1], _dt.timezone.utc), "uu": p[2], "us": p[3], "ui": p[4]} for p in pts[lo : lo + 50_000]],
+                ordered=False,
+            )
 
     def _t(self, s):
         import datetime as _dt
+
         return _dt.datetime.fromtimestamp(s, _dt.timezone.utc)
 
     def q_last(self):
         return list(self.db["p"].find({"host": HOST}, {"ts": 1, "uu": 1}).sort("ts", -1).limit(1))
 
     def q_range(self):
-        return list(self.db["p"].aggregate([
-            {"$match": {"host": HOST, "ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 3600)}}},
-            {"$group": {"_id": {"$dateTrunc": {"date": "$ts", "unit": "minute"}}, "v": {"$max": "$uu"}}},
-            {"$sort": {"_id": 1}}]))
+        return list(
+            self.db["p"].aggregate(
+                [
+                    {"$match": {"host": HOST, "ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 3600)}}},
+                    {"$group": {"_id": {"$dateTrunc": {"date": "$ts", "unit": "minute"}}, "v": {"$max": "$uu"}}},
+                    {"$sort": {"_id": 1}},
+                ]
+            )
+        )
 
     def q_global(self):
-        return list(self.db["p"].aggregate([
-            {"$match": {"ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 43200)}}},
-            {"$group": {"_id": {"$dateTrunc": {"date": "$ts", "unit": "hour"}}, "v": {"$avg": "$uu"}}},
-            {"$sort": {"_id": 1}}]))
+        return list(
+            self.db["p"].aggregate(
+                [
+                    {"$match": {"ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 43200)}}},
+                    {"$group": {"_id": {"$dateTrunc": {"date": "$ts", "unit": "hour"}}, "v": {"$avg": "$uu"}}},
+                    {"$sort": {"_id": 1}},
+                ]
+            )
+        )
 
     def q_groupby(self):
-        return list(self.db["p"].aggregate([
-            {"$match": {"ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 43200)}}},
-            {"$group": {"_id": {"host": "$host", "h": {"$dateTrunc": {"date": "$ts", "unit": "hour"}}}, "v": {"$avg": "$uu"}}},
-            {"$sort": {"_id.host": 1, "_id.h": 1}}]))
+        return list(
+            self.db["p"].aggregate(
+                [
+                    {"$match": {"ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 43200)}}},
+                    {"$group": {"_id": {"host": "$host", "h": {"$dateTrunc": {"date": "$ts", "unit": "hour"}}}, "v": {"$avg": "$uu"}}},
+                    {"$sort": {"_id.host": 1, "_id.h": 1}},
+                ]
+            )
+        )
 
     def q_high(self):
-        return list(self.db["p"].find({"ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 43200)}, "uu": {"$gt": HIGH}},
-                                      {"host": 1, "ts": 1, "uu": 1}))
+        return list(self.db["p"].find({"ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 43200)}, "uu": {"$gt": HIGH}}, {"host": 1, "ts": 1, "uu": 1}))
 
     def q_orderlimit(self):
-        return list(self.db["p"].aggregate([
-            {"$match": {"ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 43200)}}},
-            {"$group": {"_id": {"$dateTrunc": {"date": "$ts", "unit": "hour"}}, "v": {"$max": "$uu"}}},
-            {"$sort": {"_id": -1}}, {"$limit": ORDERLIMIT_N}]))
+        return list(
+            self.db["p"].aggregate(
+                [
+                    {"$match": {"ts": {"$gte": self._t(T0), "$lt": self._t(T0 + 43200)}}},
+                    {"$group": {"_id": {"$dateTrunc": {"date": "$ts", "unit": "hour"}}, "v": {"$max": "$uu"}}},
+                    {"$sort": {"_id": -1}},
+                    {"$limit": ORDERLIMIT_N},
+                ]
+            )
+        )
 
     def close(self):
         self.cl.close()
@@ -1150,10 +1174,12 @@ class TimescaleTS:
     COPY ingest, then the (host, ts DESC) index and ANALYZE, both inside the
     ingest timer exactly as PostgresTS has them; time_bucket for the two
     aggregates; server memory fitted to the cap like the PostgreSQL tuned arm."""
+
     name = "timescaledb"
 
     def connect(self):
         import psycopg
+
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
         self.cx = psycopg.connect(f"host={host} dbname=bench user=postgres password=dbbenchpass", autocommit=True)
         with self.cx.cursor() as c:
@@ -1162,7 +1188,7 @@ class TimescaleTS:
             self._v = c.fetchone()[0]
             c.execute("SELECT version()")
             self._pv = c.fetchone()[0].split(" (")[0]
-            c.execute("SHOW synchronous_commit")   # read, not asserted (#81, #90)
+            c.execute("SHOW synchronous_commit")  # read, not asserted (#81, #90)
             _sc = c.fetchone()[0]
             # The pools the runner fits to the cell (FAIRNESS F6), read back.
             self.row_extra = {}
@@ -1199,33 +1225,38 @@ class TimescaleTS:
 
     def q_range(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT time_bucket('1 minute', ts) AS m, max(uu) FROM p WHERE host = %s AND ts >= %s AND ts < %s GROUP BY m ORDER BY m",
-                      (HOST, self._t(T0), self._t(T0 + 3600)))
+            c.execute(
+                "SELECT time_bucket('1 minute', ts) AS m, max(uu) FROM p WHERE host = %s AND ts >= %s AND ts < %s GROUP BY m ORDER BY m",
+                (HOST, self._t(T0), self._t(T0 + 3600)),
+            )
             return c.fetchall()
 
     def q_global(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT time_bucket('1 hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h",
-                      (self._t(T0), self._t(T0 + 43200)))
+            c.execute(
+                "SELECT time_bucket('1 hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h", (self._t(T0), self._t(T0 + 43200))
+            )
             return c.fetchall()
 
     def q_groupby(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT host, time_bucket('1 hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s "
-                      "GROUP BY host, h ORDER BY host, h", (self._t(T0), self._t(T0 + 43200)))
+            c.execute(
+                "SELECT host, time_bucket('1 hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY host, h ORDER BY host, h",
+                (self._t(T0), self._t(T0 + 43200)),
+            )
             return c.fetchall()
 
     def q_high(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT host, ts, uu FROM p WHERE ts >= %s AND ts < %s AND uu > %s",
-                      (self._t(T0), self._t(T0 + 43200), HIGH))
+            c.execute("SELECT host, ts, uu FROM p WHERE ts >= %s AND ts < %s AND uu > %s", (self._t(T0), self._t(T0 + 43200), HIGH))
             return c.fetchall()
 
     def q_orderlimit(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT time_bucket('1 hour', ts) AS h, max(uu) FROM p WHERE ts >= %s AND ts < %s "
-                      "GROUP BY h ORDER BY h DESC LIMIT %s",
-                      (self._t(T0), self._t(T0 + 43200), ORDERLIMIT_N))
+            c.execute(
+                "SELECT time_bucket('1 hour', ts) AS h, max(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h DESC LIMIT %s",
+                (self._t(T0), self._t(T0 + 43200), ORDERLIMIT_N),
+            )
             return c.fetchall()
 
     def close(self):
@@ -1247,20 +1278,31 @@ class PostgresTS:
     runner (FAIRNESS F6), and every setting is read back onto the row
     (`pg_*`); durability is the server's own answer (#81, #90).
     """
+
     name = "postgres_ts"
-    _SHOW = ("shared_buffers", "effective_cache_size", "work_mem", "hash_mem_multiplier",
-             "maintenance_work_mem", "max_parallel_workers_per_gather", "max_parallel_workers",
-             "max_parallel_maintenance_workers", "max_worker_processes", "jit")
+    _SHOW = (
+        "shared_buffers",
+        "effective_cache_size",
+        "work_mem",
+        "hash_mem_multiplier",
+        "maintenance_work_mem",
+        "max_parallel_workers_per_gather",
+        "max_parallel_workers",
+        "max_parallel_maintenance_workers",
+        "max_worker_processes",
+        "jit",
+    )
 
     def connect(self):
         import psycopg
+
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
         self.cx = psycopg.connect(f"host={host} dbname=bench user=postgres password=dbbenchpass", autocommit=True)
         with self.cx.cursor() as c:
             c.execute("SET TIME ZONE 'UTC'")
             c.execute("SELECT version()")
             self._pv = c.fetchone()[0].split(" (")[0]
-            c.execute("SHOW synchronous_commit")   # read, not asserted (#81, #90)
+            c.execute("SHOW synchronous_commit")  # read, not asserted (#81, #90)
             self.durability = bench_common.pg_durability_string(c.fetchone()[0])
             self.row_extra = {}
             for k in self._SHOW:
@@ -1290,33 +1332,36 @@ class PostgresTS:
 
     def q_range(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT date_trunc('minute', ts) AS m, max(uu) FROM p WHERE host = %s AND ts >= %s AND ts < %s "
-                      "GROUP BY m ORDER BY m", (HOST, self._t(T0), self._t(T0 + 3600)))
+            c.execute(
+                "SELECT date_trunc('minute', ts) AS m, max(uu) FROM p WHERE host = %s AND ts >= %s AND ts < %s GROUP BY m ORDER BY m",
+                (HOST, self._t(T0), self._t(T0 + 3600)),
+            )
             return c.fetchall()
 
     def q_global(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT date_trunc('hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h",
-                      (self._t(T0), self._t(T0 + 43200)))
+            c.execute("SELECT date_trunc('hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h", (self._t(T0), self._t(T0 + 43200)))
             return c.fetchall()
 
     def q_groupby(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT host, date_trunc('hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s "
-                      "GROUP BY host, h ORDER BY host, h", (self._t(T0), self._t(T0 + 43200)))
+            c.execute(
+                "SELECT host, date_trunc('hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY host, h ORDER BY host, h",
+                (self._t(T0), self._t(T0 + 43200)),
+            )
             return c.fetchall()
 
     def q_high(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT host, ts, uu FROM p WHERE ts >= %s AND ts < %s AND uu > %s",
-                      (self._t(T0), self._t(T0 + 43200), HIGH))
+            c.execute("SELECT host, ts, uu FROM p WHERE ts >= %s AND ts < %s AND uu > %s", (self._t(T0), self._t(T0 + 43200), HIGH))
             return c.fetchall()
 
     def q_orderlimit(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT date_trunc('hour', ts) AS h, max(uu) FROM p WHERE ts >= %s AND ts < %s "
-                      "GROUP BY h ORDER BY h DESC LIMIT %s",
-                      (self._t(T0), self._t(T0 + 43200), ORDERLIMIT_N))
+            c.execute(
+                "SELECT date_trunc('hour', ts) AS h, max(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h DESC LIMIT %s",
+                (self._t(T0), self._t(T0 + 43200), ORDERLIMIT_N),
+            )
             return c.fetchall()
 
     def close(self):
@@ -1335,12 +1380,14 @@ class CrateTS:
     no counterpart to build or time (`index_before_load`; fairness_check.INDEX_DECISIONS, which names the measurement still owed). REFRESH TABLE then ANALYZE close the load, inside
     the ingest timer, as the PostgreSQL arms' ANALYZE does.
     """
+
     name = "cratedb_ts"
     index_before_load = True
     BATCH = 50_000
 
     def connect(self):
         import cratedb_common
+
         self.cc = cratedb_common
         self.cx = cratedb_common.connect()
         with self.cx.cursor() as c:
@@ -1355,15 +1402,18 @@ class CrateTS:
     def ingest(self, pts):
         n = self.cc.ncpu()
         with self.cx.cursor() as c:
-            c.execute("CREATE TABLE p (host TEXT, ts TIMESTAMP WITH TIME ZONE NOT NULL, uu DOUBLE PRECISION, "
-                      "us DOUBLE PRECISION, ui DOUBLE PRECISION) " + self.cc.with_clause(n))
+            c.execute(
+                "CREATE TABLE p (host TEXT, ts TIMESTAMP WITH TIME ZONE NOT NULL, uu DOUBLE PRECISION, "
+                "us DOUBLE PRECISION, ui DOUBLE PRECISION) " + self.cc.with_clause(n)
+            )
             for i in range(0, len(pts), self.BATCH):
-                ch = pts[i:i + self.BATCH]
-                c.execute("INSERT INTO p (host, ts, uu, us, ui) SELECT h, CAST(t AS TIMESTAMP WITH TIME ZONE), a, b, d "
-                          "FROM unnest(%s::text[], %s::bigint[], %s::double precision[], %s::double precision[], "
-                          "%s::double precision[]) AS x(h, t, a, b, d)",
-                          ([r[0] for r in ch], [r[1] * 1000 for r in ch], [r[2] for r in ch], [r[3] for r in ch],
-                           [r[4] for r in ch]))
+                ch = pts[i : i + self.BATCH]
+                c.execute(
+                    "INSERT INTO p (host, ts, uu, us, ui) SELECT h, CAST(t AS TIMESTAMP WITH TIME ZONE), a, b, d "
+                    "FROM unnest(%s::text[], %s::bigint[], %s::double precision[], %s::double precision[], "
+                    "%s::double precision[]) AS x(h, t, a, b, d)",
+                    ([r[0] for r in ch], [r[1] * 1000 for r in ch], [r[2] for r in ch], [r[3] for r in ch], [r[4] for r in ch]),
+                )
             self.cc.refresh(self.cx, "p")
             c.execute("ANALYZE")
         _v, extra, self.durability = self.cc.readback(self.cx, "p", n)
@@ -1379,33 +1429,36 @@ class CrateTS:
 
     def q_range(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT date_trunc('minute', ts) AS m, max(uu) FROM p WHERE host = %s AND ts >= %s AND ts < %s "
-                      "GROUP BY m ORDER BY m", (HOST, self._t(T0), self._t(T0 + 3600)))
+            c.execute(
+                "SELECT date_trunc('minute', ts) AS m, max(uu) FROM p WHERE host = %s AND ts >= %s AND ts < %s GROUP BY m ORDER BY m",
+                (HOST, self._t(T0), self._t(T0 + 3600)),
+            )
             return c.fetchall()
 
     def q_global(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT date_trunc('hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h",
-                      (self._t(T0), self._t(T0 + 43200)))
+            c.execute("SELECT date_trunc('hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h", (self._t(T0), self._t(T0 + 43200)))
             return c.fetchall()
 
     def q_groupby(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT host, date_trunc('hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s "
-                      "GROUP BY host, h ORDER BY host, h", (self._t(T0), self._t(T0 + 43200)))
+            c.execute(
+                "SELECT host, date_trunc('hour', ts) AS h, avg(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY host, h ORDER BY host, h",
+                (self._t(T0), self._t(T0 + 43200)),
+            )
             return c.fetchall()
 
     def q_high(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT host, ts, uu FROM p WHERE ts >= %s AND ts < %s AND uu > %s",
-                      (self._t(T0), self._t(T0 + 43200), HIGH))
+            c.execute("SELECT host, ts, uu FROM p WHERE ts >= %s AND ts < %s AND uu > %s", (self._t(T0), self._t(T0 + 43200), HIGH))
             return c.fetchall()
 
     def q_orderlimit(self):
         with self.cx.cursor() as c:
-            c.execute("SELECT date_trunc('hour', ts) AS h, max(uu) FROM p WHERE ts >= %s AND ts < %s "
-                      "GROUP BY h ORDER BY h DESC LIMIT %s",
-                      (self._t(T0), self._t(T0 + 43200), ORDERLIMIT_N))
+            c.execute(
+                "SELECT date_trunc('hour', ts) AS h, max(uu) FROM p WHERE ts >= %s AND ts < %s GROUP BY h ORDER BY h DESC LIMIT %s",
+                (self._t(T0), self._t(T0 + 43200), ORDERLIMIT_N),
+            )
             return c.fetchall()
 
     def close(self):
@@ -1418,8 +1471,8 @@ class QuestTS:
     def connect(self):
         # WHICH #174 CLIENT PATH THIS ARM RAN (issue #261): stamped so a row says it, not only the code.
         self.row_extra = {**(getattr(self, "row_extra", None) or {}), "pg_client_path": "binary_cursor"}
-        import socket
         import psycopg
+
         # BENCH_SERVER_HOST is what runner.py sets for a client_server cell.
         # Refuse rather than fall back to localhost: a silent fallback would
         # connect to nothing, or worse to a leftover container, and report the
@@ -1429,11 +1482,10 @@ class QuestTS:
             raise SystemExit(
                 "l4/questdb: neither BENCH_SERVER_HOST nor QUEST_HOST is set. "
                 "This arm needs a server container; it cannot measure anything "
-                "by defaulting to localhost.")
+                "by defaulting to localhost."
+            )
         self._ilp_host = host
-        self.cx = psycopg.connect(
-            f"host={host} port=8812 dbname=qdb user=admin password=quest",
-            autocommit=True)
+        self.cx = psycopg.connect(f"host={host} port=8812 dbname=qdb user=admin password=quest", autocommit=True)
 
     def _q(self, sql):
         # THE QUESTDB DOCS' ADVICE: "We recommend always passing binary=True to the cursor() method to use the binary protocol for
@@ -1450,10 +1502,11 @@ class QuestTS:
 
     def ingest(self, pts):
         import socket
+
         s = socket.create_connection((self._ilp_host, 9009))
         buf = []
         for h, ts, uu, us, ui in pts:
-            buf.append(f"p,host={h} uu={uu},us={us},ui={ui} {ts*1_000_000_000}")
+            buf.append(f"p,host={h} uu={uu},us={us},ui={ui} {ts * 1_000_000_000}")
             if len(buf) >= 20_000:
                 s.sendall(("\n".join(buf) + "\n").encode())
                 buf = []
@@ -1498,34 +1551,31 @@ class QuestTS:
             time.sleep(1)
 
     def q_last(self):
-        return self._q(
-            f"SELECT timestamp, uu FROM p WHERE host='{HOST}' "
-            f"ORDER BY timestamp DESC LIMIT 1").fetchall()
+        return self._q(f"SELECT timestamp, uu FROM p WHERE host='{HOST}' ORDER BY timestamp DESC LIMIT 1").fetchall()
 
     def q_range(self):
         # QuestDB idiom: SAMPLE BY (its native time-bucketing)
         return self._q(
-            f"SELECT timestamp, max(uu) FROM p WHERE host='{HOST}' "
-            f"AND timestamp >= '2026-01-01T00:00:00Z' "
-            f"AND timestamp < '2026-01-01T01:00:00Z' SAMPLE BY 1m").fetchall()
+            f"SELECT timestamp, max(uu) FROM p WHERE host='{HOST}' AND timestamp >= '2026-01-01T00:00:00Z' AND timestamp < '2026-01-01T01:00:00Z' SAMPLE BY 1m"
+        ).fetchall()
 
     def q_global(self):
         return self._q(
-            f"SELECT timestamp, avg(uu) FROM p "
-            f"WHERE timestamp >= '2026-01-01T00:00:00Z' "
-            f"AND timestamp < '2026-01-01T12:00:00Z' SAMPLE BY 1h").fetchall()
+            "SELECT timestamp, avg(uu) FROM p WHERE timestamp >= '2026-01-01T00:00:00Z' AND timestamp < '2026-01-01T12:00:00Z' SAMPLE BY 1h"
+        ).fetchall()
 
     def q_groupby(self):
         # SAMPLE BY with a key column groups per host per bucket, QuestDB's own form.
         return self._q(
-            f"SELECT host, timestamp, avg(uu) FROM p "
-            f"WHERE timestamp >= '2026-01-01T00:00:00Z' "
-            f"AND timestamp < '2026-01-01T12:00:00Z' SAMPLE BY 1h ORDER BY host, timestamp").fetchall()
+            "SELECT host, timestamp, avg(uu) FROM p "
+            "WHERE timestamp >= '2026-01-01T00:00:00Z' "
+            "AND timestamp < '2026-01-01T12:00:00Z' SAMPLE BY 1h ORDER BY host, timestamp"
+        ).fetchall()
 
     def q_high(self):
         return self._q(
-            f"SELECT host, timestamp, uu FROM p WHERE timestamp >= '2026-01-01T00:00:00Z' "
-            f"AND timestamp < '2026-01-01T12:00:00Z' AND uu > {HIGH}").fetchall()
+            f"SELECT host, timestamp, uu FROM p WHERE timestamp >= '2026-01-01T00:00:00Z' AND timestamp < '2026-01-01T12:00:00Z' AND uu > {HIGH}"
+        ).fetchall()
 
     def q_orderlimit(self):
         # SAMPLE BY in a subquery: QuestDB does not accept ORDER BY ... LIMIT
@@ -1534,10 +1584,12 @@ class QuestTS:
             f"SELECT * FROM (SELECT timestamp, max(uu) AS v FROM p "
             f"WHERE timestamp >= '2026-01-01T00:00:00Z' "
             f"AND timestamp < '2026-01-01T12:00:00Z' SAMPLE BY 1h) "
-            f"ORDER BY timestamp DESC LIMIT {ORDERLIMIT_N}").fetchall()
+            f"ORDER BY timestamp DESC LIMIT {ORDERLIMIT_N}"
+        ).fetchall()
 
     def close(self):
         self.cx.close()
+
 
 def _surreal_dt(epoch_s):
     """A SurrealQL datetime literal for an epoch second. SurrealQL 2.x stopped
@@ -1581,6 +1633,7 @@ class SurrealTS:
     Every other SurrealDB arm loads with the SDK's insert() in batches; this
     one does the same, 5,000 rows per call.
     """
+
     name = "surrealdb_ts"
     URL = "surrealkv://" + bench_common.workdir_path("l4_surrealkv")
     BATCH = 5000
@@ -1592,10 +1645,11 @@ class SurrealTS:
         self.durability = bench_common.at_class(bench_common.DURABILITY_SURREAL_EMBEDDED)
         import shutil
         from surrealdb import Surreal
+
         shutil.rmtree(bench_common.workdir_path("l4_surrealkv"), ignore_errors=True)
         self.db = Surreal(surreal_common.with_sync(self.URL))
         self.db.use("bench", "bench")
-        self._ver = surreal_common.engine_stamp(self.db)   # core version, not the SDK's (F39)
+        self._ver = surreal_common.engine_stamp(self.db)  # core version, not the SDK's (F39)
 
     def connect(self):
         self._open()
@@ -1613,25 +1667,24 @@ class SurrealTS:
             self.db.query("DEFINE TABLE p SCHEMALESS; DEFINE INDEX p_host_ts ON p FIELDS host, ts").execute()
         buf = []
         for h, ts, uu, us, ui in pts:
-            buf.append({"host": h, "ts": _dt.datetime.fromtimestamp(ts, _dt.timezone.utc),
-                        "uu": uu, "us": us, "ui": ui})
+            buf.append({"host": h, "ts": _dt.datetime.fromtimestamp(ts, _dt.timezone.utc), "uu": uu, "us": us, "ui": ui})
             if len(buf) >= self.BATCH:
-                self.db.insert("p", buf); buf = []
+                self.db.insert("p", buf)
+                buf = []
         if buf:
             self.db.insert("p", buf)
 
     _A, _B1, _B12 = _surreal_dt(T0), _surreal_dt(T0 + 3600), _surreal_dt(T0 + 43200)
     Q = {
         "q_last": f"SELECT ts, uu FROM p WHERE host = '{HOST}' ORDER BY ts DESC LIMIT 1",
-        "q_range": (f"SELECT time::floor(ts, 1m) AS m, math::max(uu) AS v FROM p "
-                    f"WHERE host = '{HOST}' AND ts >= {_A} AND ts < {_B1} GROUP BY m ORDER BY m"),
-        "q_global": (f"SELECT time::floor(ts, 1h) AS h, math::mean(uu) AS v FROM p "
-                     f"WHERE ts >= {_A} AND ts < {_B12} GROUP BY h ORDER BY h"),
-        "q_groupby": (f"SELECT host, time::floor(ts, 1h) AS h, math::mean(uu) AS v FROM p "
-                      f"WHERE ts >= {_A} AND ts < {_B12} GROUP BY host, h ORDER BY host, h"),
+        "q_range": (f"SELECT time::floor(ts, 1m) AS m, math::max(uu) AS v FROM p WHERE host = '{HOST}' AND ts >= {_A} AND ts < {_B1} GROUP BY m ORDER BY m"),
+        "q_global": (f"SELECT time::floor(ts, 1h) AS h, math::mean(uu) AS v FROM p WHERE ts >= {_A} AND ts < {_B12} GROUP BY h ORDER BY h"),
+        "q_groupby": (f"SELECT host, time::floor(ts, 1h) AS h, math::mean(uu) AS v FROM p WHERE ts >= {_A} AND ts < {_B12} GROUP BY host, h ORDER BY host, h"),
         "q_high": f"SELECT host, ts, uu FROM p WHERE ts >= {_A} AND ts < {_B12} AND uu > {HIGH}",
-        "q_orderlimit": (f"SELECT * FROM (SELECT time::floor(ts, 1h) AS h, math::max(uu) AS v FROM p "
-                         f"WHERE ts >= {_A} AND ts < {_B12} GROUP BY h) ORDER BY h DESC LIMIT {ORDERLIMIT_N}"),
+        "q_orderlimit": (
+            f"SELECT * FROM (SELECT time::floor(ts, 1h) AS h, math::max(uu) AS v FROM p "
+            f"WHERE ts >= {_A} AND ts < {_B12} GROUP BY h) ORDER BY h DESC LIMIT {ORDERLIMIT_N}"
+        ),
     }
 
     @staticmethod
@@ -1668,6 +1721,7 @@ class SurrealTS:
 class SurrealTSServer(SurrealTS):
     """The same table, index and SurrealQL against the served 3.2.4 on RocksDB,
     through the shared reconnecting client (DECISIONS #91)."""
+
     name = "surrealdb_ts_server"
     durability = bench_common.DURABILITY_SURREAL_SERVER
 
@@ -1700,6 +1754,7 @@ class ArangoTS:
     (DECISIONS #90) and the row records what the collection reads back, not
     what was asked (#81): the ingest IS this lane's timed write.
     """
+
     name = "arangodb_ts"
     durability = arango_common.DURABILITY
     BATCH = 50_000
@@ -1718,7 +1773,8 @@ class ArangoTS:
         for h, ts, uu, us, ui in pts:
             buf.append({"host": h, "ts": ts * 1000, "uu": uu, "us": us, "ui": ui})
             if len(buf) >= self.BATCH:
-                col.import_bulk(buf); buf = []
+                col.import_bulk(buf)
+                buf = []
         if buf:
             col.import_bulk(buf)
         self.durability = arango_common.durability_readback(self.db, "p")
@@ -1726,18 +1782,19 @@ class ArangoTS:
     _A, _B1, _B12 = T0 * 1000, (T0 + 3600) * 1000, (T0 + 43200) * 1000
     Q = {
         "q_last": "FOR d IN p FILTER d.host == @h SORT d.ts DESC LIMIT 1 RETURN {ts: d.ts, uu: d.uu}",
-        "q_range": ("FOR d IN p FILTER d.host == @h AND d.ts >= @a AND d.ts < @b "
-                    "COLLECT m = DATE_TRUNC(d.ts, 'minute') AGGREGATE v = MAX(d.uu) SORT m RETURN {m, v}"),
-        "q_global": ("FOR d IN p FILTER d.ts >= @a AND d.ts < @b "
-                     "COLLECT h = DATE_TRUNC(d.ts, 'hour') AGGREGATE v = AVG(d.uu) SORT h RETURN {h, v}"),
-        "q_groupby": ("FOR d IN p FILTER d.ts >= @a AND d.ts < @b "
-                      "COLLECT host = d.host, h = DATE_TRUNC(d.ts, 'hour') AGGREGATE v = AVG(d.uu) "
-                      "SORT host, h RETURN {host, h, v}"),
-        "q_high": ("FOR d IN p FILTER d.ts >= @a AND d.ts < @b AND d.uu > @high "
-                   "RETURN {host: d.host, ts: d.ts, uu: d.uu}"),
-        "q_orderlimit": ("FOR d IN p FILTER d.ts >= @a AND d.ts < @b "
-                         "COLLECT h = DATE_TRUNC(d.ts, 'hour') AGGREGATE v = MAX(d.uu) "
-                         "SORT h DESC LIMIT @n RETURN {h, v}"),
+        "q_range": (
+            "FOR d IN p FILTER d.host == @h AND d.ts >= @a AND d.ts < @b COLLECT m = DATE_TRUNC(d.ts, 'minute') AGGREGATE v = MAX(d.uu) SORT m RETURN {m, v}"
+        ),
+        "q_global": ("FOR d IN p FILTER d.ts >= @a AND d.ts < @b COLLECT h = DATE_TRUNC(d.ts, 'hour') AGGREGATE v = AVG(d.uu) SORT h RETURN {h, v}"),
+        "q_groupby": (
+            "FOR d IN p FILTER d.ts >= @a AND d.ts < @b "
+            "COLLECT host = d.host, h = DATE_TRUNC(d.ts, 'hour') AGGREGATE v = AVG(d.uu) "
+            "SORT host, h RETURN {host, h, v}"
+        ),
+        "q_high": ("FOR d IN p FILTER d.ts >= @a AND d.ts < @b AND d.uu > @high RETURN {host: d.host, ts: d.ts, uu: d.uu}"),
+        "q_orderlimit": (
+            "FOR d IN p FILTER d.ts >= @a AND d.ts < @b COLLECT h = DATE_TRUNC(d.ts, 'hour') AGGREGATE v = MAX(d.uu) SORT h DESC LIMIT @n RETURN {h, v}"
+        ),
     }
     BIND = {
         "q_last": {"h": HOST},
@@ -1793,6 +1850,7 @@ class RedisTS:
                    bound is the smallest double above 90.0, which is `> 90`.
       q_orderlimit TS.MREVRANGE ... COUNT 5 AGGREGATION max 3600000 GROUPBY field REDUCE max: the five newest hourly buckets.
     """
+
     name = "redis_ts"
     durability = bench_common.DURABILITY_REDIS
     BATCH = 50_000
@@ -1801,13 +1859,14 @@ class RedisTS:
     def connect(self):
         import redis
         import importlib.metadata as _md
-        self.r = redis.Redis(host=os.environ["BENCH_SERVER_HOST"], port=int(os.environ.get("BENCH_SERVER_PORT", "6379")),
-                             socket_timeout=3600, protocol=2)
+
+        self.r = redis.Redis(host=os.environ["BENCH_SERVER_HOST"], port=int(os.environ.get("BENCH_SERVER_PORT", "6379")), socket_timeout=3600, protocol=2)
         self._v = self.r.info("server")["redis_version"]
 
         def _cfg(name):
             v = self.r.config_get(name)
             return v.get(name) if isinstance(v, dict) else v
+
         mods = {}
         for m in self.r.module_list():
             m = {(k.decode() if isinstance(k, bytes) else k): v for k, v in m.items()}
@@ -1845,7 +1904,7 @@ class RedisTS:
             pipe = r.pipeline(transaction=False)
             for j, f in enumerate(self.FIELDS):
                 args = []
-                for p in pts[lo:lo + self.BATCH]:
+                for p in pts[lo : lo + self.BATCH]:
                     args += (f"cpu:{p[0]}:{f}", p[1] * 1000, p[2 + j])
                 pipe.execute_command("TS.MADD", *args)
             pipe.execute()
@@ -1859,8 +1918,7 @@ class RedisTS:
         return [(int(ts), self._f(v))]
 
     def q_range(self):
-        res = self.r.execute_command("TS.RANGE", f"cpu:{HOST}:uu", T0 * 1000, (T0 + 3600) * 1000 - 1,
-                                     "AGGREGATION", "max", 60_000)
+        res = self.r.execute_command("TS.RANGE", f"cpu:{HOST}:uu", T0 * 1000, (T0 + 3600) * 1000 - 1, "AGGREGATION", "max", 60_000)
         return [(int(t), self._f(v)) for t, v in res]
 
     def _grouped(self, cmd, hi_s, pre=(), group=()):
@@ -1880,8 +1938,7 @@ class RedisTS:
         return [(k.decode().split(":")[1], int(t), self._f(v)) for k, _labels, samples in res for t, v in samples]
 
     def q_orderlimit(self):
-        res = self._grouped("TS.MREVRANGE", T0 + 43200, ("COUNT", ORDERLIMIT_N, "AGGREGATION", "max", 3_600_000),
-                            ("GROUPBY", "field", "REDUCE", "max"))
+        res = self._grouped("TS.MREVRANGE", T0 + 43200, ("COUNT", ORDERLIMIT_N, "AGGREGATION", "max", 3_600_000), ("GROUPBY", "field", "REDUCE", "max"))
         return [(int(t), self._f(v)) for t, v in res[0][2]]
 
     def close(self):
@@ -1895,15 +1952,33 @@ def stamp_served_engine(out, backend):
     said 26.10.2 while the server it measured was the release. The server's banner (backend_version, "server:<version>") becomes engine_version and
     the client's wheel is filed as wheel_version, as l3_sparse does. A row whose server told no version ("server:unknown", "server:?") is left alone."""
     banner = str(out.get("backend_version") or "")
-    if backend.startswith("arcadedb") and banner.startswith("server:") and banner[len("server:"):][:1].isdigit():
+    if backend.startswith("arcadedb") and banner.startswith("server:") and banner[len("server:") :][:1].isdigit():
         out["wheel_version"] = out.get("engine_version")
         out["engine_version"] = banner
 
 
 _CLIENT_SERVER = {"questdb", "surrealdb_ts_server", "arangodb_ts", "redis_ts"}
 
-BACKENDS = {c.name: c for c in (ArcadeTS, ArcadeTSServer, ArcadeNativeTS, ArcadeNativeTSServer, DuckTS, SQLiteTS, MongoTS, TimescaleTS, QuestTS,
-                                SurrealTS, SurrealTSServer, ArangoTS, PostgresTS, CrateTS, RedisTS)}
+BACKENDS = {
+    c.name: c
+    for c in (
+        ArcadeTS,
+        ArcadeTSServer,
+        ArcadeNativeTS,
+        ArcadeNativeTSServer,
+        DuckTS,
+        SQLiteTS,
+        MongoTS,
+        TimescaleTS,
+        QuestTS,
+        SurrealTS,
+        SurrealTSServer,
+        ArangoTS,
+        PostgresTS,
+        CrateTS,
+        RedisTS,
+    )
+}
 
 # DECISIONS #81: what each arm runs at commit, recorded on the row. DuckDB is
 # the named exception here; TimescaleDB reads the server's own
@@ -1960,15 +2035,14 @@ def main():
     # (make_paper_tables and merge_campaign), and PAPER_CORPUS fingerprints a
     # tier on it. Without it two TSBS corpora of different sizes would collide
     # on one key, which is the defect that pooled two sparse campaigns.
-    out = {"n_points": len(pts), "n_docs": len(pts), "backend": args.backend,
-           "scale": args.scale, "workload": args.workload,
-           "tsbs_lp": os.path.basename(lp)}
+    out = {"n_points": len(pts), "n_docs": len(pts), "backend": args.backend, "scale": args.scale, "workload": args.workload, "tsbs_lp": os.path.basename(lp)}
     want = SCALE_POINTS[args.scale]
     if LIMIT == 0 and len(pts) != want:
         raise SystemExit(
             f"l4: {args.scale} expects {want:,} points and the corpus at {lp} "
             f"holds {len(pts):,}. A tier that silently measures a different "
-            f"corpus than its name claims is the sparse-pooling defect again.")
+            f"corpus than its name claims is the sparse-pooling defect again."
+        )
     b = BACKENDS[args.backend]()
     with _beat.phase("connect", backend=args.backend):
         b.connect()
@@ -1992,8 +2066,7 @@ def main():
     # in the field names and a deliberate one: renaming this lane's field
     # would silently change what a published column means for every row
     # already frozen under it.
-    out["load_s"], out["index_s"], out["index_before_load"] = \
-        bench_common.index_split(b, out["ingest_s"])
+    out["load_s"], out["index_s"], out["index_before_load"] = bench_common.index_split(b, out["ingest_s"])
 
     # The engine's own catch-up, priced but not charged to the ingest rate.
     # An arm with no catch-up records 0.0 rather than nothing, so a row can
@@ -2037,8 +2110,7 @@ def main():
     # finished absorbing 2.6M rows. Setting this lets that be tested rather
     # than argued, and the value lands in the artifact so a settled row can
     # never be mistaken for an unsettled one.
-    settle = float(os.environ.get("BENCH_TS_SETTLE_S")
-                   or os.environ.get("TSBS_SETTLE_S", "0"))
+    settle = float(os.environ.get("BENCH_TS_SETTLE_S") or os.environ.get("TSBS_SETTLE_S", "0"))
     # THE UNION, so a per-adapter settle cannot hide from the export guard, which
     # reads this field and would otherwise print "no engine settled" over a row
     # whose adapter slept privately.
@@ -2065,9 +2137,7 @@ def main():
     for qn in QUERIES:
         times = []
         ref = None
-        _budget_s, _budget_src = budget_lookup.budget_for(
-            "l4", args.scale, qn, QUERY_BUDGET_S, "BENCH_TS_QUERY_BUDGET_S",
-            n_queries=len(QUERIES))
+        _budget_s, _budget_src = budget_lookup.budget_for("l4", args.scale, qn, QUERY_BUDGET_S, "BENCH_TS_QUERY_BUDGET_S", n_queries=len(QUERIES))
         _beat.mark(f"query-{qn}-start", iters=QITER, budget_s=_budget_s)
         # THE BUDGET STARTS BEFORE THE COLD PASS (the graph lane's rule, #82b):
         # the first iteration IS the cold pass and always runs, so a censored
@@ -2080,8 +2150,7 @@ def main():
             if _ran and time.perf_counter() - _budget_t0 > _budget_s:
                 break
             if _ran == 1:
-                _a, _aband_why = budget_lookup.abandon(
-                    time.perf_counter() - _budget_t0, _budget_s, QITER)
+                _a, _aband_why = budget_lookup.abandon(time.perf_counter() - _budget_t0, _budget_s, QITER)
                 if _a:
                     break
             t = time.perf_counter()
@@ -2101,8 +2170,7 @@ def main():
         out[f"{qn}_elapsed_s"] = round(time.perf_counter() - _budget_t0, 2)
         out[f"{qn}_censored"] = _ran < QITER
         if out[f"{qn}_censored"]:
-            _beat.mark(f"query-{qn}-censored", iters=_ran, budget_s=_budget_s,
-                       elapsed_s=out[f"{qn}_elapsed_s"])
+            _beat.mark(f"query-{qn}-censored", iters=_ran, budget_s=_budget_s, elapsed_s=out[f"{qn}_elapsed_s"])
         # Four decimals, not two: SQLite's index-backed newest reading takes
         # about 4 us and two decimals printed it as 0.00 ms (2026-09-12).
         out[f"{qn}_ms"] = round(statistics.median(times), 4)
@@ -2120,8 +2188,7 @@ def main():
         # THE ANSWER (DECISIONS #88), from the object the last timed call
         # returned, outside the timed loop.
         bench_common.record_result(out, qn, list(ref) if isinstance(ref, ArrowResult) else ref, **Q_DIGEST[qn])
-        _beat.mark(f"query-{qn}-done", p50=out[f"{qn}_ms"], rows=out[f"{qn}_rows"],
-                   digest=out[f"res_{qn}_digest"])
+        _beat.mark(f"query-{qn}-done", p50=out[f"{qn}_ms"], rows=out[f"{qn}_rows"], digest=out[f"res_{qn}_digest"])
 
     # THE LARGE-RESULT READ PATH (DECISIONS #170 amendment, CAMPAIGN section 7): an arm with a bulk path stamps which one carried
     # q_groupby and q_high, and, when that was the typed Arrow read, times the plain-Python-objects read (`to_list()`, `fetchall()`)
@@ -2148,12 +2215,16 @@ def main():
             out[f"{qn}_plain_sample"] = _pd["sample"]
             out[f"{qn}_plain_digest_match"] = _pd["digest"] == out[f"res_{qn}_digest"]
         out["read_path_sensitivity"] = b.PLAIN_NAME
-        _split = {qn: (out[f"res_{qn}_digest"], out[f"{qn}_plain_digest"], out[f"res_{qn}_sample"], out[f"{qn}_plain_sample"])
-                  for qn in BulkRead.LARGE if not out[f"{qn}_plain_digest_match"]}
+        _split = {
+            qn: (out[f"res_{qn}_digest"], out[f"{qn}_plain_digest"], out[f"res_{qn}_sample"], out[f"{qn}_plain_sample"])
+            for qn in BulkRead.LARGE
+            if not out[f"{qn}_plain_digest_match"]
+        }
         if _split:
             raise SystemExit(
                 f"{args.backend}: the typed Arrow read and the plain read answer differently (typed digest, plain digest, typed sample, plain sample): {_split}. "
-                f"The headline is withheld until the conversion or the digest normalisation is fixed.")
+                f"The headline is withheld until the conversion or the digest normalisation is fixed."
+            )
 
     # ASSERT THE SHAPES, do not merely record them. The lane already knew the
     # right answers -- 60 minute buckets over an hour, 12 two-hour buckets over a
@@ -2183,30 +2254,27 @@ def main():
     # one row per host per hour: at the 12 h window they must be the host count
     # and 12, and a served arm that repeats a bucket shows it here.
     try:
-        _gb = bench_common.canonical_rows(
-            getattr(b, "q_groupby")(), **{k: v for k, v in Q_DIGEST["q_groupby"].items()
-                                          if k in ("columns", "coerce")})
+        _gb = bench_common.canonical_rows(getattr(b, "q_groupby")(), **{k: v for k, v in Q_DIGEST["q_groupby"].items() if k in ("columns", "coerce")})
         out["q_groupby_distinct_hosts"] = len({r[0] for r in _gb if len(r) > 1})
         out["q_groupby_distinct_buckets"] = len({r[1] for r in _gb if len(r) > 1})
         out["q_groupby_distinct_pairs"] = len({(r[0], r[1]) for r in _gb if len(r) > 1})
     except Exception as e:  # noqa: BLE001
         out["q_groupby_shape_error"] = f"{e.__class__.__name__}: {e}"
 
-    _expect = {"q_range": 60, "q_global": 12, "q_last": 1,
-               "q_orderlimit": ORDERLIMIT_N}
+    _expect = {"q_range": 60, "q_global": 12, "q_last": 1, "q_orderlimit": ORDERLIMIT_N}
     # The two 2026-10 queries have data-dependent shapes (one row per host
     # per hour; one row per reading above the threshold), so they are
     # asserted across engines instead: the row records the count and
     # fairness_check refuses a table whose engines disagree on it.
-    _wrong = {qn: out[f"{qn}_rows"] for qn, want in _expect.items()
-              if out.get(f"{qn}_rows") != want}
+    _wrong = {qn: out[f"{qn}_rows"] for qn, want in _expect.items() if out.get(f"{qn}_rows") != want}
     if out.get("q_groupby_rows", 0) <= 12 or out.get("q_high_rows", 0) <= 0:
         _wrong.update({k: out.get(f"{k}_rows") for k in ("q_groupby", "q_high")})
     if _wrong:
         raise SystemExit(
             f"{args.backend}: query shapes did not match the corpus: got {_wrong}, "
             f"expected {_expect}. A latency for a query that returned the wrong "
-            f"number of rows is not a measurement of that query.")
+            f"number of rows is not a measurement of that query."
+        )
     # Ask each backend for ITS OWN version, before closing it. run_conditions
     # stamps engine_version from the arcadedb-embedded wheel, which is the
     # right answer for the ArcadeDB row and the wrong one for duckdb and
@@ -2220,8 +2288,7 @@ def main():
     # DECISIONS #90: this lane times an ingest, not a transactional write, so
     # it runs at the relaxed class only; the row still names the class it ran
     # under so a reader never has to infer it.
-    bench_common.stamp_durability(out, getattr(b, "durability", None)
-                                  or DURABILITY.get(args.backend))
+    bench_common.stamp_durability(out, getattr(b, "durability", None) or DURABILITY.get(args.backend))
     # What a served engine reported about its own settings at connect (the
     # PostgreSQL arms' pools, FAIRNESS F6), read back rather than restated.
     out.update(getattr(b, "row_extra", None) or {})
@@ -2238,12 +2305,12 @@ def main():
     _v12 = bench_common.instrument_at_least("2026-12")
     with _beat.phase("close"):
         if _v12:
-            _t = time.perf_counter()      # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
+            _t = time.perf_counter()  # 2026-12: the probe sleeps and forces a GC on `close-start`, which is not the close (#104)
         b.close()
         if _v12:
             out["close_s"] = round(time.perf_counter() - _t, 3)
     if not _v12:
-        out["close_s"] = round(time.perf_counter() - _t, 3)      # 2026-11: read after the mark's exit work, as every earlier row was
+        out["close_s"] = round(time.perf_counter() - _t, 3)  # 2026-11: read after the mark's exit work, as every earlier row was
     # `reconnects` on every SurrealDB row, zero when nothing happened (#91).
     surreal_common.stamp_reconnects(out, b)
 
@@ -2268,8 +2335,7 @@ def main():
         # `== "questdb"` test broke the moment backends were renamed, and a
         # wrong role is invisible: it just mislabels whose cgroup was read.
         role = "driver" if args.backend in _CLIENT_SERVER else "engine"
-        out.update(bench_common.run_conditions(lane="l4", backend=args.backend,
-                                               role=role))
+        out.update(bench_common.run_conditions(lane="l4", backend=args.backend, role=role))
         # Declared by the arm, not read from os.environ here: a row must record the
         # knobs the run actually used, not the ones set at the moment it was stamped.
         # (l3d recorded quantization=fp32 on int8 rows for exactly that reason.)
@@ -2288,7 +2354,7 @@ def main():
         if not args.backend.startswith("arcadedb"):
             out["harness_arcadedb_version"] = out.pop("engine_version", None)
         stamp_served_engine(out, args.backend)
-    except Exception as e:                     # never lose a measured result
+    except Exception as e:  # never lose a measured result
         out["conditions_error"] = f"{e.__class__.__name__}: {e}"
 
     out.update(bench_common.client_path_fields())
@@ -2303,5 +2369,6 @@ if __name__ == "__main__":
         main()
     except Exception:
         import traceback
+
         traceback.print_exc()
         os._exit(1)

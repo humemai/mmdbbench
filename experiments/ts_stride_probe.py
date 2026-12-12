@@ -16,6 +16,7 @@ Arms (same data, same host, alternating):
   tags10  10 STRING tags + 3 DOUBLE fields  <- real TSBS tag cardinality
   tags10f10  10 STRING tags + 10 DOUBLE fields <- full TSBS row
 """
+
 import json
 import os
 import statistics
@@ -41,11 +42,19 @@ CHUNK = 50_000
 SHARDS = int(os.environ.get("TS_SHARDS", "4"))
 REPS = int(os.environ.get("TS_REPS", "3"))
 
-TAGS = ["hostname", "region", "datacenter", "rack", "os", "arch", "team",
-        "service", "service_version", "service_environment"]
-FIELDS = ["usage_user", "usage_system", "usage_idle", "usage_nice",
-          "usage_iowait", "usage_irq", "usage_softirq", "usage_steal",
-          "usage_guest", "usage_guest_nice"]
+TAGS = ["hostname", "region", "datacenter", "rack", "os", "arch", "team", "service", "service_version", "service_environment"]
+FIELDS = [
+    "usage_user",
+    "usage_system",
+    "usage_idle",
+    "usage_nice",
+    "usage_iowait",
+    "usage_irq",
+    "usage_softirq",
+    "usage_steal",
+    "usage_guest",
+    "usage_guest_nice",
+]
 
 
 def parse_full():
@@ -60,11 +69,13 @@ def parse_full():
                 tagpart = head.split(",", 1)[1]
                 tv = dict(kv.split("=", 1) for kv in tagpart.split(","))
                 fv = dict(kv.split("=", 1) for kv in fields.split(","))
-                rows.append((
-                    [tv[t] for t in TAGS],
-                    int(ts) // 1_000_000_000,
-                    [float(fv[c].rstrip("i")) for c in FIELDS],
-                ))
+                rows.append(
+                    (
+                        [tv[t] for t in TAGS],
+                        int(ts) // 1_000_000_000,
+                        [float(fv[c].rstrip("i")) for c in FIELDS],
+                    )
+                )
             except Exception:
                 continue
     return rows
@@ -78,23 +89,19 @@ def run_arm(rows, n_tags, n_fields, label):
     path = f"/tmp/ts_stride_{label}"
     shutil.rmtree(path, ignore_errors=True)
     heap = os.environ.get("ARCADEDB_HEAP", "8g")
-    db = arcadedb.create_database(
-        path, jvm_kwargs={"heap_size": heap, "jvm_args": f"-Xms{heap}"})
+    db = arcadedb.create_database(path, jvm_kwargs={"heap_size": heap, "jvm_args": f"-Xms{heap}"})
 
     tagcols = ", ".join(f"{TAGS[i]} STRING" for i in range(n_tags))
     fieldcols = ", ".join(f"f{i} DOUBLE" for i in range(n_fields))
-    db.command("sql",
-               f"CREATE TIMESERIES TYPE P TIMESTAMP ts "
-               f"TAGS ({tagcols}) FIELDS ({fieldcols}) SHARDS {SHARDS}")
+    db.command("sql", f"CREATE TIMESERIES TYPE P TIMESTAMP ts TAGS ({tagcols}) FIELDS ({fieldcols}) SHARDS {SHARDS}")
 
     ex = db.async_executor()
     t0 = time.perf_counter()
     for lo in range(0, len(rows), CHUNK):
-        chunk = rows[lo:lo + CHUNK]
+        chunk = rows[lo : lo + CHUNK]
         ts = np.asarray([r[1] * 1000 for r in chunk], dtype=np.int64)
         cols = [[r[0][i] for r in chunk] for i in range(n_tags)]
-        cols += [np.asarray([r[2][i] for r in chunk], dtype=np.float64)
-                 for i in range(n_fields)]
+        cols += [np.asarray([r[2][i] for r in chunk], dtype=np.float64) for i in range(n_fields)]
         ex.append_samples("P", ts, *cols, primitive=True)
     ex.wait_completion()
     elapsed = time.perf_counter() - t0
@@ -116,19 +123,23 @@ def run_arm(rows, n_tags, n_fields, label):
     stride_v0 = 8 + 258 * n_tags + 8 * n_fields
     stride_v1 = 8 + 4 * n_tags + 8 * n_fields
     db.close()
-    return {"label": label, "n_tags": n_tags, "n_fields": n_fields,
-            "rows": n, "ingest_s": round(elapsed, 3),
-            "pts_per_s": round(len(rows) / elapsed, 1),
-            "predicted_stride_bytes_inline_v0": stride_v0,
-            "predicted_rows_per_64k_page_v0": 65536 // stride_v0,
-            "predicted_stride_bytes_tagdict_v1": stride_v1,
-            "predicted_rows_per_64k_page_v1": 65536 // stride_v1}
+    return {
+        "label": label,
+        "n_tags": n_tags,
+        "n_fields": n_fields,
+        "rows": n,
+        "ingest_s": round(elapsed, 3),
+        "pts_per_s": round(len(rows) / elapsed, 1),
+        "predicted_stride_bytes_inline_v0": stride_v0,
+        "predicted_rows_per_64k_page_v0": 65536 // stride_v0,
+        "predicted_stride_bytes_tagdict_v1": stride_v1,
+        "predicted_rows_per_64k_page_v1": 65536 // stride_v1,
+    }
 
 
 def main():
     rows = parse_full()
-    print(f"parsed {len(rows):,} samples, {len(TAGS)} tags, {len(FIELDS)} fields",
-          flush=True)
+    print(f"parsed {len(rows):,} samples, {len(TAGS)} tags, {len(FIELDS)} fields", flush=True)
     arms = [(1, 3, "tags1"), (10, 3, "tags10"), (10, 10, "tags10f10")]
     out = []
     for rep in range(1, REPS + 1):
@@ -161,10 +172,12 @@ def main():
         m = statistics.median(v)
         if base is None:
             base = m
-        print(f"  {label:<10} {s['n_tags']:>2} tags {s['n_fields']:>2} fields  "
-              f"stride {s.get('predicted_stride_bytes', s.get('predicted_stride_bytes_inline_v0', '?')):>5} B  "
-              f"{s.get('predicted_rows_per_64k_page', '?'):>4} rows/page  "
-              f"{m:>10,.0f} pts/s  {m/base:.2f}x")
+        print(
+            f"  {label:<10} {s['n_tags']:>2} tags {s['n_fields']:>2} fields  "
+            f"stride {s.get('predicted_stride_bytes', s.get('predicted_stride_bytes_inline_v0', '?')):>5} B  "
+            f"{s.get('predicted_rows_per_64k_page', '?'):>4} rows/page  "
+            f"{m:>10,.0f} pts/s  {m / base:.2f}x"
+        )
 
     outp = os.environ.get("PROBE_OUT", "")
     if outp:
@@ -177,5 +190,6 @@ if __name__ == "__main__":
         main()
     except Exception:
         import traceback
+
         traceback.print_exc()
         os._exit(1)

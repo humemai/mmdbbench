@@ -1,6 +1,7 @@
 """The rep-state directory of a rehearsal (humemai/mmdbbench#162): stages generated with --repstate-dir neither read nor write the real state file of their pin.
 Run with `python -m pytest test_repstate_dir.py -q` from this directory. Only drafts are written; the rep helpers of a generated stage run in bash.
 """
+
 import re
 import subprocess
 import sys
@@ -19,8 +20,10 @@ PIN = "abc123def"
 
 def _generate(out, build, *extra):
     wheel = T.REL_WHEEL.replace("arcadedb_embedded-", "arcadedb_jvm-" if build == "jvm" else "arcadedb-")
-    return T.run(T._release_args(**{"--wheel-name": wheel, "--wheel-url": "https://files.pythonhosted.org/packages/x/" + wheel})
-                 + ["--after", "none", "--id-prefix", "qF", "--profile", "final-small", "--out", str(out), *extra])
+    return T.run(
+        T._release_args(**{"--wheel-name": wheel, "--wheel-url": "https://files.pythonhosted.org/packages/x/" + wheel})
+        + ["--after", "none", "--id-prefix", "qF", "--profile", "final-small", "--out", str(out), *extra]
+    )
 
 
 def _lane_stages(directory):
@@ -44,8 +47,7 @@ def _sh(stage, home, body, env=None):
     m = re.search(r"^REPSTATE(?:_DIR)?=.*?^rep_gate\(\) \{.*?^\}\n", stage.read_text(), re.M | re.S)
     assert m, "the rep helpers are not in the stage"
     script = f'set -u\nHOME="$1"; PIN={PIN}; PASS=1; REPS=3; ID=qF01\nsay() {{ echo "$*"; }}\n' + m.group(0) + body
-    return subprocess.run(["bash", "-c", script, "bash", str(home)], capture_output=True, text=True,
-                          env={"PATH": "/usr/bin:/bin", **(env or {})})
+    return subprocess.run(["bash", "-c", script, "bash", str(home)], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", **(env or {})})
 
 
 def test_without_the_option_the_state_file_stays_in_home(chains):
@@ -82,8 +84,8 @@ def test_a_rehearsal_neither_reads_nor_writes_the_real_state_of_its_pin(chains, 
     assert _sh(_lane_stages(plain)[0], home, f'rep_gate "{LABEL}"').returncode == 1
     # the rehearsal stage runs the cell, and what it notes (headline and twin) lands in the named directory, which it creates
     stage = _lane_stages(rehearsal)[0]
-    for env, where in (({}, baked), ({"BENCH_REPSTATE_DIR": str(scratch)}, scratch)):   # the variable wins over the generated directory
-        for old in where.glob("*"):   # `baked` is shared by the stages of the module fixture
+    for env, where in (({}, baked), ({"BENCH_REPSTATE_DIR": str(scratch)}, scratch)):  # the variable wins over the generated directory
+        for old in where.glob("*"):  # `baked` is shared by the stages of the module fixture
             old.unlink()
         r = _sh(stage, home, f'rep_gate "{LABEL}" || exit 9\nrep_note "{LABEL}" 1 ok\nrep_twin_only "{LABEL}" 1 3', env)
         assert r.returncode == 0, r.stdout + r.stderr

@@ -11,6 +11,7 @@ has no ad hoc JOIN, so it loads in the three forms its design page (6.2) names, 
 
 Every form keeps all the columns of the tables, so the equivalence check reads the same rows back from each.
 """
+
 import os
 import shutil
 import sys
@@ -131,7 +132,7 @@ class OAEngine:
     def create_sql(self, table):
         cols = ", ".join(f'"{c}" {self.ddl_type(k)}' for c, k in spec.all_columns(table))
         pk = ", ".join(f'"{c}"' for c in pk_of(table))
-        return f'CREATE TABLE {table} ({cols}, PRIMARY KEY ({pk}))'
+        return f"CREATE TABLE {table} ({cols}, PRIMARY KEY ({pk}))"
 
     def index_sql(self):
         return [(f"CREATE INDEX ix_{t}_{'_'.join(cs)} ON {t} ({', '.join(cs)})") for t, cs in spec.INDEXES]
@@ -153,6 +154,7 @@ class SQLiteOA(OAEngine):
 
     def load(self, tables_dir, store):
         import sqlite3
+
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, "oa.sqlite")
         for s in ("", "-wal", "-shm"):
@@ -208,6 +210,7 @@ class DuckDBOA(OAEngine):
 
     def load(self, tables_dir, store):
         import duckdb
+
         self.duckdb = duckdb
         os.makedirs(store, exist_ok=True)
         path = os.path.join(store, "oa.duckdb")
@@ -259,6 +262,7 @@ class PostgresOA(OAEngine):
     def __init__(self, cpus="12-15", mem_gb=4):
         super().__init__(cpus, mem_gb)
         import table_engines
+
         self._pg = table_engines.PostgresEngine(cpus=cpus, mem_gb=mem_gb)
         self.image = table_engines.PG_IMAGE
 
@@ -270,6 +274,7 @@ class PostgresOA(OAEngine):
 
     def load(self, tables_dir, store):
         import table_engines
+
         vol = f"oa_pg_{uuid.uuid4().hex[:8]}"
         table_engines._sh("docker", "volume", "create", "--label", table_engines.RUN_LABEL, vol)
         self._vol = vol
@@ -278,6 +283,7 @@ class PostgresOA(OAEngine):
         cx.execute(f"CREATE DATABASE {DB}")
         cx.close()
         import psycopg
+
         self.psycopg = psycopg
         self.cx = psycopg.connect(host="127.0.0.1", port=self._pg.port, user="postgres", password="bench", dbname=DB, autocommit=True)
         its = spec.read_tables(tables_dir)
@@ -300,6 +306,7 @@ class PostgresOA(OAEngine):
 
     def close(self):
         import table_engines
+
         try:
             if self.cx:
                 self.cx.close()
@@ -323,10 +330,13 @@ class PostgresOA(OAEngine):
 
 class ArcadeOA(OAEngine):
     """ArcadeDB embedded in one of its three forms (`plain`, `links`, `edges`)."""
+
     klass = "in-process"
     ddl = {"text": "STRING", "int": "LONG", "float": "DOUBLE", "bool": "BOOLEAN", "json": "STRING"}
-    LINKS = {"work_authorships": ("work", "works", lambda r: (r[0],)),
-             "work_authorship_institutions": ("authorship", "work_authorships", lambda r: (r[0], r[1]))}
+    LINKS = {
+        "work_authorships": ("work", "works", lambda r: (r[0],)),
+        "work_authorship_institutions": ("authorship", "work_authorships", lambda r: (r[0], r[1])),
+    }
 
     def __init__(self, form="plain", cpus="12-15", mem_gb=4):
         super().__init__(cpus, mem_gb)
@@ -341,6 +351,7 @@ class ArcadeOA(OAEngine):
     def _lib(self):
         import _arcadedb_import
         import bench_common
+
         self.ai, self.bc = _arcadedb_import, bench_common
         return _arcadedb_import.load()
 

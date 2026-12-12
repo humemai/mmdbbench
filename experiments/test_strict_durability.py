@@ -8,6 +8,7 @@ value over it, with no measurable performance difference. Matching SQLite by eff
 the page says so beside the rows measured at 2. Every route by which the flag reaches the engine is held here: the embedded JVM
 argument, the async executor's own spelling, the served container's JAVA_OPTS, the read-back, and the classification of both strings.
 """
+
 import sys
 from pathlib import Path
 
@@ -32,6 +33,7 @@ def test_the_async_executors_own_spelling_is_the_one_that_matches():
 
 def test_the_served_container_gets_the_same_flag():
     import runner
+
     cfg = {"server_env": ["JAVA_OPTS=-Xmx2g"], "server_cmd": []}
     patched, note = runner.durability_server_patch(cfg, "strict")
     env = " ".join(str(x) for x in patched["server_env"])
@@ -42,7 +44,7 @@ def test_the_served_container_gets_the_same_flag():
 
 def test_the_strings_classify_and_the_full_sync_one_is_still_strict():
     assert B.durability_class(B.DURABILITY_ARCADEDB_STRICT) == "strict"
-    assert B.durability_class(B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC) == "strict"      # the full-sync rows
+    assert B.durability_class(B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC) == "strict"  # the full-sync rows
     assert B.durability_class(B.DURABILITY_ARCADEDB) == "relaxed"
     assert B.DURABILITY_ARCADEDB_STRICT.startswith("txWalFlush=1:")
     assert B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC == "txWalFlush=2: the WAL is flushed and synced at every commit"
@@ -54,10 +56,10 @@ class _GC:
         self.TX_WAL_FLUSH = type("V", (), {"getValue": staticmethod(lambda: v)})()
 
 
-@pytest.mark.parametrize("value,want", [(0, B.DURABILITY_ARCADEDB), (1, B.DURABILITY_ARCADEDB_STRICT),
-                                        (2, B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC)])
+@pytest.mark.parametrize("value,want", [(0, B.DURABILITY_ARCADEDB), (1, B.DURABILITY_ARCADEDB_STRICT), (2, B.DURABILITY_ARCADEDB_STRICT_FULL_SYNC)])
 def test_the_readback_reports_the_value_the_engine_answers_with(monkeypatch, value, want):
     import types
+
     fake = types.SimpleNamespace(JClass=lambda name: _GC(value))
     monkeypatch.setitem(sys.modules, "jpype", fake)
     assert B.arcade_durability_readback() == want
@@ -65,6 +67,7 @@ def test_the_readback_reports_the_value_the_engine_answers_with(monkeypatch, val
 
 def test_the_readback_names_a_value_that_is_neither_class(monkeypatch):
     import types
+
     monkeypatch.setitem(sys.modules, "jpype", types.SimpleNamespace(JClass=lambda name: _GC(7)))
     assert "neither class" in B.arcade_durability_readback()
 

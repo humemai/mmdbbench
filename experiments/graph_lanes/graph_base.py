@@ -1,4 +1,5 @@
 """What the engine classes of the graph lanes share: durability read-back, the analytics-option arm of the row, the counts and the default form of a cell."""
+
 import os
 import sys
 
@@ -14,12 +15,13 @@ import graph_options as options  # noqa: E402
 
 class GraphBase:
     """What the reference adapters share: the schema, the bulk load from the five files, the counts, and the SQL forms of every cell."""
-    FORMS = {}                 # cell id -> [method names in the order tried]; default [`sql`]
+
+    FORMS = {}  # cell id -> [method names in the order tried]; default [`sql`]
     SCAN_CELLS = set()
     BULK_PATH = ""
-    CANNOT = {}                # cell id -> reason, for an engine whose language cannot state a cell (design 3.5)
+    CANNOT = {}  # cell id -> reason, for an engine whose language cannot state a cell (design 3.5)
     DESIGN_ROW = None
-    ANALYTICS_KEY = None       # the key of the engine's entry in `graph_options.OPTIONS`
+    ANALYTICS_KEY = None  # the key of the engine's entry in `graph_options.OPTIONS`
     ARM = None
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, **kw):
@@ -39,7 +41,7 @@ class GraphBase:
     def durability_fields(self):
         try:
             back = self.durability_readback()
-        except Exception as e:      # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
             back = {"error": f"{type(e).__name__}: {e}"[:200]}
         out = bc.row_fields(self.DESIGN_ROW, self.durability, back) if self.DESIGN_ROW else bc.not_in_design(self.name)
         out["durability_readback"] = back

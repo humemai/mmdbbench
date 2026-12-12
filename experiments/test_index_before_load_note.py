@@ -5,6 +5,7 @@ seconds read as "this engine builds its index for nothing". The page now says wh
 the arms whose rows carry `index_before_load`, and the arms export_web lists because their adapters do not set the flag. Run
 with `python -m pytest test_index_before_load_note.py -q` from this directory.
 """
+
 import os
 
 import pytest
@@ -19,7 +20,7 @@ def EW():
     try:
         try:
             import export_web
-        except SystemExit as e:                      # the e4 artifacts are not in this checkout
+        except SystemExit as e:  # the e4 artifacts are not in this checkout
             pytest.skip(f"export_web does not import here: {e}")
     finally:
         mp.undo()
@@ -40,24 +41,29 @@ def table(tid, *entries, columns=("ingest s", "index s")):
 def rows(EW, monkeypatch):
     def put(rs):
         monkeypatch.setattr(EW, "_FROZEN_ROWS", rs)
+
     return put
 
 
 def test_arcadedb_document_time_series_is_declared_though_its_rows_carry_no_flag(EW, rows):
     rows([{"lane": "l4", "backend": "arcadedb_ts_doc", "index_s": "0.04", "index_before_load": "False"}])
-    [note] = EW._index_before_load_notes(table(
-        "l4", entry("arcadedb_ts_doc", "ArcadeDB (embedded, document path)"), entry("duckdb", "DuckDB", index=3.3)))
+    [note] = EW._index_before_load_notes(table("l4", entry("arcadedb_ts_doc", "ArcadeDB (embedded, document path)"), entry("duckdb", "DuckDB", index=3.3)))
     assert note.startswith("ArcadeDB (embedded, document path) defines its index before the first row is loaded")
     assert "DuckDB" not in note and "inside ingest s" in note
 
 
 def test_the_rule_is_the_same_for_every_engine(EW, rows):
     """SurrealDB's rows carry the flag; ArangoDB's time-series arm and SurrealDB's embedded cross-model arm do not and are listed."""
-    rows([{"lane": "l4", "backend": "surrealdb_ts", "index_before_load": True},
-          {"lane": "l4", "backend": "surrealdb_ts_server", "index_before_load": "True"}])
-    [note] = EW._index_before_load_notes(table(
-        "l4", entry("surrealdb_ts", "SurrealDB (embedded)"), entry("arangodb_ts", "ArangoDB"),
-        entry("arcadedb_ts_doc_server", "ArcadeDB (served, document path)"), entry("sqlite", "SQLite", index=12.6)))
+    rows([{"lane": "l4", "backend": "surrealdb_ts", "index_before_load": True}, {"lane": "l4", "backend": "surrealdb_ts_server", "index_before_load": "True"}])
+    [note] = EW._index_before_load_notes(
+        table(
+            "l4",
+            entry("surrealdb_ts", "SurrealDB (embedded)"),
+            entry("arangodb_ts", "ArangoDB"),
+            entry("arcadedb_ts_doc_server", "ArcadeDB (served, document path)"),
+            entry("sqlite", "SQLite", index=12.6),
+        )
+    )
     for name in ("SurrealDB (embedded)", "ArangoDB", "ArcadeDB (served, document path)"):
         assert name in note
     assert "SQLite" not in note and " define their index " in note

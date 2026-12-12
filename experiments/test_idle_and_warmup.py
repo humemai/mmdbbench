@@ -6,8 +6,8 @@ Both are part of the instrument: the sparse lane warms up every engine on querie
 runner holds the idle-state target for each timed cell. Both take a numeric override from the launching environment (PROTOCOL.md section 7);
 neither can be turned off. No engine runs: the lane is driven against a stand-in backend that records its calls.
 """
+
 import json
-import os
 import struct
 import sys
 from pathlib import Path
@@ -85,10 +85,10 @@ def test_the_warmup_runs_n_untimed_searches_before_the_timed_pass_and_stamps_n(m
     searches = [c for c in calls if c[0] == "search"]
     assert len(searches) == 7 + N_QUERIES
     warm, timed = searches[:7], searches[7:]
-    assert timed == TIMED                                   # the timed pass is the timed pass, in order
+    assert timed == TIMED  # the timed pass is the timed pass, in order
     assert calls.index(("post_build",)) < calls.index(warm[0]) and calls.index(timed[0]) > calls.index(warm[-1])
     assert row["sparse_warmup_queries"] == 7
-    assert row["n_queries"] == N_QUERIES and row["query_n"] == N_QUERIES - S.WARMUP      # the percentiles still cover the same queries
+    assert row["n_queries"] == N_QUERIES and row["query_n"] == N_QUERIES - S.WARMUP  # the percentiles still cover the same queries
 
 
 @pytest.mark.parametrize("bad", ["0", "-3", "many", "1.5"])
@@ -100,6 +100,7 @@ def test_a_warmup_that_is_not_a_positive_integer_ends_the_run(monkeypatch, bad):
 
 # ---------------------------------------------------------------------------
 # the idle-state hold
+
 
 def test_with_the_target_unset_the_runner_holds_the_default_target_and_stamps_it(monkeypatch, tmp_path):
     dev = tmp_path / "cpu_dma_latency"
@@ -121,8 +122,8 @@ def test_a_paper_tier_run_refuses_to_start_with_the_target_unset_and_accepts_any
     monkeypatch.setenv(runner.CPU_DMA_LATENCY_ENV, "  ")
     with pytest.raises(SystemExit):
         runner.require_cpu_dma_latency_set("paper")
-    runner.require_cpu_dma_latency_set("sweep")          # a sweep is not a paper row
-    for named in ("10", "0"):                            # 0 stays possible when asked for
+    runner.require_cpu_dma_latency_set("sweep")  # a sweep is not a paper row
+    for named in ("10", "0"):  # 0 stays possible when asked for
         monkeypatch.setenv(runner.CPU_DMA_LATENCY_ENV, named)
         runner.require_cpu_dma_latency_set("paper")
 
@@ -140,11 +141,11 @@ def test_the_hold_writes_the_32_bit_target_keeps_the_descriptor_open_for_the_cel
     row = {}
     with runner.CpuDmaLatencyHold(runner.cpu_dma_latency_target()) as hold:
         fd = hold.fd
-        assert fd is not None and runner.os.fstat(fd)          # still open while the cell runs
+        assert fd is not None and runner.os.fstat(fd)  # still open while the cell runs
         assert dev.read_bytes() == struct.pack("=i", 10)
         hold.stamp(row)
     with pytest.raises(OSError):
-        runner.os.fstat(fd)                                    # closed after
+        runner.os.fstat(fd)  # closed after
     assert row == {"cpu_dma_latency_us": 10, "cpu_dma_latency_held": True}
 
 
@@ -182,7 +183,7 @@ def test_a_device_that_cannot_be_opened_or_written_never_fails_the_cell_and_the_
     assert row["cpu_dma_latency_held"] is False and "cannot write" in row["cpu_dma_latency_error"]
 
 
-@pytest.mark.parametrize("bad", ["-1", "fast", "1.5", str(2 ** 31)])
+@pytest.mark.parametrize("bad", ["-1", "fast", "1.5", str(2**31)])
 def test_a_target_that_is_not_a_whole_number_of_microseconds_ends_the_run(monkeypatch, bad):
     monkeypatch.setenv(runner.CPU_DMA_LATENCY_ENV, bad)
     with pytest.raises(SystemExit):
@@ -192,16 +193,17 @@ def test_a_target_that_is_not_a_whole_number_of_microseconds_ends_the_run(monkey
 def test_the_runner_wraps_the_cell_in_the_hold_and_forwards_the_warmup_switch():
     src = (HERE / "runner.py").read_text()
     assert "with CpuDmaLatencyHold(cpu_dma_latency_target()) as _hold:" in src and "_hold.stamp(row)" in src
-    assert '"BENCH_SPARSE_WARMUP"' in src                    # forwarded into the container, or the lane never sees it
+    assert '"BENCH_SPARSE_WARMUP"' in src  # forwarded into the container, or the lane never sees it
 
 
 # ---------------------------------------------------------------------------
 # the registry
 
+
 def test_both_switches_are_registered_judged_only_where_stamped_and_absent_from_the_manifest():
     for key in ("sparse_warmup", "cpu_dma_latency"):
         assert key in OV.BY_KEY
-        assert key not in OV.keys_for_backend("qdrant_sparse")      # the default manifest is what it was
+        assert key not in OV.keys_for_backend("qdrant_sparse")  # the default manifest is what it was
     plain = {"instrument": "2026-10", "lane": "l3s", "backend": "qdrant_sparse", "scale": "micro", "workload": "search"}
     assert [f for f in OV.stamp_findings([plain])[0] if f["key"] in ("sparse_warmup", "cpu_dma_latency")] == []
     assert not [o for o in OV.applicable("l3s", ["qdrant_sparse"], [plain]) if o.key in ("sparse_warmup", "cpu_dma_latency")]
@@ -213,7 +215,7 @@ def test_the_stamped_rows_are_checked_and_the_sentences_name_the_values_the_rows
     ok = dict(base, sparse_warmup_queries=100, cpu_dma_latency_us=10, cpu_dma_latency_held=True)
     assert [f for f in OV.stamp_findings([ok])[0]] == []
     bad = dict(base, cpu_dma_latency_us=10, cpu_dma_latency_held=False)
-    assert [f["key"] for f in OV.stamp_findings([bad])[0]] == ["cpu_dma_latency"]            # failed hold with no reason
+    assert [f["key"] for f in OV.stamp_findings([bad])[0]] == ["cpu_dma_latency"]  # failed hold with no reason
     assert OV.stamp_findings([dict(bad, cpu_dma_latency_error="Permission denied")])[0] == []
     assert [f["key"] for f in OV.stamp_findings([dict(base, sparse_warmup_queries=0)])[0]] == ["sparse_warmup"]
     text = OV.notes_for_table("t", "l3s", ["qdrant_sparse"], [ok])
@@ -227,10 +229,11 @@ def test_the_stamped_rows_are_checked_and_the_sentences_name_the_values_the_rows
 def test_the_idle_state_sentence_is_generated_from_what_the_rows_stamp():
     pytest.importorskip("numpy")
     import export_web
+
     held = {"cpu_dma_latency_us": "0", "cpu_dma_latency_held": "True"}
     note = export_web._cpu_idle_note([held, held])
     assert "held out of their deep idle states" in note and "at 0 microseconds" in note and "wake up" in note
     assert "could not take the hold" not in note
     mixed = export_web._cpu_idle_note([held, {"cpu_dma_latency_us": "0", "cpu_dma_latency_held": "False"}])
     assert "1 of 2 rows could not take the hold" in mixed
-    assert "are not held" in export_web._cpu_idle_note([{}])                  # rows that stamp nothing claim no hold
+    assert "are not held" in export_web._cpu_idle_note([{}])  # rows that stamp nothing claim no hold

@@ -10,6 +10,7 @@ READ BACK from the running engine in `durability_readback()`, compared with what
 default), and stamped on the row by `row_fields()` with the loss window of 6.6 and the flag (`stricter` for DuckDB, which has no setting that loosens the commit). The load is the
 engine's bulk path and takes no class of its own: it runs in the setting the engine was opened in.
 """
+
 import math
 import glob
 import hashlib
@@ -33,7 +34,7 @@ from .schedule import RUN_CAP_S  # noqa: E402
 PG_IMAGE = "pgvector/pgvector@sha256:4bdc16048580b56345bca441bffe8d9b45dd2f5d76963808c853df1661df6e00"  # 0.8.7-pg18
 DUCKDB_VERSION = "2.0.1"
 REDIS_IMAGE = "redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"  # 8.12.0
-MONGO_SEARCH_IMAGE = "dbbench:mongo-search"    # built from Dockerfile.mongosearch, which pins mongod 9.0.8 and mongot 1.79.1 by digest
+MONGO_SEARCH_IMAGE = "dbbench:mongo-search"  # built from Dockerfile.mongosearch, which pins mongod 9.0.8 and mongot 1.79.1 by digest
 ARANGO_IMAGE = "arangodb@sha256:b3a7b110e12770ea9558e125b34d672703daf2473bdad5447f026364cb338899"  # 3.12.14
 QDRANT_IMAGE = "qdrant/qdrant@sha256:c5e32ee251293d2e1f4dd34890ad75eeee5a4f3821a121d6d8b7e4323448b386"  # v1.20.2
 CHUNK = 10_000
@@ -48,10 +49,23 @@ class CannotExpress(Exception):
 
 
 class Config:
-    def __init__(self, dim, metric, n_cpus, mem_gib=24, cpuset=None, workdir=bench_common.workdir_path("vector_lane"), heap="16g", run_id=None, durability=bc.DEFAULT_CLASS, path=None, mem_limit_mb=None):
-        self.mem_limit_mb = mem_limit_mb    # the hard memory limit of a served engine's container when the queue gives one (never above the cap); the engine's memory settings follow mem_gib
+    def __init__(
+        self,
+        dim,
+        metric,
+        n_cpus,
+        mem_gib=24,
+        cpuset=None,
+        workdir=bench_common.workdir_path("vector_lane"),
+        heap="16g",
+        run_id=None,
+        durability=bc.DEFAULT_CLASS,
+        path=None,
+        mem_limit_mb=None,
+    ):
+        self.mem_limit_mb = mem_limit_mb  # the hard memory limit of a served engine's container when the queue gives one (never above the cap); the engine's memory settings follow mem_gib
         self.durability = bc.check_class(durability)
-        self.path = path        # the file or directory of an in-process engine's store; None: a fresh name under `workdir` (a monolithic run)
+        self.path = path  # the file or directory of an in-process engine's store; None: a fresh name under `workdir` (a monolithic run)
         self.dim, self.metric, self.n_cpus, self.mem_gib = dim, metric, n_cpus, mem_gib
         self.cpuset, self.workdir, self.heap = cpuset, workdir, heap
         self.run_id = run_id or uuid.uuid4().hex[:8]
@@ -71,9 +85,9 @@ class Engine:
     breadth_note = ""
     engine_backend = None
     container_image = None
-    CANNOT = {}              # metric -> the reason this engine's documented interface cannot express it, where the default sentence is not enough
-    DESIGN_ROW = None        # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: no row there
-    COPY_KIND = None         # how a built store is copied for a measure run (store.py): "file", "directory", or None = it cannot be (the cell stays one claim)
+    CANNOT = {}  # metric -> the reason this engine's documented interface cannot express it, where the default sentence is not enough
+    DESIGN_ROW = None  # the key of this engine's row in design 6.6 (`bounded_class.ROWS`); None: no row there
+    COPY_KIND = None  # how a built store is copied for a measure run (store.py): "file", "directory", or None = it cannot be (the cell stays one claim)
     COPY_NOTE = "no copy of the built state is defined for this engine: its cells build and measure in one claim"
 
     def __init__(self, cfg):
@@ -131,7 +145,7 @@ class Engine:
         """What the row says about its class: the setting asked (words of 6.6), the setting read back, the loss window of 6.6 and the flag."""
         try:
             back = self.durability_readback()
-        except Exception as e:      # noqa: BLE001  not open, or an engine with no read-back: the row says so
+        except Exception as e:  # noqa: BLE001  not open, or an engine with no read-back: the row says so
             back = {"error": f"{type(e).__name__}: {e}"[:200]}
         out = bc.row_fields(self.DESIGN_ROW, self.durability, back) if self.DESIGN_ROW else bc.not_in_design(self.arm)
         out["durability_readback"] = back
@@ -140,29 +154,36 @@ class Engine:
         return out
 
     def row_fields(self):
-        return {"engine_version": self.version, "engine_backend": self.engine_backend,
-                "container_image": self.container_image, **self.durability_fields(), **self.extra}
+        return {
+            "engine_version": self.version,
+            "engine_backend": self.engine_backend,
+            "container_image": self.container_image,
+            **self.durability_fields(),
+            **self.extra,
+        }
 
 
 def chunks(base, size=CHUNK):
     for s in range(0, len(base), size):
-        yield s, np.asarray(base[s:s + size], dtype=np.float32)
+        yield s, np.asarray(base[s : s + size], dtype=np.float32)
 
 
 class ArcadeDB(Engine):
     """ArcadeDB embedded, JVector index through `CREATE INDEX ... LSM_VECTOR`, index defaults (no maxConnections or beamWidth set)."""
+
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "efSearch"
     SIMILARITY = {"ip": "DOT_PRODUCT", "l2": "EUCLIDEAN", "cosine": "COSINE"}
     want_backend = None
     DESIGN_ROW = "arcadedb"
-    TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}     # design 6.6: `txWalFlush=0` is bounded (no flush at commit), `1` is strict (a data-only sync at every commit)
+    TX_WAL_FLUSH = {bc.BOUNDED: 0, bc.STRICT: 1}  # design 6.6: `txWalFlush=0` is bounded (no flush at commit), `1` is strict (a data-only sync at every commit)
     COPY_KIND = "directory"
     COPY_NOTE = "the database directory, copied whole after a clean close"
 
     def open(self, existing=False):
         sys.path.insert(0, os.path.dirname(HERE))
         import _arcadedb_import
+
         self._imp = _arcadedb_import
         self._a = _arcadedb_import.load()
         have = _arcadedb_import.backend()
@@ -184,8 +205,12 @@ class ArcadeDB(Engine):
 
     def durability_readback(self):
         import bench_common
+
         v = bench_common.engine_database_settings(self.db).get("arcadedb.txWalFlush")
-        return {"txWalFlush": None if v is None else int(v), "via": "SELECT settings FROM schema:database, read after the database was created with the flag set at process start"}
+        return {
+            "txWalFlush": None if v is None else int(v),
+            "via": "SELECT settings FROM schema:database, read after the database was created with the flag set at process start",
+        }
 
     def expected_readback(self):
         return {"txWalFlush": self.TX_WAL_FLUSH[self.durability]}
@@ -199,14 +224,15 @@ class ArcadeDB(Engine):
         t0 = time.perf_counter()
         with db.graph_batch(batch_size=CHUNK, commit_every=CHUNK, use_wal=True) as gb:
             for s, block in chunks(base):
-                gb.create_vertices("Article", [{"vid": s + j, "embedding": conv(block[j]) if conv else block[j].tolist()}
-                                               for j in range(len(block))])
+                gb.create_vertices("Article", [{"vid": s + j, "embedding": conv(block[j]) if conv else block[j].tolist()} for j in range(len(block))])
         self.ingest_s = time.perf_counter() - t0
 
     def build_index(self):
         t0 = time.perf_counter()
-        self.db.command("sql", f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, '
-                               f'"similarity": "{self.SIMILARITY[self.cfg.metric]}" }}')
+        self.db.command(
+            "sql",
+            f'CREATE INDEX ON Article (embedding) LSM_VECTOR METADATA {{ "dimensions": {self.cfg.dim}, "similarity": "{self.SIMILARITY[self.cfg.metric]}" }}',
+        )
         self.index_s = time.perf_counter() - t0
 
     def set_breadth(self, value):
@@ -214,8 +240,14 @@ class ArcadeDB(Engine):
 
     def search(self, q, k):
         conv = getattr(self._a, "to_java_float_array", None)
-        rows = self.db.query("sql", "SELECT vid FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?))) ORDER BY distance",
-                             "Article[embedding]", conv(q) if conv else q.tolist(), k, self.ef).to_list()
+        rows = self.db.query(
+            "sql",
+            "SELECT vid FROM (SELECT expand(vectorNeighbors(?, ?, ?, ?))) ORDER BY distance",
+            "Article[embedding]",
+            conv(q) if conv else q.tolist(),
+            k,
+            self.ef,
+        ).to_list()
         return [int(r["vid"]) for r in rows]
 
     def row_fields(self):
@@ -223,6 +255,7 @@ class ArcadeDB(Engine):
         if self.engine_backend == "jvm":
             sys.path.insert(0, os.path.dirname(HERE))
             import bench_common
+
             out.update(bench_common.jvm_fields())
         out["heap"] = self.cfg.heap
         return out
@@ -245,18 +278,20 @@ class DuckVSS(Engine):
     arm = "duckdb_vss"
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "hnsw_ef_search"
-    OPS = {"ip": ("ip", "array_negative_inner_product"), "l2": ("l2sq", "array_distance"),
-           "cosine": ("cosine", "array_cosine_distance")}
-    DESIGN_ROW = "duckdb"      # flagged `stricter` by design 6.6: no setting that loosens the commit, a sync at every commit; one cell, at its only setting
+    OPS = {"ip": ("ip", "array_negative_inner_product"), "l2": ("l2sq", "array_distance"), "cosine": ("cosine", "array_cosine_distance")}
+    DESIGN_ROW = "duckdb"  # flagged `stricter` by design 6.6: no setting that loosens the commit, a sync at every commit; one cell, at its only setting
     COPY_KIND = "file"
     COPY_NOTE = "the database file with its persisted HNSW index, copied after a clean close (a checkpoint)"
 
     def durability_readback(self):
-        rows = self.cx.execute("SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name").fetchall()
+        rows = self.cx.execute(
+            "SELECT name, value FROM duckdb_settings() WHERE name ILIKE '%wal%' OR name ILIKE '%sync%' OR name ILIKE '%checkpoint%' ORDER BY name"
+        ).fetchall()
         return {"fsync": "at commit, not configurable", "duckdb_settings": {n: v for n, v in rows}}
 
     def open(self, existing=False):
         import duckdb
+
         if duckdb.__version__ != DUCKDB_VERSION:
             raise NotInstalled(f"duckdb {duckdb.__version__} loaded, {DUCKDB_VERSION} is pinned")
         self.version = f"duckdb {duckdb.__version__} + vss"
@@ -275,13 +310,13 @@ class DuckVSS(Engine):
 
     def load(self, base):
         import pyarrow as pa
+
         d = self.cfg.dim
         self.cx.execute(f"CREATE TABLE t (id BIGINT, vec FLOAT[{d}])")
         t0 = time.perf_counter()
         for s, block in chunks(base):
             flat = pa.array(block.reshape(-1), type=pa.float32())
-            src = pa.table({"id": pa.array(range(s, s + len(block)), type=pa.int64()),
-                            "vec": pa.FixedSizeListArray.from_arrays(flat, d)})
+            src = pa.table({"id": pa.array(range(s, s + len(block)), type=pa.int64()), "vec": pa.FixedSizeListArray.from_arrays(flat, d)})
             self.cx.register("src", src)
             self.cx.execute(f"INSERT INTO t SELECT id, vec::FLOAT[{d}] FROM src")
             self.cx.unregister("src")
@@ -306,18 +341,22 @@ class DuckVSS(Engine):
 
 class SqliteVec(Engine):
     """SQLite with sqlite-vec (`vec0`): an exact scan, so no breadth. It offers L2 and cosine only."""
+
     arm = "sqlite_vec"
     metrics = frozenset({"l2", "cosine"})
     breadth_kind = None
     breadth_note = "exact scan: there is no search breadth and recall is read as measured"
     DESIGN_ROW = "sqlite"
-    SYNCHRONOUS = {bc.BOUNDED: "NORMAL", bc.STRICT: "FULL"}     # design 6.6: WAL with `synchronous=NORMAL` is bounded, `synchronous=FULL` is strict
+    SYNCHRONOUS = {bc.BOUNDED: "NORMAL", bc.STRICT: "FULL"}  # design 6.6: WAL with `synchronous=NORMAL` is bounded, `synchronous=FULL` is strict
     NAMES = {0: "OFF", 1: "NORMAL", 2: "FULL", 3: "EXTRA"}
     COPY_KIND = "file"
     COPY_NOTE = "the database file, copied after a clean close (the WAL is checkpointed and removed)"
 
     def durability_readback(self):
-        return {"journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0].upper(), "synchronous": self.NAMES[self.cx.execute("PRAGMA synchronous").fetchone()[0]]}
+        return {
+            "journal_mode": self.cx.execute("PRAGMA journal_mode").fetchone()[0].upper(),
+            "synchronous": self.NAMES[self.cx.execute("PRAGMA synchronous").fetchone()[0]],
+        }
 
     def expected_readback(self):
         return {"journal_mode": "WAL", "synchronous": self.SYNCHRONOUS[self.durability]}
@@ -326,6 +365,7 @@ class SqliteVec(Engine):
         import sqlite3
         import sqlite_vec
         from importlib.metadata import version
+
         self.version = f"sqlite-vec {version('sqlite-vec')} on SQLite {sqlite3.sqlite_version}"
         os.makedirs(self.cfg.workdir, exist_ok=True)
         self.path = self.cfg.path or os.path.join(self.cfg.workdir, f"sqlitevec-{self.cfg.run_id}.db")
@@ -335,7 +375,7 @@ class SqliteVec(Engine):
         sqlite_vec.load(self.cx)
         self.cx.enable_load_extension(False)
         self.cx.execute("PRAGMA journal_mode=WAL")
-        self.cx.execute(f"PRAGMA synchronous={self.SYNCHRONOUS[self.durability]}")       # the class, set explicitly
+        self.cx.execute(f"PRAGMA synchronous={self.SYNCHRONOUS[self.durability]}")  # the class, set explicitly
         self.verify_durability()
 
     def row_count(self):
@@ -346,13 +386,12 @@ class SqliteVec(Engine):
         self.cx.execute(f"CREATE VIRTUAL TABLE v USING vec0(embedding float[{self.cfg.dim}]{opt})")
         t0 = time.perf_counter()
         for s, block in chunks(base):
-            self.cx.executemany("INSERT INTO v (rowid, embedding) VALUES (?, ?)",
-                                [(s + j, block[j].tobytes()) for j in range(len(block))])
+            self.cx.executemany("INSERT INTO v (rowid, embedding) VALUES (?, ?)", [(s + j, block[j].tobytes()) for j in range(len(block))])
             self.cx.commit()
         self.ingest_s = time.perf_counter() - t0
 
     def build_index(self):
-        self.index_s = 0.0   # vec0 has no separate index build
+        self.index_s = 0.0  # vec0 has no separate index build
 
     def search(self, q, k):
         rows = self.cx.execute("SELECT rowid FROM v WHERE embedding MATCH ? AND k = ? ORDER BY distance", (q.tobytes(), k)).fetchall()
@@ -364,18 +403,21 @@ class SqliteVec(Engine):
 
 class PgVector(Engine):
     """PostgreSQL 18 with pgvector 0.8.7 in a container pinned by digest; HNSW at the extension's defaults."""
+
     arm = "pgvector"
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "hnsw.ef_search"
     container_image = PG_IMAGE
     OPS = {"ip": ("vector_ip_ops", "<#>"), "l2": ("vector_l2_ops", "<->"), "cosine": ("vector_cosine_ops", "<=>")}
     DESIGN_ROW = "postgresql"
-    SYNC_COMMIT = {bc.BOUNDED: "off", bc.STRICT: "on"}      # design 6.6: `synchronous_commit=off` with `fsync=on` is bounded, `on` is strict
-    COPY_NOTE = ("served: the copy would be a snapshot of the container's data volume (a `pg_dump` restore rebuilds the HNSW index, so it would be a second build); "
-                 "not built yet, so its cells build and measure in one claim")
+    SYNC_COMMIT = {bc.BOUNDED: "off", bc.STRICT: "on"}  # design 6.6: `synchronous_commit=off` with `fsync=on` is bounded, `on` is strict
+    COPY_NOTE = (
+        "served: the copy would be a snapshot of the container's data volume (a `pg_dump` restore rebuilds the HNSW index, so it would be a second build); "
+        "not built yet, so its cells build and measure in one claim"
+    )
 
     def durability_readback(self):
-        with self.cx.cursor() as c:     # SELECT current_setting('synchronous_commit'), current_setting('wal_writer_delay') (design 6.6), and fsync
+        with self.cx.cursor() as c:  # SELECT current_setting('synchronous_commit'), current_setting('wal_writer_delay') (design 6.6), and fsync
             c.execute("SELECT current_setting('synchronous_commit'), current_setting('fsync'), current_setting('wal_writer_delay')")
             sc, fs, wd = c.fetchone()
         return {"synchronous_commit": sc, "fsync": fs, "wal_writer_delay": wd}
@@ -388,22 +430,53 @@ class PgVector(Engine):
         # /dev/shm of a container is 64 MB by default, and the parallel HNSW build of pgvector asks the server for a shared memory segment of
         # maintenance_work_mem (12 GiB at the 24 GiB cap): "DiskFull: could not resize shared memory segment". The segment lives in the container's
         # memory cap, so /dev/shm gets maintenance_work_mem plus 1 GiB. Resource fitting of the documented memory setting, not a tuning knob.
-        a = ["docker", "run", "-d", "--rm", "--name", f"vector_lane-{self.cfg.run_id}", "--memory", self.cfg.container_memory(), "--shm-size", f"{gib // 2 + 1}g",
-             "-e", "POSTGRES_PASSWORD=vector_lane", "-p", "127.0.0.1::5432"]
+        a = [
+            "docker",
+            "run",
+            "-d",
+            "--rm",
+            "--name",
+            f"vector_lane-{self.cfg.run_id}",
+            "--memory",
+            self.cfg.container_memory(),
+            "--shm-size",
+            f"{gib // 2 + 1}g",
+            "-e",
+            "POSTGRES_PASSWORD=vector_lane",
+            "-p",
+            "127.0.0.1::5432",
+        ]
         if self.cfg.cpuset:
             a += ["--cpuset-cpus", self.cfg.cpuset]
-        a += containers.owner_labels()               # the label of this harness and the owner process: the sweep removes what an owner that is gone left (containers.py)
-        a += JOB_LABEL                               # the host's job runner finds a job's containers by this label (hostjob.py)
-        a += [PG_IMAGE, "postgres", "-c", f"shared_buffers={gib // 4}GB", "-c", f"maintenance_work_mem={gib // 2}GB",
-              "-c", f"effective_cache_size={gib * 3 // 4}GB", "-c", f"max_parallel_maintenance_workers={max(self.cfg.n_cpus - 1, 0)}",
-              "-c", f"max_parallel_workers={self.cfg.n_cpus}", "-c", "max_wal_size=8GB",
-              "-c", f"synchronous_commit={self.SYNC_COMMIT[self.durability]}", "-c", "fsync=on"]      # the class, set explicitly (not left at the image default)
+        a += containers.owner_labels()  # the label of this harness and the owner process: the sweep removes what an owner that is gone left (containers.py)
+        a += JOB_LABEL  # the host's job runner finds a job's containers by this label (hostjob.py)
+        a += [
+            PG_IMAGE,
+            "postgres",
+            "-c",
+            f"shared_buffers={gib // 4}GB",
+            "-c",
+            f"maintenance_work_mem={gib // 2}GB",
+            "-c",
+            f"effective_cache_size={gib * 3 // 4}GB",
+            "-c",
+            f"max_parallel_maintenance_workers={max(self.cfg.n_cpus - 1, 0)}",
+            "-c",
+            f"max_parallel_workers={self.cfg.n_cpus}",
+            "-c",
+            "max_wal_size=8GB",
+            "-c",
+            f"synchronous_commit={self.SYNC_COMMIT[self.durability]}",
+            "-c",
+            "fsync=on",
+        ]  # the class, set explicitly (not left at the image default)
         return a
 
     def open(self, existing=False):
         if existing:
             raise NotInstalled("pgvector has no store copy yet (see COPY_NOTE)")
         import psycopg
+
         self.name = f"vector_lane-{self.cfg.run_id}"
         subprocess.run(self.docker_args(), check=True, capture_output=True, text=True)
         port = subprocess.run(["docker", "port", self.name, "5432/tcp"], check=True, capture_output=True, text=True).stdout.split(":")[-1].strip()
@@ -417,6 +490,7 @@ class PgVector(Engine):
                     raise
                 time.sleep(1.0)
         from pgvector.psycopg import register_vector
+
         with self.cx.cursor() as c:
             c.execute("CREATE EXTENSION IF NOT EXISTS vector")
             c.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
@@ -496,7 +570,7 @@ def wait_until(fn, what, seconds=120):
     while True:
         try:
             return fn()
-        except Exception as e:      # noqa: BLE001  the server is still starting
+        except Exception as e:  # noqa: BLE001  the server is still starting
             if time.time() > end:
                 raise RuntimeError(f"{what} not ready after {seconds} s: {type(e).__name__}: {e}") from e
             time.sleep(1.0)
@@ -504,6 +578,7 @@ def wait_until(fn, what, seconds=120):
 
 class ServedEngine(Engine):
     """An engine that runs in a container started by the cell: the container is removed on close, and by the sweep when the cell is killed."""
+
     name = None
 
     def image_id(self):
@@ -528,6 +603,7 @@ class Qdrant(ServedEngine):
     from the collection onto the row. A collection that stays under the optimizer's `indexing_threshold` is searched without an HNSW graph, so a very small
     collection answers exactly; the smoke is sized above the threshold.
     """
+
     arm = "qdrant"
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "hnsw_ef"
@@ -539,6 +615,7 @@ class Qdrant(ServedEngine):
 
     def open(self):
         from qdrant_client import QdrantClient
+
         self.name, ports = start_container(self.cfg, QDRANT_IMAGE, [6333, 6334])
         self.cl = QdrantClient(host="127.0.0.1", port=ports[6333], grpc_port=ports[6334], prefer_grpc=True, timeout=600)
         wait_until(self.cl.get_collections, "qdrant")
@@ -548,13 +625,20 @@ class Qdrant(ServedEngine):
 
     def durability_readback(self):
         c = self.cl.get_collection(self.COLLECTION).config
-        return {"upsert_wait": True, "wal_config": c.wal_config.model_dump() if c.wal_config else None,
-                "flush_interval_sec": c.optimizer_config.flush_interval_sec, "via": "GET /collections/c (config.wal_config, config.optimizer_config)",
-                "note": "no setting loosens the commit: the one cell runs at the only setting"}
+        return {
+            "upsert_wait": True,
+            "wal_config": c.wal_config.model_dump() if c.wal_config else None,
+            "flush_interval_sec": c.optimizer_config.flush_interval_sec,
+            "via": "GET /collections/c (config.wal_config, config.optimizer_config)",
+            "note": "no setting loosens the commit: the one cell runs at the only setting",
+        }
 
     def load(self, base):
         from qdrant_client import models as qm
-        self.cl.create_collection(self.COLLECTION, vectors_config=qm.VectorParams(size=self.cfg.dim, distance=getattr(qm.Distance, self.DISTANCE[self.cfg.metric].upper())))
+
+        self.cl.create_collection(
+            self.COLLECTION, vectors_config=qm.VectorParams(size=self.cfg.dim, distance=getattr(qm.Distance, self.DISTANCE[self.cfg.metric].upper()))
+        )
         t0 = time.perf_counter()
         for s, block in chunks(base, self.UPSERT):
             self.cl.upsert(self.COLLECTION, points=qm.Batch(ids=list(range(s, s + len(block))), vectors=block.tolist()), wait=True)
@@ -563,8 +647,11 @@ class Qdrant(ServedEngine):
 
     def build_index(self):
         from qdrant_client import models as qm
+
         t0 = time.perf_counter()
-        wait_until(lambda: self._green(qm), "qdrant collection status green", seconds=RUN_CAP_S)   # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
+        wait_until(
+            lambda: self._green(qm), "qdrant collection status green", seconds=RUN_CAP_S
+        )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
 
     def _green(self, qm):
@@ -578,6 +665,7 @@ class Qdrant(ServedEngine):
 
     def search(self, q, k):
         from qdrant_client import models as qm
+
         res = self.cl.query_points(self.COLLECTION, query=q.tolist(), limit=k, search_params=qm.SearchParams(hnsw_ef=self.ef))
         return [int(p.id) for p in res.points]
 
@@ -596,13 +684,14 @@ class Redis(ServedEngine):
     Durability (design 6.6): `bounded` is `appendonly yes` with `appendfsync everysec`, `strict` is `appendfsync always`; both are passed on the command line and read
     back with `CONFIG GET`.
     """
+
     arm = "redis"
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "ef_runtime"
     container_image = REDIS_IMAGE
     DESIGN_ROW = "redis"
     DISTANCE = {"ip": "IP", "l2": "L2", "cosine": "COSINE"}
-    APPENDFSYNC = {bc.BOUNDED: "everysec", bc.STRICT: "always"}      # design 6.6
+    APPENDFSYNC = {bc.BOUNDED: "everysec", bc.STRICT: "always"}  # design 6.6
     INDEX = "idx"
     PIPELINE = 1000
 
@@ -621,6 +710,7 @@ class Redis(ServedEngine):
 
     def open(self):
         import redis
+
         self.name, ports = start_container(self.cfg, REDIS_IMAGE, [6379], command=self.command())
         self.cl = redis.Redis(host="127.0.0.1", port=ports[6379], decode_responses=False)
         wait_until(self.cl.ping, "redis")
@@ -643,10 +733,15 @@ class Redis(ServedEngine):
     def build_index(self):
         from redis.commands.search.field import VectorField
         from redis.commands.search.index_definition import IndexDefinition, IndexType
+
         t0 = time.perf_counter()
-        self.cl.ft(self.INDEX).create_index([VectorField("vec", "HNSW", {"TYPE": "FLOAT32", "DIM": self.cfg.dim, "DISTANCE_METRIC": self.DISTANCE[self.cfg.metric]})],
-                                            definition=IndexDefinition(prefix=["d:"], index_type=IndexType.HASH))
-        wait_until(self._indexed, "redis index build", seconds=RUN_CAP_S)   # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
+        self.cl.ft(self.INDEX).create_index(
+            [VectorField("vec", "HNSW", {"TYPE": "FLOAT32", "DIM": self.cfg.dim, "DISTANCE_METRIC": self.DISTANCE[self.cfg.metric]})],
+            definition=IndexDefinition(prefix=["d:"], index_type=IndexType.HASH),
+        )
+        wait_until(
+            self._indexed, "redis index build", seconds=RUN_CAP_S
+        )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
 
     def _indexed(self):
@@ -661,6 +756,7 @@ class Redis(ServedEngine):
 
     def search(self, q, k):
         from redis.commands.search.query import Query
+
         query = Query(f"*=>[KNN {int(k)} @vec $q EF_RUNTIME {self.ef} AS dist]").sort_by("dist").no_content().dialect(2).paging(0, int(k))
         return [int(doc.id.split(":")[1]) for doc in self.cl.ft(self.INDEX).search(query, query_params={"q": q.tobytes()}).docs]
 
@@ -679,6 +775,7 @@ class MongoDB(ServedEngine):
     `storage.journal.commitIntervalMs` 100 (passed to `mongod` as `--journalCommitInterval 100`), `strict` is `{w: 1, j: true}`; the journal interval is read back with
     `getCmdLineOpts` and the write concern from the collection handle.
     """
+
     arm = "mongodb"
     metrics = frozenset({"ip", "l2", "cosine"})
     breadth_kind = "numCandidates"
@@ -686,7 +783,7 @@ class MongoDB(ServedEngine):
     DESIGN_ROW = "mongodb"
     SIMILARITY = {"ip": "dotProduct", "l2": "euclidean", "cosine": "cosine"}
     COMMIT_INTERVAL_MS = 100
-    USER, PASSWORD = "root", "dbbenchpass"                 # the entrypoint of the image creates this user
+    USER, PASSWORD = "root", "dbbenchpass"  # the entrypoint of the image creates this user
     INDEX = "vidx"
     BATCH = 1000
 
@@ -702,26 +799,37 @@ class MongoDB(ServedEngine):
     def durability_readback(self):
         opts = self.cl.admin.command("getCmdLineOpts").get("parsed", {})
         wc = self.coll.write_concern.document
-        return {"commitIntervalMs": (opts.get("storage", {}).get("journal", {}) or {}).get("commitIntervalMs"), "w": wc.get("w"), "j": bool(wc.get("j")),
-                "via": "db.adminCommand({getCmdLineOpts: 1}); the write concern of the collection handle"}
+        return {
+            "commitIntervalMs": (opts.get("storage", {}).get("journal", {}) or {}).get("commitIntervalMs"),
+            "w": wc.get("w"),
+            "j": bool(wc.get("j")),
+            "via": "db.adminCommand({getCmdLineOpts: 1}); the write concern of the collection handle",
+        }
 
     def open(self):
         import pymongo
         from pymongo import WriteConcern
+
         if subprocess.run(["docker", "image", "inspect", MONGO_SEARCH_IMAGE], capture_output=True).returncode:
-            raise NotInstalled(f"{MONGO_SEARCH_IMAGE} is not on this host: build it with `docker build -t {MONGO_SEARCH_IMAGE} -f experiments/Dockerfile.mongosearch experiments`")
+            raise NotInstalled(
+                f"{MONGO_SEARCH_IMAGE} is not on this host: build it with `docker build -t {MONGO_SEARCH_IMAGE} -f experiments/Dockerfile.mongosearch experiments`"
+            )
         self.name, ports = start_container(self.cfg, MONGO_SEARCH_IMAGE, [27017], command=self.command())
 
-        def ready():       # the entrypoint prints this line last, once mongod is primary and mongot answers SERVING
+        def ready():  # the entrypoint prints this line last, once mongod is primary and mongot answers SERVING
             out = subprocess.run(["docker", "logs", self.name], capture_output=True, text=True)
             if "DBBENCH mongod+mongot ready" not in out.stdout + out.stderr:
                 raise RuntimeError("not ready")
+
         wait_until(ready, "mongod and mongot", seconds=300)
-        self.cl = pymongo.MongoClient(f"mongodb://{self.USER}:{self.PASSWORD}@127.0.0.1:{ports[27017]}/?directConnection=true&authSource=admin", serverSelectionTimeoutMS=60000)
+        self.cl = pymongo.MongoClient(
+            f"mongodb://{self.USER}:{self.PASSWORD}@127.0.0.1:{ports[27017]}/?directConnection=true&authSource=admin", serverSelectionTimeoutMS=60000
+        )
 
         def primary():
             if not self.cl.admin.command("hello").get("isWritablePrimary"):
                 raise RuntimeError("not primary")
+
         wait_until(primary, "mongod primary")
         self.coll = self.cl["bench"].get_collection("articles", write_concern=WriteConcern(w=1, j=self.journal_ack()))
         build = self.cl["dbbench"]["build"].find_one({"_id": "mongot"}) or {}
@@ -738,10 +846,13 @@ class MongoDB(ServedEngine):
 
     def build_index(self):
         from pymongo.operations import SearchIndexModel
+
         t0 = time.perf_counter()
         field = {"type": "vector", "path": "embedding", "numDimensions": self.cfg.dim, "similarity": self.SIMILARITY[self.cfg.metric]}
         self.coll.create_search_index(SearchIndexModel(definition={"fields": [field]}, name=self.INDEX, type="vectorSearch"))
-        wait_until(self._queryable, "mongot vector index", seconds=RUN_CAP_S)   # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
+        wait_until(
+            self._queryable, "mongot vector index", seconds=RUN_CAP_S
+        )  # no cap below the registered run cap; a direct `cell` run that never gets ready also ends there
         self.index_s = time.perf_counter() - t0
 
     def _queryable(self):
@@ -753,8 +864,12 @@ class MongoDB(ServedEngine):
         self.ef = int(value)
 
     def search(self, q, k):
-        rows = self.coll.aggregate([{"$vectorSearch": {"index": self.INDEX, "path": "embedding", "queryVector": q.tolist(), "numCandidates": max(k, self.ef), "limit": k}},
-                                    {"$project": {"_id": 1}}])
+        rows = self.coll.aggregate(
+            [
+                {"$vectorSearch": {"index": self.INDEX, "path": "embedding", "queryVector": q.tolist(), "numCandidates": max(k, self.ef), "limit": k}},
+                {"$project": {"_id": 1}},
+            ]
+        )
         return [int(r["_id"]) for r in rows]
 
     def close_client(self):
@@ -785,6 +900,7 @@ class ArangoDB(ServedEngine):
     Durability (design 6.6): `bounded` is `waitForSync=false` on the collection, `strict` is `waitForSync=true`; the collection's property and the server's
     `rocksdb.sync-interval` are read back.
     """
+
     arm = "arangodb"
     breadth_kind = "nProbe"
     container_image = ARANGO_IMAGE
@@ -793,7 +909,11 @@ class ArangoDB(ServedEngine):
     DB = "bench"
     COLLECTION = "articles"
     # metric of the lane -> (`metric` of the index, AQL function, sort direction)
-    FORMS = {"l2": ("l2", "APPROX_NEAR_L2", "ASC"), "cosine": ("cosine", "APPROX_NEAR_COSINE", "DESC"), "ip": ("innerProduct", "APPROX_NEAR_INNER_PRODUCT", "DESC")}
+    FORMS = {
+        "l2": ("l2", "APPROX_NEAR_L2", "ASC"),
+        "cosine": ("cosine", "APPROX_NEAR_COSINE", "DESC"),
+        "ip": ("innerProduct", "APPROX_NEAR_INNER_PRODUCT", "DESC"),
+    }
     metrics = frozenset(FORMS)
     BATCH = 5000
 
@@ -807,15 +927,28 @@ class ArangoDB(ServedEngine):
         import base64
         import json
         import urllib.request
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/_admin/options", headers={"Authorization": "Basic " + base64.b64encode(f"root:{self.PASSWORD}".encode()).decode()})
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/_admin/options", headers={"Authorization": "Basic " + base64.b64encode(f"root:{self.PASSWORD}".encode()).decode()}
+        )
         opts = json.load(urllib.request.urlopen(req, timeout=30))
-        got = {"waitForSync": bool(self.db.collection(self.COLLECTION).properties().get("sync")), "via": "GET /_api/collection/c/properties; GET /_admin/options"}
+        got = {
+            "waitForSync": bool(self.db.collection(self.COLLECTION).properties().get("sync")),
+            "via": "GET /_api/collection/c/properties; GET /_admin/options",
+        }
         got["rocksdb.sync-interval"] = find_key(opts, "sync-interval")
         return got
 
     def open(self):
         from arango import ArangoClient
-        self.name, ports = start_container(self.cfg, ARANGO_IMAGE, [8529], args=["-e", f"ARANGO_ROOT_PASSWORD={self.PASSWORD}"], command=["arangod", "--vector-index", "true", "--server.options-api", "admin"])      # the second option only lets the root user read /_admin/options (the read-back)
+
+        self.name, ports = start_container(
+            self.cfg,
+            ARANGO_IMAGE,
+            [8529],
+            args=["-e", f"ARANGO_ROOT_PASSWORD={self.PASSWORD}"],
+            command=["arangod", "--vector-index", "true", "--server.options-api", "admin"],
+        )  # the second option only lets the root user read /_admin/options (the read-back)
         self.port = ports[8529]
         self.cl = ArangoClient(hosts=f"http://127.0.0.1:{self.port}", request_timeout=None)
         sysdb = wait_until(lambda: self._sysdb(), "arangodb")
@@ -844,7 +977,9 @@ class ArangoDB(ServedEngine):
         metric, self.fn, self.order = self.FORMS[self.cfg.metric]
         self.nlists = max(4, int(round(4 * math.sqrt(self.n))))
         t0 = time.perf_counter()
-        self.db.collection(self.COLLECTION).add_index({"type": "vector", "fields": ["embedding"], "params": {"metric": metric, "dimension": self.cfg.dim, "nLists": self.nlists}})
+        self.db.collection(self.COLLECTION).add_index(
+            {"type": "vector", "fields": ["embedding"], "params": {"metric": metric, "dimension": self.cfg.dim, "nLists": self.nlists}}
+        )
         self.index_s = time.perf_counter() - t0
         idx = [i for i in self.db.collection(self.COLLECTION).indexes() if i.get("type") == "vector"]
         if not idx or idx[0].get("trainingState", "ready") != "ready":
@@ -855,8 +990,10 @@ class ArangoDB(ServedEngine):
         self.nprobe = min(int(value), self.nlists)
 
     def search(self, q, k):
-        cur = self.db.aql.execute(f"FOR d IN {self.COLLECTION} LET s = {self.fn}(d.embedding, @q, {{nProbe: @np}}) SORT s {self.order} LIMIT @k RETURN d._key",
-                                  bind_vars={"q": q.tolist(), "np": self.nprobe, "k": int(k)})
+        cur = self.db.aql.execute(
+            f"FOR d IN {self.COLLECTION} LET s = {self.fn}(d.embedding, @q, {{nProbe: @np}}) SORT s {self.order} LIMIT @k RETURN d._key",
+            bind_vars={"q": q.tolist(), "np": self.nprobe, "k": int(k)},
+        )
         return [int(x) for x in cur]
 
     def close_client(self):
@@ -882,21 +1019,27 @@ class LadybugDB(Engine):
     Durability (design 6.6): LadybugDB syncs at every commit and has no setting that loosens it (FAIRNESS F10), so it is flagged `stricter` and its one cell runs at its
     only setting. What the row reads back is what the running engine reports: its checkpoint settings and the thread count.
     """
+
     arm = "ladybugdb"
     metrics = frozenset({"l2", "cosine"})
     breadth_kind = "efs"
     DESIGN_ROW = "ladybugdb"
-    CANNOT = {"ip": "the vector extension lists a `dotproduct` metric and does not define it; on 0.23.1 its distance is the dot product itself, so the nearest are the lowest "
-                    "dot products (measured, 0 of the top 10 by similarity), and no query transform is applied to get an inner product"}
+    CANNOT = {
+        "ip": "the vector extension lists a `dotproduct` metric and does not define it; on 0.23.1 its distance is the dot product itself, so the nearest are the lowest "
+        "dot products (measured, 0 of the top 10 by similarity), and no query transform is applied to get an inner product"
+    }
     METRIC = {"l2": "l2", "cosine": "cosine"}
     TABLE, INDEX = "Article", "art"
     MU, ML = 60, 120
 
     def open(self):
         import ladybug
+
         self.version = f"ladybug {ladybug.__version__} + vector"
         os.makedirs(self.cfg.workdir, exist_ok=True)
-        self.db = ladybug.Database(os.path.join(self.cfg.workdir, f"ladybug-{self.cfg.run_id}"), max_num_threads=self.cfg.n_cpus, buffer_pool_size=int(self.cfg.mem_gib * 0.8) << 30)
+        self.db = ladybug.Database(
+            os.path.join(self.cfg.workdir, f"ladybug-{self.cfg.run_id}"), max_num_threads=self.cfg.n_cpus, buffer_pool_size=int(self.cfg.mem_gib * 0.8) << 30
+        )
         self.cx = ladybug.Connection(self.db)
         self.cx.execute("INSTALL vector")
         self.cx.execute("LOAD vector")
@@ -911,24 +1054,37 @@ class LadybugDB(Engine):
         return r.get_next()[0]
 
     def durability_readback(self):
-        return {"fsync": "at commit, not configurable", "auto_checkpoint": self.setting("auto_checkpoint"), "checkpoint_threshold": self.setting("checkpoint_threshold"),
-                "threads": self.setting("threads"), "via": "CALL current_setting(...)", "note": "no setting loosens the commit: the one cell runs at the only setting"}
+        return {
+            "fsync": "at commit, not configurable",
+            "auto_checkpoint": self.setting("auto_checkpoint"),
+            "checkpoint_threshold": self.setting("checkpoint_threshold"),
+            "threads": self.setting("threads"),
+            "via": "CALL current_setting(...)",
+            "note": "no setting loosens the commit: the one cell runs at the only setting",
+        }
 
     def load(self, base):
         import pyarrow as pa
+
         d = self.cfg.dim
         self.cx.execute(f"CREATE NODE TABLE {self.TABLE}(vid INT64, embedding FLOAT[{d}], PRIMARY KEY(vid))")
         t0 = time.perf_counter()
         for s, block in chunks(base):
-            tbl = pa.table({"vid": pa.array(range(s, s + len(block)), type=pa.int64()),
-                            "embedding": pa.FixedSizeListArray.from_arrays(pa.array(block.reshape(-1), type=pa.float32()), d)})
-            self.cx.execute(f"COPY {self.TABLE} FROM tbl")      # the engine finds the Arrow table by this name
+            tbl = pa.table(
+                {
+                    "vid": pa.array(range(s, s + len(block)), type=pa.int64()),
+                    "embedding": pa.FixedSizeListArray.from_arrays(pa.array(block.reshape(-1), type=pa.float32()), d),
+                }
+            )
+            self.cx.execute(f"COPY {self.TABLE} FROM tbl")  # the engine finds the Arrow table by this name
             del tbl
         self.ingest_s = time.perf_counter() - t0
 
     def build_index(self):
         t0 = time.perf_counter()
-        self.cx.execute(f"CALL CREATE_VECTOR_INDEX('{self.TABLE}', '{self.INDEX}', 'embedding', metric := '{self.METRIC[self.cfg.metric]}', mu := {self.MU}, ml := {self.ML})")
+        self.cx.execute(
+            f"CALL CREATE_VECTOR_INDEX('{self.TABLE}', '{self.INDEX}', 'embedding', metric := '{self.METRIC[self.cfg.metric]}', mu := {self.MU}, ml := {self.ML})"
+        )
         self.index_s = time.perf_counter() - t0
         self.extra.update({"ladybug_mu": self.MU, "ladybug_ml": self.ML})
 
@@ -936,8 +1092,10 @@ class LadybugDB(Engine):
         self.ef = int(value)
 
     def search(self, q, k):
-        r = self.cx.execute(f"CALL QUERY_VECTOR_INDEX('{self.TABLE}', '{self.INDEX}', $q, $k, efs := {max(int(k), self.ef)}) RETURN node.vid ORDER BY distance",
-                            {"q": q.tolist(), "k": int(k)})
+        r = self.cx.execute(
+            f"CALL QUERY_VECTOR_INDEX('{self.TABLE}', '{self.INDEX}', $q, $k, efs := {max(int(k), self.ef)}) RETURN node.vid ORDER BY distance",
+            {"q": q.tolist(), "k": int(k)},
+        )
         out = []
         while r.has_next():
             out.append(int(r.get_next()[0]))
@@ -954,6 +1112,7 @@ class Tiervec(Engine):
     To add it: set `metrics` and `breadth_kind`, implement open, load, build_index, search and close, and add the class to ENGINES and to
     SCHEDULED. Nothing else in the harness changes.
     """
+
     arm = "tiervec"
     metrics = frozenset()
 

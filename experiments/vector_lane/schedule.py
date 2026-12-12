@@ -2,10 +2,11 @@
 
 There are no solo or anchor runs. The study is the shared queue of experiments/shared_queue.py (humemai/mmdbbench#378): 5 valid runs are needed per cell, and one A/A control (a cell run against a second copy of itself) is part of the same permutation.
 """
+
 SEED = 20261203
 NEEDED = 5
-RUN_CAP_S = 7200                # a run still going after this long is stopped: outcome "did not finish", never data
-CONTROL_CELL = "duckdb_vss/sift1m"      # the A/A control: this cell and its copy `CONTROL_CELL@aa` are two cells of the queue that run the same arm and dataset
+RUN_CAP_S = 7200  # a run still going after this long is stopped: outcome "did not finish", never data
+CONTROL_CELL = "duckdb_vss/sift1m"  # the A/A control: this cell and its copy `CONTROL_CELL@aa` are two cells of the queue that run the same arm and dataset
 CONTROL_SUFFIX = "@aa"
 
 
@@ -13,8 +14,7 @@ def build_schedule(cells, seed=SEED):
     """The cells of the study and the control. The order of the runs is built from this by `run-plan --phase queue` (seed, cells, workers config)."""
     cells = sorted(cells)
     assert CONTROL_CELL in cells, f"the control cell {CONTROL_CELL} is not among the cells"
-    return {"seed": seed, "cells": cells, "control": {"cell": CONTROL_CELL, "copy": CONTROL_CELL + CONTROL_SUFFIX}, "needed": NEEDED,
-            "run_cap_s": RUN_CAP_S}
+    return {"seed": seed, "cells": cells, "control": {"cell": CONTROL_CELL, "copy": CONTROL_CELL + CONTROL_SUFFIX}, "needed": NEEDED, "run_cap_s": RUN_CAP_S}
 
 
 def check_schedule(s):
@@ -31,7 +31,7 @@ def queue_cells(s):
 
 def real_cell(queue_cell):
     """The arm/dataset a queue cell runs: the control's copy runs the same as its original."""
-    return queue_cell[:-len(CONTROL_SUFFIX)] if queue_cell.endswith(CONTROL_SUFFIX) else queue_cell
+    return queue_cell[: -len(CONTROL_SUFFIX)] if queue_cell.endswith(CONTROL_SUFFIX) else queue_cell
 
 
 def cell_id(arm, dataset):
@@ -49,6 +49,7 @@ def small_cells(arms_support):
     `arms_support` is {arm: set of metrics}. tiervec is not scheduled.
     """
     from .datasets import SPECS
+
     out = []
     for arm, metrics in sorted(arms_support.items()):
         for ds, spec in sorted(SPECS.items()):
@@ -57,4 +58,16 @@ def small_cells(arms_support):
     return out
 
 
-__all__ = ["SEED", "build_schedule", "check_schedule", "queue_cells", "real_cell", "cell_id", "split_cell", "small_cells", "NEEDED", "RUN_CAP_S", "CONTROL_CELL"]
+__all__ = [
+    "SEED",
+    "build_schedule",
+    "check_schedule",
+    "queue_cells",
+    "real_cell",
+    "cell_id",
+    "split_cell",
+    "small_cells",
+    "NEEDED",
+    "RUN_CAP_S",
+    "CONTROL_CELL",
+]

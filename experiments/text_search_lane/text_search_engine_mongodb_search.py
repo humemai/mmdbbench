@@ -24,6 +24,7 @@ Queries (operators of https://www.mongodb.com/docs/atlas/atlas-search/operators-
 Load: `mongoimport` of the pinned image with the root user (NDJSON written before the clock), write concern `{w: 1, j: false}`, then `createSearchIndexes` and the wait for READY. Durability: as the `$text` class
   (write concern `{w: 1, j: false}` with `--journalCommitInterval 100` at `bounded`, `{w: 1, j: true}` at `strict`, both read back); access control is on, which is a property of the feature.
 """
+
 import json
 import os
 import time
@@ -42,7 +43,11 @@ OPS = "https://www.mongodb.com/docs/atlas/atlas-search/operators-and-collectors/
 WILDCARD = "https://www.mongodb.com/docs/atlas/atlas-search/wildcard/"
 ANALYZERS = "https://www.mongodb.com/docs/atlas/atlas-search/analyzers/"
 VSEARCH = "https://www.mongodb.com/docs/atlas/atlas-vector-search/vector-search-stage/"
-ALIGNED_ANALYZER = {"name": "aligned", "tokenizer": {"type": "regexCaptureGroup", "pattern": "[\\p{L}\\p{N}]+", "group": 0}, "tokenFilters": [{"type": "lowercase"}]}
+ALIGNED_ANALYZER = {
+    "name": "aligned",
+    "tokenizer": {"type": "regexCaptureGroup", "pattern": "[\\p{L}\\p{N}]+", "group": 0},
+    "tokenFilters": [{"type": "lowercase"}],
+}
 
 
 class TextMongoSearch(mt.TextMongoText):
@@ -53,14 +58,19 @@ class TextMongoSearch(mt.TextMongoText):
     BUILD = msc.BUILD
     FORMS = {}
     ANALYZER = {
-        "aligned": {"analyzer": "custom analyzer: tokenizer `regexCaptureGroup` with the pattern `[\\p{L}\\p{N}]+` (letters and digits), token filter `lowercase`; no stop words, no stemming "
-                                "(documented, no client-side rewrite)",
-                    "bm25": "Lucene BM25 as `mongot` computes it; k1 and b cannot be set (the field option `similarity` takes only `type`; the pinned server answers `unrecognized fields [\"b\", \"k1\"]`, capability `bm25_params`)",
-                    "fields": "one indexed field `contents` (string) and `share` (number)",
-                    "index": "createSearchIndex ft: analyzers [aligned = regexCaptureGroup [\\p{L}\\p{N}]+ + lowercase], mappings {dynamic: false, contents: string, share: number}"},
-        "vendor": {"analyzer": "the documented default analyzer `lucene.standard` (no stop words, no stemming) on `title` and `text`", "bm25": "Lucene BM25, the engine's default",
-                   "fields": "two indexed fields `title` and `text` (string) and `share` (number)",
-                   "index": "createSearchIndex ft: mappings {dynamic: false, title: string, text: string, share: number}"},
+        "aligned": {
+            "analyzer": "custom analyzer: tokenizer `regexCaptureGroup` with the pattern `[\\p{L}\\p{N}]+` (letters and digits), token filter `lowercase`; no stop words, no stemming "
+            "(documented, no client-side rewrite)",
+            "bm25": 'Lucene BM25 as `mongot` computes it; k1 and b cannot be set (the field option `similarity` takes only `type`; the pinned server answers `unrecognized fields ["b", "k1"]`, capability `bm25_params`)',
+            "fields": "one indexed field `contents` (string) and `share` (number)",
+            "index": "createSearchIndex ft: analyzers [aligned = regexCaptureGroup [\\p{L}\\p{N}]+ + lowercase], mappings {dynamic: false, contents: string, share: number}",
+        },
+        "vendor": {
+            "analyzer": "the documented default analyzer `lucene.standard` (no stop words, no stemming) on `title` and `text`",
+            "bm25": "Lucene BM25, the engine's default",
+            "fields": "two indexed fields `title` and `text` (string) and `share` (number)",
+            "index": "createSearchIndex ft: mappings {dynamic: false, title: string, text: string, share: number}",
+        },
     }
 
     @classmethod
@@ -73,6 +83,7 @@ class TextMongoSearch(mt.TextMongoText):
         self.vols = vols
         self.db = self.cl[DBNAME]
         from pymongo import WriteConcern
+
         self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT)))
         self.cx = self.cl
 
@@ -81,6 +92,7 @@ class TextMongoSearch(mt.TextMongoText):
 
     def open(self, store, run_dir, writable):
         import os
+
         if self.fresh:
             os.makedirs(run_dir, exist_ok=True)
             self.store_dir = run_dir
@@ -150,14 +162,19 @@ class TextMongoSearch(mt.TextMongoText):
             for r in rows:
                 fh.write(json.dumps(r, separators=(",", ":")) + "\n")
         t0 = time.perf_counter()
-        mb.import_files(self.cname, DBNAME, {COLL: path}, self.cpus, False, auth=("--username", msc.USER, "--password", msc.PASSWORD, "--authenticationDatabase", "admin"))
+        mb.import_files(
+            self.cname, DBNAME, {COLL: path}, self.cpus, False, auth=("--username", msc.USER, "--password", msc.PASSWORD, "--authenticationDatabase", "admin")
+        )
         t1 = time.perf_counter()
         self._create_index()
         t2 = time.perf_counter()
         os.remove(path)
-        return {"path": "`mongoimport` of the pinned image (root user, NDJSON, one insertion worker per core, at most 8), then `createSearchIndexes` and the wait until `mongot` reports the index READY",
-                "load_s": t1 - t0, "index_build_s": t2 - t1,
-                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+        return {
+            "path": "`mongoimport` of the pinned image (root user, NDJSON, one insertion worker per core, at most 8), then `createSearchIndexes` and the wait until `mongot` reports the index READY",
+            "load_s": t1 - t0,
+            "index_build_s": t2 - t1,
+            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+        }
 
     def store_bytes(self):
         st = self.db.command("collStats", COLL)
@@ -225,15 +242,32 @@ class TextMongoSearch(mt.TextMongoText):
         if getattr(self, "_vec_dim", None) == dim:
             return
         from pymongo import UpdateOne
+
         for s in range(0, len(ids), 1000):
-            self.coll.bulk_write([UpdateOne({"_id": i}, {"$set": {"vec": [float(x) for x in v]}}) for i, v in zip(ids[s:s + 1000], matrix[s:s + 1000])], ordered=False)
-        msc.create_search_index(self.coll, VINDEX, {"fields": [{"type": "vector", "path": "vec", "numDimensions": dim, "similarity": "cosine"}]}, kind="vectorSearch")
+            self.coll.bulk_write(
+                [UpdateOne({"_id": i}, {"$set": {"vec": [float(x) for x in v]}}) for i, v in zip(ids[s : s + 1000], matrix[s : s + 1000])], ordered=False
+            )
+        msc.create_search_index(
+            self.coll, VINDEX, {"fields": [{"type": "vector", "path": "vec", "numDimensions": dim, "similarity": "cosine"}]}, kind="vectorSearch"
+        )
         self._vec_dim = dim
 
     def vector_top(self, qvec, k):
         k = int(k)
-        cur = self.coll.aggregate([{"$vectorSearch": {"index": VINDEX, "path": "vec", "queryVector": [float(x) for x in qvec], "numCandidates": min(10000, max(k, self.EF_FACTOR * k)), "limit": k}},
-                                   {"$project": {"_id": 0, "id": 1}}])
+        cur = self.coll.aggregate(
+            [
+                {
+                    "$vectorSearch": {
+                        "index": VINDEX,
+                        "path": "vec",
+                        "queryVector": [float(x) for x in qvec],
+                        "numCandidates": min(10000, max(k, self.EF_FACTOR * k)),
+                        "limit": k,
+                    }
+                },
+                {"$project": {"_id": 0, "id": 1}},
+            ]
+        )
         return [d["id"] for d in cur]
 
     # -- capabilities (never timed)
@@ -245,7 +279,7 @@ class TextMongoSearch(mt.TextMongoText):
         try:
             try:
                 msc.create_search_index(probe, "probe", stmt)
-            except Exception as e:      # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 raise NotImplementedError(f"the server answered {str(e)[:260]} to the field option `similarity` with k1 and b ({OPS})")
             back = (msc.search_index(probe, "probe") or {}).get("latestDefinition") or {}
             sim = (((back.get("mappings") or {}).get("fields") or {}).get("t") or {}).get("similarity")
@@ -256,16 +290,26 @@ class TextMongoSearch(mt.TextMongoText):
             self.db.drop_collection("probe_sim")
 
     def cap_analyzer_choice(self):
-        return ("index definition `analyzers`: a custom analyzer of a tokenizer (standard, keyword, whitespace, nGram, edgeGram, regexCaptureGroup, regexSplit, uaxUrlEmail) and token filters, "
-                f"or a built-in `lucene.*` analyzer per field ({ANALYZERS}); the aligned configuration uses a custom one")
+        return (
+            "index definition `analyzers`: a custom analyzer of a tokenizer (standard, keyword, whitespace, nGram, edgeGram, regexCaptureGroup, regexSplit, uaxUrlEmail) and token filters, "
+            f"or a built-in `lucene.*` analyzer per field ({ANALYZERS}); the aligned configuration uses a custom one"
+        )
 
     def cap_fusion(self):
         """The server's own fusion stage, tried with two `$search` inputs on the loaded index."""
-        stage = {"$rankFusion": {"input": {"pipelines": {a: [{"$search": {"index": INDEX, **self._operator({"op": "or", "terms": ["the"]})}}, {"$limit": 5}] for a in ("a", "b")}}}}
+        stage = {
+            "$rankFusion": {
+                "input": {
+                    "pipelines": {a: [{"$search": {"index": INDEX, **self._operator({"op": "or", "terms": ["the"]})}}, {"$limit": 5}] for a in ("a", "b")}
+                }
+            }
+        }
         try:
             list(self.coll.aggregate([stage, {"$limit": 5}]))
-        except Exception as e:      # noqa: BLE001
-            raise NotImplementedError(f"the pinned server refuses `$rankFusion`: {type(e).__name__}: {str(e)[:200]} (https://www.mongodb.com/docs/manual/reference/operator/aggregation/rankFusion/)")
+        except Exception as e:  # noqa: BLE001
+            raise NotImplementedError(
+                f"the pinned server refuses `$rankFusion`: {type(e).__name__}: {str(e)[:200]} (https://www.mongodb.com/docs/manual/reference/operator/aggregation/rankFusion/)"
+            )
         return "aggregate [{$rankFusion: {input: {pipelines: {a: [$search, $limit], b: [$search, $limit]}}}}]"
 
 

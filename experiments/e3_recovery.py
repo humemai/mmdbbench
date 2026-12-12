@@ -14,10 +14,10 @@ the default contract may lose a bounded suffix AFTER the last flush --
 that is reported as data, not failure; corruption or mid-transaction
 tearing is failure.
 """
+
 import argparse
 import json
 import os
-import sys
 import time
 
 import _arcadedb_import
@@ -42,8 +42,7 @@ def ingest():
     while True:  # runs until killed
         db.begin()
         for _ in range(ROWS_PER_TX):
-            db.command("sql", "INSERT INTO R SET k = :k, v = :v",
-                       {"k": k, "v": f"payload-{k}"})
+            db.command("sql", "INSERT INTO R SET k = :k, v = :v", {"k": k, "v": f"payload-{k}"})
             k += 1
         db.commit()
         print(f"WATERMARK {k - 1}", flush=True)
@@ -53,17 +52,20 @@ def verify():
     t0 = time.perf_counter()
     db = arcadedb.open_database(DB)  # WAL recovery happens here
     recovery_s = time.perf_counter() - t0
-    rows = db.query("sql",
-                    "SELECT count(*) AS n, max(k) AS mx FROM R").to_list()
+    rows = db.query("sql", "SELECT count(*) AS n, max(k) AS mx FROM R").to_list()
     n, mx = int(rows[0]["n"]), int(rows[0]["mx"])
     # uniqueness / continuity: keys must be exactly 0..mx with no gaps/dupes
-    ok = (n == mx + 1)
-    dup = db.query("sql", "SELECT k, count(*) AS c FROM R GROUP BY k "
-                   "ORDER BY c DESC LIMIT 1").to_list()
+    ok = n == mx + 1
+    dup = db.query("sql", "SELECT k, count(*) AS c FROM R GROUP BY k ORDER BY c DESC LIMIT 1").to_list()
     max_dup = int(dup[0]["c"]) if dup else 1
-    out = {"recovery_s": round(recovery_s, 3), "rows": n, "max_key": mx,
-           "contiguous": ok, "max_duplicates": max_dup,
-           "wal_flush": os.environ.get("BENCH_ARCADE_WAL_FLUSH", "default")}
+    out = {
+        "recovery_s": round(recovery_s, 3),
+        "rows": n,
+        "max_key": mx,
+        "contiguous": ok,
+        "max_duplicates": max_dup,
+        "wal_flush": os.environ.get("BENCH_ARCADE_WAL_FLUSH", "default"),
+    }
     # Stamp the wheel and persist the trial. E3 is the only lane whose paper
     # claims ("recovers in under one second ... across five trials", failover
     # "0.2--3.3 s", "251 of 251 rows") trace to a single hand-written line in
@@ -73,10 +75,12 @@ def verify():
     # freeze re-run leaves evidence.
     try:
         import _arcadedb_import as _ai
+
         out["engine_version"] = _ai.dist_version()
     except Exception as e:
         out["engine_version"] = f"unknown ({e.__class__.__name__})"
     import bench_common
+
     out["engine_backend"] = bench_common.engine_backend()
     outp = os.environ.get("PROBE_OUT", "")
     if outp:

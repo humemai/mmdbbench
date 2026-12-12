@@ -22,6 +22,7 @@ if they did not go. A cold-open number measured on a database that was still
 cached is indistinguishable from a fast open, which is exactly the failure this
 module exists to make impossible.
 """
+
 import ctypes
 import ctypes.util
 import os
@@ -32,11 +33,9 @@ _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
 # never mapped, and the obvious reading of that errno ("the file is too big")
 # is wrong. Declare the types.
 _libc.mmap.restype = ctypes.c_void_p
-_libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int,
-                       ctypes.c_int, ctypes.c_int, ctypes.c_long]
+_libc.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]
 _libc.munmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
-_libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
-                          ctypes.POINTER(ctypes.c_ubyte)]
+_libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_ubyte)]
 
 _PROT_READ = 1
 _MAP_SHARED = 1
@@ -130,6 +129,6 @@ def evict(root, verify=True, tolerance_pages=0):
             f"{after} pages of {root} survived eviction (was {before}). "
             "POSIX_FADV_DONTNEED does not drop dirty pages; something is still "
             "writing, or a process holds the file mapped. Refusing to report a "
-            "cold measurement on a warm database.")
-    return {"files": len(paths), "pages_before": before,
-            "pages_after": after, "bytes": total_bytes}
+            "cold measurement on a warm database."
+        )
+    return {"files": len(paths), "pages_before": before, "pages_after": after, "bytes": total_bytes}

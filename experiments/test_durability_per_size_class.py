@@ -15,6 +15,7 @@ Held here, with synthetic frozen rows and a small synthetic payload (no data, no
 - a row at a size with no class is refused, like on every table that prints a size.
 Light: dictionaries and a temporary payload file only. Run with pytest, or as plain functions from this directory.
 """
+
 import contextlib
 import io
 import json
@@ -26,7 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 os.environ.setdefault("BENCH_RESULTS_DIR", tempfile.mkdtemp(prefix="durability-per-size-"))
-os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")   # the exporter refuses to load without the E4 overlay unless the lanes are scoped
+os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped
 import arm_identity as AI  # noqa: E402
 import export_web as EW  # noqa: E402
 import page_check as PC  # noqa: E402
@@ -39,9 +40,20 @@ NEW, NEW_SHA = EW.FINAL_SMALL_RELEASE, "0123abcde"
 
 # ------------------------------------------------------------------ synthetic frozen rows of the lanes that time a write
 def _row(lane, scale, workload, backend, release, sha, cls, rep, p50, build=None, field="neworder_p50_ms"):
-    row = {"lane": lane, "scale": scale, "workload": workload, "backend": backend, "rep": rep, "durability_class": cls, field: p50,
-           "engine_version": release, "engine_commit": sha, "host": "bench-host", "image": None,
-           "durability": "fsync at commit" if cls == "strict" else "no flush at commit"}
+    row = {
+        "lane": lane,
+        "scale": scale,
+        "workload": workload,
+        "backend": backend,
+        "rep": rep,
+        "durability_class": cls,
+        field: p50,
+        "engine_version": release,
+        "engine_commit": sha,
+        "host": "bench-host",
+        "image": None,
+        "durability": "fsync at commit" if cls == "strict" else "no flush at commit",
+    }
     if build:
         row["engine_backend"] = build
     return row
@@ -49,14 +61,20 @@ def _row(lane, scale, workload, backend, release, sha, cls, rep, p50, build=None
 
 def _arcadedb_rows(scale, release, sha, p50):
     """The one-record insert of the document lane at one size: two builds, both durability classes, two repetitions."""
-    return [_row("l1tpc", scale, "oltp", "arcadedb_embedded", release, sha, cls, rep, p50 * (4 if cls == "strict" else 1), build=build,
-                 field="crud_insert_p50_ms")
-            for build in AI.BUILDS for cls in ("relaxed", "strict") for rep in (1, 2)]
+    return [
+        _row("l1tpc", scale, "oltp", "arcadedb_embedded", release, sha, cls, rep, p50 * (4 if cls == "strict" else 1), build=build, field="crud_insert_p50_ms")
+        for build in AI.BUILDS
+        for cls in ("relaxed", "strict")
+        for rep in (1, 2)
+    ]
 
 
 def _comparator_rows(scale, p50):
-    return [_row("l1tpc", scale, "oltp", "sqlite", "sqlite 3.46.1", None, cls, rep, p50 * (3 if cls == "strict" else 1), field="crud_insert_p50_ms")
-            for cls in ("relaxed", "strict") for rep in (1, 2)]
+    return [
+        _row("l1tpc", scale, "oltp", "sqlite", "sqlite 3.46.1", None, cls, rep, p50 * (3 if cls == "strict" else 1), field="crud_insert_p50_ms")
+        for cls in ("relaxed", "strict")
+        for rep in (1, 2)
+    ]
 
 
 def _table(rows):
@@ -73,15 +91,19 @@ def _inserts(table):
     return [e for e in table["entries"] if e["operation"] == "doc_insert"]
 
 
-SMALL_NEW_LARGE_OLD = (_arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2) + _arcadedb_rows("tpch10", OLD, OLD_SHA, 0.3)
-                       + _comparator_rows("tpch1", 0.25) + _comparator_rows("tpch10", 0.26))
+SMALL_NEW_LARGE_OLD = (
+    _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2)
+    + _arcadedb_rows("tpch10", OLD, OLD_SHA, 0.3)
+    + _comparator_rows("tpch1", 0.25)
+    + _comparator_rows("tpch10", 0.26)
+)
 
 
 # ------------------------------------------------------------------ the table: one entry per size class
 def test_small_rows_on_one_release_and_large_rows_on_another_are_two_entries_each_with_its_release():
-    table = _table(SMALL_NEW_LARGE_OLD)                    # before the change this refused: the pooled group named two releases
+    table = _table(SMALL_NEW_LARGE_OLD)  # before the change this refused: the pooled group named two releases
     arcadedb = [e for e in _inserts(table) if e["is_arcadedb"]]
-    assert len(arcadedb) == 4, [(e["backend"], e["scale"]) for e in arcadedb]                  # two builds at two size classes
+    assert len(arcadedb) == 4, [(e["backend"], e["scale"]) for e in arcadedb]  # two builds at two size classes
     for e in arcadedb:
         want = (NEW, NEW_SHA) if e["size_class"] == "small" else (OLD, OLD_SHA)
         assert e["version_name"] == f"arcadedb {want[0]} · {want[1]}", e
@@ -100,15 +122,15 @@ def test_small_rows_on_one_release_and_large_rows_on_another_are_two_entries_eac
 def test_the_table_still_counts_its_operations_once_and_names_the_release_of_its_rows_by_size():
     table = _table(SMALL_NEW_LARGE_OLD)
     scope = next(c for c in table["conditions"] if c.startswith("This table holds"))
-    assert scope.startswith("This table holds 1 document operation."), scope              # one operation at two size classes is one operation
+    assert scope.startswith("This table holds 1 document operation."), scope  # one operation at two size classes is one operation
     payload = {"conditions": ["A condition that was there before."], "tables": [table]}
     EW._classify_sizes(payload)
     want = f"Engine version of the ArcadeDB rows: small size, {NEW}; large size, {OLD}."
     assert want in table["conditions"], table["conditions"]
-    others = f"{EW.VERSIONS_NOTE} small size, SQLite 3.46.1; large size, SQLite 3.46.1."          # and the other engines' versions, by size (#192)
+    others = f"{EW.VERSIONS_NOTE} small size, SQLite 3.46.1; large size, SQLite 3.46.1."  # and the other engines' versions, by size (#192)
     assert others in table["conditions"], table["conditions"]
-    assert {e["size_class"] for e in table["entries"]} == {"small", "large"}              # `_classify_sizes` keeps the class the table gave
-    assert table["sizes"] == []                                                          # the Size column is an operation, not a corpus
+    assert {e["size_class"] for e in table["entries"]} == {"small", "large"}  # `_classify_sizes` keeps the class the table gave
+    assert table["sizes"] == []  # the Size column is an operation, not a corpus
 
 
 def test_a_row_at_a_size_without_a_class_is_refused():
@@ -122,9 +144,12 @@ def test_a_row_at_a_size_without_a_class_is_refused():
 
 
 def test_the_cross_model_transaction_keeps_one_entry_per_catalog_size_and_names_its_class():
-    rows = [dict(_row("e2", scale, "hybrid", "arcadedb_e2", release, sha, cls, rep, p50 * (4 if cls == "strict" else 1), field="hybrid_p50_ms"))
-            for scale, release, sha, p50 in (("e2", NEW, NEW_SHA, 7.0), ("e2_500k", OLD, OLD_SHA, 8.0))
-            for cls in ("relaxed", "strict") for rep in (1, 2)]
+    rows = [
+        dict(_row("e2", scale, "hybrid", "arcadedb_e2", release, sha, cls, rep, p50 * (4 if cls == "strict" else 1), field="hybrid_p50_ms"))
+        for scale, release, sha, p50 in (("e2", NEW, NEW_SHA, 7.0), ("e2_500k", OLD, OLD_SHA, 8.0))
+        for cls in ("relaxed", "strict")
+        for rep in (1, 2)
+    ]
     table = _table(rows)
     entries = [e for e in table["entries"] if e["operation"] == "crossmodel_txn"]
     assert [(e["scale"], e["size_class"]) for e in entries] == [("crossmodel_txn_50k", "small"), ("crossmodel_txn_500k", "large")], entries
@@ -157,7 +182,7 @@ def test_every_gate_passes_small_rows_on_the_new_release_and_large_rows_on_the_o
     payload = _payload(table)
     EW._classify_sizes(payload)
     failures = _version_consistency(payload)
-    assert failures == [], failures                                              # before the change: "arcadedb wears 2 versions on one page"
+    assert failures == [], failures  # before the change: "arcadedb wears 2 versions on one page"
     bad, text = _page_check_pair(payload, SMALL_NEW_LARGE_OLD)
     assert bad == 0, text
     # The same payload with the class taken off the entries (what the exporter wrote before): the gate sees one pooled group and fails.
@@ -168,8 +193,9 @@ def test_every_gate_passes_small_rows_on_the_new_release_and_large_rows_on_the_o
 
 
 def test_two_releases_inside_one_size_class_are_refused_by_the_exporter_with_the_table_the_class_and_both_values():
-    rows = _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2) + [dict(r, engine_version=OLD, engine_commit=OLD_SHA) for r in _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2)
-                                                          if r["rep"] == 2]
+    rows = _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2) + [
+        dict(r, engine_version=OLD, engine_commit=OLD_SHA) for r in _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2) if r["rep"] == 2
+    ]
     try:
         _table(rows)
     except SystemExit as exc:
@@ -188,7 +214,7 @@ def test_two_releases_inside_one_size_class_are_refused_by_the_exporter_with_the
 
 
 def test_two_releases_inside_one_size_class_fail_the_version_consistency_check_and_the_page_check():
-    entry = lambda release, sha, cls: {"backend": "ArcadeDB (embedded)", "version_name": f"arcadedb {release} · {sha}", "size_class": cls}   # noqa: E731
+    entry = lambda release, sha, cls: {"backend": "ArcadeDB (embedded)", "version_name": f"arcadedb {release} · {sha}", "size_class": cls}  # noqa: E731
     table = {"id": "durability", "entries": [entry(NEW, NEW_SHA, "small"), entry(OLD, OLD_SHA, "small"), entry(OLD, OLD_SHA, "large")]}
     failures = _version_consistency({"tables": [table]})
     family = [f for f in failures if f.startswith("arcadedb wears 2 versions")]
@@ -196,14 +222,39 @@ def test_two_releases_inside_one_size_class_fail_the_version_consistency_check_a
     label = [f for f in failures if "publishes 2 different version strings" in f]
     assert len(label) == 1 and "in the small size (table durability)" in label[0] and NEW_SHA in label[0] and OLD_SHA in label[0], failures
     # The page check reads the frozen rows the table is built from: two releases inside the small class of the document lane.
-    rows = _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2) + [dict(r, engine_version=OLD, engine_commit=OLD_SHA, engine_backend="jvm")
-                                                         for r in _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2) if r["engine_backend"] == "jvm"]
-    payload = _payload({"id": "durability", "entries": [dict(entry(NEW, NEW_SHA, "small"), backend_key="arcadedb_embedded", is_arcadedb=True,
-                                                          build="native", scale="doc_insert_small", backend="ArcadeDB (embedded, native build)"),
-                                                        dict(entry(OLD, OLD_SHA, "small"), backend_key="arcadedb_embedded", is_arcadedb=True,
-                                                          build="jvm", scale="doc_insert_small", backend="ArcadeDB (embedded, JVM build)")]})
+    rows = _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2) + [
+        dict(r, engine_version=OLD, engine_commit=OLD_SHA, engine_backend="jvm")
+        for r in _arcadedb_rows("tpch1", NEW, NEW_SHA, 0.2)
+        if r["engine_backend"] == "jvm"
+    ]
+    payload = _payload(
+        {
+            "id": "durability",
+            "entries": [
+                dict(
+                    entry(NEW, NEW_SHA, "small"),
+                    backend_key="arcadedb_embedded",
+                    is_arcadedb=True,
+                    build="native",
+                    scale="doc_insert_small",
+                    backend="ArcadeDB (embedded, native build)",
+                ),
+                dict(
+                    entry(OLD, OLD_SHA, "small"),
+                    backend_key="arcadedb_embedded",
+                    is_arcadedb=True,
+                    build="jvm",
+                    scale="doc_insert_small",
+                    backend="ArcadeDB (embedded, JVM build)",
+                ),
+            ],
+        }
+    )
     bad, text = _page_check_pair(payload, rows)
-    assert bad >= 2 and "COMMIT  in the small size (table docs_oltp)" in text and NEW in text and OLD in text and NEW_SHA in text and OLD_SHA in text, (bad, text)
+    assert bad >= 2 and "COMMIT  in the small size (table docs_oltp)" in text and NEW in text and OLD in text and NEW_SHA in text and OLD_SHA in text, (
+        bad,
+        text,
+    )
 
 
 def test_the_exporter_and_the_page_check_hold_the_class_of_the_durability_rows_to_the_one_table():

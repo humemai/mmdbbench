@@ -20,6 +20,7 @@ Disabling the rebuild is what makes this an ablation rather than a race: with
 the default threshold a rebuild fires mid-sweep and the buffer empties under the
 measurement, which is the confound this probe exists to avoid.
 """
+
 import json
 import os
 import statistics as st
@@ -29,8 +30,7 @@ import bench_common
 
 DIM = int(os.environ.get("PROBE_DIM", "64"))
 BASE = int(os.environ.get("PROBE_BASE", "200000"))
-STEPS = [int(x) for x in os.environ.get(
-    "PROBE_DELTA_STEPS", "0,100,1000,5000,10000,25000,50000").split(",")]
+STEPS = [int(x) for x in os.environ.get("PROBE_DELTA_STEPS", "0,100,1000,5000,10000,25000,50000").split(",")]
 QUERIES = int(os.environ.get("PROBE_QUERIES", "200"))
 OUT = os.environ.get("PROBE_OUT", "results/probe/delta_scan.jsonl")
 DB = os.environ.get("PROBE_DB", "/lcdb/deltaprobe")
@@ -60,10 +60,13 @@ def main():
     import random
 
     rng = random.Random(17)
-    vec = lambda: [round(rng.gauss(0, 1), 4) for _ in range(DIM)]
+
+    def vec():
+        return [round(rng.gauss(0, 1), 4) for _ in range(DIM)]
 
     if os.path.isdir(DB):
         import shutil
+
         shutil.rmtree(DB)
 
     # Rebuild disabled for the whole run: ratio 0 removes the geometric term and
@@ -71,8 +74,8 @@ def main():
     # buffer only ever grows.
     settings = {
         "arcadedb.vectorIndex.rebuildGraphRatio": "0",
-        "arcadedb.vectorIndex.mutationsBeforeRebuild": str(10 ** 9),
-        "arcadedb.vectorIndex.inactivityRebuildTimeoutMs": str(10 ** 9),
+        "arcadedb.vectorIndex.mutationsBeforeRebuild": str(10**9),
+        "arcadedb.vectorIndex.inactivityRebuildTimeoutMs": str(10**9),
         # THE NEW QUERY-SIDE TRIGGER, added by #6858 (the fix for the finding
         # this probe produced). It is ON BY DEFAULT and fires from the query
         # path, which is exactly the path this probe times -- so without
@@ -123,10 +126,10 @@ def main():
     for i in range(BASE):
         db.command("sql", f"INSERT INTO V SET id = {i}, emb = {vec()}")
         if i % 20000 == 19999:
-            db.commit(); db.begin()
+            db.commit()
+            db.begin()
     db.commit()
-    db.command("sql", f'CREATE INDEX ON V (emb) LSM_VECTOR METADATA '
-                      f'{{ "dimensions": {DIM}, "similarity": "COSINE" }}')
+    db.command("sql", f'CREATE INDEX ON V (emb) LSM_VECTOR METADATA {{ "dimensions": {DIM}, "similarity": "COSINE" }}')
 
     # schema.get_index_by_name returns the raw Java TypeIndex, not the Python
     # VectorIndex wrapper, so it exposes getStats() and not get_stats(). The
@@ -139,6 +142,7 @@ def main():
     def stats():
         st = _lsm.getStats()
         return {str(k): int(st.get(k)) for k in st.keySet()}
+
     for _ in range(1200):
         if stats().get("graphNodeCount", 0) >= BASE:
             break
@@ -172,8 +176,7 @@ def main():
         return lat
 
     os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
-    stamp = bench_common.run_conditions(lane="delta_scan", backend="arcadedb_embedded",
-                                        role="engine", n_rows=BASE, dims=DIM)
+    stamp = bench_common.run_conditions(lane="delta_scan", backend="arcadedb_embedded", role="engine", n_rows=BASE, dims=DIM)
     added = 0
     with open(OUT, "w") as f:
         for target in STEPS:
@@ -186,31 +189,33 @@ def main():
             lat = timed_pass()
             s = stats()
             rec = dict(stamp)
-            rec.update({
-                "delta_target": target,
-                "delta_count": s.get("deltaVectorsCount"),
-                "graph_nodes": s.get("graphNodeCount"),
-                "graph_state": s.get("graphState"),
-                "mutations_since_rebuild": s.get("mutationsSinceRebuild"),
-                # #6858's DECISION, recorded rather than inferred. Upstream
-                # added these four precisely so the trigger can be observed from
-                # outside, and the first bounded run could not say why no
-                # rebuild fired because it captured none of them. A verification
-                # that cannot explain a negative result is not a verification.
-                #
-                # The trigger needs the buffer to exceed the graph walk's own
-                # work AND the accumulated scans to have already cost what the
-                # rebuild will, so deltaScanWorkSinceRebuild against
-                # deltaScanWorkTarget is the whole answer.
-                "graph_walk_visited_avg": s.get("graphWalkVisitedAvg"),
-                "delta_scan_budget": s.get("deltaScanBudget"),
-                "delta_scan_work_since_rebuild": s.get("deltaScanWorkSinceRebuild"),
-                "delta_scan_work_target": s.get("deltaScanWorkTarget"),
-                "persisted_graph_nodes": s.get("persistedGraphNodeCount"),
-                "p50_ms": round(st.median(lat), 3),
-                "p95_ms": round(lat[int(0.95 * (len(lat) - 1))], 3),
-                "n_queries": len(lat),
-            })
+            rec.update(
+                {
+                    "delta_target": target,
+                    "delta_count": s.get("deltaVectorsCount"),
+                    "graph_nodes": s.get("graphNodeCount"),
+                    "graph_state": s.get("graphState"),
+                    "mutations_since_rebuild": s.get("mutationsSinceRebuild"),
+                    # #6858's DECISION, recorded rather than inferred. Upstream
+                    # added these four precisely so the trigger can be observed from
+                    # outside, and the first bounded run could not say why no
+                    # rebuild fired because it captured none of them. A verification
+                    # that cannot explain a negative result is not a verification.
+                    #
+                    # The trigger needs the buffer to exceed the graph walk's own
+                    # work AND the accumulated scans to have already cost what the
+                    # rebuild will, so deltaScanWorkSinceRebuild against
+                    # deltaScanWorkTarget is the whole answer.
+                    "graph_walk_visited_avg": s.get("graphWalkVisitedAvg"),
+                    "delta_scan_budget": s.get("deltaScanBudget"),
+                    "delta_scan_work_since_rebuild": s.get("deltaScanWorkSinceRebuild"),
+                    "delta_scan_work_target": s.get("deltaScanWorkTarget"),
+                    "persisted_graph_nodes": s.get("persistedGraphNodeCount"),
+                    "p50_ms": round(st.median(lat), 3),
+                    "p95_ms": round(lat[int(0.95 * (len(lat) - 1))], 3),
+                    "n_queries": len(lat),
+                }
+            )
             # THE SAME TWO FACTS MEAN OPPOSITE THINGS IN THE TWO MODES.
             #
             # sweep:   a moving graph or a drained buffer means the disabling
@@ -223,8 +228,7 @@ def main():
             # Guarding on the fact rather than the mode would have made bounded
             # mode refuse on success, which is the failure this comment exists
             # to stop the next reader from reintroducing.
-            drained = (rec["delta_count"] is not None
-                       and rec["delta_count"] < target * 0.9)
+            drained = rec["delta_count"] is not None and rec["delta_count"] < target * 0.9
             moved = rec["graph_nodes"] != BASE
             # STARTED, not finished. `moved or drained` only sees a rebuild that
             # completed inside the step; at 1M the async rebuild ran through
@@ -232,29 +236,32 @@ def main():
             # and was deferred for heap four times, and both rows said False
             # while the engine log said otherwise (BUGS F7, 2026-09-04).
             rec["async_rebuild_in_progress"] = s.get("asyncRebuildInProgress")
-            rec["rebuild_fired"] = bool(moved or drained
-                                        or (rec["async_rebuild_in_progress"] or 0) > 0)
+            rec["rebuild_fired"] = bool(moved or drained or (rec["async_rebuild_in_progress"] or 0) > 0)
             if MODE == "sweep":
                 if moved:
                     raise SystemExit(
                         f"graph moved to {rec['graph_nodes']} from {BASE} at delta={target}: a "
                         f"rebuild fired and drained the buffer, so the settings did not reach the "
-                        f"engine. Every step from here measures a different graph.")
+                        f"engine. Every step from here measures a different graph."
+                    )
                 if drained:
                     raise SystemExit(
                         f"delta buffer holds {rec['delta_count']} against a target of {target}: "
                         f"something drained it, so the scan cost below is not the cost of "
-                        f"{target} entries.")
+                        f"{target} entries."
+                    )
             elif rec["rebuild_fired"]:
-                print(f"BOUNDED delta={target}: trigger fired "
-                      f"(buffer {rec['delta_count']} of {target}, graph {rec['graph_nodes']})",
-                      flush=True)
-            f.write(json.dumps(rec) + "\n"); f.flush()
+                print(f"BOUNDED delta={target}: trigger fired (buffer {rec['delta_count']} of {target}, graph {rec['graph_nodes']})", flush=True)
+            f.write(json.dumps(rec) + "\n")
+            f.flush()
             _w, _t = rec["delta_scan_work_since_rebuild"], rec["delta_scan_work_target"]
             _prog = f" scanwork={_w}/{_t}" if _t else ""
-            print(f"RESULT delta={target:>6} buffered={rec['delta_count']} "
-                  f"graph={rec['graph_nodes']} p50={rec['p50_ms']:.3f} ms "
-                  f"p95={rec['p95_ms']:.3f} ms{_prog}", flush=True)
+            print(
+                f"RESULT delta={target:>6} buffered={rec['delta_count']} "
+                f"graph={rec['graph_nodes']} p50={rec['p50_ms']:.3f} ms "
+                f"p95={rec['p95_ms']:.3f} ms{_prog}",
+                flush=True,
+            )
     # PROBE_WAIT_REBUILD=1 (bounded mode): after the last step, wait for the
     # admitted async rebuild to finish and take one more timed pass, so the
     # record shows the bound LANDING (buffer drained, p50 back near baseline)
@@ -270,12 +277,17 @@ def main():
         _s = stats()
         warmup()
         lat = timed_pass()
-        rec = {"delta_target": "after_rebuild", "delta_count": _s.get("deltaVectorsCount"),
-               "graph_nodes": _s.get("graphNodeCount"), "graph_state": _s.get("graphState"),
-               "async_rebuild_in_progress": _s.get("asyncRebuildInProgress"),
-               "rebuilds_deferred_for_memory": _s.get("rebuildsDeferredForMemory"),
-               "waited_s": round(time.time() - t0, 1),
-               "p50_ms": round(st.median(lat), 3), "n_queries": len(lat)}
+        rec = {
+            "delta_target": "after_rebuild",
+            "delta_count": _s.get("deltaVectorsCount"),
+            "graph_nodes": _s.get("graphNodeCount"),
+            "graph_state": _s.get("graphState"),
+            "async_rebuild_in_progress": _s.get("asyncRebuildInProgress"),
+            "rebuilds_deferred_for_memory": _s.get("rebuildsDeferredForMemory"),
+            "waited_s": round(time.time() - t0, 1),
+            "p50_ms": round(st.median(lat), 3),
+            "n_queries": len(lat),
+        }
         with open(OUT, "a") as f:
             f.write(json.dumps(rec) + "\n")
         print(f"AFTER-REBUILD waited={rec['waited_s']}s buffered={rec['delta_count']} graph={rec['graph_nodes']} p50={rec['p50_ms']} ms", flush=True)

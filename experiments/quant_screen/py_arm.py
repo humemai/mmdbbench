@@ -12,6 +12,7 @@ query  : a FRESH process (reopen): one warm-up pass, then every (efSearch, reran
          and one RESULT row per setting with the per-query hit counts, then a RESULT mem row.
 Env: BENCH_HEAP (JVM wheel -Xmx, default 4g), QS_EFS (default 0,20,50,100,200,400; 0 = option omitted), QS_RERANKS (default d,0,5,10; d = option omitted),
 QS_FAULT=aa (replica b answers the NEXT query's question: a deliberate fault, the A/A arm must then say INVALID)."""
+
 import argparse
 import glob
 import importlib.metadata as md
@@ -51,12 +52,11 @@ def engine_version():
 
         return str(_build_info.ENGINE_VERSION)
     jars = glob.glob(os.path.join(os.path.dirname(adb.__file__), "jars", "arcadedb-engine-*.jar"))
-    return "+".join(sorted(os.path.basename(p)[len("arcadedb-engine-"):-4] for p in jars))
+    return "+".join(sorted(os.path.basename(p)[len("arcadedb-engine-") : -4] for p in jars))
 
 
 def emit(phase, **kw):
-    row = dict(layer="python", kind=KIND, wheel=md.version(DIST), engine=engine_version(), arm=arm, rep=rep, phase=phase,
-               dataset=meta["dataset"], n=N, dim=dim)
+    row = dict(layer="python", kind=KIND, wheel=md.version(DIST), engine=engine_version(), arm=arm, rep=rep, phase=phase, dataset=meta["dataset"], n=N, dim=dim)
     row.update(kw)
     print("\nRESULT " + json.dumps(row), flush=True)
 
@@ -104,7 +104,7 @@ if args.mode == "build":
         db.command("sql", "CREATE PROPERTY Doc.embedding ARRAY_OF_FLOATS")
         t = time.perf_counter()
         for s in range(0, N, 10000):
-            blk = np.asarray(X[s:s + 10000], dtype=np.float32)
+            blk = np.asarray(X[s : s + 10000], dtype=np.float32)
             db.insert_many("Doc", ({"id": s + i, "embedding": blk[i].tolist()} for i in range(len(blk))))
         load_s = time.perf_counter() - t
         t = time.perf_counter()
@@ -149,7 +149,7 @@ else:
         emit("engine", pin=md.version(DIST))
         run(0, -1)  # warm-up: the first query loads the graph
         for ef in EFS:
-            for rr in (RERANKS if quantized else [-1]):
+            for rr in RERANKS if quantized else [-1]:
                 hits = run(ef, rr)
                 emit("query", ef=ef, rerank="default" if rr < 0 else str(rr), recall10=round(sum(hits) / (K * nq), 5), nq=nq, hits=hits)
         extra = {}

@@ -10,6 +10,7 @@ expected one. A difference is a failure naming the query.
 FILE is the `social-network-sfN-merged-fk.tar.zst` archive (relational form), DIR a checkout of `ldbc/lsqb` at the pinned commit. `zstd` and `tar` must exist.
 Exit status 0 when every query equals its expected count, 1 otherwise.
 """
+
 import argparse
 import csv
 import os

@@ -10,6 +10,7 @@ The rehearsal of 2026-11-14 found `--apply` ended with `git push origin main` in
 
 Light: temporary git repos only, no pytest fixture, no network. Run with pytest, or as plain functions from this directory.
 """
+
 import contextlib
 import io
 import subprocess
@@ -51,9 +52,14 @@ def test_apply_needs_a_branch_and_never_a_protected_one():
 
     for extra in ([], ["--branch", "main"], ["--branch", "master"]):
         argv = ["land_stage.py", "--pin", "abc123def", "--apply", "--message", "m", *extra]
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(sys, "argv", argv), mock.patch.object(L, "SCRATCH", Path(d)), \
-                mock.patch.object(L, "sh", forbidden), mock.patch.object(L.subprocess, "run", forbidden), \
-                mock.patch.object(L.os, "execv", lambda *a, **k: None):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(sys, "argv", argv),
+            mock.patch.object(L, "SCRATCH", Path(d)),
+            mock.patch.object(L, "sh", forbidden),
+            mock.patch.object(L.subprocess, "run", forbidden),
+            mock.patch.object(L.os, "execv", lambda *a, **k: None),
+        ):
             try:
                 L.main()
             except SystemExit as e:
@@ -68,7 +74,7 @@ def test_publish_pushes_the_branch_of_both_repos_and_never_main():
     real_sh = L.sh
 
     def sh(cmd, **kw):
-        if list(cmd[:2]) == ["npm", "run"]:                      # the site build is not what is tested here
+        if list(cmd[:2]) == ["npm", "run"]:  # the site build is not what is tested here
             return subprocess.CompletedProcess(cmd, 0)
         return real_sh(cmd, **kw)
 
@@ -80,8 +86,7 @@ def test_publish_pushes_the_branch_of_both_repos_and_never_main():
         (repo / "frozen.csv").write_text("a,b\n")
         main_before = {o: _git(o, "rev-parse", "main") for o in (repo_origin, site_origin)}
         out = io.StringIO()
-        with mock.patch.object(L, "REPO", repo), mock.patch.object(L, "SITE", site), mock.patch.object(L, "sh", sh), \
-                contextlib.redirect_stdout(out):
+        with mock.patch.object(L, "REPO", repo), mock.patch.object(L, "SITE", site), mock.patch.object(L, "sh", sh), contextlib.redirect_stdout(out):
             rc = L.publish_branch("land-rows-test", "rows test", ["payload.json"], ["frozen.csv"])
         assert rc == 0, out.getvalue()
         for origin, path, name in ((repo_origin, "frozen.csv", "bindings"), (site_origin, "payload.json", "site")):
@@ -109,7 +114,7 @@ def _publish(root, build_rc=0, site_hook=False):
 
     repo, repo_origin = _repo_with_origin(root, "repo")
     site, site_origin = _repo_with_origin(root, "site")
-    if site_hook:                                                 # a pre-commit hook that refuses every commit
+    if site_hook:  # a pre-commit hook that refuses every commit
         hooks = root / "hooks"
         hooks.mkdir()
         (hooks / "pre-commit").write_text("#!/bin/sh\nexit 1\n")
@@ -119,8 +124,7 @@ def _publish(root, build_rc=0, site_hook=False):
     (repo / "frozen.csv").write_text("a,b\n")
     restored = []
     out = io.StringIO()
-    with mock.patch.object(L, "REPO", repo), mock.patch.object(L, "SITE", site), mock.patch.object(L, "sh", sh), \
-            contextlib.redirect_stdout(out):
+    with mock.patch.object(L, "REPO", repo), mock.patch.object(L, "SITE", site), mock.patch.object(L, "sh", sh), contextlib.redirect_stdout(out):
         rc = L.publish_branch("land-rows-test", "rows test", ["payload.json"], ["frozen.csv"], restore=lambda: restored.append(True))
     return rc, out.getvalue(), repo, repo_origin, site, site_origin, restored
 

@@ -23,6 +23,7 @@ Usage:
 
 Exit 0 when every family wears one version in each size, 1 otherwise.
 """
+
 from __future__ import annotations
 
 import json
@@ -34,37 +35,56 @@ from publish_instrument import results_dir
 
 # Families whose arms appear under several backend labels and must agree. A
 # family is a substring matched case-insensitively inside the version string.
-FAMILIES = ("arcadedb", "duckdb", "postgres", "neo4j", "mongo", "surrealdb",
-            "arangodb", "qdrant", "milvus", "sqlite", "chroma", "lancedb",
-            "memgraph", "falkordb", "timescaledb", "questdb", "elasticsearch",
-            # Each of these ships its own version line on a row that also
-            # names another engine -- pgvector and AGE are PostgreSQL
-            # extensions, DuckPGQ a DuckDB one, ladybug its own engine -- so
-            # each is a family in its own right rather than a qualifier.
-            "pgvector", "age", "duckpgq", "ladybug", "sqlite-vec",
-            # The document lane's other two comparators (2026-10-23 batch), never listed until the first 2026-11 landing met their rows.
-            "redis", "cratedb")
+FAMILIES = (
+    "arcadedb",
+    "duckdb",
+    "postgres",
+    "neo4j",
+    "mongo",
+    "surrealdb",
+    "arangodb",
+    "qdrant",
+    "milvus",
+    "sqlite",
+    "chroma",
+    "lancedb",
+    "memgraph",
+    "falkordb",
+    "timescaledb",
+    "questdb",
+    "elasticsearch",
+    # Each of these ships its own version line on a row that also
+    # names another engine -- pgvector and AGE are PostgreSQL
+    # extensions, DuckPGQ a DuckDB one, ladybug its own engine -- so
+    # each is a family in its own right rather than a qualifier.
+    "pgvector",
+    "age",
+    "duckpgq",
+    "ladybug",
+    "sqlite-vec",
+    # The document lane's other two comparators (2026-10-23 batch), never listed until the first 2026-11 landing met their rows.
+    "redis",
+    "cratedb",
+)
 
 # Deliberate splits: family -> why more than one version is correct here. An
 # entry is a DECISION, not a way to quiet the gate, and it must name two
 # genuinely different artifacts rather than two measurements of one.
 ALLOWED_SPLITS: dict[str, str] = {
-    "surrealdb":
-        "embedded and served SurrealDB are two artifacts with independent "
-        "version lines, not one engine measured twice: the embedded arm runs "
-        "the Rust core bundled inside the pinned SDK wheel "
-        "(surrealdb-embedded:2.3.10, sdk 2.0.0) and the served arm runs the "
-        "standalone server binary (surrealdb-server:3.2.4). The embedded arm "
-        "can only be as new as the wheel ships, which is an asymmetry the "
-        "page states rather than hides, and every row names its deployment",
-    "qdrant":
-        "the composed cross-model stack's vector half is qdrant-local, the "
-        "client library's IN-PROCESS engine, not the served qdrant/qdrant "
-        "image the vector tables run; two artifacts with their own version "
-        "lines. It is also an unsanctioned fairness gap -- that half still "
-        "opens location=':memory:' while ArcadeDB runs on disk -- disclosed "
-        "on the table in PROTOCOL section 7; once that half runs on disk this "
-        "entry should go rather than be renewed",
+    "surrealdb": "embedded and served SurrealDB are two artifacts with independent "
+    "version lines, not one engine measured twice: the embedded arm runs "
+    "the Rust core bundled inside the pinned SDK wheel "
+    "(surrealdb-embedded:2.3.10, sdk 2.0.0) and the served arm runs the "
+    "standalone server binary (surrealdb-server:3.2.4). The embedded arm "
+    "can only be as new as the wheel ships, which is an asymmetry the "
+    "page states rather than hides, and every row names its deployment",
+    "qdrant": "the composed cross-model stack's vector half is qdrant-local, the "
+    "client library's IN-PROCESS engine, not the served qdrant/qdrant "
+    "image the vector tables run; two artifacts with their own version "
+    "lines. It is also an unsanctioned fairness gap -- that half still "
+    "opens location=':memory:' while ArcadeDB runs on disk -- disclosed "
+    "on the table in PROTOCOL section 7; once that half runs on disk this "
+    "entry should go rather than be renewed",
 }
 
 _VER = r"[ :=v]*([0-9]+(?:\.[0-9]+)+)"
@@ -185,18 +205,17 @@ def check(path: str) -> list[str]:
     # for nor flagged, and the gate reported green having examined nothing.
     # A new engine, or an old one that changes how it spells itself, lands
     # here and says so rather than quietly leaving the instrument.
-    for table, backend in sorted(set(_versionless_measurements(payload)),
-                                 key=lambda w: (str(w[0]), str(w[1]))):
+    for table, backend in sorted(set(_versionless_measurements(payload)), key=lambda w: (str(w[0]), str(w[1]))):
         failures.append(
-            f"{backend} publishes a measurement on table {table} with no "
-            f"engine version at all: the row carries numbers and names "
-            f"nothing that produced them")
+            f"{backend} publishes a measurement on table {table} with no engine version at all: the row carries numbers and names nothing that produced them"
+        )
 
     for table, backend, version in unparsed:
         failures.append(
             f"no engine version could be read from {version!r} "
             f"({backend}, table {table}): the gate cannot tell which engine "
-            f"this names, so it can vouch for nothing on this row")
+            f"this names, so it can vouch for nothing on this row"
+        )
 
     # (0b) ONE IDENTIFIER, ONE WIDTH. DECISIONS #49 makes the upstream commit
     # THE identifier for an ArcadeDB row, because our build line prints the
@@ -217,9 +236,8 @@ def check(path: str) -> list[str]:
     if len(widths) > 1:
         _w = ", ".join(f"{n} characters on {len(v)} row(s)" for n, v in sorted(widths.items()))
         failures.append(
-            f"the ArcadeDB commit is printed at more than one width ({_w}); it is "
-            f"THE identifier for our rows (#49) and two spellings of it read as "
-            f"two engines")
+            f"the ArcadeDB commit is printed at more than one width ({_w}); it is THE identifier for our rows (#49) and two spellings of it read as two engines"
+        )
 
     # (0c) THE ENGINE LIST OF THE PAYLOAD NAMES NO RELEASE THE TABLES DO NOT PRINT (humemai/mmdbbench#210). `arcadedb_engines` is read from every
     # frozen row, the tables from the rows they print, so a row that records another engine than it measured (a client's wheel on a served row) shows
@@ -230,7 +248,8 @@ def check(path: str) -> list[str]:
             if printed and m.group(1) not in printed:
                 failures.append(
                     f"the payload's engine list names {listed!r}, a release no ArcadeDB row of any table prints "
-                    f"({', '.join(sorted(printed))}): a row records an engine it did not measure")
+                    f"({', '.join(sorted(printed))}): a row records an engine it did not measure"
+                )
 
     # (a) our version on somebody else's row
     for (family, _cls), versions in sorted(seen.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
@@ -238,16 +257,13 @@ def check(path: str) -> list[str]:
             continue
         for version, where in sorted(versions.items()):
             if _OURS.match(version):
-                rows = ", ".join(f"{b} (table {t})" for t, b in sorted(
-                    where, key=lambda w: (str(w[0]), w[1])))
-                failures.append(
-                    f"{family} wears {version}, which is an ArcadeDB release "
-                    f"number, not {family}'s: {rows}")
+                rows = ", ".join(f"{b} (table {t})" for t, b in sorted(where, key=lambda w: (str(w[0]), w[1])))
+                failures.append(f"{family} wears {version}, which is an ArcadeDB release number, not {family}'s: {rows}")
 
     # (b) one backend label, two spellings of its version
     # A backend label is read per size class (#134, #192): its small rows and its large rows may name two versions.
     spellings = defaultdict(set)
-    spelled_in = defaultdict(set)    # (backend, class) -> tables
+    spelled_in = defaultdict(set)  # (backend, class) -> tables
     for table, backend, version, cls in _sized_rows(payload):
         key = (backend, cls)
         spellings[key].add(version.strip())
@@ -271,21 +287,17 @@ def check(path: str) -> list[str]:
         norm = {re.sub(r"\bv(?=[0-9])", "", v) for v in values}
         if len(values) > 1 and len(norm) == 1:
             failures.append(
-                f"{who} spells one version two ways across tables "
-                f"({', '.join(sorted(values))}); a string comparison across "
-                f"tables cannot see they agree")
+                f"{who} spells one version two ways across tables ({', '.join(sorted(values))}); a string comparison across tables cannot see they agree"
+            )
         elif len(values) > 1:
-            failures.append(
-                f"{who} publishes {len(values)} different version strings: "
-                f"{', '.join(sorted(values))}")
+            failures.append(f"{who} publishes {len(values)} different version strings: {', '.join(sorted(values))}")
 
     # (c) one engine family, two versions inside one size class
     for (family, cls), versions in sorted(seen.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
         if len(versions) < 2:
             continue
         if family in ALLOWED_SPLITS:
-            print(f"  ALLOWED {family}{' in the ' + cls + ' size' if cls else ''}: {', '.join(sorted(versions))}"
-                  f" -- {ALLOWED_SPLITS[family]}")
+            print(f"  ALLOWED {family}{' in the ' + cls + ' size' if cls else ''}: {', '.join(sorted(versions))} -- {ALLOWED_SPLITS[family]}")
             continue
         lines = [f"{family} wears {len(versions)} versions {'in the ' + cls + ' size ' if cls else ''}on one page:"]
         for version, where in sorted(versions.items()):

@@ -1,14 +1,23 @@
 """score.py OUTDIR: the memory staircase per engine from OUTDIR/rows.jsonl. Descriptive only: median over valid runs, with min and max. Prints markdown.
 A figure is UNSTABLE when (max - min) / median > 0.10. Numbers for the issue are taken from this output by script, never typed."""
+
 import json
 import statistics
 import sys
 
 STAGES = ["start", "import", "create", "rows1", "count", "rows2", "points", "close"]
-LABEL = {"start": "python started", "import": "imported the engine", "create": "created an empty database", "rows1": "inserted the first rows",
-         "count": "one count query", "rows2": "inserted the other rows", "points": "point queries", "close": "closed the database"}
+LABEL = {
+    "start": "python started",
+    "import": "imported the engine",
+    "create": "created an empty database",
+    "rows1": "inserted the first rows",
+    "count": "one count query",
+    "rows2": "inserted the other rows",
+    "points": "point queries",
+    "close": "closed the database",
+}
 ORDER = ["python", "sqlite", "duckdb", "arcadedb-native", "arcadedb-jvm"]
-rows = [json.loads(l) for l in open(sys.argv[1] + "/rows.jsonl") if l.strip()]
+rows = [json.loads(ln) for ln in open(sys.argv[1] + "/rows.jsonl") if ln.strip()]
 by = {}
 for r in rows:
     by.setdefault(r["run"], []).append(r)

@@ -4,6 +4,7 @@
 The harness kills this process with SIGKILL (lifecycle_kill.py). Everything the harness needs to know about the engine goes through this pipe: the settings read back, the
 state, the answers of the probes, the native check, the memory of this process. Nothing in this file is an internal fault point: the kill comes from outside.
 """
+
 import json
 import os
 import sys
@@ -83,8 +84,16 @@ def handle(eng, msg):
     if cmd == "open":
         t = time.perf_counter()
         info = eng.open(create=msg.get("create", False))
-        info.update({"open_s": time.perf_counter() - t, "pid": os.getpid(), "forms": eng.FORMS, "has_vector": eng.has_vector, "vector_note": eng.vector_note,
-                     "double": eng.double})
+        info.update(
+            {
+                "open_s": time.perf_counter() - t,
+                "pid": os.getpid(),
+                "forms": eng.FORMS,
+                "has_vector": eng.has_vector,
+                "vector_note": eng.vector_note,
+                "double": eng.double,
+            }
+        )
         return {"ok": True, **info}
     if cmd == "op":
         op = msg["op"]
@@ -113,6 +122,7 @@ def handle(eng, msg):
 
 def main(argv=None):
     import argparse
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", required=True)
     ap.add_argument("--path", required=True)
@@ -128,7 +138,7 @@ def main(argv=None):
         msg = json.loads(line)
         try:
             rep = handle(eng, msg)
-        except Exception as e:     # an engine error is a result: the harness gets its text
+        except Exception as e:  # an engine error is a result: the harness gets its text
             rep = {"ok": False, "error": f"{type(e).__name__}: {e}"[:600]}
         out.write(json.dumps(rep) + "\n")
         out.flush()

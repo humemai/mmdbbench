@@ -11,6 +11,7 @@ Rules from the design that the code carries:
   - scores and the order of the top 10 are never compared, sets and exact counts are (aligned configuration only);
   - the scored class is judged by `evaluate`, our own function, from a run of the top 100 per query.
 """
+
 import array
 import hashlib
 import heapq
@@ -32,39 +33,87 @@ import table_core as core  # noqa: E402
 SEED = core.SEED
 GENERATOR = "text_search_lane/1"
 WARM_SHARE = 0.10
-SET_STORE_MAX = 5000     # an expected set up to this size is stored in full, a larger one as its count and SHA-256 (decision, PREREG section 12)
-SET_SAMPLE = 10          # bindings per class whose whole match set is fetched and compared (untimed)
+SET_STORE_MAX = 5000  # an expected set up to this size is stored in full, a larger one as its count and SHA-256 (decision, PREREG section 12)
+SET_SAMPLE = 10  # bindings per class whose whole match set is fetched and compared (untimed)
 
 # ---------------------------------------------------------------- datasets of the design page (3.7)
 
 # The scored sizes are used as published, never cut. md5 values are the BEIR README's, as the design page records them (to verify at the source before the run).
 DATASETS = {
-    "nq": {"scale": "beir_nq_small", "name": "BEIR NQ", "scored": True, "size": "small", "passages": 2_681_468, "test_queries": 3_452, "md5": "d4d3d2e48787a744b6f6e691ff534307",
-           "licence": "CC BY-SA 3.0, as the BEIR paper reports it (to verify before the run)", "classes": ["T02", "T08"]},
-    "hotpotqa": {"scale": "beir_hotpotqa_large", "name": "BEIR HotpotQA", "scored": True, "size": "large", "passages": 5_233_329, "test_queries": 7_405,
-                 "md5": "f412724f78b0d91183a0e86805e16114", "licence": "CC BY-SA 4.0, as the BEIR paper reports it (to verify before the run)", "classes": ["T02"]},
-    "cohere": {"scale": "cohere_text", "name": "Cohere Wikipedia text", "scored": False, "size": "small (1,000,000 rows)", "passages": 1_000_000,
-               "test_queries": 0, "md5": None, "licence": "Wikipedia text under CC BY-SA; the dataset card names no licence of its own (text only, never the embeddings)",
-               "classes": ["T01", "T03", "T04", "T05", "T06", "T07"]},
+    "nq": {
+        "scale": "beir_nq_small",
+        "name": "BEIR NQ",
+        "scored": True,
+        "size": "small",
+        "passages": 2_681_468,
+        "test_queries": 3_452,
+        "md5": "d4d3d2e48787a744b6f6e691ff534307",
+        "licence": "CC BY-SA 3.0, as the BEIR paper reports it (to verify before the run)",
+        "classes": ["T02", "T08"],
+    },
+    "hotpotqa": {
+        "scale": "beir_hotpotqa_large",
+        "name": "BEIR HotpotQA",
+        "scored": True,
+        "size": "large",
+        "passages": 5_233_329,
+        "test_queries": 7_405,
+        "md5": "f412724f78b0d91183a0e86805e16114",
+        "licence": "CC BY-SA 4.0, as the BEIR paper reports it (to verify before the run)",
+        "classes": ["T02"],
+    },
+    "cohere": {
+        "scale": "cohere_text",
+        "name": "Cohere Wikipedia text",
+        "scored": False,
+        "size": "small (1,000,000 rows)",
+        "passages": 1_000_000,
+        "test_queries": 0,
+        "md5": None,
+        "licence": "Wikipedia text under CC BY-SA; the dataset card names no licence of its own (text only, never the embeddings)",
+        "classes": ["T01", "T03", "T04", "T05", "T06", "T07"],
+    },
 }
 BY_SCALE = {d["scale"]: k for k, d in DATASETS.items()}
-CHECK_SCALE = "beir_nq_small"     # the `strict` check cell runs at the small size, on one dataset (design 3.0)
+CHECK_SCALE = "beir_nq_small"  # the `strict` check cell runs at the small size, on one dataset (design 3.0)
 # The row of design 6.6 that each backend's durability class is read from (`bounded_class.ROWS`). MongoDB Search and `$text` are one server, one row.
 # SurrealDB is the served row of 6.6 (the text lane's class runs the pinned server image).
-ENGINE_DESIGN_ROW = {"sqlite": "sqlite", "duckdb": "duckdb", "elasticsearch": "elasticsearch", "arcadedb_embedded": "arcadedb", "arcadedb_server": "arcadedb", "arangodb": "arangodb",
-                     "mongodb_search": "mongodb", "mongodb_text": "mongodb", "neo4j": "neo4j", "cratedb": "cratedb", "surrealdb": "surrealdb_served", "postgresql": "postgresql"}
+ENGINE_DESIGN_ROW = {
+    "sqlite": "sqlite",
+    "duckdb": "duckdb",
+    "elasticsearch": "elasticsearch",
+    "arcadedb_embedded": "arcadedb",
+    "arcadedb_server": "arcadedb",
+    "arangodb": "arangodb",
+    "mongodb_search": "mongodb",
+    "mongodb_text": "mongodb",
+    "neo4j": "neo4j",
+    "cratedb": "cratedb",
+    "surrealdb": "surrealdb_served",
+    "postgresql": "postgresql",
+}
 CORPUS, QUERIES, QRELS = "corpus.jsonl", "queries.jsonl", os.path.join("qrels", "test.tsv")
 VECTORS = {"corpus": os.path.join("vectors", "corpus.f32"), "queries": os.path.join("vectors", "queries.f32")}
 
 # Our own sizes, named by profile. `small` is the registered size (counts fixed by the registration, PREREG section 12); `smoke` is the tests and the smoke.
 PROFILES = {
-    "small": {"per_decile": 20, "per_class": 100, "k": 10, "share_lt": 10, "inserts": 1000, "insert_batch": 100, "t09_ops": 200, "min_df": 2, "sample": SET_SAMPLE},
+    "small": {
+        "per_decile": 20,
+        "per_class": 100,
+        "k": 10,
+        "share_lt": 10,
+        "inserts": 1000,
+        "insert_batch": 100,
+        "t09_ops": 200,
+        "min_df": 2,
+        "sample": SET_SAMPLE,
+    },
     "smoke": {"per_decile": 2, "per_class": 6, "k": 10, "share_lt": 30, "inserts": 40, "insert_batch": 10, "t09_ops": 12, "min_df": 2, "sample": 4},
 }
 
 # ---------------------------------------------------------------- the engine-independent tokenizer and the two configurations
 
-TOKEN_RE = re.compile(r"[^\W_]+")     # letters and digits of any script; the underscore separates (the Unicode word of the aligned analyzer)
+TOKEN_RE = re.compile(r"[^\W_]+")  # letters and digits of any script; the underscore separates (the Unicode word of the aligned analyzer)
 
 
 def tokenize(text):
@@ -79,10 +128,18 @@ CONFIGS = ("aligned", "vendor")
 # Design 3.7, "Two configurations per engine". Both are published and the second never replaces the first. The text of each engine's own settings is in
 # `text_search_engines.ENGINES[...].ANALYZER`; this table is the design's statement, which the registration repeats.
 CONFIG_SPEC = {
-    "aligned": {"analyzer": "lowercase, Unicode word tokens, no stop words, no stemming", "bm25": "k1 1.2 and b 0.75 where the engine allows them",
-                "fields": "one field: title and text joined by a line break (the flat run of the Pyserini baselines)", "sets_checked": True},
-    "vendor": {"analyzer": "what the vendor's guide gives: English stemming and stop words where that is the documented path", "bm25": "the engine's default",
-               "fields": "title and text as two fields where the engine takes several (the multifield run of the baselines)", "sets_checked": False},
+    "aligned": {
+        "analyzer": "lowercase, Unicode word tokens, no stop words, no stemming",
+        "bm25": "k1 1.2 and b 0.75 where the engine allows them",
+        "fields": "one field: title and text joined by a line break (the flat run of the Pyserini baselines)",
+        "sets_checked": True,
+    },
+    "vendor": {
+        "analyzer": "what the vendor's guide gives: English stemming and stop words where that is the documented path",
+        "bm25": "the engine's default",
+        "fields": "title and text as two fields where the engine takes several (the multifield run of the baselines)",
+        "sets_checked": False,
+    },
 }
 
 
@@ -102,6 +159,7 @@ def warm_of(n):
 
 
 # ---------------------------------------------------------------- the BEIR loader
+
 
 def _lines(path):
     with open(path, "rb") as fh:
@@ -227,6 +285,7 @@ def check_manifest(root):
 
 # ---------------------------------------------------------------- relevance scoring (our own function, design 3.7 "Metrics")
 
+
 def dcg(gains):
     return sum(g / math.log2(i + 2) for i, g in enumerate(gains))
 
@@ -287,19 +346,21 @@ def rrf(lists, k=60, top=100):
 
 # ---------------------------------------------------------------- vectors (hybrid class)
 
+
 def read_f32(path, dim, np=False):
     """A raw little-endian float32 matrix as a list of rows, or as a numpy array when `np` is set. The published vectors of the hybrid class arrive in this
     layout through an adopt step that this kit does not have yet (PREREG section 2: the Pyserini index layout of `beir-v1.0.0-nq.bge-base-en-v1.5` is converted
     outside the harness)."""
     if np:
         import numpy
+
         return numpy.fromfile(path, dtype="<f4").reshape(-1, dim)
     a = array.array("f")
     with open(path, "rb") as fh:
         a.frombytes(fh.read())
     if sys.byteorder == "big":
         a.byteswap()
-    return [a[i:i + dim].tolist() for i in range(0, len(a), dim)]
+    return [a[i : i + dim].tolist() for i in range(0, len(a), dim)]
 
 
 def write_f32(path, rows):
@@ -317,6 +378,7 @@ def cosine_top(qvec, matrix, ids, k):
     `matrix` is a list of rows or a numpy array (the real sizes need numpy)."""
     if hasattr(matrix, "shape"):
         import numpy
+
         q = numpy.asarray(qvec, dtype="float32")
         sc = (matrix @ q) / ((numpy.linalg.norm(matrix, axis=1) * (numpy.linalg.norm(q) or 1.0)) + 1e-30)
         order = sorted(numpy.argpartition(-sc, min(k, len(sc) - 1))[:k].tolist(), key=lambda j: (-float(sc[j]), ids[j]))
@@ -364,14 +426,14 @@ def term_deciles(df, min_df):
 
 def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
     """The bindings of every class, drawn by one seeded program (design 3.7, "Queries"). The rules are fixed here before any engine runs:
-      T01  `per_decile` single terms from each document-frequency decile of the tokens with df >= min_df
-      T02  every BEIR query as the OR of its distinct tokens (queries.jsonl order)
-      T03  two distinct tokens of a pivot document, both in deciles 4 to 9 (so the AND is not empty)
-      T04  two adjacent tokens of a pivot document, both df >= min_df (a two-word phrase that occurs at least once)
-      T05  the OR of two tokens of a pivot document in deciles 6 to 10, with the exact total hit count
-      T06  one token of a pivot document in deciles 5 to 9 and the filter share_key < `share_lt`
-      T07  the first 3 characters of a token of 4 or more characters of a pivot document (distinct prefixes)
-      T08  the BEIR queries again, with the row of the query vector"""
+    T01  `per_decile` single terms from each document-frequency decile of the tokens with df >= min_df
+    T02  every BEIR query as the OR of its distinct tokens (queries.jsonl order)
+    T03  two distinct tokens of a pivot document, both in deciles 4 to 9 (so the AND is not empty)
+    T04  two adjacent tokens of a pivot document, both df >= min_df (a two-word phrase that occurs at least once)
+    T05  the OR of two tokens of a pivot document in deciles 6 to 10, with the exact total hit count
+    T06  one token of a pivot document in deciles 5 to 9 and the filter share_key < `share_lt`
+    T07  the first 3 characters of a token of 4 or more characters of a pivot document (distinct prefixes)
+    T08  the BEIR queries again, with the row of the query vector"""
     dec, terms = term_deciles(df, prof["min_df"])
     out = {c: [] for c in CLASS_OPS}
     k = prof["k"]
@@ -380,7 +442,7 @@ def draw_bindings(ids, df, pivots, seed, prof, queries=None, qvec_rows=None):
         pool = [t for t in terms if dec[t] == d]
         for t in rng.sample(pool, min(prof["per_decile"], len(pool))) if pool else []:
             out["T01"].append({"op": "term", "terms": [t], "k": k, "decile": d})
-    for row, qid, text in queries or []:       # (row in queries.jsonl, id, text) of the judged queries, in file order
+    for row, qid, text in queries or []:  # (row in queries.jsonl, id, text) of the judged queries, in file order
         toks = dedupe(tokenize(text))
         out["T02"].append({"op": "or", "terms": toks, "k": k, "qid": qid})
         out["T08"].append({"op": "hybrid", "terms": toks, "k": k, "qid": qid, "qvec": row, "pool": 60, "rrf_k": 60})
@@ -460,7 +522,7 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
     def phrase_hit(o, terms):
         toks = adj[o]
         n = len(terms)
-        return any(toks[i:i + n] == terms for i in range(len(toks) - n + 1))
+        return any(toks[i : i + n] == terms for i in range(len(toks) - n + 1))
 
     def pack(ords):
         got = sorted(ids[o] for o in ords)
@@ -479,7 +541,7 @@ def expected_sets(corpus_path, ids, df, bindings, seed, sample):
                 s = {o for o in cand[bi] if phrase_hit(o, b["terms"])}
             elif op == "filtered":
                 s = {o for o in post[b["terms"][0]] if share_key(ids[o], seed) < b["filter"]["share_lt"]}
-            else:        # term, or, count: the union of the postings
+            else:  # term, or, count: the union of the postings
                 s = set().union(*(set(post[t]) for t in b["terms"])) if b["terms"] else set()
             res.append(pack(s))
         out[c] = res
@@ -511,6 +573,7 @@ def expected_digest(corpus_path, seed=SEED):
 
 # ---------------------------------------------------------------- the documents of the incremental cells
 
+
 def marker(n):
     """A token that no corpus word equals and that every analyzer keeps whole: letters only (the vendor idiom of DuckDB drops digits), a fixed start and a
     fixed end so that English stemming cannot merge two of them, the index in base 16 written with the letters a to p."""
@@ -528,7 +591,10 @@ def insert_docs(corpus_path, n, seed=SEED):
         elif -h > heap[0][0]:
             heapq.heapreplace(heap, (-h, i, title, text))
     rows = sorted(heap, key=lambda t: (-t[0], t[1]))
-    return [{"id": f"ins-{k}", "title": t, "text": f"{x} {marker(k)}", "marker": marker(k), "share": share_key(f"ins-{k}", seed)} for k, (_, _, t, x) in enumerate(rows)]
+    return [
+        {"id": f"ins-{k}", "title": t, "text": f"{x} {marker(k)}", "marker": marker(k), "share": share_key(f"ins-{k}", seed)}
+        for k, (_, _, t, x) in enumerate(rows)
+    ]
 
 
 # ---------------------------------------------------------------- a synthetic BEIR-shaped root (tests and smoke, never a study input)

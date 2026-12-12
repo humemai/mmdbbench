@@ -12,6 +12,7 @@ the file's shape and its pure writer; that unset writes nothing and calls nothin
 percentiles came from, so no second clock exists; and that the writer is called once, after the last adapter call, and never from the read
 loop. An unwritable path is refused before the connect.
 """
+
 import ast
 import decimal
 import json
@@ -34,15 +35,17 @@ SAMPLE_KEYS = {"record", "op", "pass", "position", "start_id", "latency_ms", "an
 def _answer(op, pid):
     """What the stand-in returns for a start: the columns graph_common.READ_DIGEST names, with values that depend on the start."""
     pid = int(pid)
-    return {"point": [{"name": f"p{pid}", "age": 40 + pid % 5}], "hop1": [{"n": pid % 97, "a": 41.0}],
-            "hop2": [{"n": pid % 97}], "hop3f": [{"n": pid % 97}]}[op]
+    return {"point": [{"name": f"p{pid}", "age": 40 + pid % 5}], "hop1": [{"n": pid % 97, "a": 41.0}], "hop2": [{"n": pid % 97}], "hop3f": [{"n": pid % 97}]}[
+        op
+    ]
 
 
 # ---- the pure writer, on fake latencies ---------------------------------------------------------------------------
 
+
 def test_the_records_of_a_fake_pass_have_the_documented_shape(tmp_path):
-    lat = [0.1 + 0.2, 1.0 / 3.0, 12.345678901234, 4.0, 5.5, 6.25, 7.125]           # unrounded on purpose
-    answers = [{"n": 4}, {"n": 5}, {"n": 6}, {"n": 7}, {"n": 8}]                 # flat: start 1 returned nothing, start 3 two rows
+    lat = [0.1 + 0.2, 1.0 / 3.0, 12.345678901234, 4.0, 5.5, 6.25, 7.125]  # unrounded on purpose
+    answers = [{"n": 4}, {"n": 5}, {"n": 6}, {"n": 7}, {"n": 8}]  # flat: start 1 returned nothing, start 3 two rows
     bounds = [1, 1, 2, 4, 5, 5, 5]
     ids = [101, 102, 103, 104, 105, 106, 107]
     passes = [(1, "hop3f", lat, answers, bounds), (2, "hop3f", lat[:3], answers, bounds[:3])]
@@ -56,9 +59,9 @@ def test_the_records_of_a_fake_pass_have_the_documented_shape(tmp_path):
     first = samples[:7]
     assert [s["position"] for s in first] == list(range(7)) and {s["pass"] for s in first} == {1}
     assert [s["start_id"] for s in first] == ids
-    assert [s["latency_ms"] for s in first] == lat                                # exact: the float the timer produced, not rounded
+    assert [s["latency_ms"] for s in first] == lat  # exact: the float the timer produced, not rounded
     assert [s["answer"] for s in first] == [[{"n": 4}], [], [{"n": 5}], [{"n": 6}, {"n": 7}], [{"n": 8}], [], []]
-    assert [s["discarded"] for s in first] == [True] * 5 + [False] * 2            # the first five starts, which the percentiles leave out
+    assert [s["discarded"] for s in first] == [True] * 5 + [False] * 2  # the first five starts, which the percentiles leave out
     assert {s["pass"] for s in samples[7:]} == {2} and [s["position"] for s in samples[7:]] == [0, 1, 2]
 
 
@@ -82,17 +85,18 @@ def test_the_path_check_refuses_what_cannot_be_written_and_leaves_nothing_behind
         L.check_samples_path(str(tmp_path / "missing-dir" / "s.jsonl"))
     assert L.SAMPLES_ENV in str(e.value)
     with pytest.raises(SystemExit):
-        L.check_samples_path(str(tmp_path))                                       # a directory
+        L.check_samples_path(str(tmp_path))  # a directory
     fresh = tmp_path / "fresh.jsonl"
     L.check_samples_path(str(fresh))
-    assert not fresh.exists()                                                     # the empty file the check made is removed again
+    assert not fresh.exists()  # the empty file the check made is removed again
     old = tmp_path / "old.jsonl"
     old.write_text("kept\n")
     L.check_samples_path(str(old))
-    assert old.read_text() == "kept\n"                                            # an existing file is neither truncated nor removed
+    assert old.read_text() == "kept\n"  # an existing file is neither truncated nor removed
 
 
 # ---- the lane, end to end, on a stand-in adapter -------------------------------------------------------------------
+
 
 class _Stub(L.Base):
     name = "stub_samples"
@@ -146,10 +150,10 @@ def cell(monkeypatch, tmp_path):
         if samples is not None:
             monkeypatch.setenv(L.SAMPLES_ENV, str(samples))
         out = tmp_path / "row.json"
-        monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", "stub_samples", "--workload", "oltp",
-                                           "--scale", "micro", "--out", str(out)])
+        monkeypatch.setattr(sys, "argv", ["l2_graph.py", "--backend", "stub_samples", "--workload", "oltp", "--scale", "micro", "--out", str(out)])
         L.main()
         return json.loads(out.read_text())
+
     return run
 
 
@@ -165,6 +169,7 @@ def _timed_ids():
 def test_unset_writes_nothing_and_calls_none_of_the_sample_code(cell, monkeypatch, tmp_path):
     def boom(*_a, **_k):
         raise AssertionError("sample code ran with BENCH_GRAPH_SAMPLES_OUT unset")
+
     for name in ("write_samples", "check_samples_path", "samples_header", "sample_records"):
         monkeypatch.setattr(L, name, boom)
     cell()
@@ -185,13 +190,13 @@ def test_set_writes_one_file_with_a_record_per_timed_start(cell, tmp_path):
     for key in ("wheel_version", "engine_backend", "host", "cpuset", "heap", "engine_commit", "written_utc"):
         assert key in head, key
 
-    assert len(samples) == 2 * len(OPS) * n                                       # two passes of four reads over every start
+    assert len(samples) == 2 * len(OPS) * n  # two passes of four reads over every start
     assert [(s["pass"], s["op"]) for s in samples[::n]] == [(p, op) for p in (1, 2) for op in OPS]
     for (pass_no, op), start in zip([(p, o) for p in (1, 2) for o in OPS], range(0, len(samples), n)):
-        block = samples[start:start + n]
+        block = samples[start : start + n]
         assert [s["position"] for s in block] == list(range(n)) and {(s["pass"], s["op"]) for s in block} == {(pass_no, op)}
         assert [s["start_id"] for s in block] == ids
-        assert [s["answer"] for s in block] == [_answer(op, i) for i in ids]       # the answer of THAT start, as the adapter returned it
+        assert [s["answer"] for s in block] == [_answer(op, i) for i in ids]  # the answer of THAT start, as the adapter returned it
         assert [s["discarded"] for s in block] == [i < L.SAMPLES_DISCARDED_FIRST for i in range(n)]
         assert all(set(s) == SAMPLE_KEYS and isinstance(s["latency_ms"], float) and s["latency_ms"] >= 0 for s in block)
 
@@ -213,7 +218,7 @@ def test_the_file_holds_the_latencies_the_rows_percentiles_came_from(cell, tmp_p
 def test_the_row_is_the_same_with_and_without_the_file(cell, tmp_path):
     off = cell()
     on = cell(samples=tmp_path / "samples.jsonl")
-    assert set(on) == set(off)                                                    # no field added, none dropped
+    assert set(on) == set(off)  # no field added, none dropped
     assert {k: v for k, v in on.items() if not isinstance(v, float)} == {k: v for k, v in off.items() if not isinstance(v, float)}
 
 
@@ -227,13 +232,14 @@ def test_the_writer_runs_once_after_the_last_adapter_call_and_the_path_is_checke
     def spy_check(*a, **k):
         EVENTS.append("check_samples_path")
         return real_check(*a, **k)
+
     monkeypatch.setattr(L, "write_samples", spy_write)
     monkeypatch.setattr(L, "check_samples_path", spy_check)
     cell(samples=tmp_path / "samples.jsonl")
     assert EVENTS[:2] == ["check_samples_path", "connect"]
     assert EVENTS.count("write_samples") == 1
-    assert EVENTS[-2:] == ["close", "write_samples"]                              # after every read, write, update, delete and the close
-    assert {"write", "update", "delete"} <= set(EVENTS)                           # (the stand-in really ran them, so "after" means something)
+    assert EVENTS[-2:] == ["close", "write_samples"]  # after every read, write, update, delete and the close
+    assert {"write", "update", "delete"} <= set(EVENTS)  # (the stand-in really ran them, so "after" means something)
 
 
 def test_the_read_loop_never_calls_the_writer_or_touches_a_file():
@@ -246,19 +252,19 @@ def test_the_read_loop_never_calls_the_writer_or_touches_a_file():
             if isinstance(c, ast.Call):
                 f = c.func
                 yield f.id if isinstance(f, ast.Name) else getattr(f, "attr", "")
+
     forbidden = {"write_samples", "sample_records", "samples_header", "check_samples_path", "open", "dump", "dumps", "write", "print"}
     assert not forbidden & set(called(read_pass)), sorted(forbidden & set(called(read_pass)))
 
     writes = [c for c in ast.walk(main) if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "write_samples"]
-    row_dump = [c for c in ast.walk(main) if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "dump"
-                and getattr(c.func.value, "id", "") == "json"]
+    row_dump = [c for c in ast.walk(main) if isinstance(c, ast.Call) and getattr(c.func, "attr", "") == "dump" and getattr(c.func.value, "id", "") == "json"]
     assert len(writes) == 1 and len(row_dump) == 1
-    assert writes[0].lineno > row_dump[0].lineno                                  # the row is on disk before the side file is written
+    assert writes[0].lineno > row_dump[0].lineno  # the row is on disk before the side file is written
 
 
 def test_an_unwritable_path_refuses_before_the_cell_connects(cell, tmp_path):
     with pytest.raises(SystemExit) as e:
         cell(samples=tmp_path / "missing-dir" / "samples.jsonl")
     assert L.SAMPLES_ENV in str(e.value)
-    assert EVENTS == []                                                           # nothing ran: not the connect, not a read
+    assert EVENTS == []  # nothing ran: not the connect, not a read
     assert not (tmp_path / "row.json").exists()

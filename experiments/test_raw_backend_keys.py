@@ -10,6 +10,7 @@ first row is loaded': display_name() falls back to the key with its underscores 
     tables, titles, row labels) outside backticks, and passes the display name and code in backticks.
 Light: no files. Run with pytest, or as plain functions from this directory.
 """
+
 import contextlib
 import io
 import os
@@ -34,16 +35,24 @@ def _roster():
 
 
 def test_every_roster_key_has_a_display_name_that_is_not_the_key_respelled():
-    bad = {k: EW.display_name(k) for k in sorted(_roster())
-           if "_" in EW.display_name(k) or EW.display_name(k) == k.replace("_", " ")}
+    bad = {k: EW.display_name(k) for k in sorted(_roster()) if "_" in EW.display_name(k) or EW.display_name(k) == k.replace("_", " ")}
     assert not bad, bad
 
 
 def _payload(text=None, why=None, label=None):
-    return {"conditions": [], "tables": [{"id": "docs_oltp", "title": "Document OLTP", "conditions": [text] if text else [],
-                                          "declared_absences": [{"backend": label or "CrateDB", "column": None, "kind": "not measured", "why": why or "fine."}],
-                                          "entries": [{"backend": label or "CrateDB", "backend_key": "cratedb_tpc"}]}],
-            "pending_tables": {}}
+    return {
+        "conditions": [],
+        "tables": [
+            {
+                "id": "docs_oltp",
+                "title": "Document OLTP",
+                "conditions": [text] if text else [],
+                "declared_absences": [{"backend": label or "CrateDB", "column": None, "kind": "not measured", "why": why or "fine."}],
+                "entries": [{"backend": label or "CrateDB", "backend_key": "cratedb_tpc"}],
+            }
+        ],
+        "pending_tables": {},
+    }
 
 
 def _check(payload):
@@ -60,7 +69,7 @@ def test_the_check_finds_a_raw_key_in_prose_and_passes_the_display_name_and_code
     assert _check(_payload(text="the arm cratedb_tpc did not finish"))[0] == 1
     bad, out = _check(_payload(why="cratedb tpc was not run."))
     assert bad == 1 and "cratedb_tpc" in out, out
-    assert _check(_payload(label="cratedb tpc"))[0] >= 1          # a row label is page text too
+    assert _check(_payload(label="cratedb tpc"))[0] >= 1  # a row label is page text too
     assert _check(_payload(text="PostgreSQL + AGE and DuckDB are named as the page names them, sqlite-vec is a library."))[0] == 0
 
 

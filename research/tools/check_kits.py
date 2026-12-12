@@ -8,6 +8,7 @@ config.env (or env.sh), and a run script (run_ab.sh, or a script it calls such a
 is PENDING. A kit that carries PENDING and has no such guard (a fill_* script does not count) would run on an unpinned wheel
 without saying so. Exit 1 on any failure.
 """
+
 import os
 import subprocess
 import sys
@@ -33,8 +34,9 @@ for d, _, fs in sorted(os.walk(root)):
     for cfg in ("config.env", "env.sh"):
         if cfg in fs and "PENDING" in open(os.path.join(d, cfg), encoding="utf-8").read():
             n_pending += 1
-            guards = [g for g in fs if g.endswith((".sh", ".py")) and not g.startswith("fill")
-                      and "PENDING" in open(os.path.join(d, g), encoding="utf-8").read()]
+            guards = [
+                g for g in fs if g.endswith((".sh", ".py")) and not g.startswith("fill") and "PENDING" in open(os.path.join(d, g), encoding="utf-8").read()
+            ]
             if not guards:
                 bad.append(f"{d}: {cfg} has a PENDING pin but no run script refuses it")
 for b in bad:

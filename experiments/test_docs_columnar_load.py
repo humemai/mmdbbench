@@ -8,6 +8,7 @@ sums and count). The user's choice over my recommendation (DECISIONS #153 item 2
 executor flush class (parallel=True). A wheel without insert_columns keeps insert_many and records nothing, so a measurement meant to be columnar cannot
 silently become the other one. The adapter runs here against a stand-in database that records the calls it is given.
 """
+
 import sys
 import types
 from pathlib import Path
@@ -22,10 +23,20 @@ import l1_tpc as T  # noqa: E402
 
 
 def _frame(n=7):
-    return pd.DataFrame({
-        "l_orderkey": range(n), "l_partkey": [i % 3 + 1 for i in range(n)], "l_quantity": [float(i + 1) for i in range(n)],
-        "l_extendedprice": [100.0 + i for i in range(n)], "l_discount": [0.05] * n, "l_returnflag": ["A"] * n,
-        "l_linestatus": ["F"] * n, "l_shipdate": ["1998-01-01"] * n, "l_shipmode": ["AIR"] * n, "l_tax": [0.02] * n})[T.LI_COLS]
+    return pd.DataFrame(
+        {
+            "l_orderkey": range(n),
+            "l_partkey": [i % 3 + 1 for i in range(n)],
+            "l_quantity": [float(i + 1) for i in range(n)],
+            "l_extendedprice": [100.0 + i for i in range(n)],
+            "l_discount": [0.05] * n,
+            "l_returnflag": ["A"] * n,
+            "l_linestatus": ["F"] * n,
+            "l_shipdate": ["1998-01-01"] * n,
+            "l_shipmode": ["AIR"] * n,
+            "l_tax": [0.02] * n,
+        }
+    )[T.LI_COLS]
 
 
 class _Lines:
@@ -131,9 +142,11 @@ def test_the_lane_records_the_call_on_the_row():
 
 # ---- the page's sentence -------------------------------------------------------------------------------------------
 
+
 @pytest.fixture(scope="module")
 def EW():
     import os
+
     pytest.importorskip("numpy")
     mp = pytest.MonkeyPatch()
     if not os.environ.get("BENCH_ENGINE_COMMIT"):

@@ -10,6 +10,7 @@ every graph row. The engines are not available here, so these checks hold the TE
 directed spellings, and the answers themselves are proven against a DuckDB reference at LDBC SF1 on the laptop
 (REPIN-REHEARSAL), not by this file.
 """
+
 import re
 import sys
 from pathlib import Path
@@ -25,8 +26,7 @@ import l2_graph as L  # noqa: E402
 CYPHER_QUESTIONS = {
     **{f"read {k}": G.OLTP_READS[k] for k in ("hop1", "hop2", "hop3f")},
     "visited": G.HOP3_VISITED,
-    **{f"olap {k}": G.OLAP_QUERIES[k] for k in ("top_degree", "same_city_edges", "friend_age_by_city",
-                                                "degree_dist", "triangles")},
+    **{f"olap {k}": G.OLAP_QUERIES[k] for k in ("top_degree", "same_city_edges", "friend_age_by_city", "degree_dist", "triangles")},
 }
 
 
@@ -36,7 +36,7 @@ def test_the_row_says_undirected():
 
 def test_the_lane_stamps_the_direction_before_any_query_runs():
     src = (HERE / "l2_graph.py").read_text()
-    main = src[src.index("def main():"):]
+    main = src[src.index("def main():") :]
     stamp = main.index("out[graph_common.KNOWS_DIRECTION_FIELD] = graph_common.KNOWS_DIRECTION")
     assert stamp < main.index("ad.build(n_persons)") < main.index("_read_pass(")
 
@@ -51,7 +51,7 @@ def test_the_cypher_questions_follow_no_edge_direction():
 def test_a_question_that_counts_friendships_counts_each_once():
     assert "a.id < b.id" in G.OLAP_QUERIES["same_city_edges"]
     tri = G.OLAP_QUERIES["triangles"]
-    assert "a.id < b.id AND b.id < c.id" in tri               # one of a triangle's six walks
+    assert "a.id < b.id AND b.id < c.id" in tri  # one of a triangle's six walks
     assert tri.count("-[:KNOWS]-") == 3 and "(a)" in tri.split("-[:KNOWS]-")[-1][:4]
 
 
@@ -61,6 +61,7 @@ def test_lsqb_still_asks_undirected():
 
 
 # ---- the other dialects -------------------------------------------------------------------------------------
+
 
 def test_duckpgq_uses_the_undirected_edge_pattern_and_writes_out_the_walks_it_excludes():
     texts = list(L.DuckpgqGraph.READS.values()) + [L.DuckpgqGraph.VISITED] + list(L.DuckpgqGraph.OLAP.values())
@@ -90,14 +91,14 @@ def test_surrealdb_reads_both_ends_of_every_friendship():
         assert "<-knows" in S.OLAP[k] and "->knows" in S.OLAP[k], k
     for cls in (S, L.SurrealGraphServer):
         t = cls.OLAP["triangles"]
-        assert "in<-knows" in t and "out<-knows" in t, cls.__name__      # both ends, both directions
-        assert "WHERE in < out" not in t                                 # the October directed 3-cycle
+        assert "in<-knows" in t and "out<-knows" in t, cls.__name__  # both ends, both directions
+        assert "WHERE in < out" not in t  # the October directed 3-cycle
 
 
 def test_mongodb_has_no_directed_graph_lookup_and_looks_up_both_ends():
     M = L.MongoGraph
     built = repr([M._first_hop(7), M._second_hop(7), M._third_hop(7)] + [v[1] for v in M.OLAP.values()])
-    assert "graphLookup" not in built      # it walks one direction of `knows`; undirected is two indexed $lookups
+    assert "graphLookup" not in built  # it walks one direction of `knows`; undirected is two indexed $lookups
     for name in ("top_degree", "degree_dist"):
         assert {"$unwind": "$v"} in M.OLAP[name][1], name
     tri = repr(M.OLAP["triangles"][1])
@@ -112,8 +113,7 @@ def test_mongodb_has_no_directed_graph_lookup_and_looks_up_both_ends():
 
 def test_every_cypher_engine_reads_the_shared_text():
     """The Cypher arms take graph_common's text unchanged, so the checks above cover them; this keeps it so."""
-    for cls in (L.ArcadeGraphEmbedded, L.ArcadeGraphServer, L.Neo4jGraph, L.MemgraphGraph, L.FalkorGraph,
-                L.LadybugGraph, L.PgAgeGraph):
+    for cls in (L.ArcadeGraphEmbedded, L.ArcadeGraphServer, L.Neo4jGraph, L.MemgraphGraph, L.FalkorGraph, L.LadybugGraph, L.PgAgeGraph):
         assert "READS" not in cls.__dict__ and "OLAP" not in cls.__dict__, f"{cls.__name__} has its own question texts"
 
 
@@ -134,7 +134,7 @@ def test_surrealql_mean_age_on_the_real_engine_is_not_truncated():
     rows = db.query(L.SurrealGraph.OLAP["friend_age_by_city"]).execute()[-1]
     # the friendships count for both of their people: the ages seen are 43 and 42 (person 1), 40 (person 2), 40 (person 3)
     assert len(rows) == 1 and rows[0]["n"] == 4
-    assert rows[0]["a"] == pytest.approx(165 / 4)          # 41.25; the integer division gave 41
+    assert rows[0]["a"] == pytest.approx(165 / 4)  # 41.25; the integer division gave 41
 
 
 def test_mongodb_lookup_local_fields_are_field_names_never_expressions():
@@ -144,7 +144,7 @@ def test_mongodb_lookup_local_fields_are_field_names_never_expressions():
     M = L.MongoGraph
     stages = M._second_hop(7) + M._third_hop(7)
     lookups = [st["$lookup"] for st in stages if "$lookup" in st]
-    assert len(lookups) == 6      # two per step: the 2-hop has one step, the 3-hop two (and the 2-hop's own)
+    assert len(lookups) == 6  # two per step: the 2-hop has one step, the 3-hop two (and the 2-hop's own)
     for lk in lookups:
         assert not lk["localField"].startswith("$"), lk
         assert lk["localField"] in ("f", "f2"), lk
@@ -152,14 +152,14 @@ def test_mongodb_lookup_local_fields_are_field_names_never_expressions():
 
 # ---- engines whose MATCH may walk one relationship twice (found by the SF1-slice reads against the DuckDB reference) ----------
 
+
 def test_the_vertex_exclusion_spelling_changes_only_the_chains_and_is_used_by_exactly_the_engines_that_need_it():
     base, by_vertex = G.OLTP_READS, G.OLTP_READS_BY_VERTEX
-    assert by_vertex["point"] == base["point"] and by_vertex["hop1"] == base["hop1"]      # one relationship: nothing to repeat
+    assert by_vertex["point"] == base["point"] and by_vertex["hop1"] == base["hop1"]  # one relationship: nothing to repeat
     assert "fof <> p" in by_vertex["hop2"]
     assert "m2 <> p" in by_vertex["hop3f"] and "x <> m1" in by_vertex["hop3f"] and f"x.age > {G.HOP3F_MIN_AGE}" in by_vertex["hop3f"]
     assert "m2 <> p" in G.HOP3_VISITED_BY_VERTEX and "x <> m1" in G.HOP3_VISITED_BY_VERTEX and "age" not in G.HOP3_VISITED_BY_VERTEX
-    needing = {c.__name__ for c in vars(L).values()
-               if isinstance(c, type) and issubclass(c, L.Base) and getattr(c, "REPEATS_RELATIONSHIPS", False)}
+    needing = {c.__name__ for c in vars(L).values() if isinstance(c, type) and issubclass(c, L.Base) and getattr(c, "REPEATS_RELATIONSHIPS", False)}
     assert needing == {"FalkorGraph", "LadybugGraph"}
 
 
@@ -168,6 +168,7 @@ def test_a_repeating_engine_is_sent_the_vertex_exclusion_text_and_the_others_the
 
     class _Probe(L.Base):
         name = "probe"
+
         def run_cypher(self, text, params=None):
             seen.append(text)
             return []
@@ -199,7 +200,8 @@ def test_ladybugdb_counts_the_start_person_as_its_own_friend_of_a_friend_without
 
     def run(q):
         return [tuple(r) for r in cx.execute(q, {"id": 1}).get_all()]
-    assert run(G.OLTP_READS["hop2"]) == [(3,)]                    # the defect: p is its own friend of a friend
+
+    assert run(G.OLTP_READS["hop2"]) == [(3,)]  # the defect: p is its own friend of a friend
     assert run(G.OLTP_READS_BY_VERTEX["hop2"]) == [(2,)]
     assert run(G.OLTP_READS_BY_VERTEX["hop3f"]) == [(2,)]
     assert run(G.HOP3_VISITED_BY_VERTEX) == [(2,)]
@@ -220,6 +222,7 @@ def _walks(edges, start, k):
         for nxt, e in adj.get(at, []):
             if e not in used:
                 go(nxt, used | {e}, left - 1)
+
     go(start, frozenset(), k)
     return ends
 
@@ -244,6 +247,7 @@ def test_surrealql_two_and_three_hop_reads_equal_the_distinct_edge_walks_for_eve
         def one(text):
             out = db.query(text, {"p": rid}).execute()[-1]
             return out.get("n") if isinstance(out, dict) else None
+
         two, three = _walks(edges, start, 2), _walks(edges, start, 3)
         assert one(S.READS["hop2"]) == len(set(two)), start
         assert one(S.READS["hop3f"]) == len({x for x in three if ages[x] > G.HOP3F_MIN_AGE}), start
@@ -252,6 +256,6 @@ def test_surrealql_two_and_three_hop_reads_equal_the_distinct_edge_walks_for_eve
 
 def test_surrealql_three_hop_text_names_no_parameter_or_outer_variable_inside_a_closure():
     h = L.SurrealGraph._HOP3
-    assert "[id]" in h and "[$p]" not in h                  # the start is the current record inside a closure
-    assert h.count("[$a]") == 1                              # `a` is excluded once, by the outer closure
-    assert "|$b| array::concat($b->knows->person, $b<-knows<-person)" in h      # the inner closure reads only its own variable
+    assert "[id]" in h and "[$p]" not in h  # the start is the current record inside a closure
+    assert h.count("[$a]") == 1  # `a` is excluded once, by the outer closure
+    assert "|$b| array::concat($b->knows->person, $b<-knows<-person)" in h  # the inner closure reads only its own variable

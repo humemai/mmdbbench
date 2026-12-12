@@ -19,6 +19,7 @@ Selection (`--max-persons N`, for a run where the full graph does not fit, e.g. 
 them, the messages they wrote, the tags of those messages. The rule is deterministic, so the same N gives the same data root. Without it the whole graph is loaded
 (SF1: 9,892 persons, 180,623 friendships, 3,055,774 messages). A selection is not a scale factor: the row says `selection` and a figure from it is never called SF1.
 """
+
 import csv
 import json
 import os
@@ -80,13 +81,19 @@ def select(tables, max_persons):
     mids = {m for m, _ in message}
     has_tag = [r for r in tables["has_tag"] if r[0] in mids]
     tags = {t for _, t in has_tag}
-    return {"person": [r for r in tables["person"] if r[0] in keep], "knows": [r for r in tables["knows"] if r[0] in keep and r[1] in keep], "message": message,
-            "tag": [r for r in tables["tag"] if r[0] in tags], "has_tag": has_tag}
+    return {
+        "person": [r for r in tables["person"] if r[0] in keep],
+        "knows": [r for r in tables["knows"] if r[0] in keep and r[1] in keep],
+        "message": message,
+        "tag": [r for r in tables["tag"] if r[0] in tags],
+        "has_tag": has_tag,
+    }
 
 
 def build(snb, root, max_persons=None):
     """Write the data root: `load/*.csv` in the layout of `graph_data`, sorted so the same input gives the same bytes, and `inputs.json`."""
     from table_core import make_manifest
+
     tables = read_snb(snb)
     if max_persons:
         tables = select(tables, max_persons)
@@ -97,8 +104,13 @@ def build(snb, root, max_persons=None):
             w.writerow(cols)
             w.writerows(sorted(tables[t]))
     man = make_manifest(root, [f"{data.LOAD}/{t}.csv" for t in data.TABLES])
-    man["generator"] = {"kind": "ldbc", "name": "graph_ldbc.build", "archive": ARCHIVE, "selection": {"max_persons": max_persons} if max_persons else "all",
-                        "note": "the pinned LDBC SNB Interactive v1 SF1 files (datasets/manifest.json, ldbc-snb-sf1) mapped to the five tables; a selection is not SF1"}
+    man["generator"] = {
+        "kind": "ldbc",
+        "name": "graph_ldbc.build",
+        "archive": ARCHIVE,
+        "selection": {"max_persons": max_persons} if max_persons else "all",
+        "note": "the pinned LDBC SNB Interactive v1 SF1 files (datasets/manifest.json, ldbc-snb-sf1) mapped to the five tables; a selection is not SF1",
+    }
     man["tables"] = {t: {"rows": len(r)} for t, r in tables.items()}
     with open(os.path.join(root, "inputs.json"), "w") as fh:
         json.dump(man, fh, indent=1, sort_keys=True)

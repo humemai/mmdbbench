@@ -221,11 +221,10 @@ def candidates(sites, funcs, min_fw: int):
     for (fw, rel, func), classes in funcs.items():
         models = sorted({CLASSES[c][1] for c in classes if CLASSES[c][0] == "store"})
         for i, a in enumerate(models):
-            for b in models[i + 1:]:
+            for b in models[i + 1 :]:
                 pairs.setdefault((a, b), {}).setdefault(fw, []).append(f"{rel.rsplit('/', 1)[-1]}:{func}")
     multi = sorted(pairs.items(), key=lambda kv: (-len(kv[1]), -sum(len(v) for v in kv[1].values()), kv[0]))
-    return ([r for r in single if len(r[1]) >= min_fw], single,
-            [(k, v) for k, v in multi if len(v) >= min_fw], multi)
+    return ([r for r in single if len(r[1]) >= min_fw], single, [(k, v) for k, v in multi if len(v) >= min_fw], multi)
 
 
 def render(sites, funcs, min_fw: int) -> tuple[str, str]:

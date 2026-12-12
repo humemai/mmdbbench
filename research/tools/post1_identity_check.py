@@ -139,8 +139,8 @@ def jvm_facts(tree: Tree, bridge: tuple[str, ...]) -> dict:
     prefix = libdir + "/" if libdir else ""
     jars: dict[str, str] = {}
     for n in tree.names():
-        if n.startswith(prefix) and "/" not in n[len(prefix):] and n.endswith(".jar"):
-            jars[n[len(prefix):]] = tree.sha256(n)
+        if n.startswith(prefix) and "/" not in n[len(prefix) :] and n.endswith(".jar"):
+            jars[n[len(prefix) :]] = tree.sha256(n)
     engine_jars = sorted(j for j in jars if re.fullmatch(r"arcadedb-engine-[^/]*\.jar", j))
     stamp = {}
     for j in engine_jars:
@@ -156,9 +156,7 @@ def jvm_facts(tree: Tree, bridge: tuple[str, ...]) -> dict:
             "buildNumber": m.group(1).decode() if m else None,
             "version": v.group(1).decode() if v else None,
         }
-    rec = py_assigns(
-        tree, r"[^/]+/_version\.py", ("__version__", "ENGINE_SNAPSHOT", "ENGINE_IMAGE_DIGEST")
-    )
+    rec = py_assigns(tree, r"[^/]+/_version\.py", ("__version__", "ENGINE_SNAPSHOT", "ENGINE_IMAGE_DIGEST"))
     return {
         "libdir": libdir,
         "jars": jars,
@@ -195,8 +193,7 @@ def compare_jvm(a: dict, b: dict, out: list[str]) -> list[str]:
     same = len(set(eng_a) & set(eng_b)) - len(changed)
     out.append(f"lib dir: released {a['libdir']!r}, candidate {b['libdir']!r}")
     out.append(
-        f"engine jars: released {len(eng_a)}, candidate {len(eng_b)}, identical {same}, "
-        f"added {len(added)}, removed {len(removed)}, changed {len(changed)}"
+        f"engine jars: released {len(eng_a)}, candidate {len(eng_b)}, identical {same}, added {len(added)}, removed {len(removed)}, changed {len(changed)}"
     )
     for tag, items in (("ADDED", added), ("REMOVED", removed), ("CHANGED", changed)):
         for j in items:
@@ -219,10 +216,7 @@ def compare_jvm(a: dict, b: dict, out: list[str]) -> list[str]:
         out.append(f"{key}: released {ra}, candidate {rb}")
         if ra != rb:
             bad.append(f"{key} differs")
-    out.append(
-        f"__version__: released {a['record'].get('__version__')}, "
-        f"candidate {b['record'].get('__version__')} (expected to differ)"
-    )
+    out.append(f"__version__: released {a['record'].get('__version__')}, candidate {b['record'].get('__version__')} (expected to differ)")
     for name in sorted(set(BRIDGE_DEFAULT) | bridge_names):
         sa_, sb_ = a["bridge"].get(name), b["bridge"].get(name)
         if sa_ is None or sb_ is None:
@@ -238,9 +232,7 @@ def compare_native(a: dict, b: dict, out: list[str]) -> list[str]:
     bad: list[str] = []
     for tag, side in (("released", a), ("candidate", b)):
         if len(side["stamps"]) != 1:
-            bad.append(
-                f"{tag}: expected one engine buildNumber in {side['lib']}, found {side['stamps']}"
-            )
+            bad.append(f"{tag}: expected one engine buildNumber in {side['lib']}, found {side['stamps']}")
     out.append(f"engine buildNumber in the library: released {a['stamps']}, candidate {b['stamps']}")
     if a["stamps"] != b["stamps"]:
         bad.append("engine buildNumber in the native library differs")
@@ -258,14 +250,8 @@ def compare_native(a: dict, b: dict, out: list[str]) -> list[str]:
     if a["lib_sha256"] == b["lib_sha256"]:
         out.append(f"NOTE native library: identical ({a['lib_sha256'][:12]}); a glue change normally changes it")
     else:
-        out.append(
-            f"native library {b['lib']}: differs as expected "
-            f"({a['lib_sha256'][:12]} -> {b['lib_sha256'][:12]})"
-        )
-    out.append(
-        f"SOURCE_COMMIT: released {a['record'].get('SOURCE_COMMIT')}, "
-        f"candidate {b['record'].get('SOURCE_COMMIT')} (expected to differ)"
-    )
+        out.append(f"native library {b['lib']}: differs as expected ({a['lib_sha256'][:12]} -> {b['lib_sha256'][:12]})")
+    out.append(f"SOURCE_COMMIT: released {a['record'].get('SOURCE_COMMIT')}, candidate {b['record'].get('SOURCE_COMMIT')} (expected to differ)")
     return bad
 
 
@@ -299,8 +285,7 @@ def check(released: Path, candidate: Path, bridge: tuple[str, ...]) -> tuple[int
 
 def _props(build: str, version: str = "26.11.1") -> bytes:
     return (
-        f"version = {version}\ngroupId = com.arcadedb\nartifactId = arcadedb-engine\n"
-        f"buildNumber = {build}\ntimestamp =  1793826579842\nbranch = main\n"
+        f"version = {version}\ngroupId = com.arcadedb\nartifactId = arcadedb-engine\nbuildNumber = {build}\ntimestamp =  1793826579842\nbranch = main\n"
     ).encode()
 
 
@@ -316,17 +301,14 @@ B1 = "a" * 40
 B2 = "b" * 40
 
 
-def _jvm_wheel(path: Path, *, build=B1, bridge=b"bridge-v1", extra=None, drop=(), change=None,
-               version="26.11.1", snapshot="None") -> None:
+def _jvm_wheel(path: Path, *, build=B1, bridge=b"bridge-v1", extra=None, drop=(), change=None, version="26.11.1", snapshot="None") -> None:
     files = {
         "arcadedb/jars/arcadedb-engine-26.11.1.jar": _jar(build),
         "arcadedb/jars/arcadedb-server-26.11.1.jar": b"server",
         "arcadedb/jars/lucene-core-10.5.2.jar": b"lucene",
         "arcadedb/jars/arcadedb-python-bridge.jar": bridge,
         "arcadedb/jre/lib/jrt-fs.jar": b"jrt",
-        "arcadedb/_version.py": (
-            f'__version__ = "{version}"\nENGINE_SNAPSHOT = {snapshot}\nENGINE_IMAGE_DIGEST = None\n'
-        ).encode(),
+        "arcadedb/_version.py": (f'__version__ = "{version}"\nENGINE_SNAPSHOT = {snapshot}\nENGINE_IMAGE_DIGEST = None\n').encode(),
     }
     for k in drop:
         del files[k]
@@ -337,8 +319,7 @@ def _jvm_wheel(path: Path, *, build=B1, bridge=b"bridge-v1", extra=None, drop=()
             z.writestr(k, v)
 
 
-def _native_wheel(path: Path, *, build=B1, lib_tail=b"", version="26.11.1", commit="c" * 40,
-                  stamp=True, snapshot_lines=True) -> None:
+def _native_wheel(path: Path, *, build=B1, lib_tail=b"", version="26.11.1", commit="c" * 40, stamp=True, snapshot_lines=True) -> None:
     lib = b"\x7fELF" + b"\0" * 5000000 + (_props(build) if stamp else b"nothing") + lib_tail
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("arcadedb/_native/libarcadedb.so", lib)
@@ -346,7 +327,7 @@ def _native_wheel(path: Path, *, build=B1, lib_tail=b"", version="26.11.1", comm
             "arcadedb/_build_info.py",
             (
                 f'ENGINE_VERSION = "{version}"  # x\n'
-                + ('ENGINE_SNAPSHOT = None  # y\nENGINE_IMAGE_DIGEST = None  # z\n' if snapshot_lines else "")
+                + ("ENGINE_SNAPSHOT = None  # y\nENGINE_IMAGE_DIGEST = None  # z\n" if snapshot_lines else "")
                 + f'SOURCE_COMMIT = "{commit}"  # w\n'
             ).encode(),
         )

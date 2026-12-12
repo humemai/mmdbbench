@@ -85,6 +85,7 @@ engine's own answer to the statement that would have built it, DECISIONS #92):
               columns are dense float, int8, or bit vectors. vec0 is an exact
               scan with no index to drop, so the drop cycle is not run.
 """
+
 import json
 import os
 import shutil
@@ -100,8 +101,8 @@ import l5_lifecycle as L
 from l5_lifecycle_sql import EF_CONSTRUCTION, FANOUT, HNSW_M, _first_line, _vectors
 
 DIM = L.DIM
-EF_SEARCH = 100              # the dense lane's matched search point
-COPY_BATCH = 50_000          # rows per vector COPY and per LanceDB record batch; streamed, never one list
+EF_SEARCH = 100  # the dense lane's matched search point
+COPY_BATCH = 50_000  # rows per vector COPY and per LanceDB record batch; streamed, never one list
 # A LadybugDB COPY into a rel table costs more the more the table holds (a laptop probe, 2026-10-02, 4M edges:
 # each 50,000-row COPY took longer than the one before it, the whole load about four times one-million-row
 # batches), so the scalar tables load in larger batches. Still streamed: a batch of two integers per row is
@@ -132,6 +133,7 @@ def _threads():
     """{thread name: count} for this process, the trailing digits dropped (tokio-rt-worker, lance-cpu, ...)."""
     import collections
     import re
+
     names = collections.Counter()
     for t in os.listdir("/proc/self/task"):
         try:
@@ -148,14 +150,15 @@ def _probe_vec():
 
 class Arm:
     """One engine. `path` is the directory its database lives in, evicted whole for the cold column."""
+
     name = "?"
     path = "?"
-    drop_na = None           # why the drop cycle does not apply, for an engine with no separate index
+    drop_na = None  # why the drop cycle does not apply, for an engine with no separate index
     close_note = None
-    DURABILITY = None        # the engine's string, for a declared row (nothing was built to read it back from)
+    DURABILITY = None  # the engine's string, for a declared row (nothing was built to read it back from)
 
     def __init__(self):
-        self.row = {}            # what the engine reported, for the row
+        self.row = {}  # what the engine reported, for the row
 
     def version(self):
         raise NotImplementedError
@@ -170,6 +173,7 @@ class Arm:
 
 # ---------------------------------------------------------------- LadybugDB
 
+
 class Ladybug(Arm):
     name = "ladybug_lifecycle"
     path = "/lcdb/lc_ladybug"
@@ -180,8 +184,10 @@ class Ladybug(Arm):
         "ts": "MATCH (t:T) RETURN count(*) AS n",
         "graph": f"MATCH (a:P)-[:E]->(b:P) WHERE a.id < {GRAPH_SEEDS} RETURN count(b) AS n",
     }
-    PK_NOTE = ("a LadybugDB node table must have a primary key and the engine keeps a hash index on it, so "
-               "this situation's table carries that one index where ArcadeDB's carries none")
+    PK_NOTE = (
+        "a LadybugDB node table must have a primary key and the engine keeps a hash index on it, so "
+        "this situation's table carries that one index where ArcadeDB's carries none"
+    )
 
     def __init__(self):
         super().__init__()
@@ -200,6 +206,7 @@ class Ladybug(Arm):
 
     def version(self):
         import importlib.metadata
+
         return f"ladybug {importlib.metadata.version('ladybug')}"
 
     def durability(self):
@@ -207,6 +214,7 @@ class Ladybug(Arm):
 
     def declared(self, situation):
         import ladybug
+
         if situation not in ("doc_idx10", "graph_gav", "sparse"):
             return None
         _rm(self.path)
@@ -226,8 +234,7 @@ class Ladybug(Arm):
             if situation == "sparse":
                 cx.execute("CREATE NODE TABLE S(id INT64, tokens INT64[], weights FLOAT[], PRIMARY KEY(id))")
                 stmt = "CALL CREATE_VECTOR_INDEX('S', 's_idx', 'weights')"
-                why = ("no sparse-vector index: the vector extension indexes fixed-size FLOAT, DOUBLE, or INT8 "
-                       "arrays, one dense vector per row")
+                why = "no sparse-vector index: the vector extension indexes fixed-size FLOAT, DOUBLE, or INT8 arrays, one dense vector per row"
                 cx.execute("INSTALL vector")
                 cx.execute("LOAD vector")
                 try:
@@ -249,12 +256,13 @@ class Ladybug(Arm):
             while r.has_next():
                 held.append(r.get_next())
             if held:
-                raise SystemExit(f"{self.name}: a projected graph survived a reopen ({held}), so the graph_gav "
-                                 f"declaration is wrong")
-            return (stmt + ", closed, reopened, then CALL SHOW_PROJECTED_GRAPHS()",
-                    "no persisted analytical view: PROJECT_GRAPH builds a projected graph that belongs to one "
-                    "connection and is gone at close, so no session can reopen one",
-                    "no projected graph after the reopen (SHOW_PROJECTED_GRAPHS returned no rows)")
+                raise SystemExit(f"{self.name}: a projected graph survived a reopen ({held}), so the graph_gav declaration is wrong")
+            return (
+                stmt + ", closed, reopened, then CALL SHOW_PROJECTED_GRAPHS()",
+                "no persisted analytical view: PROJECT_GRAPH builds a projected graph that belongs to one "
+                "connection and is gone at close, so no session can reopen one",
+                "no projected graph after the reopen (SHOW_PROJECTED_GRAPHS returned no rows)",
+            )
         finally:
             cx.close()
             db.close()
@@ -262,6 +270,7 @@ class Ladybug(Arm):
     def _copy(self, cx, table, names, rows):
         """COPY `rows` (tuples) into `table` from Arrow batches, the engine's bulk path (l3d LadybugDense)."""
         import pyarrow as pa
+
         for batch in _batched(rows, COPY_BATCH if "emb" in names else LADYBUG_SCALAR_BATCH):
             cols = list(zip(*batch))
             arrays = {}
@@ -276,6 +285,7 @@ class Ladybug(Arm):
 
     def build(self, situation, n):
         import ladybug
+
         _rm(self.path)
         os.makedirs(self.path)
         db = ladybug.Database(self.db_file, **self.kw)
@@ -290,8 +300,7 @@ class Ladybug(Arm):
             q("CREATE NODE TABLE P(id INT64, PRIMARY KEY(id))")
             q("CREATE REL TABLE E(FROM P TO P)")
             self._copy(cx, "P", ["id"], ((i,) for i in range(n)))
-            self._copy(cx, "E", ["src", "dst"],
-                       ((i, (i + f * 7919) % n) for i in range(n) for f in range(1, FANOUT + 1)))
+            self._copy(cx, "E", ["src", "dst"], ((i, (i + f * 7919) % n) for i in range(n) for f in range(1, FANOUT + 1)))
             self.row["situation_note"] = self.PK_NOTE
         elif situation == "vector":
             q("INSTALL vector")
@@ -300,13 +309,11 @@ class Ladybug(Arm):
             self._copy(cx, "V", ["id", "emb"], _vectors(n))
             # The dense arm's degree in LadybugDB's units: ml bounds the base layer, mu the upper one
             # (FAIRNESS F3), so ml = 2 x M and mu = M; cosine, as ArcadeDB's index in this situation.
-            q(f"CALL CREATE_VECTOR_INDEX('V', 'v_emb', 'emb', mu := {HNSW_M}, ml := {2 * HNSW_M}, "
-              f"efc := {EF_CONSTRUCTION}, metric := 'cosine')")
+            q(f"CALL CREATE_VECTOR_INDEX('V', 'v_emb', 'emb', mu := {HNSW_M}, ml := {2 * HNSW_M}, efc := {EF_CONSTRUCTION}, metric := 'cosine')")
             self.row.update({"ladybug_ml": 2 * HNSW_M, "ladybug_mu": HNSW_M})
         elif situation == "ts":
             q("CREATE NODE TABLE T(ts INT64, sensor STRING, value DOUBLE, PRIMARY KEY(ts))")
-            self._copy(cx, "T", ["ts", "sensor", "value"],
-                       ((1_700_000_000_000 + i * 1000, "s0", 1.0) for i in range(n)))
+            self._copy(cx, "T", ["ts", "sensor", "value"], ((1_700_000_000_000 + i * 1000, "s0", 1.0) for i in range(n)))
             self.row["situation_note"] = self.PK_NOTE + "; the timestamp is the key"
         elif situation != "empty":
             raise SystemExit(f"unknown situation {situation}")
@@ -319,10 +326,11 @@ class Ladybug(Arm):
 
     def open(self, situation):
         import ladybug
+
         db = ladybug.Database(self.db_file, **self.kw)
         cx = ladybug.Connection(db)
         if situation == "vector":
-            cx.execute("LOAD vector")      # per database instance, as DuckDB's LOAD vss
+            cx.execute("LOAD vector")  # per database instance, as DuckDB's LOAD vss
         return db, cx
 
     def close(self, h):
@@ -333,8 +341,7 @@ class Ladybug(Arm):
     def read(self, h, situation):
         _, cx = h
         if situation == "vector":
-            r = cx.execute(f"CALL QUERY_VECTOR_INDEX('V', 'v_emb', $q, 10, efs := {EF_SEARCH}) RETURN node.id",
-                           {"q": _probe_vec()})
+            r = cx.execute(f"CALL QUERY_VECTOR_INDEX('V', 'v_emb', $q, 10, efs := {EF_SEARCH}) RETURN node.id", {"q": _probe_vec()})
             while r.has_next():
                 r.get_next()
             return None
@@ -368,30 +375,29 @@ class Ladybug(Arm):
 
     def cold_code(self, situation):
         load = "; cx.execute('LOAD vector')" if situation == "vector" else ""
-        return ("import ladybug",
-                f"db = ladybug.Database({self.db_file!r}, **{self.kw!r}); cx = ladybug.Connection(db){load}",
-                "cx.close(); db.close()")
+        return ("import ladybug", f"db = ladybug.Database({self.db_file!r}, **{self.kw!r}); cx = ladybug.Connection(db){load}", "cx.close(); db.close()")
 
 
 # ---------------------------------------------------------------- Chroma
+
 
 class Chroma(Arm):
     name = "chroma_lifecycle"
     path = "/lcdb/lc_chroma"
     DURABILITY = bench_common.DURABILITY_CHROMA
-    COLLECTIONS = {"vector": "vectors"}     # beside "scratch" in every situation
-    HNSW = {"hnsw:space": "cosine", "hnsw:M": HNSW_M, "hnsw:construction_ef": EF_CONSTRUCTION,
-            "hnsw:search_ef": EF_SEARCH}
-    drop_na = ("Chroma's HNSW index is its collection's own structure, with no call that drops the index and "
-               "keeps the records")
+    COLLECTIONS = {"vector": "vectors"}  # beside "scratch" in every situation
+    HNSW = {"hnsw:space": "cosine", "hnsw:M": HNSW_M, "hnsw:construction_ef": EF_CONSTRUCTION, "hnsw:search_ef": EF_SEARCH}
+    drop_na = "Chroma's HNSW index is its collection's own structure, with no call that drops the index and keeps the records"
 
     def version(self):
         import importlib.metadata
+
         return f"chromadb {importlib.metadata.version('chromadb')}"
 
     def durability(self):
         # Rollback-journal SQLite under the client, the journal mode read back from the file; no setting.
         import sqlite3
+
         try:
             cx = sqlite3.connect(f"file:{self.path}/chroma.sqlite3?mode=ro", uri=True)
             jm = str(cx.execute("PRAGMA journal_mode").fetchone()[0]).lower()
@@ -399,11 +405,11 @@ class Chroma(Arm):
         except Exception as e:  # noqa: BLE001
             return bench_common.DURABILITY_CHROMA + f" (journal mode not read back: {type(e).__name__})"
         self.row["chroma_sqlite_journal_mode"] = jm
-        return bench_common.DURABILITY_CHROMA if jm == "delete" else (
-            bench_common.DURABILITY_CHROMA + f" (but the journal mode read back is {jm})")
+        return bench_common.DURABILITY_CHROMA if jm == "delete" else (bench_common.DURABILITY_CHROMA + f" (but the journal mode read back is {jm})")
 
     def declared(self, situation):
         import chromadb
+
         if situation in ("empty", "vector"):
             return None
         _rm(self.path)
@@ -412,9 +418,11 @@ class Chroma(Arm):
             if situation in ("doc", "doc_idx10", "ts"):
                 col = c.create_collection("records")
                 stmt = "collection.add(ids=['0'], metadatas=[{'id': 0}])"
-                why = ("every Chroma record is an embedding in a collection: add() takes a record only with an "
-                       "embedding, or with a document, image, or URI that an embedding function turns into one, "
-                       "so a table of plain records cannot be built")
+                why = (
+                    "every Chroma record is an embedding in a collection: add() takes a record only with an "
+                    "embedding, or with a document, image, or URI that an embedding function turns into one, "
+                    "so a table of plain records cannot be built"
+                )
                 try:
                     col.add(ids=["0"], metadatas=[{"id": 0}])
                 except Exception as e:  # noqa: BLE001
@@ -423,8 +431,10 @@ class Chroma(Arm):
             if situation in ("graph", "graph_gav"):
                 col = c.create_collection("records")
                 stmt = "collection.get(where={'id': {'$out': 'E'}})"
-                why = ("no graph model or query language: Chroma reads records by id, by metadata or document "
-                       "filter, or by nearest neighbour, and its where filter has no traversal")
+                why = (
+                    "no graph model or query language: Chroma reads records by id, by metadata or document "
+                    "filter, or by nearest neighbour, and its where filter has no traversal"
+                )
                 try:
                     col.get(where={"id": {"$out": "E"}})
                 except Exception as e:  # noqa: BLE001
@@ -432,8 +442,8 @@ class Chroma(Arm):
                 raise SystemExit(f"{self.name}: `{stmt}` succeeded, so the {situation} declaration is wrong")
             if situation == "sparse":
                 from chromadb import Schema, SparseVectorIndexConfig
-                stmt = ("create_collection('sparse', schema=Schema().create_index("
-                        "config=SparseVectorIndexConfig(), key='sparse'))")
+
+                stmt = "create_collection('sparse', schema=Schema().create_index(config=SparseVectorIndexConfig(), key='sparse'))"
                 why = "no sparse-vector index in a local (embedded) Chroma"
                 try:
                     s = Schema()
@@ -448,13 +458,15 @@ class Chroma(Arm):
 
     def build(self, situation, n):
         import chromadb
+
         _rm(self.path)
         c = chromadb.PersistentClient(path=self.path)
         # A collection, because Chroma holds nothing else, so each Scratch record carries a one-dimensional
         # embedding: add() refuses a record without one.
         c.create_collection("scratch", metadata={"hnsw:space": "l2"})
-        self.row["scratch_note"] = ("Scratch is a Chroma collection, so each Scratch record carries a "
-                                    "one-dimensional embedding: add() takes no record without one")
+        self.row["scratch_note"] = (
+            "Scratch is a Chroma collection, so each Scratch record carries a one-dimensional embedding: add() takes no record without one"
+        )
         if situation == "vector":
             col = c.create_collection("vectors", metadata=dict(self.HNSW))
             batch = min(5_000, c.get_max_batch_size())
@@ -469,6 +481,7 @@ class Chroma(Arm):
 
     def open(self, situation):
         import chromadb
+
         c = chromadb.PersistentClient(path=self.path)
         cols = {"scratch": c.get_collection("scratch")}
         if situation in self.COLLECTIONS:
@@ -493,24 +506,27 @@ class Chroma(Arm):
             h[1]["scratch"].add(ids=[str(i)], embeddings=[[float(i)]])
 
     def cold_code(self, situation):
-        get = "; c.get_collection('scratch')" + (
-            f"; c.get_collection({self.COLLECTIONS[situation]!r})" if situation in self.COLLECTIONS else "")
+        get = "; c.get_collection('scratch')" + (f"; c.get_collection({self.COLLECTIONS[situation]!r})" if situation in self.COLLECTIONS else "")
         return "import chromadb", f"c = chromadb.PersistentClient(path={self.path!r}){get}", "c.close()"
 
 
 # ---------------------------------------------------------------- LanceDB
 
+
 class Lance(Arm):
     name = "lancedb_lifecycle"
     path = "/lcdb/lc_lance"
     DURABILITY = bench_common.DURABILITY_LANCEDB
-    TABLES = {"doc": "D", "doc_idx10": "D", "ts": "T", "vector": "V"}   # beside Scratch in every situation
-    close_note = ("lancedb 0.39.0 has no close on the connection, and a table's close_lsm_writers() only drains "
-                  "writers that merge_insert opens under an LSM write spec, which this arm's add() never does; each "
-                  "write commits a new table version as it is made, so the session drops its handles")
+    TABLES = {"doc": "D", "doc_idx10": "D", "ts": "T", "vector": "V"}  # beside Scratch in every situation
+    close_note = (
+        "lancedb 0.39.0 has no close on the connection, and a table's close_lsm_writers() only drains "
+        "writers that merge_insert opens under an LSM write spec, which this arm's add() never does; each "
+        "write commits a new table version as it is made, so the session drops its handles"
+    )
 
     def version(self):
         import importlib.metadata
+
         return f"lancedb {importlib.metadata.version('lancedb')}"
 
     def durability(self):
@@ -519,27 +535,36 @@ class Lance(Arm):
     def declared(self, situation):
         import lancedb
         import pyarrow as pa
+
         if situation not in ("graph", "graph_gav", "sparse"):
             return None
         _rm(self.path)
         db = lancedb.connect(self.path)
         if situation == "sparse":
-            tbl = db.create_table("S", pa.table({
-                "id": pa.array([0], type=pa.int64()),
-                "tokens": pa.array([[1, 8]], type=pa.list_(pa.int32())),
-                "weights": pa.array([[0.5, 0.5]], type=pa.list_(pa.float32()))}))
+            tbl = db.create_table(
+                "S",
+                pa.table(
+                    {
+                        "id": pa.array([0], type=pa.int64()),
+                        "tokens": pa.array([[1, 8]], type=pa.list_(pa.int32())),
+                        "weights": pa.array([[0.5, 0.5]], type=pa.list_(pa.float32())),
+                    }
+                ),
+            )
             from lancedb.index import IvfHnswFlat
+
             stmt = "table.create_index('weights', config=IvfHnswFlat(distance_type='dot'))"
-            why = ("no sparse-vector index: LanceDB's vector indexes take a fixed-size list column, one dense "
-                   "vector per row")
+            why = "no sparse-vector index: LanceDB's vector indexes take a fixed-size list column, one dense vector per row"
             try:
                 tbl.create_index("weights", config=IvfHnswFlat(distance_type="dot"))
             except Exception as e:  # noqa: BLE001
                 return stmt, why, f"{type(e).__name__}: {_first_line(e)}"
             raise SystemExit(f"{self.name}: `{stmt}` succeeded, so the sparse declaration is wrong")
         stmt = "connection.execute_query('SELECT * FROM GRAPH_TABLE (lcg MATCH (a)-[e]->(b) COLUMNS (b.id))')"
-        why = ("no graph model or query language: a LanceDB table is columnar rows read through the search and "
-               "filter API, and the local connection runs no query language at all")
+        why = (
+            "no graph model or query language: a LanceDB table is columnar rows read through the search and "
+            "filter API, and the local connection runs no query language at all"
+        )
         try:
             db.execute_query("SELECT * FROM GRAPH_TABLE (lcg MATCH (a)-[e]->(b) COLUMNS (b.id))")
         except Exception as e:  # noqa: BLE001
@@ -562,12 +587,14 @@ class Lance(Arm):
                     else:
                         arrays.append(pa.array(cols[k], type=f.type))
                 yield pa.RecordBatch.from_arrays(arrays, schema=schema)
+
         return pa.RecordBatchReader.from_batches(schema, batches())
 
     def build(self, situation, n):
         import lancedb
         import pyarrow as pa
         from lancedb.index import BTree, IvfHnswFlat
+
         _rm(self.path)
         db = lancedb.connect(self.path)
         db.create_table("Scratch", schema=pa.schema([("n", pa.int64())]))
@@ -582,14 +609,12 @@ class Lance(Arm):
             self.row["lance_scalar_index"] = "BTree on p0..p9"
         elif situation == "ts":
             s = pa.schema([("ts", pa.int64()), ("sensor", pa.string()), ("value", pa.float64())])
-            db.create_table("T", self._reader(s, ((1_700_000_000_000 + i * 1000, "s0", 1.0) for i in range(n))),
-                            schema=s)
+            db.create_table("T", self._reader(s, ((1_700_000_000_000 + i * 1000, "s0", 1.0) for i in range(n))), schema=s)
         elif situation == "vector":
             s = pa.schema([("id", pa.int64()), ("emb", pa.list_(pa.float32(), DIM))])
             t = db.create_table("V", self._reader(s, _vectors(n)), schema=s)
             # Unquantized, as ArcadeDB's index in this situation; IVF_HNSW_SQ (the dense arm's) is int8.
-            t.create_index("emb", config=IvfHnswFlat(distance_type="cosine", m=HNSW_M,
-                                                     ef_construction=EF_CONSTRUCTION))
+            t.create_index("emb", config=IvfHnswFlat(distance_type="cosine", m=HNSW_M, ef_construction=EF_CONSTRUCTION))
             self.row["lance_index_type"] = "IVF_HNSW_FLAT"
             self.row["lance_nprobes"] = 10
         elif situation != "empty":
@@ -600,6 +625,7 @@ class Lance(Arm):
 
     def open(self, situation):
         import lancedb
+
         db = lancedb.connect(self.path)
         tables = {"scratch": db.open_table("Scratch")}
         if situation in self.TABLES:
@@ -607,7 +633,7 @@ class Lance(Arm):
         return [db, tables]
 
     def close(self, h):
-        h.clear()     # the session's only references; see close_note
+        h.clear()  # the session's only references; see close_note
 
     def read(self, h, situation):
         t = h[1].get(situation)
@@ -623,22 +649,21 @@ class Lance(Arm):
 
     def write(self, h, seq):
         import pyarrow as pa
+
         h[1]["scratch"].add(pa.table({"n": pa.array([seq], type=pa.int64())}))
 
     def write_own(self, h, situation, i):
         import pyarrow as pa
+
         t = h[1].get(situation)
         if situation == "vector":
-            t.add(pa.table({"id": pa.array([i], type=pa.int64()),
-                            "emb": pa.FixedSizeListArray.from_arrays(pa.array([0.25] * DIM, type=pa.float32()),
-                                                                     DIM)}))
+            t.add(pa.table({"id": pa.array([i], type=pa.int64()), "emb": pa.FixedSizeListArray.from_arrays(pa.array([0.25] * DIM, type=pa.float32()), DIM)}))
         elif situation == "doc":
             t.add(pa.table({"id": pa.array([i], type=pa.int64())}))
         elif situation == "doc_idx10":
             t.add(pa.table({f"p{k}": pa.array([i + k], type=pa.int64()) for k in range(10)}))
         elif situation == "ts":
-            t.add(pa.table({"ts": pa.array([1_800_000_000_000 + i], type=pa.int64()),
-                            "sensor": pa.array(["s0"]), "value": pa.array([1.0])}))
+            t.add(pa.table({"ts": pa.array([1_800_000_000_000 + i], type=pa.int64()), "sensor": pa.array(["s0"]), "value": pa.array([1.0])}))
         else:
             h[1]["scratch"].add(pa.table({"n": pa.array([i], type=pa.int64())}))
 
@@ -654,6 +679,7 @@ class Lance(Arm):
 
 # ---------------------------------------------------------------- sqlite-vec
 
+
 class SqliteVec(Arm):
     name = "sqlite_vec_lifecycle"
     path = "/lcdb/lc_sqlitevec"
@@ -665,6 +691,7 @@ class SqliteVec(Arm):
     def version(self):
         import importlib.metadata
         import sqlite3
+
         return f"sqlite-vec {importlib.metadata.version('sqlite-vec')} (sqlite {sqlite3.sqlite_version})"
 
     def durability(self):
@@ -677,6 +704,7 @@ class SqliteVec(Arm):
     def _connect(self):
         import sqlite3
         import sqlite_vec
+
         cx = sqlite3.connect(self.db_file, isolation_level=None)
         # The PRAGMAs of every SQLite arm (DECISIONS #70), and its dense arm's extension load.
         cx.execute("PRAGMA journal_mode=WAL")
@@ -690,22 +718,19 @@ class SqliteVec(Arm):
         probes = {
             "doc": ("CREATE VIRTUAL TABLE D USING vec0(id integer)", ()),
             "ts": ("CREATE VIRTUAL TABLE T USING vec0(ts integer, sensor text, value float)", ()),
-            "doc_idx10": ("CREATE INDEX d_p0 ON D (p0)",
-                          ("CREATE VIRTUAL TABLE D USING vec0(emb float[1], p0 integer)",)),
+            "doc_idx10": ("CREATE INDEX d_p0 ON D (p0)", ("CREATE VIRTUAL TABLE D USING vec0(emb float[1], p0 integer)",)),
             "graph": (self.GRAPH_PROBE, ()),
             "graph_gav": (self.GRAPH_PROBE, ()),
             "sparse": ("CREATE VIRTUAL TABLE S USING vec0(id integer primary key, emb sparse[30000])", ()),
         }
         # Each reason's head, up to its first colon, is what the page prints (export_web._lc_short_reason).
         whys = {
-            "doc": ("its one structure, the vec0 virtual table, needs a vector column: a table of plain records "
-                    "is a SQLite table, the SQLite arm's row"),
-            "doc_idx10": ("a vec0 table cannot be indexed: indexed plain records are a SQLite table, the SQLite "
-                          "arm's row"),
-            "graph": ("no graph query language: sqlite-vec adds vector tables to SQLite's SQL, which has none "
-                      "(DECISIONS #128)"),
-            "graph_gav": ("no graph query language: sqlite-vec adds vector tables to SQLite's SQL, so there is no "
-                          "analytical graph view to build either (DECISIONS #128)"),
+            "doc": ("its one structure, the vec0 virtual table, needs a vector column: a table of plain records is a SQLite table, the SQLite arm's row"),
+            "doc_idx10": ("a vec0 table cannot be indexed: indexed plain records are a SQLite table, the SQLite arm's row"),
+            "graph": ("no graph query language: sqlite-vec adds vector tables to SQLite's SQL, which has none (DECISIONS #128)"),
+            "graph_gav": (
+                "no graph query language: sqlite-vec adds vector tables to SQLite's SQL, so there is no analytical graph view to build either (DECISIONS #128)"
+            ),
             "sparse": "no sparse-vector type: vec0 columns are dense float, int8, or bit vectors",
         }
         whys["ts"] = whys["doc"]
@@ -728,17 +753,16 @@ class SqliteVec(Arm):
 
     def build(self, situation, n):
         import array
+
         _rm(self.path)
         os.makedirs(self.path)
         cx = self._connect()
         cx.execute("CREATE TABLE Scratch (n INTEGER)")
         if situation == "vector":
-            cx.execute(f"CREATE VIRTUAL TABLE V USING vec0(id integer primary key, "
-                       f"emb float[{DIM}] distance_metric=cosine)")
+            cx.execute(f"CREATE VIRTUAL TABLE V USING vec0(id integer primary key, emb float[{DIM}] distance_metric=cosine)")
             for b in _batched(_vectors(n), 5_000):
                 cx.execute("BEGIN")
-                cx.executemany("INSERT INTO V(id, emb) VALUES (?, ?)",
-                               [(i, array.array("f", v).tobytes()) for i, v in b])
+                cx.executemany("INSERT INTO V(id, emb) VALUES (?, ?)", [(i, array.array("f", v).tobytes()) for i, v in b])
                 cx.execute("COMMIT")
         elif situation != "empty":
             raise SystemExit(f"unknown situation {situation}")
@@ -755,8 +779,8 @@ class SqliteVec(Arm):
     def read(self, h, situation):
         if situation == "vector":
             import array
-            h.execute("SELECT id FROM V WHERE emb MATCH ? AND k = 10 ORDER BY distance",
-                      (array.array("f", _probe_vec()).tobytes(),)).fetchall()
+
+            h.execute("SELECT id FROM V WHERE emb MATCH ? AND k = 10 ORDER BY distance", (array.array("f", _probe_vec()).tobytes(),)).fetchall()
         return None
 
     def write(self, h, seq):
@@ -766,6 +790,7 @@ class SqliteVec(Arm):
 
     def write_own(self, h, situation, i):
         import array
+
         h.execute("BEGIN")
         if situation == "vector":
             h.execute("INSERT INTO V(id, emb) VALUES (?, ?)", (i, array.array("f", [0.25] * DIM).tobytes()))
@@ -774,11 +799,13 @@ class SqliteVec(Arm):
         h.execute("COMMIT")
 
     def cold_code(self, situation):
-        return ("import sqlite3, sqlite_vec",
-                f"cx = sqlite3.connect({self.db_file!r}, isolation_level=None); "
-                "cx.execute('PRAGMA journal_mode=WAL'); cx.execute('PRAGMA synchronous=NORMAL'); "
-                "cx.enable_load_extension(True); sqlite_vec.load(cx); cx.enable_load_extension(False)",
-                "cx.close()")
+        return (
+            "import sqlite3, sqlite_vec",
+            f"cx = sqlite3.connect({self.db_file!r}, isolation_level=None); "
+            "cx.execute('PRAGMA journal_mode=WAL'); cx.execute('PRAGMA synchronous=NORMAL'); "
+            "cx.enable_load_extension(True); sqlite_vec.load(cx); cx.enable_load_extension(False)",
+            "cx.close()",
+        )
 
 
 ARMS = {a.name: a for a in (Ladybug, Chroma, Lance, SqliteVec)}
@@ -792,7 +819,7 @@ _WRITE_SEQ = [0]
 def cycle(arm, situation, mode, cold=False):
     """One open/close cycle: (open_ms, close_ms, action_ms), as L.cycle."""
     if cold:
-        pagecache.evict(arm.path)    # raises if pages survive: no fabricated cold column
+        pagecache.evict(arm.path)  # raises if pages survive: no fabricated cold column
     t0 = time.perf_counter()
     h = arm.open(situation)
     t1 = time.perf_counter()
@@ -821,7 +848,9 @@ def measure(arm, situation, mode, cold=False):
         a, b, act = cycle(arm, situation, mode, cold=cold)
         if i < L.WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
@@ -832,7 +861,9 @@ def measure_stale(arm, situation, mode):
         a, b, act = cycle(arm, situation, mode)
         if i < L.WARMUP:
             continue
-        o.append(a); c.append(b); w.append(act)
+        o.append(a)
+        c.append(b)
+        w.append(act)
     return st.median(o), st.median(c), st.median(w)
 
 
@@ -840,24 +871,37 @@ def _cold_process(arm, situation):
     """Interpreter start, package import, first open, close, in a FRESH process (L.main's span)."""
     imp, opn, cls = arm.cold_code(situation)
     boot = subprocess.run(
-        [sys.executable, "-c",
-         f"import time; _t0 = time.perf_counter()\n{imp}\n_ti = time.perf_counter()\n{opn}\n"
-         f"_to = time.perf_counter()\n{cls}\n"
-         "print('%.3f %.3f %.3f' % ((_ti-_t0)*1000, (_to-_ti)*1000, (time.perf_counter()-_t0)*1000))"],
-        capture_output=True, text=True, timeout=900)
+        [
+            sys.executable,
+            "-c",
+            f"import time; _t0 = time.perf_counter()\n{imp}\n_ti = time.perf_counter()\n{opn}\n"
+            f"_to = time.perf_counter()\n{cls}\n"
+            "print('%.3f %.3f %.3f' % ((_ti-_t0)*1000, (_to-_ti)*1000, (time.perf_counter()-_t0)*1000))",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
     if boot.returncode == 0 and boot.stdout.strip():
         return tuple(float(x) for x in boot.stdout.strip().split()[-3:])
-    sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n"
-                     % (boot.returncode, (boot.stderr or "")[-2000:]))
+    sys.stderr.write("cold-start subprocess failed (rc=%s); cold columns will be null\n%s\n" % (boot.returncode, (boot.stderr or "")[-2000:]))
     return None, None, None
 
 
 def _base_row(args, arm, n, fs, build_s, durability):
     out = bench_common.run_conditions(
-        lane="lifecycle", backend=args.backend, workload=args.workload,
-        scale=args.scale, n_rows=n, dims=DIM, fs_type=fs,
-        lc_iters=L.ITERS, lc_warmup=L.WARMUP, build_s=build_s)
-    out["engine_version"] = arm.version()      # the engine, not the ArcadeDB wheel (BUGS F39)
+        lane="lifecycle",
+        backend=args.backend,
+        workload=args.workload,
+        scale=args.scale,
+        n_rows=n,
+        dims=DIM,
+        fs_type=fs,
+        lc_iters=L.ITERS,
+        lc_warmup=L.WARMUP,
+        build_s=build_s,
+    )
+    out["engine_version"] = arm.version()  # the engine, not the ArcadeDB wheel (BUGS F39)
     out["deployment"] = "embedded"
     bench_common.stamp_durability(out, durability)
     out["instrument"] = bench_common.INSTRUMENT
@@ -910,11 +954,10 @@ def main(args):
     out["lc_threads_after_open"] = _threads()
     out["lc_affinity_cpus"] = len(os.sched_getaffinity(0))
     arm.close(h)
-    _r3 = lambda x: None if x is None else round(x, 3)   # noqa: E731
+    _r3 = lambda x: None if x is None else round(x, 3)  # noqa: E731
     out["import_ms"] = _r3(import_ms)
     out["jvm_start_ms"] = None
-    out["runtime_start_na"] = ("no JVM: the engine is a compiled library the import loads, "
-                               "so import_ms is the runtime start")
+    out["runtime_start_na"] = "no JVM: the engine is a compiled library the import loads, so import_ms is the runtime start"
     out["first_open_ms"] = _r3(first_open_ms)
     out["cold_process_ms"] = _r3(cold_proc_ms)
     out["cold_process_cache_state"] = "warm-page-cache"
@@ -925,8 +968,9 @@ def main(args):
         out[f"{mode}_close_ms"] = round(c, 3)
         out[f"{mode}_action_ms"] = round(w, 3)
         out[f"{mode}_session_ms"] = round(o + w + c, 3)
-    out["cold_start_penalty_ms"] = None if out["cold_process_ms"] is None else round(
-        max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+    out["cold_start_penalty_ms"] = (
+        None if out["cold_process_ms"] is None else round(max(0.0, out["cold_process_ms"] - (out["clean_open_ms"] + out["clean_close_ms"])), 3)
+    )
 
     if "write_own" in L.MODES:
         o, c, w = measure_stale(arm, args.workload, "clean")
@@ -948,14 +992,14 @@ def main(args):
 
     if args.workload == "vector":
         bench_common.record_unexpressible(
-            out, "lifecycle_read",
-            "the vector situation's read goes through an approximate index; "
-            "it is checked by recall on the dense vector table, not by an exact digest")
+            out,
+            "lifecycle_read",
+            "the vector situation's read goes through an approximate index; it is checked by recall on the dense vector table, not by an exact digest",
+        )
     elif _LAST_READ["rows"] is not None:
         bench_common.record_result(out, "lifecycle_read", _LAST_READ["rows"])
         out["lifecycle_read_situation"] = _LAST_READ["situation"]
     else:
-        bench_common.record_unexpressible(
-            out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
+        bench_common.record_unexpressible(out, "lifecycle_read", f"situation {args.workload!r} issues no read in the modes this cell ran")
     out["close_over_budget"] = out["clean_close_ms"] > 100.0
     _write_row(args, out)

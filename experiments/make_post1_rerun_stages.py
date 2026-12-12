@@ -30,6 +30,7 @@ Usage:
       --native-wheel-name arcadedb-26.11.1.post1-<tags>.whl --native-wheel-sha256 <64 hex> --native-wheel-url <https url> \\
       --native-image-digest sha256:<64 hex> --tree-root ~/post1-wt --harness-sha <40 hex> [--cells post1_cells.tsv] [--after none]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -42,9 +43,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import make_2611_stages as M   # noqa: E402
+import make_2611_stages as M  # noqa: E402
 
-POST_TAG = "post1"   # follows --wheel-label (set_post_tag): 26.11.1.post2 -> post2. The rows file, the rep state, the go file and the markers carry it.
+POST_TAG = "post1"  # follows --wheel-label (set_post_tag): 26.11.1.post2 -> post2. The rows file, the rep state, the go file and the markers carry it.
 ROWS_SUFFIX_POST1 = "_2611_post1"
 STATE_SUFFIX = "-post1"
 
@@ -57,6 +58,8 @@ def set_post_tag(label):
     if not m:
         raise SystemExit(f"REFUSING: --wheel-label {label!r} must end in .postN (26.11.1.post2)")
     POST_TAG, ROWS_SUFFIX_POST1, STATE_SUFFIX = m.group(1), f"_2611_{m.group(1)}", f"-{m.group(1)}"
+
+
 MODES = ("build-only", "full", "skip")
 CHAINS = ("jvm", "native")
 DEFAULT_PREFIX = {"jvm": "qPV", "native": "qPN"}
@@ -171,18 +174,42 @@ def _sub(text, old, new, must=1, what=""):
 
 
 def post1_patch(text, label, wheel_name, wheel_sha, build_only, chain):
-    text = _sub(text, "#!/bin/bash\n", "#!/bin/bash\n# " + POST_TAG.upper() + " RERUN (make_post1_rerun_stages.py): embedded arms only, wheel " + label + ", "
-                + ("BUILD-ONLY cells" if build_only else "full cells") + ", rows in runs_page_<pin>" + ROWS_SUFFIX_POST1 + ".jsonl\n", what="shebang")
+    text = _sub(
+        text,
+        "#!/bin/bash\n",
+        "#!/bin/bash\n# "
+        + POST_TAG.upper()
+        + " RERUN (make_post1_rerun_stages.py): embedded arms only, wheel "
+        + label
+        + ", "
+        + ("BUILD-ONLY cells" if build_only else "full cells")
+        + ", rows in runs_page_<pin>"
+        + ROWS_SUFFIX_POST1
+        + ".jsonl\n",
+        what="shebang",
+    )
     text, n = re.subn(r"(REPSTATE=\$HOME/rep-state-[^\n]*?)\.tsv", r"\1" + STATE_SUFFIX + ".tsv", text)
     if n != 1:
         raise SystemExit(f"generator drift: REPSTATE line matched {n}x, expected 1")
-    text = _sub(text, 'say "$ID START:', f'BUILD_ONLY_FLAG="{"--build-only" if build_only else ""}"   # post1_rows.py; the runner refuses it for any results file not named _postN\nsay "$ID START:', what="START")
-    text = _sub(text, '--only-reps "$PASS" --reps "$REPS" --results-file "$RF" $CLIENTS_ARG >> "$S" 2>&1',
-                '--only-reps "$PASS" --reps "$REPS" --results-file "$RF" $CLIENTS_ARG $BUILD_ONLY_FLAG >> "$S" 2>&1', what="run_cell runner line")
-    text = _sub(text, "export BENCH_CPUSET=0-11 BENCH_GRAPH_SOURCE=ldbc\n",
-                "export BENCH_CPUSET=0-11 BENCH_GRAPH_SOURCE=ldbc\n"
-                f"export BENCH_WHEEL_LABEL={label} BENCH_WHEEL_NAME={wheel_name} BENCH_WHEEL_SHA256={wheel_sha}   # every row says which wheel it ran on (post1_rows.stamp_row)\n",
-                what="cpuset export")
+    text = _sub(
+        text,
+        'say "$ID START:',
+        f'BUILD_ONLY_FLAG="{"--build-only" if build_only else ""}"   # post1_rows.py; the runner refuses it for any results file not named _postN\nsay "$ID START:',
+        what="START",
+    )
+    text = _sub(
+        text,
+        '--only-reps "$PASS" --reps "$REPS" --results-file "$RF" $CLIENTS_ARG >> "$S" 2>&1',
+        '--only-reps "$PASS" --reps "$REPS" --results-file "$RF" $CLIENTS_ARG $BUILD_ONLY_FLAG >> "$S" 2>&1',
+        what="run_cell runner line",
+    )
+    text = _sub(
+        text,
+        "export BENCH_CPUSET=0-11 BENCH_GRAPH_SOURCE=ldbc\n",
+        "export BENCH_CPUSET=0-11 BENCH_GRAPH_SOURCE=ldbc\n"
+        f"export BENCH_WHEEL_LABEL={label} BENCH_WHEEL_NAME={wheel_name} BENCH_WHEEL_SHA256={wheel_sha}   # every row says which wheel it ran on (post1_rows.stamp_row)\n",
+        what="cpuset export",
+    )
     return text
 
 
@@ -190,23 +217,44 @@ def tree_patch(text, tree, hsha, wheel_stage=False):
     """The live chain's patches (fourarm/run.sh patch_stage), for a stage run from a worktree at a pinned commit."""
     text = _sub(text, f"REPO={M.stage_repo()}", f"REPO={tree}", what="REPO")
     pull = 'cd "$REPO" && git pull -q --ff-only || { say "$ID ABORT: pull"; exit 1; }'
-    text = _sub(text, pull, f'cd "$REPO" && [ "$(git rev-parse HEAD)" = "{hsha}" ] || {{ say "$ID ABORT: worktree is not at the harness pin {hsha}"; exit 1; }}', what="git pull")
-    text = _sub(text, "set -u\n", "set -u\nexport BENCH_CPU_DMA_LATENCY_US=${BENCH_CPU_DMA_LATENCY_US:-10}  # DECISIONS #234: unset = 0 us in the runner\n", what="set -u") \
-        if not wheel_stage else text
+    text = _sub(
+        text,
+        pull,
+        f'cd "$REPO" && [ "$(git rev-parse HEAD)" = "{hsha}" ] || {{ say "$ID ABORT: worktree is not at the harness pin {hsha}"; exit 1; }}',
+        what="git pull",
+    )
+    text = (
+        _sub(
+            text,
+            "set -u\n",
+            "set -u\nexport BENCH_CPU_DMA_LATENCY_US=${BENCH_CPU_DMA_LATENCY_US:-10}  # DECISIONS #234: unset = 0 us in the runner\n",
+            what="set -u",
+        )
+        if not wheel_stage
+        else text
+    )
     if not wheel_stage:
-        trap = "trap 'echo \"$ID ALL-DONE\" >> \"$S\"' EXIT\n"
-        text = _sub(text, trap, trap + '# TURBO GATE (the user, 2026-10-24; same text as fourarm/run.sh)\n'
-                    '. "${AB2610:-$HOME/ab-2610}/lanes/turbo_gate.sh" 2>/dev/null || { say "$ID ABORT: ab-2610/lanes/turbo_gate.sh missing"; exit 1; }\n'
-                    'turbo_gate "$ID" || exit 0\n', what="ALL-DONE trap")
-    text = re.sub(r'while ! grep -qx "(q[A-Z]+\d+) ALL-DONE" "\$S" 2>/dev/null; do sleep 300; done',
-                  r'_w0=$SECONDS; while ! grep -qx "\1 ALL-DONE" "$S" 2>/dev/null; do [ $((SECONDS - _w0)) -lt 600 ] || { say "$ID ABORT: marker \1 missing after 600 s"; exit 1; }; sleep 5; done', text)
+        trap = 'trap \'echo "$ID ALL-DONE" >> "$S"\' EXIT\n'
+        text = _sub(
+            text,
+            trap,
+            trap + "# TURBO GATE (the user, 2026-10-24; same text as fourarm/run.sh)\n"
+            '. "${AB2610:-$HOME/ab-2610}/lanes/turbo_gate.sh" 2>/dev/null || { say "$ID ABORT: ab-2610/lanes/turbo_gate.sh missing"; exit 1; }\n'
+            'turbo_gate "$ID" || exit 0\n',
+            what="ALL-DONE trap",
+        )
+    text = re.sub(
+        r'while ! grep -qx "(q[A-Z]+\d+) ALL-DONE" "\$S" 2>/dev/null; do sleep 300; done',
+        r'_w0=$SECONDS; while ! grep -qx "\1 ALL-DONE" "$S" 2>/dev/null; do [ $((SECONDS - _w0)) -lt 600 ] || { say "$ID ABORT: marker \1 missing after 600 s"; exit 1; }; sleep 5; done',
+        text,
+    )
     for leak in ("git pull", "sleep 300; done") + ((f"REPO={M.stage_repo()}",) if M.stage_repo() != tree else ()):
         if leak in text:
             raise SystemExit(f"{leak!r} still in a patched stage")
     return text
 
 
-WHEEL_STAGE = '''#!/bin/bash
+WHEEL_STAGE = """#!/bin/bash
 # {id}. {tag_up} wheel stage ({chain}): {wheel_name} into $BINDINGS_REPO/bindings/python/dist (BINDINGS_REPO defaults to {tree}) by sha256, and the arm image built from it.
 #
 # GENERATED by make_post1_rerun_stages.py. The pair (server image, engine) is NOT reinstalled: the engine is byte-identical to 26.11.1
@@ -228,10 +276,10 @@ mv "$T/$WN" "$BINDINGS_REPO/bindings/python/dist/" || {{ say "$ID ABORT: dist mo
 say "$ID: dist/ holds $WN only"
 cd "$R" && ARCADEDB_WHEEL="$BINDINGS_REPO/bindings/python/dist/$WN" ARCADEDB_SERVER_IMAGE="$IMG" BENCH_ALLOW_DEV=0 bash build_images.sh arcadedb >> "$S" 2>&1 || {{ say "$ID ABORT: build_images.sh arcadedb"; exit 1; }}
 say "$ID finished: the {chain} arm image carries $WN; the lane stages start"
-'''
+"""
 
 
-DRIVER = '''#!/usr/bin/env bash
+DRIVER = """#!/usr/bin/env bash
 # Sequential driver of the post1 rerun (make_post1_rerun_stages.py). One timed job at a time: each stage of ORDER.txt runs after the one before it.
 # Needs the user's go as a FILE ($POST1_GO, default ~/POST1.go); removing it stops the run at the next stage boundary. Restartable: stages that
 # finished are in done.list, and a restarted stage skips every repetition its rep-state file holds as clean.
@@ -250,7 +298,7 @@ while IFS=$'\\t' read -r item pass mode n; do
   echo "$item" >> "$DONE"
 done < "$HERE/ORDER.txt"
 say "POST1 driver finished: every stage of ORDER.txt ran"
-'''
+"""
 
 
 # ------------------------------------------------------------------------------------------------------ generation
@@ -267,9 +315,14 @@ def chain_pins(a, chain):
         raise SystemExit(f"REFUSING: {name} is not a {pre} wheel of {a.wheel_label} (the file name carries the version the stage pins)")
     if not (url.startswith("https://") or url.startswith("file:///")) or not url.endswith(name):
         raise SystemExit("REFUSING: the wheel URL must be https (or file:///) and end in the wheel's file name")
-    pins = {"ARCADEDB_WHEEL": os.path.join("bindings", "python", "dist", name), "ARCADEDB_WHEEL_SHA256": sha,
-            "ARCADEDB_SERVER_IMAGE": f"arcadedb-c25:{a.engine_commit[:9]}", "ARCADEDB_ENGINE_COMMIT": a.engine_commit,
-            "wheel_name": name, "wheel_sha256": sha}
+    pins = {
+        "ARCADEDB_WHEEL": os.path.join("bindings", "python", "dist", name),
+        "ARCADEDB_WHEEL_SHA256": sha,
+        "ARCADEDB_SERVER_IMAGE": f"arcadedb-c25:{a.engine_commit[:9]}",
+        "ARCADEDB_ENGINE_COMMIT": a.engine_commit,
+        "wheel_name": name,
+        "wheel_sha256": sha,
+    }
     if chain == "native":
         if not a.native_image_digest:
             raise SystemExit("REFUSING: the native chain needs --native-image-digest (the pass's own pin; the stage re-verifies the image)")
@@ -282,7 +335,9 @@ def emit_chain(a, chain, modes, out, first_after, start_index=0):
     pins, url = chain_pins(a, chain)
     if chain == "native":
         if not hasattr(M, "CHAIN_BUILD"):
-            raise SystemExit("REFUSING: this tree's make_2611_stages.py has no native chain (the four-arm generator, PR #554); generate from a tree that has it")
+            raise SystemExit(
+                "REFUSING: this tree's make_2611_stages.py has no native chain (the four-arm generator, PR #554); generate from a tree that has it"
+            )
         M.CHAIN_BUILD = "native"
     elif hasattr(M, "CHAIN_BUILD"):
         M.CHAIN_BUILD = ""
@@ -293,8 +348,21 @@ def emit_chain(a, chain, modes, out, first_after, start_index=0):
     wid = f"{prefix}00"
     tree = os.path.join(a.tree_root or f"$HOME/{POST_TAG}-wt", chain)
     with open(os.path.join(out, f"{wid}.sh"), "w", encoding="utf-8") as fh:
-        fh.write(WHEEL_STAGE.format(id=wid, chain=chain, tree=tree, wait=M._wait(first_after), sha=a.engine_commit, wheel_name=pins["wheel_name"],
-                                    wheel_sha256=pins["wheel_sha256"], wheel_url=url, hsha=a.harness_sha or "UNPINNED", tag=POST_TAG, tag_up=POST_TAG.upper()))
+        fh.write(
+            WHEEL_STAGE.format(
+                id=wid,
+                chain=chain,
+                tree=tree,
+                wait=M._wait(first_after),
+                sha=a.engine_commit,
+                wheel_name=pins["wheel_name"],
+                wheel_sha256=pins["wheel_sha256"],
+                wheel_url=url,
+                hsha=a.harness_sha or "UNPINNED",
+                tag=POST_TAG,
+                tag_up=POST_TAG.upper(),
+            )
+        )
     os.chmod(os.path.join(out, f"{wid}.sh"), 0o755)
     order.append((wid, 0, "wheel", []))
     total = len(pieces) * a.reps
@@ -361,8 +429,11 @@ def estimate(order, chain, reps, hours):
 
 def print_dry_run(a, modes, hours):
     for chain in a.chains:
-        order = emit_chain(a, chain, modes, tempfile.mkdtemp(prefix="post1dry-"), M._after_arg(a.after) if hasattr(M, "_after_arg") else None) \
-            if a.wheel_label and a.engine_commit and getattr(a, f"{chain}_wheel_name") else dry_order(a, chain, modes)
+        order = (
+            emit_chain(a, chain, modes, tempfile.mkdtemp(prefix="post1dry-"), M._after_arg(a.after) if hasattr(M, "_after_arg") else None)
+            if a.wheel_label and a.engine_commit and getattr(a, f"{chain}_wheel_name")
+            else dry_order(a, chain, modes)
+        )
         print(f"\n== {chain} chain: {len(order) - 1} lane stage(s), reps {a.reps}")
         est = estimate(order, chain, a.reps, hours) if hours else []
         by_id = {e[0]: e for e in est}
@@ -371,12 +442,19 @@ def print_dry_run(a, modes, hours):
                 print(f"  {sid}  wheel stage (download by sha256, build the arm image)")
                 continue
             e = by_id.get(sid)
-            print(f"  {sid}  pass {pass_no}  {mode:10s} {len(cells):2d} job(s)  " + (f"{e[3]:6.2f} h" if e else "") + "  " + ", ".join(sorted({f'{c.lane}/{c.scale}/{c.workload}' for c in cells}))[:90])
+            print(
+                f"  {sid}  pass {pass_no}  {mode:10s} {len(cells):2d} job(s)  "
+                + (f"{e[3]:6.2f} h" if e else "")
+                + "  "
+                + ", ".join(sorted({f"{c.lane}/{c.scale}/{c.workload}" for c in cells}))[:90]
+            )
         if est:
             tot = sum(e[3] for e in est)
             miss = sorted({m for e in est for m in e[5]})
-            print(f"  ESTIMATE {chain}: {tot:.1f} h for {a.reps} repetition(s), summed over the stages above (setup excluded; not a measurement)"
-                  + (f"; {len(miss)} unpriced: {miss[:3]}" if miss else ""))
+            print(
+                f"  ESTIMATE {chain}: {tot:.1f} h for {a.reps} repetition(s), summed over the stages above (setup excluded; not a measurement)"
+                + (f"; {len(miss)} unpriced: {miss[:3]}" if miss else "")
+            )
 
 
 def dry_order(a, chain, modes):
@@ -406,12 +484,23 @@ def selftest():
     pieces = plan_pieces(modes)
     jobs = [c for p, m in pieces for c in M.stage_cells(p) if c.kind == "lane"]
     check("20 build-only lane jobs per pass", len(jobs) == 20 and all(m == "build-only" for _p, m in pieces))
-    a = argparse.Namespace(reps=2, wheel_label="26.11.1.post1", engine_commit="a" * 40, harness_sha="b" * 40, tree_root="/home/x/post1-wt", after="none",
-                           id_prefix_jvm="qPV", id_prefix_native="qPN", jvm_wheel_name="arcadedb_jvm-26.11.1.post1-py3-none-manylinux_2_28_x86_64.whl",
-                           jvm_wheel_sha256="c" * 64, jvm_wheel_url="https://example.invalid/arcadedb_jvm-26.11.1.post1-py3-none-manylinux_2_28_x86_64.whl",
-                           native_wheel_name="arcadedb-26.11.1.post1-py3-none-manylinux_2_28_x86_64.whl", native_wheel_sha256="d" * 64,
-                           native_wheel_url="https://example.invalid/arcadedb-26.11.1.post1-py3-none-manylinux_2_28_x86_64.whl",
-                           native_image_digest="sha256:" + "e" * 64)
+    a = argparse.Namespace(
+        reps=2,
+        wheel_label="26.11.1.post1",
+        engine_commit="a" * 40,
+        harness_sha="b" * 40,
+        tree_root="/home/x/post1-wt",
+        after="none",
+        id_prefix_jvm="qPV",
+        id_prefix_native="qPN",
+        jvm_wheel_name="arcadedb_jvm-26.11.1.post1-py3-none-manylinux_2_28_x86_64.whl",
+        jvm_wheel_sha256="c" * 64,
+        jvm_wheel_url="https://example.invalid/arcadedb_jvm-26.11.1.post1-py3-none-manylinux_2_28_x86_64.whl",
+        native_wheel_name="arcadedb-26.11.1.post1-py3-none-manylinux_2_28_x86_64.whl",
+        native_wheel_sha256="d" * 64,
+        native_wheel_url="https://example.invalid/arcadedb-26.11.1.post1-py3-none-manylinux_2_28_x86_64.whl",
+        native_image_digest="sha256:" + "e" * 64,
+    )
     d = tempfile.mkdtemp(prefix="post1sf-")
     order = emit_chain(a, "jvm", modes, d, None)
     check("jvm: wheel stage + 8 pieces x 2 passes", len(order) == 1 + len(pieces) * 2)
@@ -428,7 +517,7 @@ def selftest():
         check(f"{sid}: post1 rows file", "_2611_post1.jsonl" in text and 'RF="runs_page_${PIN}_2611.jsonl"' not in text)
         check(f"{sid}: post1 rep state", "-post1.tsv" in text)
         check(f"{sid}: wheel label exported", "BENCH_WHEEL_LABEL=26.11.1.post1" in text and "BENCH_WHEEL_SHA256=" + "c" * 64 in text)
-        check(f"{sid}: no overlay in a build-only stage", "run_overlay \"" not in text)
+        check(f"{sid}: no overlay in a build-only stage", 'run_overlay "' not in text)
         check(f"{sid}: temp gate and rep gate kept", "temp_gate " in text and "rep_gate " in text)
         check(f"{sid}: worktree, no pull", "git pull" not in text and ("REPO=/home/x/post1-wt/jvm" in text) and "turbo_gate" in text)
         check(f"{sid}: pass {pass_no}", f"PASS={pass_no} " in text or f"PASS={pass_no}\n" in text)
@@ -439,17 +528,36 @@ def selftest():
     check("driver: reads a tab", "IFS=$'\\t'" in DRIVER)
     # the tag follows the label: a post2 rerun writes post2 names and no post1 name (a reused rep-state file would make it a no-op)
     set_post_tag("26.11.1.post2")
-    a2 = argparse.Namespace(**{**vars(a), "wheel_label": "26.11.1.post2", "tree_root": "/home/x/post2-wt",
-                               "jvm_wheel_name": a.jvm_wheel_name.replace("post1", "post2"), "jvm_wheel_url": a.jvm_wheel_url.replace("post1", "post2")})
+    a2 = argparse.Namespace(
+        **{
+            **vars(a),
+            "wheel_label": "26.11.1.post2",
+            "tree_root": "/home/x/post2-wt",
+            "jvm_wheel_name": a.jvm_wheel_name.replace("post1", "post2"),
+            "jvm_wheel_url": a.jvm_wheel_url.replace("post1", "post2"),
+        }
+    )
     d2 = tempfile.mkdtemp(prefix="post2sf-")
     emit_chain(a2, "jvm", modes, d2, None)
     t2 = {f: open(os.path.join(d2, f), encoding="utf-8").read() for f in sorted(os.listdir(d2)) if f.endswith(".sh")}
-    check("post2: no post1 name in any stage", len(t2) == 1 + len(pieces) * 2 and not any("post1" in t.lower().replace("post1_rows", "").replace("make_post1_rerun_stages", "") for t in t2.values()))   # module names, not tags
-    check("post2: rows file, rep state, label", all("_2611_post2.jsonl" in t and "-post2.tsv" in t and "BENCH_WHEEL_LABEL=26.11.1.post2" in t for f, t in t2.items() if f != "qPV00.sh"))
+    check(
+        "post2: no post1 name in any stage",
+        len(t2) == 1 + len(pieces) * 2 and not any("post1" in t.lower().replace("post1_rows", "").replace("make_post1_rerun_stages", "") for t in t2.values()),
+    )  # module names, not tags
+    check(
+        "post2: rows file, rep state, label",
+        all("_2611_post2.jsonl" in t and "-post2.tsv" in t and "BENCH_WHEEL_LABEL=26.11.1.post2" in t for f, t in t2.items() if f != "qPV00.sh"),
+    )
     check("post2: names and tree", POST_TAG == "post2" and "REPO=/home/x/post2-wt/jvm" in t2["qPV01.sh"] and "POST2 wheel stage" in t2["qPV00.sh"])
     set_post_tag("26.11.1.post1")
     import engine_pin
-    check("engine_pin.jar_pin", engine_pin.jar_pin("26.11.1.post1") == "26.11.1" and engine_pin.jar_pin("26.11.1") == "26.11.1" and engine_pin.jar_pin("26.11.1.dev0") == "26.11.1.dev0")
+
+    check(
+        "engine_pin.jar_pin",
+        engine_pin.jar_pin("26.11.1.post1") == "26.11.1"
+        and engine_pin.jar_pin("26.11.1") == "26.11.1"
+        and engine_pin.jar_pin("26.11.1.dev0") == "26.11.1.dev0",
+    )
     # a cell list with one full cell and a skipped lane cell is split exactly
     m2 = dict(modes)
     k1 = next(k for k in m2 if k[0] == "l1tpc" and k[2] == "tpch1" and k[1] == "oltp" and k[4] == "strict")
@@ -493,7 +601,11 @@ def build_parser():
     ap.add_argument("--out")
     ap.add_argument("--after", default="none")
     ap.add_argument("--engine-commit", default="")
-    ap.add_argument("--wheel-label", default="", help="the release the wheels carry, e.g. 26.11.1.post2; its .postN names the rows file, the rep state, the go file and the driver")
+    ap.add_argument(
+        "--wheel-label",
+        default="",
+        help="the release the wheels carry, e.g. 26.11.1.post2; its .postN names the rows file, the rep state, the go file and the driver",
+    )
     for ch in CHAINS:
         ap.add_argument(f"--{ch}-wheel-name", default="")
         ap.add_argument(f"--{ch}-wheel-sha256", default="")
@@ -530,7 +642,7 @@ def main(argv=None):
         raise SystemExit("REFUSING: --tree-root needs the full 40-character --harness-sha the worktrees are at")
     after = M._after_arg(a.after)
     allorder = []
-    for chain in a.chains:   # one chain after the other, each stage waiting for its predecessor's marker: one timed job at a time
+    for chain in a.chains:  # one chain after the other, each stage waiting for its predecessor's marker: one timed job at a time
         d = os.path.join(a.out, chain)
         order = emit_chain(a, chain, modes, d, after)
         allorder.append((chain, order))
@@ -543,7 +655,9 @@ def main(argv=None):
     with open(os.path.join(a.out, drv), "w", encoding="utf-8") as fh:
         fh.write(DRIVER.replace("POST1", POST_TAG.upper()).replace("post1 rerun", POST_TAG + " rerun"))
     os.chmod(os.path.join(a.out, drv), 0o755)
-    print(f"wrote {sum(len(o) for _c, o in allorder)} stage script(s) under {a.out}; run order in ORDER.txt, driver {drv} (needs the go file ~/{POST_TAG.upper()}.go)")
+    print(
+        f"wrote {sum(len(o) for _c, o in allorder)} stage script(s) under {a.out}; run order in ORDER.txt, driver {drv} (needs the go file ~/{POST_TAG.upper()}.go)"
+    )
     return 0
 
 

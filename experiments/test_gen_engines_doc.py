@@ -10,6 +10,7 @@ What each test protects:
   * no digit on the page is absent from the rows (the user's rule: no number is ever typed by hand);
   * the row selection is the one the published tables use, not a second one.
 """
+
 import json
 import re
 import sys
@@ -29,12 +30,24 @@ DATE = "2031-04-05"
 def row(**kw):
     """A clean 2026-11 row of the graph lane, with the fields the page reads."""
     r = {
-        "run_id": "l2_x_r1", "ts_utc": "2026-11-01T00:00:00+00:00", "instrument": "2026-11",
-        "lane": "l2", "scale": "sf1", "workload": "oltp", "backend": "falkordb_graph", "rep": 1,
-        "rc": 0, "cpuset": "0-11", "error": None, "topology": "client_server",
-        "engine_version": "falkordb:4.20.6 (redis 8.6.3)", "durability_class": "relaxed",
+        "run_id": "l2_x_r1",
+        "ts_utc": "2026-11-01T00:00:00+00:00",
+        "instrument": "2026-11",
+        "lane": "l2",
+        "scale": "sf1",
+        "workload": "oltp",
+        "backend": "falkordb_graph",
+        "rep": 1,
+        "rc": 0,
+        "cpuset": "0-11",
+        "error": None,
+        "topology": "client_server",
+        "engine_version": "falkordb:4.20.6 (redis 8.6.3)",
+        "durability_class": "relaxed",
         "durability": "appendonly=no: nothing is synced at commit",
-        "mem_cap": "8g", "heap": None, "server_image_ref": "falkordb/falkordb@sha256:0a9fe4d1ee0b",
+        "mem_cap": "8g",
+        "heap": None,
+        "server_image_ref": "falkordb/falkordb@sha256:0a9fe4d1ee0b",
         "server_image": "sha256:0a9fe4d1ee0b",
     }
     r.update(kw)
@@ -45,18 +58,27 @@ def neo4j_rows():
     out = []
     for scale, cache in (("sf1", "3.00GiB"), ("sf10", "11.00GiB")):
         for cls, text in (("relaxed", "fsync at commit"), ("strict", "fsync at commit")):
-            out.append(row(run_id=f"n_{scale}_{cls}", backend="neo4j_graph", scale=scale, durability_class=cls,
-                           durability=text, engine_version="neo4j:2026.10.0",
-                           server_image_ref="neo4j@sha256:c3903fa96db3",
-                           neo4j_pagecache=cache, neo4j_checkpoint_interval="5s",
-                           neo4j_checkpoint_interval_default="15m", server_pagecache=cache.replace("GiB", "g")))
+            out.append(
+                row(
+                    run_id=f"n_{scale}_{cls}",
+                    backend="neo4j_graph",
+                    scale=scale,
+                    durability_class=cls,
+                    durability=text,
+                    engine_version="neo4j:2026.10.0",
+                    server_image_ref="neo4j@sha256:c3903fa96db3",
+                    neo4j_pagecache=cache,
+                    neo4j_checkpoint_interval="5s",
+                    neo4j_checkpoint_interval_default="15m",
+                    server_pagecache=cache.replace("GiB", "g"),
+                )
+            )
     return out
 
 
 def fixture():
     clean = neo4j_rows() + [row(run_id="f1"), row(run_id="f2", scale="sf10", mem_cap="24g")]
-    failed = [row(run_id="a1", backend="arangodb_graph", scale="sf10", rc=-1, error="timeout_after_7200s",
-                  ts_utc="2026-11-02T00:00:00+00:00")]
+    failed = [row(run_id="a1", backend="arangodb_graph", scale="sf10", rc=-1, error="timeout_after_7200s", ts_utc="2026-11-02T00:00:00+00:00")]
     registered = {"l2": ("neo4j_graph", "falkordb_graph", "arangodb_graph", "ghost_graph")}
     return clean, failed, registered
 
@@ -69,6 +91,7 @@ def page():
 # ---------------------------------------------------------------------------
 # what the page says
 
+
 def test_banner_date_and_row_identity_are_at_the_top():
     clean, failed, _ = fixture()
     text = page()
@@ -79,6 +102,7 @@ def test_banner_date_and_row_identity_are_at_the_top():
     assert f"Generated on {DATE}. Row set: {n} rows, sha256 {digest}" in "\n".join(head)
     ids = sorted(G.row_id(r) for r in clean + failed)
     import hashlib
+
     assert digest == hashlib.sha256("\n".join(ids).encode()).hexdigest()
     assert n == len(ids)
 
@@ -188,6 +212,7 @@ def test_scaffold_sections_are_kept_and_there_is_no_prose_about_a_numbers_direct
 # ---------------------------------------------------------------------------
 # determinism, and no number that no row carries
 
+
 def test_output_is_deterministic_whatever_the_row_order():
     clean, failed, registered = fixture()
     a = G.render(clean, failed, registered, DATE)
@@ -222,18 +247,17 @@ def test_every_number_on_the_page_is_in_a_row_or_the_generated_line():
 # ---------------------------------------------------------------------------
 # the selection is the tables' selection
 
+
 def test_selection_is_load_canonical_plus_failed_cells(tmp_path):
     rows = [
         row(run_id="old", ts_utc="2026-11-01T00:00:00+00:00", engine_version="falkordb:4.20.6"),
-        row(run_id="new", ts_utc="2026-11-03T00:00:00+00:00", engine_version="falkordb:6.0.1"),         # supersedes `old`
-        row(run_id="sweep", cpuset="0-5", backend="neo4j_graph"),                                        # a sharded sweep row
-        row(run_id="rep9", rep=9, backend="neo4j_graph"),                                                # out of range
-        row(run_id="bad-old", rc=1, error="boom", backend="neo4j_graph", scale="sf10",
-            ts_utc="2026-11-01T00:00:00+00:00"),
-        row(run_id="good", backend="neo4j_graph", scale="sf10", ts_utc="2026-11-02T00:00:00+00:00"),     # after the failure: not listed
-        row(run_id="bad-new", rc=1, error="Trace\nValueError: nope", backend="duckpgq_graph",
-            ts_utc="2026-11-04T00:00:00+00:00"),                                                         # a failed cell
-        row(run_id="bad-scale", rc=1, error="x", backend="duckpgq_graph", scale="tiny"),                 # not a published tier
+        row(run_id="new", ts_utc="2026-11-03T00:00:00+00:00", engine_version="falkordb:6.0.1"),  # supersedes `old`
+        row(run_id="sweep", cpuset="0-5", backend="neo4j_graph"),  # a sharded sweep row
+        row(run_id="rep9", rep=9, backend="neo4j_graph"),  # out of range
+        row(run_id="bad-old", rc=1, error="boom", backend="neo4j_graph", scale="sf10", ts_utc="2026-11-01T00:00:00+00:00"),
+        row(run_id="good", backend="neo4j_graph", scale="sf10", ts_utc="2026-11-02T00:00:00+00:00"),  # after the failure: not listed
+        row(run_id="bad-new", rc=1, error="Trace\nValueError: nope", backend="duckpgq_graph", ts_utc="2026-11-04T00:00:00+00:00"),  # a failed cell
+        row(run_id="bad-scale", rc=1, error="x", backend="duckpgq_graph", scale="tiny"),  # not a published tier
     ]
     p = tmp_path / "runs.jsonl"
     p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
@@ -255,6 +279,7 @@ def test_a_row_of_another_instrument_at_a_published_tier_is_refused(tmp_path, st
 # ---------------------------------------------------------------------------
 # names and lanes come from the exporter and the run's lanes
 
+
 def test_names_and_lane_order_come_from_the_exporter():
     names = G.export_web_constants()
     assert names["display_name"]("arcadedb_graph_embedded") == "ArcadeDB (embedded)"
@@ -275,5 +300,6 @@ def test_a_lane_code_in_the_rows_that_no_page_lane_shows_is_a_gap():
 
 def test_page_lanes_match_the_latest_run():
     import page_build
+
     run = json.loads((page_build.RUNS / page_build.latest_run() / "run.json").read_text(encoding="utf-8"))
     assert [t for _slug, _title, tables in G.PAGE_LANES for t in tables] == page_build.table_ids_in_page_order(run)

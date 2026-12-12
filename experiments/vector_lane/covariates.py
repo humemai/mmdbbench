@@ -2,6 +2,7 @@
 
 They describe a run and void nothing; no verdict reads them. Every reader returns None when the host does not expose the file.
 """
+
 import glob
 import os
 import threading
@@ -115,10 +116,13 @@ class Sampler:
         self._t.join(timeout=5)
         io1 = parse_proc_io(_read("/proc/self/io") or "") if _read("/proc/self/io") else {}
         thr1 = throttle_counts()
-        return {"min_mem_available_mib": self.min_avail_mib, "max_package_temp_c": self.max_temp_c,
-                "throttle_count_delta": (thr1 - self._thr0) if (thr1 is not None and self._thr0 is not None) else None,
-                "client_read_bytes": (io1.get("read_bytes", 0) - self._io0.get("read_bytes", 0)) if io1 else None,
-                "client_write_bytes": (io1.get("write_bytes", 0) - self._io0.get("write_bytes", 0)) if io1 else None}
+        return {
+            "min_mem_available_mib": self.min_avail_mib,
+            "max_package_temp_c": self.max_temp_c,
+            "throttle_count_delta": (thr1 - self._thr0) if (thr1 is not None and self._thr0 is not None) else None,
+            "client_read_bytes": (io1.get("read_bytes", 0) - self._io0.get("read_bytes", 0)) if io1 else None,
+            "client_write_bytes": (io1.get("write_bytes", 0) - self._io0.get("write_bytes", 0)) if io1 else None,
+        }
 
 
 def temperature_gate(limit_c=70.0, wait_s=900.0, read=package_temp_c, sleep=time.sleep, now=time.time):

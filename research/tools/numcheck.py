@@ -6,12 +6,17 @@ is either derived (a corpus size, a ratio computed from two sources: check it by
 to 0, 1 or 2 decimals. Ignored: URLs, `code spans`, issue and PR references (4 digits or more without a decimal point), years, and numbers under 3. Exit 1 if anything is listed.
 Better still: generate the table from the result files with a script instead of typing it.
 """
-import glob, re, sys
+
+import glob
+import re
+import sys
+
 
 def tok(s):
     s = re.sub(r"https?://\S+", "", s)
     s = re.sub(r"`[^`]*`", "", s)
     return re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?![\w])", s)
+
 
 body = open(sys.argv[1], errors="ignore").read().split("🤖 Generated")[0]
 have = set()

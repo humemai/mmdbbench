@@ -1,5 +1,6 @@
 """The CrateDB class of the document lanes, without a server and without the `crate` package (the statements are plain data and the class is run against a recording
 fake cursor). The container-backed run is the smoke (`document_cli.py smoke --backends cratedb`), done by hand and by the lane's own kit."""
+
 import os
 import re
 import sys
@@ -51,6 +52,7 @@ def eng(**kw):
 
 # ---------------------------------------------------------------- registration
 
+
 def test_registered_as_a_real_engine_not_a_stub():
     assert de.ENGINES["cratedb"] is dcr.DocCrateDB and "cratedb" not in de.STUBS
     assert dcr.DocCrateDB.klass == "served" and not getattr(dcr.DocCrateDB, "STUB", False)
@@ -94,21 +96,37 @@ def test_the_heap_is_the_vendors_rule_and_the_shards_follow_the_cpus():
 
 # ---------------------------------------------------------------- the table and the statements
 
+
 def test_the_table_declares_the_queried_columns_and_ignores_the_rest():
     ddl = dcr.DDL
     assert "id TEXT PRIMARY KEY" in ddl and "doc OBJECT(IGNORED)" in ddl and "abstract_inverted_index OBJECT(IGNORED)," in ddl
-    for col in ("type TEXT", "publication_year INTEGER", "cited_by_count BIGINT", "ids OBJECT(IGNORED) AS (doi TEXT)", "open_access OBJECT(IGNORED) AS (oa_status TEXT)",
-                "topics ARRAY(OBJECT(DYNAMIC) AS (id TEXT))"):
+    for col in (
+        "type TEXT",
+        "publication_year INTEGER",
+        "cited_by_count BIGINT",
+        "ids OBJECT(IGNORED) AS (doi TEXT)",
+        "open_access OBJECT(IGNORED) AS (oa_status TEXT)",
+        "topics ARRAY(OBJECT(DYNAMIC) AS (id TEXT))",
+    ):
         assert col in ddl, col
     assert "'ASYNC'" in ddl and "'{sync}'" in ddl
 
 
 def test_the_read_statements_use_the_declared_columns_a_total_order_and_the_limit_of_the_query():
-    assert "ORDER BY doc['cited_by_count'] DESC NULLS LAST, id LIMIT 20" in dcr.D08_SQL and "doc['type'] = ?" in dcr.D08_SQL and "doc['publication_year'] = ?" in dcr.D08_SQL
+    assert (
+        "ORDER BY doc['cited_by_count'] DESC NULLS LAST, id LIMIT 20" in dcr.D08_SQL
+        and "doc['type'] = ?" in dcr.D08_SQL
+        and "doc['publication_year'] = ?" in dcr.D08_SQL
+    )
     assert "doc['cited_by_count'] >= ? AND doc['cited_by_count'] < ?" in dcr.D09_SQL and dcr.D09_SQL.endswith("ORDER BY id LIMIT 100")
     assert "doc['open_access']['oa_status'] = ?" in dcr.D10_SQL and "doc['publication_year'] >= ?" in dcr.D10_SQL and dcr.D10_SQL.endswith("LIMIT 100")
     assert "? = ANY(doc['topics']['id'])" in dcr.D11_SQL and dcr.D11_SQL.endswith("LIMIT 100")
-    assert "GROUP BY doc['type']" in dcr.D12_SQL and "count(*)" in dcr.D12_SQL and "sum(doc['cited_by_count'])" in dcr.D12_SQL and "avg(doc['cited_by_count'])" in dcr.D12_SQL
+    assert (
+        "GROUP BY doc['type']" in dcr.D12_SQL
+        and "count(*)" in dcr.D12_SQL
+        and "sum(doc['cited_by_count'])" in dcr.D12_SQL
+        and "avg(doc['cited_by_count'])" in dcr.D12_SQL
+    )
     assert "doc['ids']['doi'] LIKE ?" in dcr.D13_SQL and dcr.D13_SQL.endswith("LIMIT 100")
     assert [20, 100, 100, 100, 100] == [data.LIMITS[k] for k in ("D08", "D09", "D10", "D11", "D13")]
 
@@ -121,12 +139,12 @@ def test_a_like_pattern_escapes_its_own_characters_and_ends_in_a_wildcard():
 def test_the_array_element_update_is_one_statement_with_a_one_based_position():
     s = dcr.d04b_sql(0)
     assert "array_set(doc['authorships'], 1, concat(doc['authorships'][1], {is_corresponding = ?}))" in s and s.endswith("WHERE id = ?")
-    assert "[3]" in dcr.d04b_sql(2) and "?" not in dcr.d04b_sql(2).replace("= ?", "")        # the position is written in, the value and the key are parameters
+    assert "[3]" in dcr.d04b_sql(2) and "?" not in dcr.d04b_sql(2).replace("= ?", "")  # the position is written in, the value and the key are parameters
 
 
 def test_the_inverted_index_is_a_column_of_its_own_and_the_work_is_joined_on_a_read():
     d = {"id": "W1", "title": "t", "abstract_inverted_index": {"7": [1], "word": [2]}}
-    assert dcr.split_doc(d) == ({"id": "W1", "title": "t"}, {"7": [1], "word": [2]}) and "abstract_inverted_index" in d       # the input is not changed
+    assert dcr.split_doc(d) == ({"id": "W1", "title": "t"}, {"7": [1], "word": [2]}) and "abstract_inverted_index" in d  # the input is not changed
     assert dcr.split_doc({"id": "W2"}) == ({"id": "W2"}, None)
     assert dcr.join_doc(*dcr.split_doc(d)) == d and data.equal(dcr.join_doc({"id": "W2"}, None), {"id": "W2", "abstract_inverted_index": None})
     assert dcr.join_doc(None, None) is None
@@ -145,18 +163,26 @@ def test_reads_and_writes_use_the_native_forms():
     e.d03([{"id": "A"}, {"id": "B"}])
     calls = e.cur.calls
     assert calls[1] == (dcr.INSERT_SQL, ["W2", {"id": "W2", "x": 1}, None])
-    assert calls[2] == ("UPDATE works SET doc['open_access']['oa_status'] = ?, doc['cited_by_count'] = ? WHERE id = ?", ["gold", 7, "W3"])      # sub-columns: siblings are kept
+    assert calls[2] == (
+        "UPDATE works SET doc['open_access']['oa_status'] = ?, doc['cited_by_count'] = ? WHERE id = ?",
+        ["gold", 7, "W3"],
+    )  # sub-columns: siblings are kept
     assert calls[3][1] == [True, "W4"] and "array_set" in calls[3][0]
     assert calls[4] == (dcr.D05_SQL, [{"id": "k"}, "W5"]) and "array_append" in dcr.D05_SQL and "cited_by_count" in dcr.D05_SQL
     assert calls[5] == (dcr.D06_SQL, ["W6", {"id": "W6", "cited_by_count": 3, "type": "article"}, 3, "article"]) and "ON CONFLICT (id) DO UPDATE" in dcr.D06_SQL
     assert calls[6][1] == [2020, "article", 5] and calls[7] == ("DELETE FROM works WHERE id = ?", ["W7"])
     assert calls[8] == (dcr.INSERT_SQL, [("A", {"id": "A"}, None), ("B", {"id": "B"}, None)])
-    assert not [c for c in calls if "REFRESH" in c[0]]        # no timed write asks for a refresh
+    assert not [c for c in calls if "REFRESH" in c[0]]  # no timed write asks for a refresh
 
 
 def test_the_read_shapes_are_the_oracles():
-    e = eng(answers={"SELECT id, doc['open_access']": [["W1", "gold", 3], ["W2", "gold", None]], "SELECT doc['type']": [["article", 4, 10, 2.5]],
-                     "SELECT id": [["W1"], ["W2"]]})
+    e = eng(
+        answers={
+            "SELECT id, doc['open_access']": [["W1", "gold", 3], ["W2", "gold", None]],
+            "SELECT doc['type']": [["article", 4, 10, 2.5]],
+            "SELECT id": [["W1"], ["W2"]],
+        }
+    )
     assert e.d10("gold", 2019) == [{"id": "W1", "oa_status": "gold", "cited_by_count": 3}, {"id": "W2", "oa_status": "gold", "cited_by_count": None}]
     assert data.equal(e.d12(), [{"type": "article", "count": 4, "sum": 10, "avg": 2.5}])
     assert e.d08("article", 2020) == ["W1", "W2"] and e.d13("https://doi.org/10.1/")
@@ -214,7 +240,9 @@ def test_an_unparsable_statement_is_cannot_express_and_a_rejected_value_is_an_er
     e = dcr.DocCrateDB()
     assert e.is_syntax_error(Exception("ParsingException[line 1:1: extraneous input 'ROLLBACK']"))
     assert e.is_syntax_error(Exception("UnsupportedFunctionException[Unknown function: x()]"))
-    assert not e.is_syntax_error(Exception("SQLParseException_NOT[x]")) and not e.is_syntax_error(Exception("DuplicateKeyException[A document with the same primary key exists]"))
+    assert not e.is_syntax_error(Exception("SQLParseException_NOT[x]")) and not e.is_syntax_error(
+        Exception("DuplicateKeyException[A document with the same primary key exists]")
+    )
 
 
 def test_capabilities_say_what_the_engine_is():
@@ -223,17 +251,31 @@ def test_capabilities_say_what_the_engine_is():
     with pytest.raises(NotImplementedError, match="no multi-statement transaction"):
         e.cap_txn_rollback({})
     assert "DISTINCT" in e.cap_nested_distinct({})
-    e = eng(**ok, fail={"ROLLBACK": Exception("ParsingException[x]"), "CREATE TABLE ttl_probe": Exception('SQLParseException[Invalid property "ttl" passed to ALTER or CREATE TABLE]')})
+    e = eng(
+        **ok,
+        fail={
+            "ROLLBACK": Exception("ParsingException[x]"),
+            "CREATE TABLE ttl_probe": Exception('SQLParseException[Invalid property "ttl" passed to ALTER or CREATE TABLE]'),
+        },
+    )
     caps = dc.capability_rows(e, {"id": "W1", "title": "t"})
     assert caps["txn_rollback"]["status"] == "cannot" and caps["time_to_live"]["status"] == "cannot" and '"ttl"' in caps["time_to_live"]["error"]
     assert caps["text_search"]["status"] == "cannot" and "text lane" in caps["text_search"]["error"]
-    assert e.cur.calls[-1][0] == "DROP TABLE IF EXISTS ttl_probe"       # the probe table is dropped on every path
+    assert e.cur.calls[-1][0] == "DROP TABLE IF EXISTS ttl_probe"  # the probe table is dropped on every path
     assert eng(answers={"SELECT count": [[1]]}).cap_join_like({"id": "W1"}).startswith("SELECT count(*)")
 
 
 def test_the_class_docstring_and_the_comparators_page_name_the_settings():
     doc = dcr.__doc__
-    for w in ("translog.durability=ASYNC", "translog.sync_interval=1s", "translog.durability=REQUEST", "bulk_args", "OBJECT(IGNORED)", "REFRESH TABLE", "COPY FROM"):
+    for w in (
+        "translog.durability=ASYNC",
+        "translog.sync_interval=1s",
+        "translog.durability=REQUEST",
+        "bulk_args",
+        "OBJECT(IGNORED)",
+        "REFRESH TABLE",
+        "COPY FROM",
+    ):
         assert w in doc, w
     page = TEXT("COMPARATORS.md")
     section = page.split("\n## CrateDB in the document lanes")[1]
@@ -260,6 +302,7 @@ def test_the_shards_are_compared_with_the_record_of_the_load_not_with_the_cells_
 
 def test_open_refuses_a_store_without_the_record_and_load_writes_it(tmp_path, monkeypatch):
     import json
+
     (tmp_path / "store.json").write_text(json.dumps({"volume": "v", "image": "i"}))
     with pytest.raises(RuntimeError, match="load the store again"):
         dcr.DocCrateDB(cpus="0-3", mem_gb=4).open(str(tmp_path), str(tmp_path / "run"), True)

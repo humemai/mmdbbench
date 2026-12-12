@@ -16,6 +16,7 @@ Until then `restated` says what was applied, and where. A payload that already c
 and gets only its status block refreshed (what `--status-only` does on any payload), which is also all that the update on a rerun day needs: change
 `page_status.json`, run this with `--status-only`, publish.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,14 +30,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")   # the exporter refuses to load without the E4 overlay unless the lanes are scoped; no table is built here
+os.environ.setdefault("BENCH_ONLY_LANES", "l2,l3d")  # the exporter refuses to load without the E4 overlay unless the lanes are scoped; no table is built here
 import export_web as EW  # noqa: E402
 import page_status as PS  # noqa: E402
 from publish_instrument import results_dir  # noqa: E402
 
 # The sentences the size classification writes (export_web._classify_sizes); a restated payload loses and regains them, so the pass can run twice.
-OWNED_PREFIXES = ("Every table measured on a dataset has a small size and a large size", "Beside its small and its large size, this table has",
-                  "Engine version of the ArcadeDB rows:", EW.VERSIONS_NOTE, EW.COVERAGE_VERSIONS_NOTE)
+OWNED_PREFIXES = (
+    "Every table measured on a dataset has a small size and a large size",
+    "Beside its small and its large size, this table has",
+    "Engine version of the ArcadeDB rows:",
+    EW.VERSIONS_NOTE,
+    EW.COVERAGE_VERSIONS_NOTE,
+)
 OWNED_LARGE = re.compile(r"^Large size \(.+\): (not run yet\.|no rows yet, planned for )")
 OLD_LEGEND_TAIL = "A dash is an operation the engine cannot express, never a slow one."
 # THE SENTENCES THE EXPORTER HAS SINCE REWORDED (humemai/mmdbbench#124): a marked row is not "no row", budgets and memory envelopes are per size, and a
@@ -51,8 +57,10 @@ REWORDED = (
     ("because it killed by the server", "because it was killed by the server"),
     ("because it stopped by ", "because it was stopped by "),
     ("'s hop3_visited answer is not compared", "'s count of the people three hops away is not compared"),
-    ("There is no cold column on this table, and the reason is recorded on the rows themselves: no cold/warm split: ",
-     "There is no cold column on this table: "),
+    (
+        "There is no cold column on this table, and the reason is recorded on the rows themselves: no cold/warm split: ",
+        "There is no cold column on this table: ",
+    ),
     ("`lost` means the connection dropped mid-query.", "`lost` means the connection to the server broke before the cell finished."),
     ("the cell exceeded the budget every engine had", "the cell exceeded the budget every engine at that size had"),
     ("the memory envelope every engine on that table had", "the memory envelope every engine at that size had"),
@@ -130,7 +138,7 @@ def _graph_olap_labels(payload, changes):
 def _legend(payload, changes):
     """The dash legend names all three of its meanings (export_web._mark_legend)."""
     tail = EW._mark_legend({"lost"})[0]
-    tail = tail[tail.index("A dash means"):]
+    tail = tail[tail.index("A dash means") :]
     registry = {r["text"]: r for r in payload.get("condition_provenance", {}).get("generated", [])}
     for t in payload["tables"]:
         for i, c in enumerate(t.get("conditions") or []):
@@ -289,9 +297,12 @@ def restate(payload, generated_on=None, status_only=False):
         EW._classify_sizes(payload)
         _registry(payload)
         day = generated_on or datetime.date.today().isoformat()
-        payload["restated"] = {"on": day, "by": "experiments/restate_web_page.py",
-                               "changes": (payload.get("restated") or {}).get("changes", 0) + len(changes),
-                               "note": "the exporter's statements applied to the payload of the last landing; no row or cell changed; the next full export replaces this"}
+        payload["restated"] = {
+            "on": day,
+            "by": "experiments/restate_web_page.py",
+            "changes": (payload.get("restated") or {}).get("changes", 0) + len(changes),
+            "note": "the exporter's statements applied to the payload of the last landing; no row or cell changed; the next full export replaces this",
+        }
     EW._stamp_status(payload, generated_on)
     payload = EW._strip_internal_refs(payload)
     EW._refuse_internal_refs(payload)
@@ -300,7 +311,9 @@ def restate(payload, generated_on=None, status_only=False):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--site", help="humem.ai checkout: rebuild the run's page.json from the restated payload and copy it to src/data/dbbench/<run>.json, checking the copy")
+    ap.add_argument(
+        "--site", help="humem.ai checkout: rebuild the run's page.json from the restated payload and copy it to src/data/dbbench/<run>.json, checking the copy"
+    )
     ap.add_argument("--run", help="the run whose page is rebuilt (default: the newest)")
     ap.add_argument("--status-only", action="store_true", help="refresh the status block and the stamp only")
     ap.add_argument("--date", help="the generation date (default: today)")
@@ -317,6 +330,7 @@ def main() -> int:
         print("REFUSING:", "; ".join(problems), file=sys.stderr)
         return 1
     import refresh_web_page as RW
+
     RW._rewrite_page_spec_inventory(path)
     if args.site:
         RW.publish_page(args.run or RW.page_build.latest_run(), path, Path(args.site).resolve())

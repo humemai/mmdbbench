@@ -7,6 +7,7 @@ a paragraph of 80 characters or more appears twice on the page (the repeated tex
 no section; a column names a solo pass in a run that does not declare one (`"solo": true` in run.json; the new design has no solo pass);
 an em dash is in the text. Reachability of the links is checked once a day on the live page by tools/check_live_page.py.
 """
+
 from __future__ import annotations
 
 import json
@@ -17,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from page_build import RUNS  # noqa: E402  (the one place the runs folder is named)
+
 LINK = re.compile(r"\]\(([^)\s]+)\)|href=\"([^\"]+)\"")
 
 

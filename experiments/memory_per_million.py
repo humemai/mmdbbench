@@ -18,6 +18,7 @@ What a reader gets, and what the page says about it (the sentences are built her
     size; the tables that do are derived from the payload, not typed; the column flags heavy engines and does not prove how one behaves at scale
     (limit 2).
 """
+
 from __future__ import annotations
 
 import size_classes as _SC
@@ -62,7 +63,7 @@ def column_label(table_id: str) -> str:
 
 def unit_of(label: str) -> str | None:
     """The record unit named in a per-million header, or None when the label is not one."""
-    return label[len(COLUMN_PREFIX):] if str(label).startswith(COLUMN_PREFIX) else None
+    return label[len(COLUMN_PREFIX) :] if str(label).startswith(COLUMN_PREFIX) else None
 
 
 def column_of(table) -> str | None:
@@ -106,8 +107,12 @@ def scale_stat(stat, n_records) -> dict | None:
     if not isinstance(stat, dict) or n_records is None or n_records <= 0:
         return None
     try:
-        return {"median": round(stat["median"] / (n_records / 1_000_000), 4), "min": round(stat["min"] / (n_records / 1_000_000), 4),
-                "max": round(stat["max"] / (n_records / 1_000_000), 4), "n": stat["n"]}
+        return {
+            "median": round(stat["median"] / (n_records / 1_000_000), 4),
+            "min": round(stat["min"] / (n_records / 1_000_000), 4),
+            "max": round(stat["max"] / (n_records / 1_000_000), 4),
+            "n": stat["n"],
+        }
     except (KeyError, TypeError):
         return None
 
@@ -115,8 +120,9 @@ def scale_stat(stat, n_records) -> dict | None:
 # ---------------------------------------------------------------------------------------------------------------------------------------
 # THE TWO LIMITS, as generated text under a table that prints the column.
 
+
 def _join_and(items):
-    """"a", "a and b", "a, b, and c": the page's serial comma (the same as export_web._join_and)."""
+    """ "a", "a and b", "a, b, and c": the page's serial comma (the same as export_web._join_and)."""
     items = list(items)
     if len(items) < 3:
         return " and ".join(items)
@@ -161,11 +167,13 @@ def notes(table) -> list:
     unit = unit_of(label) if label else None
     if not unit:
         return []
-    first = (f"{label[0].upper() + label[1:]} is the peak memory GiB of the same row divided by the number of {unit} the table loads, counted "
-             f"in millions. It is printed for the small size only: at every other size, and for a row that records no count of {unit}, the "
-             f"cell is a dash. A small-size figure mixes the cost of the data with a fixed cost that does not depend on it (heap and cache "
-             f"defaults, buffers allocated up front). Dividing by the number of {unit} spreads that fixed cost over few of them, so it "
-             f"overstates the cost of one, most at the smallest sizes.")
+    first = (
+        f"{label[0].upper() + label[1:]} is the peak memory GiB of the same row divided by the number of {unit} the table loads, counted "
+        f"in millions. It is printed for the small size only: at every other size, and for a row that records no count of {unit}, the "
+        f"cell is a dash. A small-size figure mixes the cost of the data with a fixed cost that does not depend on it (heap and cache "
+        f"defaults, buffers allocated up front). Dividing by the number of {unit} spreads that fixed cost over few of them, so it "
+        f"overstates the cost of one, most at the smallest sizes."
+    )
     both, only = second_size_engines(table)
     if not both:
         which = "No engine on this table has one."
@@ -173,8 +181,10 @@ def notes(table) -> list:
         which = "Every engine on this table has one."
     else:
         which = f"Every engine on this table has one except {_join_and(only)}."
-    second = (f"The reliable comparison is the slope between two sizes: the extra memory an engine holds at the larger size, divided by the "
-              f"extra {unit}. A slope needs a second size with a peak memory reading for the same engine. {which} The column flags heavy "
-              f"engines at the small size. It does not show how an engine behaves at scale: a failure at a large size, such as running out "
-              f"of memory, is not a straight line from the small numbers.")
+    second = (
+        f"The reliable comparison is the slope between two sizes: the extra memory an engine holds at the larger size, divided by the "
+        f"extra {unit}. A slope needs a second size with a peak memory reading for the same engine. {which} The column flags heavy "
+        f"engines at the small size. It does not show how an engine behaves at scale: a failure at a large size, such as running out "
+        f"of memory, is not a straight line from the small numbers."
+    )
     return [(first, [label[0].upper() + label[1:], unit]), (second, [unit, *only])]

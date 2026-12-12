@@ -1,6 +1,7 @@
 """page_check._roster_arms for the dense lane owes the arms the landing holds, not the constant list of the n=5 plan (humemai/mmdbbench#70).
 
 Light: no files but an empty pinned results directory. Run with pytest, or as plain functions from this directory."""
+
 import os
 import sys
 import tempfile

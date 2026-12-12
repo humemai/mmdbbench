@@ -21,6 +21,7 @@ Load: `mongoimport` of the pinned image (NDJSON written before the clock), write
 Durability (design 3.0 and 6.6): `bounded` is write concern `{w: 1, j: false}` with `--journalCommitInterval 100`, `strict` is `{w: 1, j: true}`; the write concern is read back from the collection handle and
   the interval from the server (`getParameter`). MongoDB `$text` and Search are one server and one row of design 6.6.
 """
+
 import json
 import os
 import shutil
@@ -46,15 +47,22 @@ class TextMongoText(te.TextMixin, tl.Engine):
     DESIGN_ROW = "mongodb"
     IMAGE = tm.MONGO_IMAGE
     CLASS_SETTINGS = tm.MongoEngine.CLASS_SETTINGS
-    REPLSET = tm.MongoEngine.REPLSET            # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
+    REPLSET = tm.MongoEngine.REPLSET  # `tm.MongoEngine._start` (called from `_up`) starts a one-member replica set and reads these two from `self`
     _initiate = tm.MongoEngine._initiate
     ANALYZER = {
-        "aligned": {"analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into `tokens`, joined by spaces, indexed with `default_language: none` (no stop words, no stemming), "
-                                "`$diacriticSensitive` true",
-                    "bm25": "none: `$text` ranks by `textScore`, which is not BM25 (shown `not BM25`); k1 and b cannot be set", "fields": "one indexed field `tokens` (the published text stays in `contents`)",
-                    "index": "createIndex({tokens: 'text'}, {default_language: 'none'})"},
-        "vendor": {"analyzer": "the documented default language, `english` (stemming and stop words), on `title` and `text`", "bm25": "none: `textScore`, not BM25",
-                   "fields": "two indexed fields `title` and `text`, one text index", "index": "createIndex({title: 'text', text: 'text'}, {default_language: 'english'})"},
+        "aligned": {
+            "analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into `tokens`, joined by spaces, indexed with `default_language: none` (no stop words, no stemming), "
+            "`$diacriticSensitive` true",
+            "bm25": "none: `$text` ranks by `textScore`, which is not BM25 (shown `not BM25`); k1 and b cannot be set",
+            "fields": "one indexed field `tokens` (the published text stays in `contents`)",
+            "index": "createIndex({tokens: 'text'}, {default_language: 'none'})",
+        },
+        "vendor": {
+            "analyzer": "the documented default language, `english` (stemming and stop words), on `title` and `text`",
+            "bm25": "none: `textScore`, not BM25",
+            "fields": "two indexed fields `title` and `text`, one text index",
+            "index": "createIndex({title: 'text', text: 'text'}, {default_language: 'english'})",
+        },
     }
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
@@ -66,6 +74,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
     @classmethod
     def unavailable_reason(cls):
         import importlib.util
+
         if importlib.util.find_spec("pymongo") is None:
             return "the pymongo package is not installed in this environment"
         if not shutil.which("docker"):
@@ -78,6 +87,7 @@ class TextMongoText(te.TextMixin, tl.Engine):
         tm.MongoEngine._start(self, volume)
         self.db = self.cl[DBNAME]
         from pymongo import WriteConcern
+
         self.coll = self.db.get_collection(COLL, write_concern=WriteConcern(w=1, j=(self.durability == bc.STRICT)))
         self.cx = self.cl
 
@@ -96,8 +106,30 @@ class TextMongoText(te.TextMixin, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tx_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
-                            self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "docker",
+                "run",
+                *tl.JOB_LABEL,
+                "--rm",
+                "--label",
+                tl.LABEL,
+                "--label",
+                tl.RUN_LABEL,
+                "--entrypoint",
+                "cp",
+                "-v",
+                f"{vol}:/from:ro",
+                "-v",
+                f"{self.run_vol}:/to",
+                self.IMAGE,
+                "-a",
+                "/from/.",
+                "/to/",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._up(self.run_vol)
@@ -131,8 +163,11 @@ class TextMongoText(te.TextMixin, tl.Engine):
 
     def settings(self):
         wc = self.coll.write_concern.document
-        return {"write_concern_w": wc.get("w"), "write_concern_j": wc.get("j"),
-                "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"]}
+        return {
+            "write_concern_w": wc.get("w"),
+            "write_concern_j": wc.get("j"),
+            "journalCommitInterval": self.cl.admin.command({"getParameter": 1, "journalCommitInterval": 1})["journalCommitInterval"],
+        }
 
     def expected_settings(self):
         return dict(self.CLASS_SETTINGS[self.durability])
@@ -149,7 +184,10 @@ class TextMongoText(te.TextMixin, tl.Engine):
 
     def prepare_rows(self, prep, run_dir):
         if self.config == "aligned":
-            return [{"_id": i, "id": i, "share": share, "contents": data.flat_text(t, x), "tokens": " ".join(data.tokenize(data.flat_text(t, x)))} for i, share, t, x in prep]
+            return [
+                {"_id": i, "id": i, "share": share, "contents": data.flat_text(t, x), "tokens": " ".join(data.tokenize(data.flat_text(t, x)))}
+                for i, share, t, x in prep
+            ]
         return [{"_id": i, "id": i, "share": share, "title": t, "text": x} for i, share, t, x in prep]
 
     def _create_index(self):
@@ -167,8 +205,12 @@ class TextMongoText(te.TextMixin, tl.Engine):
         self._create_index()
         t2 = time.perf_counter()
         os.remove(path)
-        return {"path": "`mongoimport` of the pinned image (NDJSON, one insertion worker per core, at most 8), then `createIndex` of the text index", "load_s": t1 - t0, "index_build_s": t2 - t1,
-                "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()}}
+        return {
+            "path": "`mongoimport` of the pinned image (NDJSON, one insertion worker per core, at most 8), then `createIndex` of the text index",
+            "load_s": t1 - t0,
+            "index_build_s": t2 - t1,
+            "load_durability": {"requested": f"none (bulk path); the engine is configured {self.durability}", **self.durability_readback()},
+        }
 
     def finish_store(self):
         self._loaded = True
@@ -182,7 +224,10 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def digest(self):
         if self.config == "aligned":
             return data.table_digest((d["id"], d["share"], d["contents"]) for d in self.coll.find({}, {"id": 1, "share": 1, "contents": 1}))
-        return data.table_digest((d["id"], d["share"], (d["title"] + "\n" + d["text"]) if d["title"] else d["text"]) for d in self.coll.find({}, {"id": 1, "share": 1, "title": 1, "text": 1}))
+        return data.table_digest(
+            (d["id"], d["share"], (d["title"] + "\n" + d["text"]) if d["title"] else d["text"])
+            for d in self.coll.find({}, {"id": 1, "share": 1, "title": 1, "text": 1})
+        )
 
     # -- queries
     def _search_text(self, b):
@@ -215,7 +260,9 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def q_prefix(self, b):
         got = self.count_hits_raw(b)
         if got == 0:
-            raise NotImplementedError(f"`$text` documents no prefix or wildcard operator ({DOC}); the form `{b['terms'][0]}*` returned 0 documents on the pinned server")
+            raise NotImplementedError(
+                f"`$text` documents no prefix or wildcard operator ({DOC}); the form `{b['terms'][0]}*` returned 0 documents on the pinned server"
+            )
         return self._top(b, b["k"])
 
     def q_count(self, b):
@@ -254,11 +301,28 @@ class TextMongoText(te.TextMixin, tl.Engine):
     def vector_top(self, qvec, k):
         """`$vectorSearch` is answered by the `mongot` process, which this container does not run: the stage is sent to the pinned server and its refusal is the outcome."""
         import pymongo
+
         try:
-            list(self.coll.aggregate([{"$vectorSearch": {"index": "vidx", "path": "vec", "queryVector": [float(x) for x in qvec], "numCandidates": max(100, 10 * int(k)), "limit": int(k)}}]))
+            list(
+                self.coll.aggregate(
+                    [
+                        {
+                            "$vectorSearch": {
+                                "index": "vidx",
+                                "path": "vec",
+                                "queryVector": [float(x) for x in qvec],
+                                "numCandidates": max(100, 10 * int(k)),
+                                "limit": int(k),
+                            }
+                        }
+                    ]
+                )
+            )
         except pymongo.errors.OperationFailure as e:
-            raise NotImplementedError(f"the pinned mongod answers `$vectorSearch` without a Search process with: {str(e)[:200]} "
-                                      "(https://www.mongodb.com/docs/manual/reference/operator/aggregation/vectorSearch/)") from e
+            raise NotImplementedError(
+                f"the pinned mongod answers `$vectorSearch` without a Search process with: {str(e)[:200]} "
+                "(https://www.mongodb.com/docs/manual/reference/operator/aggregation/vectorSearch/)"
+            ) from e
         raise RuntimeError("`$vectorSearch` ran without a vector index: no vector form to compare")
 
     def cap_bm25_params(self):

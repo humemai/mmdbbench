@@ -1,4 +1,5 @@
 """Test of verify_datasets.py with a local HTTP server and a fake generator: a wrong size, a wrong hash, a wrong header and a dead link fail and name the file."""
+
 import hashlib
 import http.server
 import json
@@ -32,7 +33,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if rng:
             a, b = rng.removeprefix("bytes=").split("-")
             a, b = int(a), min(int(b), len(body) - 1)
-            part = body[a:b + 1]
+            part = body[a : b + 1]
             self.send_response(206)
             self.send_header("Content-Range", f"bytes {a}-{b}/{len(body)}")
         else:
@@ -55,15 +56,29 @@ def base():
 
 
 def vec_entry(base, **kw):
-    f = {"path": "ds/vec.bin", "kind": "download", "url": base + "/vec.bin", "bytes": len(VEC), "sha256": hashlib.sha256(VEC).hexdigest(),
-         "role": "query", "count": 3, "dim": 2}
+    f = {
+        "path": "ds/vec.bin",
+        "kind": "download",
+        "url": base + "/vec.bin",
+        "bytes": len(VEC),
+        "sha256": hashlib.sha256(VEC).hexdigest(),
+        "role": "query",
+        "count": 3,
+        "dim": 2,
+    }
     f.update(kw)
     return f
 
 
 def blob_entry(base, **kw):
-    f = {"path": "ds/blob.txt", "kind": "download", "url": base + "/blob.txt", "bytes": len(BLOB), "sha256": hashlib.sha256(BLOB).hexdigest(),
-         "md5": hashlib.md5(BLOB).hexdigest()}  # noqa: S324
+    f = {
+        "path": "ds/blob.txt",
+        "kind": "download",
+        "url": base + "/blob.txt",
+        "bytes": len(BLOB),
+        "sha256": hashlib.sha256(BLOB).hexdigest(),
+        "md5": hashlib.md5(BLOB).hexdigest(),
+    }  # noqa: S324
     f.update(kw)
     return f
 

@@ -21,6 +21,7 @@ pools the two (`refuse_pooled_builds`). `pair_problems(rows)` is the gate over a
 (a `.postN` wheel of the release counts as the release: `name_post_wheels`, `post_releases`).
 No import of ArcadeDB, no I/O beyond reading engine_commit_equiv.json (through engine_pin): safe in every consumer, including the ones that read old rows.
 """
+
 import os
 
 import engine_pin
@@ -53,7 +54,7 @@ def built(r):
 
 
 def build_of(r):
-    """"native", "jvm" or None for the row (see the module docstring)."""
+    """ "native", "jvm" or None for the row (see the module docstring)."""
     eb = r.get("engine_backend")
     if eb in BUILDS:
         return eb
@@ -123,14 +124,13 @@ NATIVE_SERVER_MARCH_DEFAULT = "x86-64-v3"
 
 
 def native_server_march(env=None):
-    return ((os.environ if env is None else env).get("ARCADEDB_NATIVE_SERVER_MARCH", "").strip() or NATIVE_SERVER_MARCH_DEFAULT)
+    return (os.environ if env is None else env).get("ARCADEDB_NATIVE_SERVER_MARCH", "").strip() or NATIVE_SERVER_MARCH_DEFAULT
 
 
 def cpu_baseline(build, is_server, env=None):
     """The CPU baseline sentence stamped on a row of `build` ("native" / "jvm")."""
     if build == "native":
-        return (f"native server image: -march={native_server_march(env)}" if is_server
-                else f"native wheel: -march={NATIVE_WHEEL_MARCH}")
+        return f"native server image: -march={native_server_march(env)}" if is_server else f"native wheel: -march={NATIVE_WHEEL_MARCH}"
     return "JVM: compiled at run time for the host CPU"
 
 
@@ -152,7 +152,7 @@ BUILD_NAMES = {"native": "native build", "jvm": "JVM build"}
 
 
 def build_label(label, build):
-    """"ArcadeDB (embedded)" -> "ArcadeDB (embedded, native build)"; a label with no parenthesis gets one."""
+    """ "ArcadeDB (embedded)" -> "ArcadeDB (embedded, native build)"; a label with no parenthesis gets one."""
     name = BUILD_NAMES[build]
     return f"{label[:-1]}, {name})" if label.endswith(")") else f"{label} ({name})"
 
@@ -172,7 +172,7 @@ def strip_build(label):
         return label
     name = BUILD_NAMES[b]
     label = str(label)
-    return label[:-len(f", {name})")] + ")" if label.endswith(f", {name})") else label[:-len(f" ({name})")]
+    return label[: -len(f", {name})")] + ")" if label.endswith(f", {name})") else label[: -len(f" ({name})")]
 
 
 # A `.postN` WHEEL IS ITS RELEASE (humemai/mmdbbench#53). A wheels-only 26.11.1.postN changes the Python and native glue of the bindings, not the
@@ -243,7 +243,7 @@ def pair_problems(rows, group=None, table_of=None):
         for field in ("engine_version", "engine_commit"):
             # engine_version of a served row is the server's own build string ("server:<v> (build ...)"), not the wheel's: compare the wheels' versions
             # on the in-process rows; the commit is one value for every ArcadeDB row, served ones included.
-            seen_in = []   # (build, value, table)
+            seen_in = []  # (build, value, table)
             for b, rs in by.items():
                 for r in rs:
                     if field == "engine_version" and not in_process(r):
@@ -256,8 +256,7 @@ def pair_problems(rows, group=None, table_of=None):
                 where = ""
                 if group is not None:
                     tables = sorted({t for _b, _v, t in seen_in if t})
-                    where = (f"in the {key} size" if key else "among the rows with no size class") \
-                        + (f" (table {', '.join(tables)})" if tables else "") + ": "
+                    where = (f"in the {key} size" if key else "among the rows with no size class") + (f" (table {', '.join(tables)})" if tables else "") + ": "
                 out.append(f"{where}the two ArcadeDB builds name different {field} values {seen}; one release is built from one engine commit")
     out += server_settings_problems(rows)
     return out
@@ -267,8 +266,13 @@ def pair_problems(rows, group=None, table_of=None):
 # the same explicit settings and the runner reads each back from the engine at start (`server_settings`, key -> value in force). The keys
 # below must be present on every served ArcadeDB row and equal between the two builds of one cell (same arm, scale, durability class);
 # other keys the runner requested (the HTTP body limit, the query cap) are compared when both builds list them.
-SERVER_SETTING_KEYS = ("arcadedb.server.mode", "arcadedb.server.httpIncomingHost", "arcadedb.server.httpIncomingPort", "arcadedb.txWalFlush",
-                       "arcadedb.maxPageRAM")     # the page cache stays at the engine default on both servers; a different effective value refuses the page
+SERVER_SETTING_KEYS = (
+    "arcadedb.server.mode",
+    "arcadedb.server.httpIncomingHost",
+    "arcadedb.server.httpIncomingPort",
+    "arcadedb.txWalFlush",
+    "arcadedb.maxPageRAM",
+)  # the page cache stays at the engine default on both servers; a different effective value refuses the page
 # What each server's own start line reports (ArcadeDBServer.java: mode, CPUs, MAXRAM); a native row must carry all three, and the builds must agree.
 SERVER_LOG_FIELDS = ("server_mode", "server_cpus", "server_max_heap_bytes")
 MAX_HEAP_TOLERANCE = 0.05
@@ -284,6 +288,7 @@ def _settings_from_cell(text):
     """
     import ast
     import json
+
     for parse in (json.loads, ast.literal_eval):
         try:
             got = parse(text)
@@ -296,8 +301,10 @@ def _settings_from_cell(text):
 # THE HINT THAT CLOSES A REFUSAL FOR A NATIVE SERVER IMAGE THE REGISTRY DOES NOT KNOW (humemai/mmdbbench#160). Upstream builds the `-native` server image at the
 # release tag, one commit after the commit of the JVM image, the jars and the wheels; engine_commit_equiv.json holds that pair per release, and without an entry
 # for the release being landed every served native row is a mismatch. The sentence of the mismatch (`server_settings_problems`) names rows, not the cure.
-REGISTRY_HINT = ("the registry is experiments/engine_commit_equiv.json: make_engine_commit_equiv.py writes the entry of a release from the git diff of its two "
-                 "commits, the entry is merged into the registry by hand and committed before the landing (PUBLISHING.md, \"Landing a finished queue stage\")")
+REGISTRY_HINT = (
+    "the registry is experiments/engine_commit_equiv.json: make_engine_commit_equiv.py writes the entry of a release from the git diff of its two "
+    'commits, the entry is merged into the registry by hand and committed before the landing (PUBLISHING.md, "Landing a finished queue stage")'
+)
 
 
 def registry_hint(problems):
@@ -319,8 +326,12 @@ def server_settings_problems(rows):
             out.append(f"{r.get('backend')}: a native server row has no server_settings read-back")
             continue
         sc, pin = str(r.get("server_engine_commit") or ""), str(r.get("engine_commit") or "")
-        if sc and pin and not (sc.startswith(pin[:7]) or pin.startswith(sc[:7])) and not (
-                build_of(r) == "native" and engine_pin.native_server_equivalent(sc, pin)):   # ENGINE-COMMIT-EQUIV: release pair, native server only
+        if (
+            sc
+            and pin
+            and not (sc.startswith(pin[:7]) or pin.startswith(sc[:7]))
+            and not (build_of(r) == "native" and engine_pin.native_server_equivalent(sc, pin))
+        ):  # ENGINE-COMMIT-EQUIV: release pair, native server only
             out.append(f"{r.get('backend')}: the {build_of(r)} server reports engine commit {sc[:9]} and the row names {pin[:9]}")
         if build_of(r) == "native" and any(r.get(f) in (None, "") for f in SERVER_LOG_FIELDS):
             out.append(f"{r.get('backend')}: a native server row has no start-line read-back ({', '.join(SERVER_LOG_FIELDS)})")
@@ -332,7 +343,7 @@ def server_settings_problems(rows):
             continue
         a, b = (by[x][0] for x in BUILDS)
         keys = set(SERVER_SETTING_KEYS) | (set(a) & set(b))
-        for f in SERVER_LOG_FIELDS:                 # only when both builds report it (an old JVM row has none)
+        for f in SERVER_LOG_FIELDS:  # only when both builds report it (an old JVM row has none)
             if a.get(f) is not None and b.get(f) is not None:
                 keys.add(f)
         for k in sorted(keys):
@@ -341,8 +352,9 @@ def server_settings_problems(rows):
                     out.append(f"{arm} at {scale} ({cls or 'any class'}): the native server reports MAXRAM {a[k]} bytes and the JVM server {b[k]}")
                 continue
             if str(a.get(k)) != str(b.get(k)):
-                out.append(f"{arm} at {scale} ({cls or 'any class'}): server setting {k} is {a.get(k)!r} on the native server and "
-                           f"{b.get(k)!r} on the JVM server")
+                out.append(
+                    f"{arm} at {scale} ({cls or 'any class'}): server setting {k} is {a.get(k)!r} on the native server and {b.get(k)!r} on the JVM server"
+                )
     # ONE SENTENCE ONCE, in the order it first appeared (humemai/mmdbbench#157): the commit sentence is built per ROW, so a landing whose native server reports
     # a commit that has no registry entry yet printed the same six sentences seven times over (4,560 characters in one line), and the six were the finding.
     return list(dict.fromkeys(out))
@@ -352,6 +364,8 @@ def refuse_pooled_builds(rs, where):
     """SystemExit when one entry's rows span two builds of ArcadeDB (the exporter's check, beside _one_version's)."""
     ids = identities(rs)
     if len({b for _v, b in ids}) > 1:
-        raise SystemExit(f"REFUSING: {where} pools ArcadeDB rows of different builds {sorted(ids, key=str)}; its median would "
-                         f"belong to neither. Freeze one build ({ENV}) or split the arms.")
+        raise SystemExit(
+            f"REFUSING: {where} pools ArcadeDB rows of different builds {sorted(ids, key=str)}; its median would "
+            f"belong to neither. Freeze one build ({ENV}) or split the arms."
+        )
     return rs

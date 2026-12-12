@@ -64,7 +64,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import statistics as st
 import time
 
 import lean_http
@@ -104,22 +103,22 @@ def ensure_docker_db(session, base_url: str, auth, db_name: str, total: int) -> 
     """The served arm needs the same corpus in the container. August's run
     loaded it by hand; this loads it over HTTP: create the database, the
     schema, then SQLSCRIPT batches of INSERTs. Not timed."""
-    r = session.post(f"{base_url}/api/v1/server", auth=auth,
-                     json={"command": f"create database {db_name}"}, timeout=120)
-    if r.status_code not in (200, 400):   # 400: already exists
+    r = session.post(f"{base_url}/api/v1/server", auth=auth, json={"command": f"create database {db_name}"}, timeout=120)
+    if r.status_code not in (200, 400):  # 400: already exists
         r.raise_for_status()
+
     def cmd(text, language="sql"):
-        rr = session.post(f"{base_url}/api/v1/command/{db_name}", auth=auth,
-                          json={"language": language, "command": text}, timeout=600)
+        rr = session.post(f"{base_url}/api/v1/command/{db_name}", auth=auth, json={"language": language, "command": text}, timeout=600)
         rr.raise_for_status()
+
     for stmt in SCHEMA:
         cmd(stmt)
     buf = []
     for row in gen_rows(total):
-        buf.append(f"INSERT INTO orders SET id = {row['id']}, customer_id = {row['customer_id']}, "
-                   f"amount = {row['amount']}, region = '{row['region']}'")
+        buf.append(f"INSERT INTO orders SET id = {row['id']}, customer_id = {row['customer_id']}, amount = {row['amount']}, region = '{row['region']}'")
         if len(buf) >= 5000:
-            cmd(";".join(buf), "sqlscript"); buf = []
+            cmd(";".join(buf), "sqlscript")
+            buf = []
     if buf:
         cmd(";".join(buf), "sqlscript")
 
@@ -175,7 +174,7 @@ def timeit_paired(fns: dict, n: int, reps: int, warmup: int) -> dict:
         # ONE REP OF EACH, ROUND-ROBIN, STARTING ONE ARM LATER EACH ROUND (row 72). With five arms in a fixed order, the arm that
         # always ran right after the 100,000-row embedded call inherited its garbage and its cache state; rotating the start gives every
         # arm every position, so the legacy-versus-lean comparison cannot be a position effect.
-        order = keys[rnd % len(keys):] + keys[:rnd % len(keys)]
+        order = keys[rnd % len(keys) :] + keys[: rnd % len(keys)]
         for k in order:
             t0 = time.perf_counter()
             got[k] = fns[k](n)
@@ -222,6 +221,7 @@ def legacy_client(session):
     if key:
         return key, getattr(session, "client_name", key)
     import requests
+
     return "requests", f"requests {requests.__version__}"
 
 
@@ -240,8 +240,12 @@ def client_decomposition(results: dict, sizes) -> list:
         for place in ("inproc_http", "docker_http"):
             a, b = results.get(place, {}).get(n), results.get(place + LEAN_SUFFIX, {}).get(n)
             if a and b:
-                row[place] = {"legacy_ms": a["p50_ms"], "lean_ms": b["p50_ms"], "client_ms": round(a["p50_ms"] - b["p50_ms"], 4),
-                              "ratio": round(a["p50_ms"] / b["p50_ms"], 3)}
+                row[place] = {
+                    "legacy_ms": a["p50_ms"],
+                    "lean_ms": b["p50_ms"],
+                    "client_ms": round(a["p50_ms"] - b["p50_ms"], 4),
+                    "ratio": round(a["p50_ms"] / b["p50_ms"], 3),
+                }
         if len(row) > 1:
             out.append(row)
     return out
@@ -270,13 +274,12 @@ def report(results: dict) -> None:
             if not (e and i):
                 continue
             proto = i["p50_ms"] - e["p50_ms"]
-            line = f"{n:>8}  {proto:>+11.3f} ({i['p50_ms']/e['p50_ms']:.2f}x)"
+            line = f"{n:>8}  {proto:>+11.3f} ({i['p50_ms'] / e['p50_ms']:.2f}x)"
             d = results.get("docker_http", {}).get(n)
             if d:
                 bound = d["p50_ms"] - i["p50_ms"]
                 tot = d["p50_ms"] - e["p50_ms"]
-                line += (f"  {bound:>+11.3f} ({d['p50_ms']/i['p50_ms']:.2f}x)"
-                         f"  {tot:>+11.3f} ({d['p50_ms']/e['p50_ms']:.2f}x)")
+                line += f"  {bound:>+11.3f} ({d['p50_ms'] / i['p50_ms']:.2f}x)  {tot:>+11.3f} ({d['p50_ms'] / e['p50_ms']:.2f}x)"
             print(line)
         print("\nprotocol = embedded -> in-process HTTP (same JVM, heap, GC, page cache)")
         if "docker_http" in results:
@@ -303,9 +306,7 @@ def http_rows(session, base_url: str, auth, db_name: str):
     """
 
     def rows(n: int) -> list:
-        r = session.post(f"{base_url}/api/v1/query/{db_name}", auth=auth,
-                         json={"language": "sql", "command": query(n), "limit": -1},
-                         timeout=300)
+        r = session.post(f"{base_url}/api/v1/query/{db_name}", auth=auth, json={"language": "sql", "command": query(n), "limit": -1}, timeout=300)
         r.raise_for_status()
         return r.json().get("result", [])
 
@@ -314,9 +315,9 @@ def http_rows(session, base_url: str, auth, db_name: str):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--docker", metavar="URL",
-                    help="base URL of an already-running arcadedata/arcadedb "
-                         "server holding the same corpus, e.g. http://localhost:2480")
+    ap.add_argument(
+        "--docker", metavar="URL", help="base URL of an already-running arcadedata/arcadedb server holding the same corpus, e.g. http://localhost:2480"
+    )
     ap.add_argument("--docker-password", default=PASSWORD)
     ap.add_argument("--heap", default=os.environ.get("HEAP", "6g"))
     ap.add_argument("--out", default=os.environ.get("OUT", "results/deploy_decomp.json"))
@@ -325,6 +326,7 @@ def main() -> int:
 
     import requests
     import _arcadedb_import
+
     arcadedb = _arcadedb_import.load()
 
     results: dict[str, dict] = {}
@@ -345,10 +347,10 @@ def main() -> int:
         # instrument cannot be misdated by a reader written later.
         "instrument": os.environ.get("BENCH_INSTRUMENT", "2026-09"),
     }
-    print(f"engine {arcadedb.__version__}  corpus {ROWS:,} rows  "
-          f"reps {REPS} (+{WARMUP} warmup)  heap {args.heap}", flush=True)
+    print(f"engine {arcadedb.__version__}  corpus {ROWS:,} rows  reps {REPS} (+{WARMUP} warmup)  heap {args.heap}", flush=True)
 
     import shutil
+
     shutil.rmtree(args.root, ignore_errors=True)
 
     # create_server() takes no jvm_kwargs (create_database() does), so the heap
@@ -372,6 +374,7 @@ def main() -> int:
         db = server.create_database(DB_NAME)
         # the engine's own durability setting, asked in SQL while the database is open (e4_decomp stamps it on the row)
         import bench_common
+
         bench_common.remember_engine_settings(db)
         load_embedded(db, ROWS)
         print(f"loaded {ROWS:,} rows into the server-managed database", flush=True)
@@ -386,7 +389,7 @@ def main() -> int:
         sess.get(f"{base}/api/v1/server?mode=basic", auth=auth, timeout=120)
 
         run_http = http_runner(sess, base, auth, DB_NAME)
-        lsess = lean_http.LeanSession()          # the lean client, whatever BENCH_ARCADEDB_HTTP_CLIENT says: both are measured
+        lsess = lean_http.LeanSession()  # the lean client, whatever BENCH_ARCADEDB_HTTP_CLIENT says: both are measured
         lsess.get(f"{base}/api/v1/server?mode=basic", auth=auth, timeout=120)
         legacy_key, legacy_name = legacy_client(sess)
         arms = {
@@ -404,8 +407,7 @@ def main() -> int:
             dauth = ("root", args.docker_password)
             ensure_docker_db(dsess, args.docker.rstrip("/"), dauth, DB_NAME, ROWS)
             print(f"loaded {ROWS:,} rows into the served database at {args.docker}", flush=True)
-            arms["docker_http"] = http_runner(dsess, args.docker.rstrip("/"),
-                                              dauth, DB_NAME)
+            arms["docker_http"] = http_runner(dsess, args.docker.rstrip("/"), dauth, DB_NAME)
             dlsess = lean_http.LeanSession()
             arms["docker_http" + LEAN_SUFFIX] = http_runner(dlsess, args.docker.rstrip("/"), dauth, DB_NAME)
             results["docker_http"] = {}
@@ -413,8 +415,7 @@ def main() -> int:
             # run_conditions reads THIS process's cgroup, which is the client,
             # not the server container. Recorded as client_* so no reader takes
             # it for the engine's envelope (the #109 lesson).
-            meta["docker_client_conditions"] = run_conditions(lane="e4_decomp",
-                                                              role="docker_client")
+            meta["docker_client_conditions"] = run_conditions(lane="e4_decomp", role="docker_client")
             meta["docker_url"] = args.docker
         results["embedded"] = {}
         results["inproc_http"] = {}
@@ -428,9 +429,8 @@ def main() -> int:
             line = f"  {n:>7} rows "
             for arm, (lat, got) in paired.items():
                 st = latstats("x", lat)
-                results[arm][n] = {"p50_ms": st["x_p50_ms"], "rows_returned": got,
-                                   **{k[2:]: v for k, v in st.items()}}
-                if arm in clients:          # THE CLIENT, ON THE MEASUREMENT (row 72): read from the session this arm ran with
+                results[arm][n] = {"p50_ms": st["x_p50_ms"], "rows_returned": got, **{k[2:]: v for k, v in st.items()}}
+                if arm in clients:  # THE CLIENT, ON THE MEASUREMENT (row 72): read from the session this arm ran with
                     results[arm][n]["arcadedb_http_client"] = meta["client_names"][clients[arm]]
                 line += f"  {arm} {st['x_p50_ms']:8.3f} ms"
             print(line, flush=True)
@@ -441,14 +441,15 @@ def main() -> int:
         # digest at all, which the equivalence gate's E6 rule fails. Fetched once
         # per size AFTER the timed sweep, so no timed call changes; digested the
         # way every lane digests (order-free: the query defines no order).
-        fetch = {"embedded": lambda k: db.query("sql", query(k)).to_json_list(),
-                 "inproc_http": http_rows(sess, base, auth, DB_NAME),
-                 "inproc_http" + LEAN_SUFFIX: http_rows(lsess, base, auth, DB_NAME)}
+        fetch = {
+            "embedded": lambda k: db.query("sql", query(k)).to_json_list(),
+            "inproc_http": http_rows(sess, base, auth, DB_NAME),
+            "inproc_http" + LEAN_SUFFIX: http_rows(lsess, base, auth, DB_NAME),
+        }
         if args.docker:
             fetch["docker_http"] = http_rows(dsess, args.docker.rstrip("/"), dauth, DB_NAME)
             fetch["docker_http" + LEAN_SUFFIX] = http_rows(dlsess, args.docker.rstrip("/"), dauth, DB_NAME)
-        answers = {n: {arm: result_digest(f(n), columns=ANSWER_COLUMNS) for arm, f in fetch.items()}
-                   for n in SIZES}
+        answers = {n: {arm: result_digest(f(n), columns=ANSWER_COLUMNS) for arm, f in fetch.items()} for n in SIZES}
 
         meta.update(run_conditions(lane="e4_decomp", role="embedded+inproc_server"))
 
@@ -461,8 +462,7 @@ def main() -> int:
     meta["row_count_agreement"] = "ok" if not mismatch else mismatch
     if mismatch:
         print(f"\n!! ARMS DISAGREE ON ROW COUNTS, comparison is void: {mismatch}")
-    answer_mismatch = [(n, {a: d["digest"] for a, d in per.items()})
-                       for n, per in answers.items() if len({d["digest"] for d in per.values()}) > 1]
+    answer_mismatch = [(n, {a: d["digest"] for a, d in per.items()}) for n, per in answers.items() if len({d["digest"] for d in per.values()}) > 1]
     meta["answers"] = {str(n): per for n, per in answers.items()}
     meta["answer_agreement"] = "ok" if not answer_mismatch else answer_mismatch
     if answer_mismatch:
@@ -473,8 +473,7 @@ def main() -> int:
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as f:
-        json.dump({"meta": meta, "results": {a: {str(k): v for k, v in d.items()}
-                                             for a, d in results.items()}}, f, indent=2)
+        json.dump({"meta": meta, "results": {a: {str(k): v for k, v in d.items()} for a, d in results.items()}}, f, indent=2)
     print(f"\nwrote {args.out}")
     return 1 if (mismatch or answer_mismatch) else 0
 

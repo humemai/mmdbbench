@@ -23,6 +23,7 @@ a flag is either a defect or a sentence someone wrote down.
 
     python3 degenerate_check.py results/runs.jsonl [--instrument 2026-11]
 """
+
 import argparse
 import ast
 import collections
@@ -53,10 +54,20 @@ BY_DESIGN = {
     ("l2", "graph_update", "city"): "every insert writes city_0",
     ("lifecycle", "lifecycle_read", None): "each situation's read is a fixed-size probe; compared within a deployment (F167)",
 }
-KEYLIKE = {"id", "pid", "start", "okey", "ckey", "pkey", "name", "l_partkey", "l_returnflag", "l_linestatus",
-           "l_shipmode", "m", "h", "host", "ts", "c", "deg"}
-WRITE_STATES = {"crud_insert", "crud_read", "crud_update", "crud_delete", "neworder", "payment",
-                "graph_insert", "graph_update", "graph_delete", "graph_insert_edges", "graph_delete_edges"}
+KEYLIKE = {"id", "pid", "start", "okey", "ckey", "pkey", "name", "l_partkey", "l_returnflag", "l_linestatus", "l_shipmode", "m", "h", "host", "ts", "c", "deg"}
+WRITE_STATES = {
+    "crud_insert",
+    "crud_read",
+    "crud_update",
+    "crud_delete",
+    "neworder",
+    "payment",
+    "graph_insert",
+    "graph_update",
+    "graph_delete",
+    "graph_insert_edges",
+    "graph_delete_edges",
+}
 
 
 def load(path, instrument):
@@ -78,9 +89,11 @@ def self_test():
     """The three F146 answers, profiled the way record_result now does, must each be flagged."""
     import os
     import tempfile
+
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bench_common as B
     import graph_common as G
+
     out = {"lane": "l2", "workload": "oltp", "scale": "sf1", "instrument": "t"}
     B.record_result(out, "point", [{"name": f"p{i}", "age": 0} for i in range(500)], **G.READ_DIGEST["point"])
     B.record_result(out, "hop1", [{"n": i % 7, "a": (0.0 if i % 7 else None)} for i in range(500)], **G.READ_DIGEST["hop1"])
@@ -90,6 +103,7 @@ def self_test():
         f.write(json.dumps(out) + "\n")
     import io
     import contextlib
+
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         sys.argv = ["degenerate_check.py", f.name, "--instrument", "t"]

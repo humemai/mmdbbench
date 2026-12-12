@@ -12,6 +12,7 @@ those classes share:
                   statements of the OLTP cells are parsed into seven operations that the class carries out natively (insert, insert many, get, increment, delete, count, aggregates).
   to_rows         documents to row tuples in the order of the query's select list.
 """
+
 import datetime
 import re
 
@@ -76,6 +77,7 @@ def parse_statement(sql):
 
 class NativeMixin:
     """Put before `table_engines.Engine` in the bases. The class defines FORM and `query_pipeline(n, stmts)` (returns the rows of query n), and the seven `op_*` methods."""
+
     FORM = ""
     NATIVE = True
     query_no = None

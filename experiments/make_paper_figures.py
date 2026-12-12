@@ -9,6 +9,7 @@ That directory is OUTPUT, not a manifest. What the paper shows is whatever the
 docstring itself still advertised F5 after the paper deleted it. See
 _check_no_orphan_figures, which now refuses to let that happen quietly.
 """
+
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import statistics as st
 import subprocess
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
@@ -33,8 +35,7 @@ _PAPER_DIR = os.environ.get("BENCH_PAPER_DIR", os.path.join(RESULTS, "generated"
 os.makedirs(_PAPER_DIR, exist_ok=True)
 FIGS = os.path.join(_PAPER_DIR, "figures")
 
-plt.rcParams.update({"font.size": 8, "axes.grid": True, "grid.alpha": 0.3,
-                     "figure.dpi": 150})
+plt.rcParams.update({"font.size": 8, "axes.grid": True, "grid.alpha": 0.3, "figure.dpi": 150})
 
 
 def canonical():
@@ -49,6 +50,7 @@ def canonical():
     selects.
     """
     import make_paper_tables as _T
+
     rows = _T.load_canonical()
     return _AI.select_build(rows, figure_build(rows))
 
@@ -65,6 +67,7 @@ def figure_build(rows=None):
         return want
     if rows is None:
         import make_paper_tables as _T
+
         rows = _T.load_canonical()
     got = {_AI.build_of(r) for r in rows if _AI.built(r)} - {None}
     return "jvm" if "jvm" in got else ("native" if got else None)
@@ -73,12 +76,12 @@ def figure_build(rows=None):
 def _arc_sparse_rows():
     """The pinned embedded sparse rows of the figures' build, {tier: rows} (make_paper_tables._sparse_2681_rows, the table's own reader)."""
     import make_paper_tables as _T
+
     return _T._sparse_2681_rows(build=figure_build())
 
 
 def gs_crop(path, margin=4):
-    out = subprocess.run(["gs", "-q", "-dBATCH", "-dNOPAUSE", "-sDEVICE=bbox",
-                          path], capture_output=True, text=True)
+    out = subprocess.run(["gs", "-q", "-dBATCH", "-dNOPAUSE", "-sDEVICE=bbox", path], capture_output=True, text=True)
     bbox = None
     for line in (out.stderr + out.stdout).splitlines():
         if line.startswith("%%BoundingBox:"):
@@ -88,14 +91,26 @@ def gs_crop(path, margin=4):
     x0, y0, x1, y1 = bbox
     w, h = x1 - x0 + 2 * margin, y1 - y0 + 2 * margin
     tmp = path + ".crop.pdf"
-    subprocess.run(["gs", "-q", "-o", tmp, "-sDEVICE=pdfwrite",
-                    f"-dDEVICEWIDTHPOINTS={w}", f"-dDEVICEHEIGHTPOINTS={h}",
-                    "-dFIXEDMEDIA", "-c",
-                    f"<</PageOffset [{-(x0 - margin)} {-(y0 - margin)}]>> setpagedevice",
-                    "-f", path], check=True)
+    subprocess.run(
+        [
+            "gs",
+            "-q",
+            "-o",
+            tmp,
+            "-sDEVICE=pdfwrite",
+            f"-dDEVICEWIDTHPOINTS={w}",
+            f"-dDEVICEHEIGHTPOINTS={h}",
+            "-dFIXEDMEDIA",
+            "-c",
+            f"<</PageOffset [{-(x0 - margin)} {-(y0 - margin)}]>> setpagedevice",
+            "-f",
+            path,
+        ],
+        check=True,
+    )
     os.replace(tmp, path)
     info = subprocess.run(["pdfinfo", path], capture_output=True, text=True)
-    size = [l for l in info.stdout.splitlines() if l.startswith("Page size")]
+    size = [ln for ln in info.stdout.splitlines() if ln.startswith("Page size")]
     print(f"cropped {os.path.basename(path)}: {size[0].split(':')[1].strip()}")
     _check_labels_intact(path)
 
@@ -113,12 +128,10 @@ def _check_labels_intact(path, expect=None):
     presence in a figure is part of that figure's correctness; a truncation
     removes the tail, which is exactly what a substring test catches.
     """
-    want = expect if expect is not None else EXPECT_IN_PDF.get(
-        os.path.basename(path))
+    want = expect if expect is not None else EXPECT_IN_PDF.get(os.path.basename(path))
     if not want:
         return
-    txt = subprocess.run(["pdftotext", path, "-"],
-                         capture_output=True, text=True).stdout
+    txt = subprocess.run(["pdftotext", path, "-"], capture_output=True, text=True).stdout
     flat = " ".join(txt.split())
     missing = [s for s in want if " ".join(s.split()) not in flat]
     if missing:
@@ -126,7 +139,8 @@ def _check_labels_intact(path, expect=None):
             f"{os.path.basename(path)}: label(s) missing or truncated in the "
             f"saved PDF: {missing}\n"
             "  A label wider than the figure is clipped at save time. Shrink "
-            "the fontsize or shorten the text; cropping cannot recover it.")
+            "the fontsize or shorten the text; cropping cannot recover it."
+        )
 
 
 # Figures that intentionally exist without a paper including them, each with
@@ -164,24 +178,23 @@ def _check_no_orphan_figures():
         for stem in re.findall(r"\\includegraphics[^{]*\{figures/([^}]+)\}", body):
             used.add(os.path.basename(stem).removesuffix(".pdf"))
     orphans = sorted(
-        f.removesuffix(".pdf") for f in os.listdir(FIGS)
-        if f.endswith(".pdf")
-        and f.removesuffix(".pdf") not in used
-        and f.removesuffix(".pdf") not in WEB_ONLY_FIGURES)
+        f.removesuffix(".pdf")
+        for f in os.listdir(FIGS)
+        if f.endswith(".pdf") and f.removesuffix(".pdf") not in used and f.removesuffix(".pdf") not in WEB_ONLY_FIGURES
+    )
     if orphans:
         raise SystemExit(
-            "figures generated that no paper includes: " + ", ".join(orphans)
-            + "\n  A figure no paper renders is a figure nobody proofreads."
+            "figures generated that no paper includes: " + ", ".join(orphans) + "\n  A figure no paper renders is a figure nobody proofreads."
             "\n  Either cite it from a .tex, delete it and its generator "
-            "function, or add it to WEB_ONLY_FIGURES with the reason.")
+            "function, or add it to WEB_ONLY_FIGURES with the reason."
+        )
     print(f"figures: {len(used)} generated, all cited by a paper")
 
 
 # Strings that must survive into the saved PDF. Keep these to labels that
 # have actually been at risk or that carry meaning a reader needs.
 EXPECT_IN_PDF = {
-    "f4_one_vs_n.pdf": ["log scale", "best specialist at equal recall",
-                        "unitless ratio", "first pass", "repeat pass"],
+    "f4_one_vs_n.pdf": ["log scale", "best specialist at equal recall", "unitless ratio", "first pass", "repeat pass"],
     "f6_memory_ceiling.pdf": ["(#3144)", "raw vectors"],
     "f8_deployment.pdf": ["server cost / embedded"],
     "f7_e2_hybrid.pdf": ["hybrid op p50 (ms)"],
@@ -212,10 +225,9 @@ def _scoped_out(*lanes):
     only = {x.strip() for x in os.environ.get("BENCH_ONLY_LANES", "").split(",") if x.strip()}
     if not only:
         return False
-    missing = [l for l in lanes if l not in only]
+    missing = [ln for ln in lanes if ln not in only]
     if missing:
-        print(f"figure omitted: needs {','.join(missing)}, and this landing "
-              f"covers {','.join(sorted(only))}")
+        print(f"figure omitted: needs {','.join(missing)}, and this landing covers {','.join(sorted(only))}")
         return True
     return False
 
@@ -234,11 +246,10 @@ def f3_sparse_perquery():
     stamp every row with the engine version and drop this guard.
     """
     path = os.path.join(RESULTS, "sparse_cliff.jsonl")
-    recs = [json.loads(l) for l in open(path) if l.strip()]
+    recs = [json.loads(ln) for ln in open(path) if ln.strip()]
     unstamped = [r for r in recs if not r.get("engine_version")]
     if unstamped:
-        print("  f3_sparse_perquery: SKIPPED, %d/%d rows carry no "
-              "engine_version (see docstring)" % (len(unstamped), len(recs)))
+        print("  f3_sparse_perquery: SKIPPED, %d/%d rows carry no engine_version (see docstring)" % (len(unstamped), len(recs)))
         return
     x = [r["sum_df"] / 1e6 for r in recs]
     y = [r["ms"] for r in recs]
@@ -246,16 +257,15 @@ def f3_sparse_perquery():
     ax.plot(x, y, ".", ms=2.5, alpha=0.35, color="C3", rasterized=True)
     # decile medians as a line
     import numpy as np
+
     xa, ya = np.array(x), np.array(y)
     qs = np.percentile(xa, np.arange(0, 101, 10))
     cx = [(qs[i] + qs[i + 1]) / 2 for i in range(10)]
-    cy = [float(np.median(ya[(xa >= qs[i]) & (xa <= qs[i + 1])]))
-          for i in range(10)]
+    cy = [float(np.median(ya[(xa >= qs[i]) & (xa <= qs[i + 1])])) for i in range(10)]
     ax.plot(cx, cy, "-o", color="k", lw=1.2, ms=3, label="decile median")
     ax.set_xlabel("summed posting length of query terms (millions)")
     ax.set_ylabel("query latency (ms)")
-    ax.annotate("Spearman $\\rho$ = 0.95", (0.05, 0.9),
-                xycoords="axes fraction", fontsize=7)
+    ax.annotate("Spearman $\\rho$ = 0.95", (0.05, 0.9), xycoords="axes fraction", fontsize=7)
     ax.legend(fontsize=6.5, loc="lower right")
     fig.tight_layout()
     out = os.path.join(FIGS, "f3_sparse_perquery.pdf")
@@ -282,8 +292,7 @@ def fit_ylim_to_annotations(fig, ax, anns, pad=1.03, iters=8):
         fig.canvas.draw()
         renderer = fig.canvas.get_renderer()
         inv = ax.transData.inverted()
-        top = max(inv.transform((0, a.get_window_extent(renderer).ymax))[1]
-                  for a in anns)
+        top = max(inv.transform((0, a.get_window_extent(renderer).ymax))[1] for a in anns)
         current = ax.get_ylim()[1]
         want = top * pad
         if abs(want - current) <= 0.005 * current:
@@ -292,35 +301,30 @@ def fit_ylim_to_annotations(fig, ax, anns, pad=1.03, iters=8):
     raise SystemExit(
         "f7: y-limit did not converge. An annotation is probably tall enough "
         "relative to the axes that shrinking the limit outruns the fit; set a "
-        "limit by hand and say why.")
+        "limit by hand and say why."
+    )
 
 
 def f7_e2(rows):
     if _scoped_out("e2"):
         return
     e2 = [r for r in rows if r["lane"] == "e2"]
-    order = [("arcadedb_e2", "ArcadeDB\n(one txn)"),
-             ("surrealdb_e2", "SurrealDB\n(one txn)"),
-             ("composed_qdrant_neo4j", "Qdrant+Neo4j\n(composed)")]
+    order = [("arcadedb_e2", "ArcadeDB\n(one txn)"), ("surrealdb_e2", "SurrealDB\n(one txn)"), ("composed_qdrant_neo4j", "Qdrant+Neo4j\n(composed)")]
     # A backend with no rows at this pin yet (a staged landing: ArcadeDB's e2 stage has not run) leaves nothing to
     # take a median of. The figure is omitted, saying which backend is missing, like a lane scoped out (f6, f3).
-    missing = [be for be, _ in order
-               if not any(r["backend"] == be and r["workload"] == "hybrid" for r in e2)]
+    missing = [be for be, _ in order if not any(r["backend"] == be and r["workload"] == "hybrid" for r in e2)]
     if missing:
         print(f"figure omitted: f7_e2 has no hybrid rows for {', '.join(missing)} at this pin")
         return
     fig, ax = plt.subplots(figsize=(3.45, 2.0))
     anns = []
     for i, (be, label) in enumerate(order):
-        h = [r["hybrid_p50_ms"] for r in e2
-             if r["backend"] == be and r["workload"] == "hybrid"]
-        a = [r.get("torn_state") for r in e2
-             if r["backend"] == be and r["workload"] == "atomicity"]
+        h = [r["hybrid_p50_ms"] for r in e2 if r["backend"] == be and r["workload"] == "hybrid"]
+        a = [r.get("torn_state") for r in e2 if r["backend"] == be and r["workload"] == "atomicity"]
         torn = sum(bool(t) for t in a)
         med = st.median(h)
         ax.bar(i, med, width=0.55, color="C3" if torn else "C0", alpha=0.85)
-        ax.errorbar(i, med, yerr=[[med - min(h)], [max(h) - med]], color="k",
-                    capsize=3, lw=1)
+        ax.errorbar(i, med, yerr=[[med - min(h)], [max(h) - med]], color="k", capsize=3, lw=1)
         # The label must not read the same way on a pass and on a failure.
         # It used to say "torn state 5/5 crashes" and "atomic 5/5 crashes",
         # so the identical "5/5" meant FAILED on one bar and PASSED on the
@@ -331,27 +335,23 @@ def f7_e2(rows):
         # injection raises an error inside the operation, it does not kill
         # anything, and the real kill -9 test is a different experiment.
         n = len(a)
-        outcome = (f"left half-updated\nin {torn} of {n}" if torn
-                   else f"undone cleanly\nall {n}")
-        anns.append(ax.annotate(outcome, (i, med), textcoords="offset points",
-                                xytext=(0, 10), ha="center", fontsize=6.5))
+        outcome = f"left half-updated\nin {torn} of {n}" if torn else f"undone cleanly\nall {n}"
+        anns.append(ax.annotate(outcome, (i, med), textcoords="offset points", xytext=(0, 10), ha="center", fontsize=6.5))
     ax.set_xticks(range(len(order)))
-    ax.set_xticklabels([l for _, l in order], fontsize=7)
+    ax.set_xticklabels([ln for _, ln in order], fontsize=7)
     ax.set_ylabel("hybrid op p50 (ms)")
     ax.set_ylim(bottom=0)
     # Fitting the limit shrank the range enough that matplotlib dropped to
     # ticks every 10, coarser than the 0..30-by-5 the hand-set limit produced.
     # Ask for the old density back without hardcoding a spacing that a
     # re-measure would invalidate.
-    ax.yaxis.set_major_locator(
-        mticker.MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
+    ax.yaxis.set_major_locator(mticker.MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
     fig.tight_layout()
     fit_ylim_to_annotations(fig, ax, anns)
     path = os.path.join(FIGS, "f7_e2_hybrid.pdf")
     fig.savefig(path)
     plt.close(fig)
     gs_crop(path)
-
 
 
 def _dense_overlay_recall(arm="fp32", scale="deep10m"):
@@ -375,7 +375,8 @@ def _dense_overlay_recall(arm="fp32", scale="deep10m"):
 
 
 def _glob_json(root, pattern):
-    import overlay_merge as _OM   # the lean client's file under the plain name (humemai/mmdbbench#62)
+    import overlay_merge as _OM  # the lean client's file under the plain name (humemai/mmdbbench#62)
+
     return _OM.files(root, pattern)
 
 
@@ -409,6 +410,7 @@ def _dense_overlay_p50(srv=False, arm="fp32", warm=True, scale="deep10m"):
     """
     import json as _json
     import make_paper_tables as _T
+
     # Five independent builds, so warm pools every warm pass of every build
     # (5 x 4 = 20) rather than the four passes of one build, and cold pools the
     # five first passes. Same quantity, more support, no mixing.
@@ -425,8 +427,7 @@ def _dense_overlay_p50(srv=False, arm="fp32", warm=True, scale="deep10m"):
     vals = []
     for h in hits:
         passes = _json.load(open(h))
-        vals += [p["p50"] for p in (passes[1:] if warm else passes[:1])
-                 if isinstance(p.get("p50"), (int, float))]
+        vals += [p["p50"] for p in (passes[1:] if warm else passes[:1]) if isinstance(p.get("p50"), (int, float))]
     return st.median(vals) if vals else None
 
 
@@ -439,9 +440,9 @@ F4_VS_TABLE = {
     # median, a repeat-pass number; every other cell is a first pass.
     "Graph 1-hop p50": ("t3_graph.tex", "ArcadeDB (emb) & SF10", 1, "cold"),
     "Sparse 100k p50": ("sparse", "ArcadeDB (emb, int8)", "100k", "cold"),
-    "Sparse 1M p50":   ("sparse", "ArcadeDB (emb, int8)", "1M", "cold"),
-    "Dense 10M p50":   ("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", 1, "cold"),
-    "TS 12h agg p50":  ("t5_dense_ts.tex", "ArcadeDB (native TS)", 3, "warm"),
+    "Sparse 1M p50": ("sparse", "ArcadeDB (emb, int8)", "1M", "cold"),
+    "Dense 10M p50": ("t5_dense_ts.tex", "ArcadeDB (emb, fp32)", 1, "cold"),
+    "TS 12h agg p50": ("t5_dense_ts.tex", "ArcadeDB (native TS)", 3, "warm"),
 }
 
 
@@ -469,8 +470,7 @@ def _check_f4_comparators(entries):
     # unknown" is the right refusal once a dense row is being DRAWN, and the
     # wrong one for a campaign whose dense stage is still queued.
     if not any(str(e.get("label", "")).startswith("Dense") for e in entries):
-        print("f4: dense rows not drawn at this pin; comparator eligibility "
-              "check has nothing to enforce")
+        print("f4: dense rows not drawn at this pin; comparator eligibility check has nothing to enforce")
         return
     ours_recall = _dense_overlay_recall()
     if ours_recall is None:
@@ -489,19 +489,19 @@ def _check_f4_comparators(entries):
         raise SystemExit(
             f"f4 dense: no comparator reaches our recall ({ours_recall:.4f}), "
             "so 'best specialist at equal recall' names nothing. Either the "
-            "label or the row has to change.")
+            "label or the row has to change."
+        )
     best_p50, best_arm, best_rec = min(eligible)
     if abs(spec - best_p50) > 1e-9:
-        faster = [(p, a) for p, a, _ in
-                  [(x[0], x[1], x[2]) for x in eligible] if p < spec]
+        faster = [(p, a) for p, a, _ in [(x[0], x[1], x[2]) for x in eligible] if p < spec]
         raise SystemExit(
             f"f4 dense plots {spec:.3f} ms but the fastest engine at recall "
             f">= ours ({ours_recall:.4f}) is {best_arm} at {best_p50:.3f} ms "
             f"(recall {best_rec:.4f}).\n"
             f"  The axis says 'best specialist at equal recall'. Make it true "
-            f"or change the axis. {faster}")
-    print(f"    dense comparator {best_arm} is fastest at recall >= "
-          f"{ours_recall:.4f} ({best_p50:.3f} ms, recall {best_rec:.4f})")
+            f"or change the axis. {faster}"
+        )
+    print(f"    dense comparator {best_arm} is fastest at recall >= {ours_recall:.4f} ({best_p50:.3f} ms, recall {best_rec:.4f})")
 
 
 def _check_f4_protocol(entries):
@@ -522,8 +522,7 @@ def _check_f4_protocol(entries):
         # dense_row said so on stdout when it skipped. Ask the artifact, not
         # the entry list: an absent overlay is the deliberate case.
         if _dense_overlay_recall(scale="deep10m") is None:
-            print("f4: no dense row at this pin (the dense arm has not run); "
-                  "the protocol check has nothing to assert")
+            print("f4: no dense row at this pin (the dense arm has not run); the protocol check has nothing to assert")
             return
         raise SystemExit("f4 lost its dense entry; the protocol check is blind")
     e = got["Dense 10M p50"]
@@ -537,9 +536,9 @@ def _check_f4_protocol(entries):
             raise SystemExit(
                 f"f4 dense {key}: ({pair[0]}, {pair[1]}) is not the overlay's "
                 f"{key} pair ({ours}, {theirs}); both sides must come from "
-                "_dense_overlay_p50 at one pass.")
-        print(f"    dense protocol   {key}: both sides from the overlay "
-              f"({pair[0]:.3f} vs {pair[1]:.3f})")
+                "_dense_overlay_p50 at one pass."
+            )
+        print(f"    dense protocol   {key}: both sides from the overlay ({pair[0]:.3f} vs {pair[1]:.3f})")
 
 
 def _table_rows_of(tab, row):
@@ -578,6 +577,7 @@ def _check_f4_against_tables(entries):
     missing one, since a bar chart is read as summary and trusted.
     """
     import claims_check as _C
+
     bad = []
     print("  f4 vs tables:")
     for e in entries:
@@ -589,8 +589,7 @@ def _check_f4_against_tables(entries):
         arcade = (e.get(which) or (None, None))[0]
         cell = None
         for _row in _table_rows_of(tab, row):
-            cell = (_C.sparse_cell(_row, col, "p50") if tab == "sparse"
-                    else _C.cell(tab, _row, col))
+            cell = _C.sparse_cell(_row, col, "p50") if tab == "sparse" else _C.cell(tab, _row, col)
             if cell is not None:
                 break
         if cell is None or arcade is None:
@@ -598,13 +597,11 @@ def _check_f4_against_tables(entries):
             continue
         # 2% covers the tables' own rounding ("1.73M", "29.56", "3.98")
         ok = abs(arcade - cell) <= max(0.02 * abs(cell), 0.02)
-        print(f"    {label:20} figure={arcade:<12.4g} table={cell:<10.4g} "
-              f"{'ok' if ok else 'MISMATCH'}")
+        print(f"    {label:20} figure={arcade:<12.4g} table={cell:<10.4g} {'ok' if ok else 'MISMATCH'}")
         if not ok:
             bad.append(f"{label}: figure={arcade:.4g} table={cell:.4g}")
     if bad:
-        raise SystemExit("f4 disagrees with the tables it summarises:\n  "
-                         + "\n  ".join(bad))
+        raise SystemExit("f4 disagrees with the tables it summarises:\n  " + "\n  ".join(bad))
 
 
 def _sparse_overlay_p50(tier):
@@ -637,8 +634,7 @@ def _sparse_overlay_p50(tier):
     call the table's own function instead of restating what it does.
     """
     g = _arc_sparse_rows().get(tier)
-    v = [r["query_p50_ms"] for r in (g or [])
-         if isinstance(r.get("query_p50_ms"), (int, float))]
+    v = [r["query_p50_ms"] for r in (g or []) if isinstance(r.get("query_p50_ms"), (int, float))]
     return st.median(v) if v else None
 
 
@@ -663,10 +659,12 @@ def _sparse_overlay_pass(tier, arm, warm):
     reads them (export_web._sparse_multipass_table)."""
     import json as _json
     import make_paper_tables as _T
+
     if not os.environ.get("BENCH_ENGINE_COMMIT", "").strip():
         raise SystemExit("BENCH_ENGINE_COMMIT is unset: the sparse overlay is pinned only")
     pin = _T.sparse_tier_pin(tier)
     import overlay_merge as _OM
+
     fp = _OM.pick(os.path.join(_T.RESULTS, f"sparse_mp_{pin}"), f"sp_{arm}_{tier}.json")
     if not os.path.isfile(fp):
         return None
@@ -680,9 +678,9 @@ def f8_deployment(rows):
     """Server/embedded ratio per metric: the transport fee, same engine."""
     if _scoped_out("l1", "l1tpc", "l2", "l3s"):
         return
+
     def _sel(lane, scale, wl, be):
-        return [r for r in rows if r["lane"] == lane and r["scale"] == scale
-                and r.get("workload") == wl and r["backend"] == be]
+        return [r for r in rows if r["lane"] == lane and r["scale"] == scale and r.get("workload") == wl and r["backend"] == be]
 
     def _line(rs):
         """The engine LINE a set of rows was measured on, e.g. '26.8.1'.
@@ -745,21 +743,31 @@ def f8_deployment(rows):
     _sparse_emb = None
     try:
         _g = _arc_sparse_rows().get("small") or []
-        _v = [r["query_p50_ms"] for r in _g
-              if isinstance(r.get("query_p50_ms"), (int, float))]
+        _v = [r["query_p50_ms"] for r in _g if isinstance(r.get("query_p50_ms"), (int, float))]
         _sparse_emb = st.median(_v) if _v else None
     except SystemExit:
         _sparse_emb = None
 
     pairs = [
-        ("OLTP\nthroughput", med("l1", "medium", "oltp", "arcadedb_embedded", "oltp_ops_per_s"),
-         med("l1", "medium", "oltp", "arcadedb_server", "oltp_ops_per_s"), True),
-        ("Insert\np99", med("l1", "medium", "oltp", "arcadedb_embedded", "insert_p99_ms"),
-         med("l1", "medium", "oltp", "arcadedb_server", "insert_p99_ms"), False),
-        ("Graph\n1-hop p50", med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "hop1_p50_ms"),
-         med("l2", "sf10", "oltp", "arcadedb_graph_server", "hop1_p50_ms"), False),
-        ("Sparse\np50", _sparse_emb,
-         med("l3s", "small", "search", "arcadedb_sparse_server", "query_p50_ms"), False),
+        (
+            "OLTP\nthroughput",
+            med("l1", "medium", "oltp", "arcadedb_embedded", "oltp_ops_per_s"),
+            med("l1", "medium", "oltp", "arcadedb_server", "oltp_ops_per_s"),
+            True,
+        ),
+        (
+            "Insert\np99",
+            med("l1", "medium", "oltp", "arcadedb_embedded", "insert_p99_ms"),
+            med("l1", "medium", "oltp", "arcadedb_server", "insert_p99_ms"),
+            False,
+        ),
+        (
+            "Graph\n1-hop p50",
+            med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "hop1_p50_ms"),
+            med("l2", "sf10", "oltp", "arcadedb_graph_server", "hop1_p50_ms"),
+            False,
+        ),
+        ("Sparse\np50", _sparse_emb, med("l3s", "small", "search", "arcadedb_sparse_server", "query_p50_ms"), False),
         # Dense comes from the same overlays T5 uses, NOT from runs.jsonl.
         # runs.jsonl still holds the pre-#5412 dense numbers (embedded 5.45 ms,
         # server 6.82 ms at the 24g heap, and it mixes in the 16g int8 runs on
@@ -771,10 +779,8 @@ def f8_deployment(rows):
         # this is one engine against itself across the process boundary, so the
         # pass cancels and what is left is the transport fee. The paper's prose
         # says "0.96 vs 2.10 ms warm" for exactly this pair.
-        ("Dense\np50", _dense_overlay_p50(warm=True),
-         _dense_overlay_p50(warm=True, srv=True), False),
-        ("TPC-H Q1", med("l1tpc", "tpch1", "olap", "arcadedb_embedded", "q1_ms"),
-         med("l1tpc", "tpch1", "olap", "arcadedb_server", "q1_ms"), False),
+        ("Dense\np50", _dense_overlay_p50(warm=True), _dense_overlay_p50(warm=True, srv=True), False),
+        ("TPC-H Q1", med("l1tpc", "tpch1", "olap", "arcadedb_embedded", "q1_ms"), med("l1tpc", "tpch1", "olap", "arcadedb_server", "q1_ms"), False),
     ]
     # F5, mechanised. Both halves of a bar must name the same release, and the
     # bars must agree with each other, or this refuses to draw rather than
@@ -783,19 +789,14 @@ def f8_deployment(rows):
     # directory being single-version, which _sparse_2681_rows and
     # _dense_multipass already enforce at their own boundary.
     checked = {
-        "OLTP\nthroughput": (line_of("l1", "medium", "oltp", "arcadedb_embedded"),
-                             line_of("l1", "medium", "oltp", "arcadedb_server")),
-        "Insert\np99": (line_of("l1", "medium", "oltp", "arcadedb_embedded"),
-                        line_of("l1", "medium", "oltp", "arcadedb_server")),
-        "Graph\n1-hop p50": (line_of("l2", "sf10", "oltp", "arcadedb_graph_embedded"),
-                             line_of("l2", "sf10", "oltp", "arcadedb_graph_server")),
+        "OLTP\nthroughput": (line_of("l1", "medium", "oltp", "arcadedb_embedded"), line_of("l1", "medium", "oltp", "arcadedb_server")),
+        "Insert\np99": (line_of("l1", "medium", "oltp", "arcadedb_embedded"), line_of("l1", "medium", "oltp", "arcadedb_server")),
+        "Graph\n1-hop p50": (line_of("l2", "sf10", "oltp", "arcadedb_graph_embedded"), line_of("l2", "sf10", "oltp", "arcadedb_graph_server")),
         # The embedded half comes from whatever _sparse_2681_rows() resolved
         # (the pinned l3s rows when complete, else the 26.8.1 overlay), so its
         # identity is read off those rows, not asserted.
-        "Sparse\np50": (_sparse_rows_identity(),
-                        line_of("l3s", "small", "search", "arcadedb_sparse_server")),
-        "TPC-H Q1": (line_of("l1tpc", "tpch1", "olap", "arcadedb_embedded"),
-                     line_of("l1tpc", "tpch1", "olap", "arcadedb_server")),
+        "Sparse\np50": (_sparse_rows_identity(), line_of("l3s", "small", "search", "arcadedb_sparse_server")),
+        "TPC-H Q1": (line_of("l1tpc", "tpch1", "olap", "arcadedb_embedded"), line_of("l1tpc", "tpch1", "olap", "arcadedb_server")),
     }
     bad, seen = [], set()
     for label, (a, b) in checked.items():
@@ -804,22 +805,21 @@ def f8_deployment(rows):
         if len(both) > 1:
             bad.append(f"  {label.replace(chr(10), ' ')}: embedded={sorted(a)} server={sorted(b)}")
     if bad:
-        raise SystemExit("f8 would divide across engine lines (F5):\n"
-                         + "\n".join(bad)
-                         + "\nEvery bar must be one release on both sides.")
+        raise SystemExit("f8 would divide across engine lines (F5):\n" + "\n".join(bad) + "\nEvery bar must be one release on both sides.")
     import size_classes as _SC
+
     split = {_SC.pin_of_size_class(c).lower()[:9] for c in ("small", "large")} - {""}
     if len(seen) > 1 and len(split) > 1 and seen <= split:
         # THE SMALL ROWS AND THE LARGE ROWS ON TWO RELEASES is a landing the page allows (PAGE-SPEC rule 3; BENCH_LARGE_ENGINE_COMMIT), and these bars
         # take their rows from both sizes. Each bar is still one release on both sides (checked above), but the figure is one release across its bars, so
         # it is left out, out loud, as a figure whose lanes are out of scope is (humemai/mmdbbench#208). Any other mix refuses below.
-        print(f"figure omitted: f8_deployment compares deployments across both size classes, and the small rows and the large rows of this landing are on "
-              f"two releases ({', '.join(sorted(seen))})")
+        print(
+            f"figure omitted: f8_deployment compares deployments across both size classes, and the small rows and the large rows of this landing are on "
+            f"two releases ({', '.join(sorted(seen))})"
+        )
         return
     if len(seen) > 1:
-        raise SystemExit(f"f8 bars span more than one release: {sorted(seen)}. "
-                         "The figure compares deployments, so the release must "
-                         "be constant across it.")
+        raise SystemExit(f"f8 bars span more than one release: {sorted(seen)}. The figure compares deployments, so the release must be constant across it.")
     print(f"  f8: all bars on one engine line ({sorted(seen)[0] if seen else '?'})")
 
     labels, ratios = [], []
@@ -832,8 +832,7 @@ def f8_deployment(rows):
     ax.bar(range(len(ratios)), ratios, width=0.6, color="C0", alpha=0.85)
     ax.axhline(1.0, color="k", lw=0.8, ls="--")
     for i, v in enumerate(ratios):
-        ax.annotate(f"{v:.1f}x", (i, v), textcoords="offset points",
-                    xytext=(0, 3), ha="center", fontsize=6.5)
+        ax.annotate(f"{v:.1f}x", (i, v), textcoords="offset points", xytext=(0, 3), ha="center", fontsize=6.5)
     ax.set_xticks(range(len(labels)))
     ax.set_xticklabels(labels, fontsize=6.5)
     ax.set_ylabel("server cost / embedded")
@@ -852,6 +851,7 @@ def _dense_best_comparator(warm, scale):
         raise SystemExit(f"f4: no recall for our dense arm at {scale}")
     elig = []
     import make_paper_tables as _MPT
+
     # The required comparators plus every optional arm whose overlay
     # files are complete (neo4jvec, pgvector, surreal, surrealsrv), so a
     # landed comparator competes for the bar without an edit here.
@@ -878,6 +878,7 @@ def f4_one_vs_n(rows):
     throughput; on vector rows the fastest whose recall is at least ours) and
     the SAME engine is read at the repeat pass, so each row compares one pair
     twice rather than two different winners."""
+
     def sel(lane, scale, wl, be, gav_on=None):
         out = []
         for r in rows:
@@ -905,8 +906,7 @@ def f4_one_vs_n(rows):
     # population as the table it claims to summarise, or the check that
     # compares them is comparing two different questions.
     _T5_TIER = "ts100"
-    ts = [r for r in canonical()
-          if r.get("lane") == "l4" and str(r.get("scale")) == _T5_TIER]
+    ts = [r for r in canonical() if r.get("lane") == "l4" and str(r.get("scale")) == _T5_TIER]
     if not any(r.get("backend") == "arcadedb_ts_native" for r in ts):
         # A LANE SCOPED OUT IS NOT A MISSING ARTIFACT (the same distinction
         # make_paper_tables draws). The refusal is right when l4 belongs in
@@ -944,16 +944,14 @@ def f4_one_vs_n(rows):
         return st.median(vals) if vals else None
 
     def rate_rows(lane, scale, wl, backends, counts, with_recall=False):
-        return {b: (rate(lane, scale, wl, b, counts), None,
-                    recall(lane, scale, wl, b) if with_recall else None) for b in backends}
+        return {b: (rate(lane, scale, wl, b, counts), None, recall(lane, scale, wl, b) if with_recall else None) for b in backends}
 
     chosen = {}
 
     def row(label, hb, ours_cold, ours_warm, comps, note=""):
         """comps: {backend: (cold, warm, recall)}; ours: (value, recall)."""
         a_c, a_rec = ours_cold
-        elig = {b: v for b, v in comps.items() if v[0] is not None
-                and (a_rec is None or v[2] is None or v[2] >= a_rec - 1e-9)}
+        elig = {b: v for b, v in comps.items() if v[0] is not None and (a_rec is None or v[2] is None or v[2] >= a_rec - 1e-9)}
         if a_c is None and not any(v[0] is not None for v in comps.values()):
             # THE WHOLE ROW'S LANE HAS NOT RUN AT THIS PIN. Neither our arm
             # nor any comparator left a value, which is not the failure the
@@ -976,23 +974,29 @@ def f4_one_vs_n(rows):
         b, (s_c, s_w, _) = best
         chosen[label] = b
         warm = (ours_warm, s_w) if (ours_warm is not None and s_w is not None) else None
-        return {"label": label, "hb": hb, "note": note, "comparator": b,
-                "cold": (a_c, s_c), "warm": warm}
+        return {"label": label, "hb": hb, "note": note, "comparator": b, "cold": (a_c, s_c), "warm": warm}
 
     def comps_rows(lane, scale, wl, backends, cold_f, warm_f, with_recall=False):
-        return {b: (med(lane, scale, wl, b, cold_f),
-                    med(lane, scale, wl, b, warm_f) if warm_f else None,
-                    recall(lane, scale, wl, b) if with_recall else None)
-                for b in backends}
+        return {
+            b: (med(lane, scale, wl, b, cold_f), med(lane, scale, wl, b, warm_f) if warm_f else None, recall(lane, scale, wl, b) if with_recall else None)
+            for b in backends
+        }
 
     DOC = ("postgres", "postgres_tuned", "duckdb", "sqlite")
     # Every dense comparator that builds an index; sqlite-vec is an exact scan,
     # so its "ingest+index" is an insert and does not do what the row names.
-    DENSE_COMPS = ("qdrant_dense", "qdrant_dense_int8", "milvus_dense", "milvus_dense_int8",
-                   "chroma_dense", "lancedb_dense", "duckdb_vss_dense", "arangodb_dense",
-                   "mongodb_dense")
-    GRAPH = ("ladybug_graph", "neo4j_graph", "mongodb_graph", "memgraph_graph",
-             "falkordb_graph", "duckpgq_graph")
+    DENSE_COMPS = (
+        "qdrant_dense",
+        "qdrant_dense_int8",
+        "milvus_dense",
+        "milvus_dense_int8",
+        "chroma_dense",
+        "lancedb_dense",
+        "duckdb_vss_dense",
+        "arangodb_dense",
+        "mongodb_dense",
+    )
+    GRAPH = ("ladybug_graph", "neo4j_graph", "mongodb_graph", "memgraph_graph", "falkordb_graph", "duckpgq_graph")
     SPARSE = ("qdrant_sparse", "milvus_sparse", "elasticsearch_sparse")
     TSC = ("questdb", "duckdb", "sqlite")
 
@@ -1009,8 +1013,7 @@ def f4_one_vs_n(rows):
         b, s_c = _dense_best_comparator(False, scale)
         s_w = _dense_overlay_p50(warm=True, arm=b, scale=scale)
         chosen[label] = b
-        return {"label": label, "hb": False, "note": "", "comparator": b,
-                "cold": (ours_c, s_c), "warm": (ours_w, s_w) if (ours_w and s_w) else None}
+        return {"label": label, "hb": False, "note": "", "comparator": b, "cold": (ours_c, s_c), "warm": (ours_w, s_w) if (ours_w and s_w) else None}
 
     def sparse_row(label, tier, warm_tier):
         ours_c = _sparse_overlay_p50(tier)
@@ -1027,9 +1030,11 @@ def f4_one_vs_n(rows):
         comps = {}
         for b in SPARSE:
             tok = {"qdrant_sparse": "qdrant", "milvus_sparse": "milvus", "elasticsearch_sparse": "elastic"}[b]
-            comps[b] = (med("l3s", tier, "search", b, "query_p50_ms"),
-                        _sparse_overlay_pass(tier, tok, warm=True) if warm_tier else None,
-                        recall("l3s", tier, "search", b))
+            comps[b] = (
+                med("l3s", tier, "search", b, "query_p50_ms"),
+                _sparse_overlay_pass(tier, tok, warm=True) if warm_tier else None,
+                recall("l3s", tier, "search", b),
+            )
         return row(label, False, (ours_c, ours_rec), ours_w, comps, note="" if warm_tier else "first pass only")
 
     entries = [
@@ -1038,82 +1043,147 @@ def f4_one_vs_n(rows):
         # and within a table its column order. Every table's ingest pair is a page column and the
         # figure had carried only the time-series one.
         # documents: OLTP table (new-order, ingest), then OLAP table (Q1, Q6)
-        row("TPC-C new-order p50", False,
-            (med("l1tpc", "tpch1", "oltp", "arcadedb_embedded", "neworder_p50_ms"), None), None,
-            comps_rows("l1tpc", "tpch1", "oltp", DOC, "neworder_p50_ms", None), note="first pass only"),
-        row("Docs ingest", True,
-            (rate("l1tpc", "tpch1", "oltp", "arcadedb_embedded", ("n_lineitem", "n_part")), None), None,
-            rate_rows("l1tpc", "tpch1", "oltp", DOC, ("n_lineitem", "n_part")), note="first pass only"),
-        row("TPC-H Q1", False,
+        row(
+            "TPC-C new-order p50",
+            False,
+            (med("l1tpc", "tpch1", "oltp", "arcadedb_embedded", "neworder_p50_ms"), None),
+            None,
+            comps_rows("l1tpc", "tpch1", "oltp", DOC, "neworder_p50_ms", None),
+            note="first pass only",
+        ),
+        row(
+            "Docs ingest",
+            True,
+            (rate("l1tpc", "tpch1", "oltp", "arcadedb_embedded", ("n_lineitem", "n_part")), None),
+            None,
+            rate_rows("l1tpc", "tpch1", "oltp", DOC, ("n_lineitem", "n_part")),
+            note="first pass only",
+        ),
+        row(
+            "TPC-H Q1",
+            False,
             (med("l1tpc", "tpch1", "olap", "arcadedb_embedded", "cold_q1_ms"), None),
             med("l1tpc", "tpch1", "olap", "arcadedb_embedded", "warm_q1_ms"),
-            comps_rows("l1tpc", "tpch1", "olap", DOC, "cold_q1_ms", "warm_q1_ms")),
-        row("TPC-H Q6", False,
+            comps_rows("l1tpc", "tpch1", "olap", DOC, "cold_q1_ms", "warm_q1_ms"),
+        ),
+        row(
+            "TPC-H Q6",
+            False,
             (med("l1tpc", "tpch1", "olap", "arcadedb_embedded", "cold_q6_ms"), None),
             med("l1tpc", "tpch1", "olap", "arcadedb_embedded", "warm_q6_ms"),
-            comps_rows("l1tpc", "tpch1", "olap", DOC, "cold_q6_ms", "warm_q6_ms")),
+            comps_rows("l1tpc", "tpch1", "olap", DOC, "cold_q6_ms", "warm_q6_ms"),
+        ),
         # graph, SF10: OLTP table (point, 1-hop, 2-hop, write, ingest), then OLAP
-        row("Graph point p50", False,
+        row(
+            "Graph point p50",
+            False,
             (med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "point_p50_ms"), None),
             med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "warm_point_p50_ms"),
-            comps_rows("l2", "sf10", "oltp", GRAPH, "point_p50_ms", "warm_point_p50_ms")),
-        row("Graph 1-hop p50", False,
+            comps_rows("l2", "sf10", "oltp", GRAPH, "point_p50_ms", "warm_point_p50_ms"),
+        ),
+        row(
+            "Graph 1-hop p50",
+            False,
             (med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "hop1_p50_ms"), None),
             med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "warm_hop1_p50_ms"),
-            comps_rows("l2", "sf10", "oltp", GRAPH, "hop1_p50_ms", "warm_hop1_p50_ms")),
-        row("Graph 2-hop p50", False,
+            comps_rows("l2", "sf10", "oltp", GRAPH, "hop1_p50_ms", "warm_hop1_p50_ms"),
+        ),
+        row(
+            "Graph 2-hop p50",
+            False,
             (med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "hop2_p50_ms"), None),
             med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "warm_hop2_p50_ms"),
-            comps_rows("l2", "sf10", "oltp", GRAPH, "hop2_p50_ms", "warm_hop2_p50_ms")),
-        row("Graph write p50", False,
-            (med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "write_p50_ms"), None), None,
-            comps_rows("l2", "sf10", "oltp", GRAPH, "write_p50_ms", None), note="first pass only"),
-        row("Graph ingest", True,
-            (rate("l2", "sf10", "oltp", "arcadedb_graph_embedded", ("n_persons_ingested", "n_edges_ingested")), None), None,
-            rate_rows("l2", "sf10", "oltp", GRAPH, ("n_persons_ingested", "n_edges_ingested")), note="first pass only"),
+            comps_rows("l2", "sf10", "oltp", GRAPH, "hop2_p50_ms", "warm_hop2_p50_ms"),
+        ),
+        row(
+            "Graph write p50",
+            False,
+            (med("l2", "sf10", "oltp", "arcadedb_graph_embedded", "write_p50_ms"), None),
+            None,
+            comps_rows("l2", "sf10", "oltp", GRAPH, "write_p50_ms", None),
+            note="first pass only",
+        ),
+        row(
+            "Graph ingest",
+            True,
+            (rate("l2", "sf10", "oltp", "arcadedb_graph_embedded", ("n_persons_ingested", "n_edges_ingested")), None),
+            None,
+            rate_rows("l2", "sf10", "oltp", GRAPH, ("n_persons_ingested", "n_edges_ingested")),
+            note="first pass only",
+        ),
         # graph analytics with the view on (the engine's default arm)
-        row("Graph top-degree p50", False,
+        row(
+            "Graph top-degree p50",
+            False,
             (med("l2", "sf10", "olap", "arcadedb_graph_embedded", "cold_top_degree_ms", gav_on=True), None),
             med("l2", "sf10", "olap", "arcadedb_graph_embedded", "top_degree_p50_ms", gav_on=True),
-            comps_rows("l2", "sf10", "olap", GRAPH, "cold_top_degree_ms", "top_degree_p50_ms")),
+            comps_rows("l2", "sf10", "olap", GRAPH, "cold_top_degree_ms", "top_degree_p50_ms"),
+        ),
         # dense, both sizes, comparator by the recall rule
         dense_row("Dense 1M p50", "small"),
         dense_row("Dense 10M p50", "deep10m"),
         # ingest and index at 10M, comparator by the same recall rule
-        row("Dense 10M ingest+index", True,
-            (rate("l3d", "deep10m", "search", "arcadedb_dense_embedded", ("n_docs",)),
-             recall("l3d", "deep10m", "search", "arcadedb_dense_embedded")), None,
-            rate_rows("l3d", "deep10m", "search", DENSE_COMPS, ("n_docs",), with_recall=True), note="first pass only"),
+        row(
+            "Dense 10M ingest+index",
+            True,
+            (rate("l3d", "deep10m", "search", "arcadedb_dense_embedded", ("n_docs",)), recall("l3d", "deep10m", "search", "arcadedb_dense_embedded")),
+            None,
+            rate_rows("l3d", "deep10m", "search", DENSE_COMPS, ("n_docs",), with_recall=True),
+            note="first pass only",
+        ),
         # sparse, three sizes; 100k has no second-pass run
         sparse_row("Sparse 100k p50", "tiny", warm_tier=False),
         sparse_row("Sparse 1M p50", "small", warm_tier=True),
         sparse_row("Sparse 8.84M p50", "medium", warm_tier=True),
-        row("Sparse 8.84M ingest+index", True,
-            (rate("l3s", "medium", "search", "arcadedb_sparse_embedded", ("n_docs",)),
-             recall("l3s", "medium", "search", "arcadedb_sparse_embedded")), None,
-            rate_rows("l3s", "medium", "search", SPARSE, ("n_docs",), with_recall=True), note="first pass only"),
+        row(
+            "Sparse 8.84M ingest+index",
+            True,
+            (rate("l3s", "medium", "search", "arcadedb_sparse_embedded", ("n_docs",)), recall("l3s", "medium", "search", "arcadedb_sparse_embedded")),
+            None,
+            rate_rows("l3s", "medium", "search", SPARSE, ("n_docs",), with_recall=True),
+            note="first pass only",
+        ),
         # time series, in the page's column order
-        row("TS newest reading p50", False,
+        row(
+            "TS newest reading p50",
+            False,
             (tsmed("arcadedb_ts_native", "q_last_cold_ms") or tsmed("arcadedb_ts_native", "q_last_ms"), None),
             tsmed("arcadedb_ts_native", "q_last_ms"),
-            {b: (tsmed(b, "q_last_cold_ms") or tsmed(b, "q_last_ms"), tsmed(b, "q_last_ms"), None) for b in TSC}),
-        row("TS 12h agg p50", False,
+            {b: (tsmed(b, "q_last_cold_ms") or tsmed(b, "q_last_ms"), tsmed(b, "q_last_ms"), None) for b in TSC},
+        ),
+        row(
+            "TS 12h agg p50",
+            False,
             (tsmed("arcadedb_ts_native", "q_global_cold_ms") or tsmed("arcadedb_ts_native", "q_global_ms"), None),
             tsmed("arcadedb_ts_native", "q_global_ms"),
-            {b: (tsmed(b, "q_global_cold_ms") or tsmed(b, "q_global_ms"), tsmed(b, "q_global_ms"), None) for b in TSC}),
-        row("TS ingest", True,
-            (tsmed("arcadedb_ts_native", "ingest_pts_per_s"), None), None,
-            {b: (tsmed(b, "ingest_pts_per_s"), None, None) for b in TSC}, note="first pass only"),
+            {b: (tsmed(b, "q_global_cold_ms") or tsmed(b, "q_global_ms"), tsmed(b, "q_global_ms"), None) for b in TSC},
+        ),
+        row(
+            "TS ingest",
+            True,
+            (tsmed("arcadedb_ts_native", "ingest_pts_per_s"), None),
+            None,
+            {b: (tsmed(b, "ingest_pts_per_s"), None, None) for b in TSC},
+            note="first pass only",
+        ),
         # cross-model: SurrealDB, the transactional rival, never the composed
         # stack (which has no transaction spanning its engines and is slower)
-        row("Cross-model txn p50", False,
-            (med("e2", "e2", "hybrid", "arcadedb_e2", "hybrid_p50_ms"), None), None,
+        row(
+            "Cross-model txn p50",
+            False,
+            (med("e2", "e2", "hybrid", "arcadedb_e2", "hybrid_p50_ms"), None),
+            None,
             {"surrealdb_e2": (med("e2", "e2", "hybrid", "surrealdb_e2", "hybrid_p50_ms"), None, None)},
-            note="first pass only"),
-        row("Cross-model ingest+index", True,
-            (rate("e2", "e2", "hybrid", "arcadedb_e2", ("n_products", "n_edges")), None), None,
+            note="first pass only",
+        ),
+        row(
+            "Cross-model ingest+index",
+            True,
+            (rate("e2", "e2", "hybrid", "arcadedb_e2", ("n_products", "n_edges")), None),
+            None,
             {"surrealdb_e2": (rate("e2", "e2", "hybrid", "surrealdb_e2", ("n_products", "n_edges")), None, None)},
-            note="first pass only"),
+            note="first pass only",
+        ),
     ]
     # row() returns None for a row whose lane has not run at this pin.
     entries = [e for e in entries if e is not None]
@@ -1143,33 +1213,28 @@ def f4_one_vs_n(rows):
     labels = [e["label"] for e in entries]
     n = len(entries)
     ys = list(range(n))[::-1]
-    fig, (axc, axw) = plt.subplots(1, 2, sharey=True, figsize=(6.0, 0.21 * n + 0.9),
-                                   gridspec_kw={"wspace": 0.06})
+    fig, (axc, axw) = plt.subplots(1, 2, sharey=True, figsize=(6.0, 0.21 * n + 0.9), gridspec_kw={"wspace": 0.06})
     for ax, key, title in ((axc, "cold", "first pass"), (axw, "warm", "repeat pass")):
         for e, y in zip(entries, ys):
             r = ratio(e, key)
             if r is None:
-                ax.annotate(e["note"] or "n/a", (1.0, y), fontsize=5.2,
-                            color="0.45", ha="center", va="center", style="italic")
+                ax.annotate(e["note"] or "n/a", (1.0, y), fontsize=5.2, color="0.45", ha="center", va="center", style="italic")
                 continue
             ax.barh(y, r, color="C0" if r >= 1 else "C3", alpha=0.85, height=0.62)
             text = f"{r:.3g}x" if r < 1 else f"{r:.2g}x"
-            ax.annotate(text, (max(r, 0.002), y), textcoords="offset points",
-                        xytext=(2.5, -2), fontsize=5.6)
+            ax.annotate(text, (max(r, 0.002), y), textcoords="offset points", xytext=(2.5, -2), fontsize=5.6)
         ax.axvline(1.0, color="k", lw=0.8, ls="--")
         ax.set_xscale("log")
         ax.set_xlim(5e-4, 60)
         ax.set_title(title, fontsize=7, pad=3)
         ax.tick_params(axis="x", labelsize=6)
     # thin separators between the model groups, in the paper's order
-    for k in (4, 10, 13, 17, 20):   # section ends: documents, graph, dense, sparse, time series
+    for k in (4, 10, 13, 17, 20):  # section ends: documents, graph, dense, sparse, time series
         for ax in (axc, axw):
             ax.axhline(n - k - 0.5, color="0.85", lw=0.5, zorder=0)
     axc.set_yticks(ys)
     axc.set_yticklabels(labels, fontsize=6.2)
-    fig.supxlabel("ArcadeDB (embedded) vs best specialist at equal recall, log scale\n"
-                  "unitless ratio of the row's metric; >1 = better",
-                  fontsize=6.5)
+    fig.supxlabel("ArcadeDB (embedded) vs best specialist at equal recall, log scale\nunitless ratio of the row's metric; >1 = better", fontsize=6.5)
     # Explicit margins: tight_layout did not reserve room for the row labels
     # beside two shared-y panels and the left column clipped.
     # THE BOTTOM MARGIN IS ABSOLUTE, NOT FRACTIONAL. The figure's height is
@@ -1182,8 +1247,7 @@ def f4_one_vs_n(rows):
     # text), which the EXPECT_IN_PDF check caught as a missing label. Ask for
     # the inches the label needs and convert once.
     _bottom_in = 0.78
-    fig.subplots_adjust(left=0.20, right=0.985, top=0.95,
-                        bottom=min(0.35, _bottom_in / fig.get_figheight()))
+    fig.subplots_adjust(left=0.20, right=0.985, top=0.95, bottom=min(0.35, _bottom_in / fig.get_figheight()))
     path = os.path.join(FIGS, "f4_one_vs_n.pdf")
     fig.savefig(path)
     plt.close(fig)
@@ -1194,12 +1258,16 @@ def f6_memory_ceiling(rows):
     """Peak anon working set at DEEP-10M: memory is the scale ceiling."""
     if _scoped_out("l3d"):
         return
-    order = [("arcadedb_dense_embedded", "ArcadeDB (emb)"),
-             ("arcadedb_dense_server", "ArcadeDB (srv)"),
-             ("duckdb_vss_dense", "DuckDB-VSS"),
-             ("lancedb_dense", "LanceDB"), ("chroma_dense", "Chroma"),
-             ("milvus_dense", "Milvus"), ("sqlite_vec_dense", "sqlite-vec"),
-             ("qdrant_dense", "Qdrant")]
+    order = [
+        ("arcadedb_dense_embedded", "ArcadeDB (emb)"),
+        ("arcadedb_dense_server", "ArcadeDB (srv)"),
+        ("duckdb_vss_dense", "DuckDB-VSS"),
+        ("lancedb_dense", "LanceDB"),
+        ("chroma_dense", "Chroma"),
+        ("milvus_dense", "Milvus"),
+        ("sqlite_vec_dense", "sqlite-vec"),
+        ("qdrant_dense", "Qdrant"),
+    ]
     labels, vals = [], []
     for be, label in order:
         # ArcadeDB ran DEEP-10M at two pinned heaps (16g and 24g) and every
@@ -1210,11 +1278,15 @@ def f6_memory_ceiling(rows):
         # flattered us, which is the direction that matters. Pin the ArcadeDB
         # bars to the 24 GiB heap the caption claims and the dense table uses.
         want_heap = "24g" if be.startswith("arcadedb") else None
-        g = [r["peak_anon_mib_sum"] / 1024 for r in rows
-             if r["lane"] == "l3d" and r["scale"] == "deep10m"
-             and r["backend"] == be
-             and (want_heap is None or r.get("heap") == want_heap)
-             and isinstance(r.get("peak_anon_mib_sum"), (int, float))]
+        g = [
+            r["peak_anon_mib_sum"] / 1024
+            for r in rows
+            if r["lane"] == "l3d"
+            and r["scale"] == "deep10m"
+            and r["backend"] == be
+            and (want_heap is None or r.get("heap") == want_heap)
+            and isinstance(r.get("peak_anon_mib_sum"), (int, float))
+        ]
         if g:
             labels.append(label)
             vals.append(st.median(g))
@@ -1225,8 +1297,7 @@ def f6_memory_ceiling(rows):
     # its label and the EXPECT_IN_PDF check reported it as truncated, which
     # is true but says nothing about the figure's correctness.
     if not vals:
-        print("f6 SKIPPED: no dense rows at deep10m for this pin; the figure "
-              "appears when the dense stage lands")
+        print("f6 SKIPPED: no dense rows at deep10m for this pin; the figure appears when the dense stage lands")
         return
     fig, ax = plt.subplots(figsize=(3.45, 1.9))
     ax.bar(range(len(vals)), vals, width=0.6, color="C0", alpha=0.85)
@@ -1236,8 +1307,7 @@ def f6_memory_ceiling(rows):
     # sqlite-vec bar. Hand-placed coordinates cannot be right for a series
     # whose heights come from data. Let matplotlib find the empty corner.
     ax.axhline(3.84, color="C2", lw=1, ls=":", label="raw vectors 3.8 GiB")
-    ax.legend(fontsize=6, loc="upper right", framealpha=0.9,
-              handlelength=1.6, borderpad=0.3)
+    ax.legend(fontsize=6, loc="upper right", framealpha=0.9, handlelength=1.6, borderpad=0.3)
     # "#" not "\\#": these are matplotlib strings, not LaTeX. The escape a
     # .tex file needs renders here as a literal backslash, and the figure
     # shipped reading "(\#3144)".
@@ -1247,8 +1317,7 @@ def f6_memory_ceiling(rows):
     # contradicting its own paper on the exact axis the figure is about is a
     # credibility problem, not a typo, so this annotates the surviving finding
     # instead: the envelope is set by the heap we pin, not by demand.
-    ax.annotate("envelope set by the pinned 24 GiB heap,\nnot by demand (#3144)",
-                (0.4, 17.5), fontsize=6.5, color="C3")
+    ax.annotate("envelope set by the pinned 24 GiB heap,\nnot by demand (#3144)", (0.4, 17.5), fontsize=6.5, color="C3")
     ax.set_xticks(range(len(labels)))
     ax.set_xticklabels(labels, fontsize=6, rotation=20, ha="right")
     ax.set_ylabel("peak anon (GiB)")
@@ -1263,9 +1332,7 @@ def main():
     # See make_paper_tables._require_paper_dir: writing into the unset-variable
     # default creates a phantom paper directory that later reads treat as real.
     if not os.path.isdir(_PAPER_DIR):
-        raise SystemExit(
-            f"BENCH_PAPER_DIR unset or wrong: {os.path.normpath(_PAPER_DIR)} "
-            "does not exist.\nSet it to the directory holding paper.tex.")
+        raise SystemExit(f"BENCH_PAPER_DIR unset or wrong: {os.path.normpath(_PAPER_DIR)} does not exist.\nSet it to the directory holding paper.tex.")
     os.makedirs(FIGS, exist_ok=True)
     rows = canonical()
     # f3 reads results/sparse_cliff.jsonl, the one-shot sparse_cliff_probe.py artifact of the retired instruments, and f3 is

@@ -2,6 +2,7 @@
 
 No network: the sources are faked. Run with `python -m pytest test_pin_freshness.py -q` from this directory.
 """
+
 import gzip
 import json
 import re
@@ -31,17 +32,33 @@ def test_every_image_digest_in_the_code_is_a_pin():
 
 def test_the_packages_the_apt_pin_the_jpype_pin_and_the_floating_base_are_read():
     names = {(p.kind, p.name) for p in P.collect_pins()}
-    for want in (("pypi", "duckdb"), ("pypi", "psycopg"), ("pypi", "pymilvus"), ("pypi", "jpype1"), ("pypi", "arcadedb-driver"),
-                 ("apt", "postgresql-18-age"), ("floating", "python:3.12-slim"), ("image", "postgres"),
-                 ("image", "mongodb/mongodb-community-search")):
+    for want in (
+        ("pypi", "duckdb"),
+        ("pypi", "psycopg"),
+        ("pypi", "pymilvus"),
+        ("pypi", "jpype1"),
+        ("pypi", "arcadedb-driver"),
+        ("apt", "postgresql-18-age"),
+        ("floating", "python:3.12-slim"),
+        ("image", "postgres"),
+        ("image", "mongodb/mongodb-community-search"),
+    ):
         assert want in names, want
 
 
 def test_a_pin_in_a_comment_is_not_a_pin_and_python_comparisons_are_not_packages(tmp_path):
-    root = _root(tmp_path, {"build_images.sh": f"# old==9.9 x@sha256:{OTHER}\nPKGS=\"alpha==1.0 beta[extra]==2.0\"  # gamma==3.0\n",
-                            "runner.py": f"if rep==1:\n    image = \"repo/app@sha256:{DIGEST}\"  # was repo/app@sha256:{OTHER}\n"})
+    root = _root(
+        tmp_path,
+        {
+            "build_images.sh": f'# old==9.9 x@sha256:{OTHER}\nPKGS="alpha==1.0 beta[extra]==2.0"  # gamma==3.0\n',
+            "runner.py": f'if rep==1:\n    image = "repo/app@sha256:{DIGEST}"  # was repo/app@sha256:{OTHER}\n',
+        },
+    )
     assert [(p.kind, p.name, p.version, p.digest) for p in P.collect_pins(root)] == [
-        ("image", "repo/app", None, DIGEST), ("pypi", "alpha", "1.0", None), ("pypi", "beta", "2.0", None)]
+        ("image", "repo/app", None, DIGEST),
+        ("pypi", "alpha", "1.0", None),
+        ("pypi", "beta", "2.0", None),
+    ]
 
 
 # ------------------------------------------------------------------ the data holds to the files
@@ -103,23 +120,39 @@ def _fetcher(answers):
                     raise body
                 return body
         raise AssertionError(f"unexpected read of {url}")
+
     return fetch
 
 
 def _case(tmp_path):
-    root = _root(tmp_path, {
-        "build_images.sh": 'PKGS="newest==2.0 stale==1.0 kept==1.0 gone==1.0 short==5.0 mine==0.1"\n',
-        "Dockerfile.pgage": f"FROM db@sha256:{DIGEST}\nRUN apt-get install -y postgresql-18-ext=1.0.0~rc0-1\n"})
+    root = _root(
+        tmp_path,
+        {
+            "build_images.sh": 'PKGS="newest==2.0 stale==1.0 kept==1.0 gone==1.0 short==5.0 mine==0.1"\n',
+            "Dockerfile.pgage": f"FROM db@sha256:{DIGEST}\nRUN apt-get install -y postgresql-18-ext=1.0.0~rc0-1\n",
+        },
+    )
     sources = {
-        "images": {"db": {"digest": DIGEST, "version": "18.7", "source": "dockerhub", "repository": "library/db",
-                          "stable": r"^(?P<v>\d+\.\d+)$",
-                          "compatible": {"tags": r"^18\.", "because": "the extension stops at 18", "constraint": "ext"}}},
+        "images": {
+            "db": {
+                "digest": DIGEST,
+                "version": "18.7",
+                "source": "dockerhub",
+                "repository": "library/db",
+                "stable": r"^(?P<v>\d+\.\d+)$",
+                "compatible": {"tags": r"^18\.", "because": "the extension stops at 18", "constraint": "ext"},
+            }
+        },
         "packages": {"kept": {"exception": "Kept"}, "mine": {"own": "ours"}},
         "apt": {"postgresql-18-ext": {"source": "apt", "url": "https://apt.example/Packages.gz"}},
-        "floating": {}}
-    constraints = {"constraints": [{"component": "ext"}],
-                   "exceptions": [{"backend": "Kept", "pinned": "1.0", "latest_release": "v2.0 (2026-01-01)", "reason": "a major",
-                                   "date": "2026-01-01", "decided_by": "someone"}]}
+        "floating": {},
+    }
+    constraints = {
+        "constraints": [{"component": "ext"}],
+        "exceptions": [
+            {"backend": "Kept", "pinned": "1.0", "latest_release": "v2.0 (2026-01-01)", "reason": "a major", "date": "2026-01-01", "decided_by": "someone"}
+        ],
+    }
     packages = "Package: other\nVersion: 9\n\nPackage: postgresql-18-ext\nVersion: 1.0.0~rc0-1\n\nPackage: postgresql-18-ext\nVersion: 1.0.0-1\n"
     answers = {
         "/newest/": _pypi("1.0", "2.0", "3.0rc1", "2.5", yanked=("2.5",)),
@@ -140,27 +173,34 @@ def test_each_status_says_what_it_is_and_the_report_carries_the_date_and_the_sou
     result = P.report(fetch=_fetcher(answers), root=root, sources=sources, constraints=constraints, today="2026-02-03")
     rows = {r["name"]: r for r in result["pins"]}
     assert {n: r["status"] for n, r in rows.items()} == {
-        "newest": "current", "stale": "behind", "kept": "held", "gone": "unread", "short": "unread", "mine": "own",
-        "db": "blocked", "postgresql-18-ext": "behind"}
-    assert rows["newest"]["latest_stable"] == "2.0"                       # neither the release candidate nor the yanked release
-    assert rows["stale"]["latest_compatible"] == "1.10"                   # numbers, not text
+        "newest": "current",
+        "stale": "behind",
+        "kept": "held",
+        "gone": "unread",
+        "short": "unread",
+        "mine": "own",
+        "db": "blocked",
+        "postgresql-18-ext": "behind",
+    }
+    assert rows["newest"]["latest_stable"] == "2.0"  # neither the release candidate nor the yanked release
+    assert rows["stale"]["latest_compatible"] == "1.10"  # numbers, not text
     assert (rows["db"]["latest_stable"], rows["db"]["latest_compatible"]) == ("19.0", "18.7") and "stops at 18" in rows["db"]["note"]
     assert "a major (2026-01-01, someone)" == rows["kept"]["note"]
-    assert rows["postgresql-18-ext"]["latest_compatible"] == "1.0.0-1"    # the release is newer than its release candidate
+    assert rows["postgresql-18-ext"]["latest_compatible"] == "1.0.0-1"  # the release is newer than its release candidate
     assert P.exit_status(result) == 1
     text = P.markdown(result)
     assert "2026-02-03" in text and "https://pypi.org/project/stale/" in text and "https://hub.docker.com/_/db/tags" in text
-    assert {p.name: p.read_bytes() for p in root.iterdir()} == before     # a report never changes a pin
+    assert {p.name: p.read_bytes() for p in root.iterdir()} == before  # a report never changes a pin
 
 
 def test_the_report_lists_the_releases_newer_than_each_pin(tmp_path):
     root, sources, constraints, answers = _case(tmp_path)
     result = P.report(fetch=_fetcher(answers), root=root, sources=sources, constraints=constraints, today="2026-02-03")
     rows = {r["name"]: r for r in result["pins"]}
-    assert rows["stale"]["newer"] == ["1.2", "1.10"]                      # oldest first, by their numbers
-    assert rows["db"]["newer"] == ["19.0"]                                # a blocked pin has notes to read too
+    assert rows["stale"]["newer"] == ["1.2", "1.10"]  # oldest first, by their numbers
+    assert rows["db"]["newer"] == ["19.0"]  # a blocked pin has notes to read too
     assert rows["newest"]["newer"] == rows["gone"]["newer"] == []
-    assert rows["kept"]["unnamed_by_hold"] is None                        # the line names v2.0
+    assert rows["kept"]["unnamed_by_hold"] is None  # the line names v2.0
     text = P.markdown(result)
     assert "- `stale` 1.0 (behind): 1.2, 1.10. https://pypi.org/project/stale/" in text
     assert "does not name the latest release" not in text
@@ -171,7 +211,7 @@ def test_a_hold_is_listed_when_a_release_came_out_that_its_line_does_not_name(tm
     answers["/kept/"] = _pypi("1.0", "2.0", "2.0.1")
     result = P.report(fetch=_fetcher(answers), root=root, sources=sources, constraints=constraints, today="2026-02-03")
     row = next(r for r in result["pins"] if r["name"] == "kept")
-    assert (row["status"], row["unnamed_by_hold"]) == ("held", "2.0.1")   # still a hold, and no longer unnoticed
+    assert (row["status"], row["unnamed_by_hold"]) == ("held", "2.0.1")  # still a hold, and no longer unnoticed
     assert "- `kept` 1.0: 2.0.1 is out and the line does not name it" in P.markdown(result)
 
 
@@ -192,7 +232,9 @@ def test_the_milvus_services_are_held_to_the_compose_of_the_pinned_server():
 
 
 def test_the_exit_status_is_behind_before_unread_before_clean():
-    rows = lambda *statuses: {"pins": [{"status": s} for s in statuses]}
+    def rows(*statuses):
+        return {"pins": [{"status": s} for s in statuses]}
+
     assert P.exit_status(rows("current", "unread", "behind")) == 1
     assert P.exit_status(rows("current", "unread", "held")) == 2
     assert P.exit_status(rows("current", "blocked", "held", "own", "floating")) == 0
@@ -207,9 +249,13 @@ def test_a_new_digest_with_the_old_version_is_not_judged(tmp_path):
 
 
 def test_versions_of_one_source_order_by_their_numbers():
-    for older, newer in (("18.7", "18.10"), ("v3.2.6", "v4.0.1"), ("1.8.0~rc0-2.pgdg12+2", "1.8.0-1.pgdg12+1"),
-                         ("1.8.0~rc0-2.pgdg12+1", "1.8.0~rc0-2.pgdg12+2"),
-                         ("RELEASE.2024-12-18T13-15-44Z", "RELEASE.2025-04-08T15-41-24Z")):
+    for older, newer in (
+        ("18.7", "18.10"),
+        ("v3.2.6", "v4.0.1"),
+        ("1.8.0~rc0-2.pgdg12+2", "1.8.0-1.pgdg12+1"),
+        ("1.8.0~rc0-2.pgdg12+1", "1.8.0~rc0-2.pgdg12+2"),
+        ("RELEASE.2024-12-18T13-15-44Z", "RELEASE.2025-04-08T15-41-24Z"),
+    ):
         assert P.version_key(older) < P.version_key(newer), (older, newer)
 
 
@@ -228,7 +274,7 @@ def test_a_pin_behind_with_no_exception_line_stops_the_landing_and_a_said_hold_d
 
 def test_a_report_older_than_a_week_or_without_a_date_stops_the_landing():
     assert P.landing_problems(_report("2026-11-25"), today="2026-12-03")[0].startswith("the report was read on 2026-11-25, 8 days before 2026-12-03")
-    assert P.landing_problems(_report("2026-11-26"), today="2026-12-03") == []        # 7 days is the limit
+    assert P.landing_problems(_report("2026-11-26"), today="2026-12-03") == []  # 7 days is the limit
     assert P.landing_problems({"pins": []}, today="2026-12-03") == ["the report carries no read_on date"]
 
 

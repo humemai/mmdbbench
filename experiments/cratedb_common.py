@@ -19,6 +19,7 @@ column-arrays; CrateDB's bulk idiom over the PostgreSQL wire, which has no COPY)
 batched by psycopg for `float_vector` columns, because `unnest` does not take arrays of vectors in 6.4.6 ("Arrays of
 float_vector are not supported", probed 2026-10-23).
 """
+
 import os
 
 import bench_common
@@ -34,6 +35,7 @@ def host():
 
 def connect(autocommit=True):
     import psycopg
+
     return psycopg.connect(DSN.format(host=host()), autocommit=autocommit)
 
 
@@ -61,9 +63,12 @@ def readback(cx, table, shards_asked):
         version = c.fetchone()[0].split(" (")[0]
         c.execute("SELECT heap['max'], os_info['available_processors'] FROM sys.nodes")
         heap_max, procs = c.fetchone()
-        c.execute("SELECT number_of_shards, number_of_replicas, settings['translog']['durability'], "
-                  "settings['translog']['sync_interval'], settings['refresh_interval'] "
-                  "FROM information_schema.tables WHERE table_schema = 'doc' AND table_name = %s", (table,))
+        c.execute(
+            "SELECT number_of_shards, number_of_replicas, settings['translog']['durability'], "
+            "settings['translog']['sync_interval'], settings['refresh_interval'] "
+            "FROM information_schema.tables WHERE table_schema = 'doc' AND table_name = %s",
+            (table,),
+        )
         shards, replicas, dur, sync_ms, refresh = c.fetchone()
     if int(shards) != int(shards_asked):
         raise RuntimeError(f"cratedb: {table} has {shards} shards, {shards_asked} asked: the cell is not the one we specified")
@@ -73,10 +78,15 @@ def readback(cx, table, shards_asked):
     # an unset sync_interval reads back as NULL or 5000 ms, the engine default
     sync_ms = int(sync_ms) if sync_ms not in (None, "") else bench_common.CRATEDB_SYNC_INTERVAL_MS
     string = bench_common.cratedb_durability_string(dur, sync_ms)
-    extra = {"cratedb_heap_max_mib": int(heap_max) >> 20, "cratedb_processors": int(procs),
-             "cratedb_shards": int(shards), "cratedb_replicas": int(replicas),
-             "cratedb_translog_durability": dur, "cratedb_translog_sync_interval_ms": sync_ms,
-             "cratedb_refresh_interval_ms": None if refresh in (None, "") else int(refresh)}
+    extra = {
+        "cratedb_heap_max_mib": int(heap_max) >> 20,
+        "cratedb_processors": int(procs),
+        "cratedb_shards": int(shards),
+        "cratedb_replicas": int(replicas),
+        "cratedb_translog_durability": dur,
+        "cratedb_translog_sync_interval_ms": sync_ms,
+        "cratedb_refresh_interval_ms": None if refresh in (None, "") else int(refresh),
+    }
     return version, extra, string
 
 

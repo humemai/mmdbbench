@@ -11,6 +11,7 @@ The core version is read from the compiled extension's bytes (the crate
 records its own name and version there), so it follows the installed wheel
 and is never typed.
 """
+
 from __future__ import annotations
 
 import json
@@ -42,7 +43,7 @@ def unnull(v):
     The 3.x client keeps NULL (the field is there, holding nothing) apart from NONE (no field): it reads NULL as the `Null` singleton, which is not equal to `None`. The lanes compare answers
     under the rule that an absent field equals a null one (design, comparison rule), so an answer goes through this before it is compared.
     """
-    if type(v).__name__ in ("Null", "NullType"):      # the client's singleton, matched by name so the tests of the lanes run without the client package
+    if type(v).__name__ in ("Null", "NullType"):  # the client's singleton, matched by name so the tests of the lanes run without the client package
         return None
     if isinstance(v, dict):
         return {k: unnull(x) for k, x in v.items()}
@@ -58,7 +59,7 @@ def with_null(v):
     """
     try:
         from surrealdb import Null
-    except ImportError:                 # no client package: nothing is sent, the tests of the lanes only look at the statement
+    except ImportError:  # no client package: nothing is sent, the tests of the lanes only look at the statement
         return v
     if v is None:
         return Null
@@ -77,13 +78,14 @@ def sdk_version(db=None) -> str | None:
             pass
     try:
         from importlib.metadata import version
+
         return version("surrealdb")
     except Exception:  # noqa: BLE001
         return None
 
 
 def engine_stamp(db=None) -> str:
-    """"surrealdb-embedded:<core> (sdk <sdk>)": the engine first, the client
+    """ "surrealdb-embedded:<core> (sdk <sdk>)": the engine first, the client
     library that carries it second, in the shape the exporter reads."""
     core, sdk = core_version(), sdk_version(db)
     if core:
@@ -99,14 +101,18 @@ SYNC_OPTION = {"bounded": "1s", "strict": "every"}
 def with_sync(url: str, cls: str | None = None) -> str:
     """The store URL with the class's `sync` option, the one place the embedded class is set (it is part of the path, so it is fixed when the store opens)."""
     import bench_common
+
     cls = cls or bench_common.DURABILITY_CLASS
-    cls = "bounded" if cls == "relaxed" else cls      # the default class of a run is `relaxed`; the embedded store has two settings, and the relaxed one is the `bounded` flush interval
+    cls = (
+        "bounded" if cls == "relaxed" else cls
+    )  # the default class of a run is `relaxed`; the embedded store has two settings, and the relaxed one is the `bounded` flush interval
     return f"{url}{'&' if '?' in url else '?'}sync={SYNC_OPTION[cls]}"
 
 
 def sync_of(url: str) -> str | None:
     """The `sync` option of a store URL (the read-back of the embedded class: the engine has no SurrealQL read-back for it)."""
     import re
+
     m = re.search(r"[?&]sync=([^&]+)", url or "")
     return m.group(1) if m else None
 
@@ -128,8 +134,7 @@ def _core_from_campaign_rows(sdk: str) -> str | None:
     a row recording "engine E (sdk S)" resolves every bare S in that file.
     Returns None rather than guessing when no row carries the pair.
     """
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                        "results", "runs.jsonl")
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results", "runs.jsonl")
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -139,8 +144,7 @@ def _core_from_campaign_rows(sdk: str) -> str | None:
                     ev = str(json.loads(line).get("engine_version") or "")
                 except Exception:  # noqa: BLE001
                     continue
-                m = re.fullmatch(
-                    r"surrealdb-embedded:(\d+\.\d+\.\d+) \(sdk (\d+\.\d+\.\d+)\)", ev)
+                m = re.fullmatch(r"surrealdb-embedded:(\d+\.\d+\.\d+) \(sdk (\d+\.\d+\.\d+)\)", ev)
                 if m and m.group(2) == sdk:
                     return m.group(1)
     except OSError:
@@ -195,10 +199,12 @@ def legacy_stamp_fixup(engine_version: str) -> str:
 # a new socket after an unknown pause, so its LATENCY IS DISCARDED (see
 # sample_kept below) and the row records how many reconnects happened.
 WS_OPTIONS = {"ping_interval": None, "open_timeout": 60}
-WS_OPTIONS_NOTE = ("websockets client keepalive disabled (ping_interval=None, "
-                   "open_timeout=60): its 20 s ping and 20 s pong deadline "
-                   "close the socket on a server that is busy answering "
-                   "(DECISIONS #91)")
+WS_OPTIONS_NOTE = (
+    "websockets client keepalive disabled (ping_interval=None, "
+    "open_timeout=60): its 20 s ping and 20 s pong deadline "
+    "close the socket on a server that is busy answering "
+    "(DECISIONS #91)"
+)
 
 
 def _apply_ws_options():
@@ -233,9 +239,15 @@ def _apply_ws_options():
 # TEXT rather than on a class. Matching a class we import would miss exactly
 # the case that produced this: a wrapped ConnectionClosedError.
 _DROPPED_MARKS = (
-    "connectionclosed", "no close frame", "connection closed",
-    "websocketexception", "connectionreset", "broken pipe", "not connected",
-    "socket is closed", "eof occurred",
+    "connectionclosed",
+    "no close frame",
+    "connection closed",
+    "websocketexception",
+    "connectionreset",
+    "broken pipe",
+    "not connected",
+    "socket is closed",
+    "eof occurred",
 )
 
 
@@ -332,6 +344,7 @@ class ReconnectingClient:
 
     def reconnect(self):
         import time as _time
+
         try:
             self._c.close()
         except Exception:  # noqa: BLE001
@@ -366,6 +379,7 @@ def served_durability():
     string names. Every served adapter sets it in its open, beside the client.
     """
     import bench_common
+
     return bench_common.at_class(bench_common.DURABILITY_SURREAL_SERVER)
 
 
@@ -376,10 +390,12 @@ def served_client(url=None, ns="bench", db="bench", user="root", password="root"
     cannot end up with the reconnect path and another without it.
     """
     import os
+
     _apply_ws_options()
 
     def _open():
         from surrealdb import Surreal
+
         host = os.environ.get("BENCH_SERVER_HOST", "localhost")
         c = Surreal(url or f"ws://{host}:8000/rpc")
         c.signin({"username": user, "password": password})
@@ -566,6 +582,7 @@ def await_hnsw_settled(db, table, field, dim, deadline_s=None, sleep=None, log=N
     """
     import random as _random
     import time as _time
+
     sleep = sleep or _time.sleep
     rnd = _random.Random(20260926)
     vec = [rnd.gauss(0.0, 1.0) for _ in range(dim)]
@@ -582,14 +599,16 @@ def await_hnsw_settled(db, table, field, dim, deadline_s=None, sleep=None, log=N
         if log:
             log(f"hnsw-settle probe={len(lat)} ms={ms:.1f} t={_time.perf_counter() - t0:.0f}s")
         win = lat[-SETTLE_WINDOW:]
-        flat = (len(win) == SETTLE_WINDOW
-                and max(win) - min(win) <= max(SETTLE_REL_BAND * min(win), SETTLE_ABS_BAND_MS))
+        flat = len(win) == SETTLE_WINDOW and max(win) - min(win) <= max(SETTLE_REL_BAND * min(win), SETTLE_ABS_BAND_MS)
         drained = ms <= SETTLE_DRAINED * lat[0] or lat[0] < SETTLE_FAST_MS
         if flat and drained:
-            return {"settle_s": round(_time.perf_counter() - t0, 2), "settle_probes": len(lat),
-                    "settle_first_ms": round(lat[0], 2), "settle_last_ms": round(ms, 2)}
+            return {
+                "settle_s": round(_time.perf_counter() - t0, 2),
+                "settle_probes": len(lat),
+                "settle_first_ms": round(lat[0], 2),
+                "settle_last_ms": round(ms, 2),
+            }
         if deadline_s is not None and _time.perf_counter() - t0 > deadline_s:
-            raise RuntimeError(f"HNSW index on {table}.{field} did not settle in {deadline_s:.0f}s "
-                               f"(probe latencies ms: {[round(x) for x in lat[-6:]]})")
+            raise RuntimeError(f"HNSW index on {table}.{field} did not settle in {deadline_s:.0f}s (probe latencies ms: {[round(x) for x in lat[-6:]]})")
         _floor = SETTLE_FAST_GAP_S if lat[0] < SETTLE_FAST_MS else SETTLE_MIN_GAP_S
         sleep(max(_floor, SETTLE_GAP_FACTOR * ms / 1000.0))

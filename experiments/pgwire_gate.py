@@ -19,6 +19,7 @@ A failed twin row is KEPT with `error` set (the reason is recorded; it is never 
 sensitivity row, not a missing one. The runner applies `stamp()` as the twin cell ends (against the headline rows already in the results file);
 `python3 pgwire_gate.py --rows results/runs.jsonl` applies it to a whole file, with every headline row present, and exits 1 on any failure.
 """
+
 import argparse
 import json
 import re
@@ -91,14 +92,22 @@ def _check_recall(twin, heads):
     ref = sorted(float(h[RECALL_FIELD]) for h in heads if h.get(RECALL_FIELD) not in (None, ""))
     mine = twin.get(RECALL_FIELD)
     if not ref or mine in (None, ""):
-        return {"status": "unchecked", "queries_checked": 0, "reasons": [],
-                "unchecked": ["the lane records no per-query digest and no recall for this cell, so the wire's answers were not compared"]}
+        return {
+            "status": "unchecked",
+            "queries_checked": 0,
+            "reasons": [],
+            "unchecked": ["the lane records no per-query digest and no recall for this cell, so the wire's answers were not compared"],
+        }
     med = ref[len(ref) // 2] if len(ref) % 2 else (ref[len(ref) // 2 - 1] + ref[len(ref) // 2]) / 2
     off = abs(float(mine) - med)
     note = f"{RECALL_FIELD}: compared within {RECALL_TOLERANCE} of the headline median, not by digest"
     if off > RECALL_TOLERANCE:
-        return {"status": "failed", "queries_checked": 0, "unchecked": [],
-                "reasons": [f"{RECALL_FIELD}: the pg-wire row has {float(mine):.4f}, the headline median is {med:.4f} (more than {RECALL_TOLERANCE} apart)"]}
+        return {
+            "status": "failed",
+            "queries_checked": 0,
+            "unchecked": [],
+            "reasons": [f"{RECALL_FIELD}: the pg-wire row has {float(mine):.4f}, the headline median is {med:.4f} (more than {RECALL_TOLERANCE} apart)"],
+        }
     return {"status": "ok", "queries_checked": 1, "reasons": [], "unchecked": [note]}
 
 

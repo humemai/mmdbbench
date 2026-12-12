@@ -10,6 +10,7 @@ the ratio is a lower bound. Every number is computed here from the file; nothing
 
 The table is for the thread of #272 only: it is the input of the per-engine gap list that is shared with each engine's maintainers before anything is published (the rule of #118).
 """
+
 import argparse
 import csv
 import os
@@ -19,8 +20,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CSV = os.path.join(os.path.dirname(HERE), "results", "runs_paper.csv")
 OLTP = [("point", "point_p50_ms"), ("1 hop", "hop1_p50_ms"), ("2 hops", "hop2_p50_ms"), ("3 hops (friends)", "hop3f_p50_ms")]
-OLAP = [("top degree", "top_degree"), ("same-city edges", "same_city_edges"), ("friend age by city", "friend_age_by_city"), ("degree distribution", "degree_dist"),
-        ("triangles", "triangles")] + [(f"LSQB Q{i}", f"lsqb_q{i}") for i in range(1, 10)]
+OLAP = [
+    ("top degree", "top_degree"),
+    ("same-city edges", "same_city_edges"),
+    ("friend age by city", "friend_age_by_city"),
+    ("degree distribution", "degree_dist"),
+    ("triangles", "triangles"),
+] + [(f"LSQB Q{i}", f"lsqb_q{i}") for i in range(1, 10)]
 
 
 def num(v):
@@ -58,7 +64,10 @@ def fmt(v, cens):
 
 
 def table(data, columnar):
-    lines = ["| workload | scale | shape | leader | leader ms | %s ms | engines slower than %s (x its time) | engines faster |" % (columnar, columnar), "|---|---|---|---|---|---|---|---|"]
+    lines = [
+        "| workload | scale | shape | leader | leader ms | %s ms | engines slower than %s (x its time) | engines faster |" % (columnar, columnar),
+        "|---|---|---|---|---|---|---|---|",
+    ]
     stats = {"leads": 0, "behind": 0, "absent": 0}
     for (wl, sc, shape), d in sorted(data.items()):
         lead = min(d, key=lambda a: d[a][0])
@@ -70,8 +79,13 @@ def table(data, columnar):
         slower = sorted(((d[a][0] / c, a, d[a][1]) for a in d if a != columnar and d[a][0] > c), reverse=True)
         faster = sorted(((c / d[a][0], a) for a in d if a != columnar and d[a][0] < c), reverse=True)
         stats["leads" if lead == columnar else "behind"] += 1
-        lines.append(f"| {wl} | {sc} | {shape} | {lead} | {fmt(*d[lead][:2])} | {fmt(*d[columnar][:2])} | " + ", ".join(f"{a} {'>' if cens else ''}{x:.1f}" for x, a, cens in slower) +
-                     " | " + ", ".join(f"{a} {x:.1f}" for x, a in faster) + " |")
+        lines.append(
+            f"| {wl} | {sc} | {shape} | {lead} | {fmt(*d[lead][:2])} | {fmt(*d[columnar][:2])} | "
+            + ", ".join(f"{a} {'>' if cens else ''}{x:.1f}" for x, a, cens in slower)
+            + " | "
+            + ", ".join(f"{a} {x:.1f}" for x, a in faster)
+            + " |"
+        )
     return "\n".join(lines), stats
 
 
@@ -96,7 +110,9 @@ def main():
     t, st = table(data, a.columnar)
     reps = sorted({n for d in data.values() for _, _, n in d.values()})
     print(summary(data, a.columnar) if a.summary else t)
-    print(f"\n{len(data)} shapes; {a.columnar} leads on {st['leads']}, another engine leads on {st['behind']}, no row on {st['absent']}; repetitions per cell: {reps}; the file: {os.path.relpath(a.csv)}")
+    print(
+        f"\n{len(data)} shapes; {a.columnar} leads on {st['leads']}, another engine leads on {st['behind']}, no row on {st['absent']}; repetitions per cell: {reps}; the file: {os.path.relpath(a.csv)}"
+    )
     return 0
 
 

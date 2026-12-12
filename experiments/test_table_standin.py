@@ -1,4 +1,5 @@
 """The stand-in for dbgen and qgen (experiments/table_lanes/table_standin.py): the text and file-format parts. The DuckDB run that checks the bridge is the adapter smoke's job."""
+
 import os
 import sys
 

@@ -6,6 +6,7 @@ The native server image and the native wheel are compiled native executables and
 sentence about the JVM arms may name them or quote one of their cells, and the sentence about the CPU baselines names each baseline once (the
 stamp on a row already starts with its own label, `arm_identity.cpu_baseline`). No cell of any table is touched by either sentence.
 """
+
 import copy
 import os
 import sys
@@ -44,8 +45,14 @@ def _rows():
     rows = []
     for backend, deployment in (("arcadedb_server", "server"), ("arcadedb_embedded", "embedded")):
         for build in BUILD:
-            row = {"lane": "l1tpc", "workload": "oltp", "scale": "tpch1", "backend": backend, "engine_backend": build,
-                   "cpu_baseline": AI.cpu_baseline(build, deployment == "server", {})}
+            row = {
+                "lane": "l1tpc",
+                "workload": "oltp",
+                "scale": "tpch1",
+                "backend": backend,
+                "engine_backend": build,
+                "cpu_baseline": AI.cpu_baseline(build, deployment == "server", {}),
+            }
             row["server_heap" if deployment == "server" else "heap"] = "8g"
             rows.append(row)
     return rows
@@ -53,8 +60,16 @@ def _rows():
 
 def _entry(deployment, build, gib):
     backend = "arcadedb_server" if deployment == "server" else "arcadedb_embedded"
-    return {"backend": _label(deployment, build), "backend_key": backend, "scale": "tpch1", "scale_label": "TPC-H SF1", "build": build,
-            "deployment": deployment, "is_arcadedb": True, "metrics": {"peak memory GiB": {"median": gib}}}
+    return {
+        "backend": _label(deployment, build),
+        "backend_key": backend,
+        "scale": "tpch1",
+        "scale_label": "TPC-H SF1",
+        "build": build,
+        "deployment": deployment,
+        "is_arcadedb": True,
+        "metrics": {"peak memory GiB": {"median": gib}},
+    }
 
 
 def _table(builds=("native", "jvm")):
@@ -77,9 +92,9 @@ def test_neither_jvm_sentence_names_or_quotes_a_native_build(split):
     text = split._jvm_memory_note(table)
     assert "native build" not in text, text
     assert text.startswith("ArcadeDB (server, JVM build) runs on a JVM, and for it this column is close to the heap it was given"), text
-    assert "ArcadeDB (server, JVM build)'s 3.00 GiB here is about 38 per cent of its 8g heap" in text, text    # the example is a JVM cell
+    assert "ArcadeDB (server, JVM build)'s 3.00 GiB here is about 38 per cent of its 8g heap" in text, text  # the example is a JVM cell
     assert "ArcadeDB (embedded, JVM build) runs on a JVM too, but it starts with no initial heap size" in text, text
-    assert table == before                                                                                     # a sentence, never a figure
+    assert table == before  # a sentence, never a figure
     assert all("native build" not in v for rec in split._GENERATED if rec["text"] == text for v in rec["values"])
 
 
@@ -109,11 +124,13 @@ def test_the_cpu_baseline_sentence_names_each_baseline_once(split):
     table = _table()
     split._disclose_server_builds([table])
     (note,) = table["conditions"]
-    assert ("The CPU baselines differ: the native server image is compiled with -march=x86-64-v3 and the native wheel (the embedded arm) "
-            "with -march=compatibility, and the JVM server compiles for the CPU it runs on.") in note, note
+    assert (
+        "The CPU baselines differ: the native server image is compiled with -march=x86-64-v3 and the native wheel (the embedded arm) "
+        "with -march=compatibility, and the JVM server compiles for the CPU it runs on."
+    ) in note, note
     assert note.count("native server image") == 1 and note.count("native wheel") == 1
     (rec,) = [r for r in split._GENERATED if r["text"] == note]
-    assert rec["values"] == ["-march=x86-64-v3", "-march=compatibility"]           # read from the rows, and what the page check pins
+    assert rec["values"] == ["-march=x86-64-v3", "-march=compatibility"]  # read from the rows, and what the page check pins
 
 
 def test_the_cpu_baseline_sentence_without_a_wheel_row(split, monkeypatch):

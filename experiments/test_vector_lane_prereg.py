@@ -1,4 +1,5 @@
 """vector_lane: the code agrees with PREREG-vector-lane.md, which was committed before it (humemai/mmdbbench#265). A change to either is a visible change."""
+
 import os
 import re
 
@@ -39,16 +40,30 @@ def test_no_em_dash_and_no_private_path_in_the_public_text():
 
 def test_the_registration_has_the_durability_section_with_the_generated_table():
     import bounded_class as bc
-    keys = sorted(["arangodb", "arcadedb", "duckdb", "ladybugdb", "mongodb", "postgresql", "qdrant", "redis", "sqlite", "chroma", "lancedb"], key=lambda k: bc.ROWS[k]["label"])
+
+    keys = sorted(
+        ["arangodb", "arcadedb", "duckdb", "ladybugdb", "mongodb", "postgresql", "qdrant", "redis", "sqlite", "chroma", "lancedb"],
+        key=lambda k: bc.ROWS[k]["label"],
+    )
     assert "## 9. Durability class and load path" in TEXT and bc.generated_block(keys) in TEXT
-    for needle in ("-Darcadedb.txWalFlush=0", "ARCADEDB_NATIVE_ISOLATE_ARGS", "synchronous=NORMAL", "synchronous_commit=off", "`stricter`", "would not be proof", "not built",
-                   "`durability_class_engine`", "no `strict` check cell"):
+    for needle in (
+        "-Darcadedb.txWalFlush=0",
+        "ARCADEDB_NATIVE_ISOLATE_ARGS",
+        "synchronous=NORMAL",
+        "synchronous_commit=off",
+        "`stricter`",
+        "would not be proof",
+        "not built",
+        "`durability_class_engine`",
+        "no `strict` check cell",
+    ):
         assert needle in TEXT, needle
     assert "arcadedb-embedded" not in TEXT
 
 
 def test_the_durability_table_matches_the_engines_of_the_first_cut():
     import bounded_class as bc
+
     assert {engines.ENGINES[a].DESIGN_ROW for a in engines.SCHEDULED} <= set(bc.ROWS)
     assert engines.ArcadeNative.TX_WAL_FLUSH == {"bounded": 0, "strict": 1} and engines.SqliteVec.SYNCHRONOUS == {"bounded": "NORMAL", "strict": "FULL"}
     assert engines.PgVector.SYNC_COMMIT == {"bounded": "off", "strict": "on"}
@@ -56,8 +71,24 @@ def test_the_durability_table_matches_the_engines_of_the_first_cut():
 
 def test_section_12_registers_the_whole_host_parallel_study_and_the_code_agrees():
     assert "## 12. One whole-host parallel study replaces the solo and anchor passes" in TEXT
-    for needle in ("2026-12-08", "7,200 s", "duckdb_vss/sift1m@aa", "fails on its own 3 times", "`MemoryMax`", "peaks are learned first", "`rows_CALIBRATION.jsonl`", "`ceil(1.2 x its peak)`", "`container_peak_mib`", "cpus 18 and 19", "`host_co_runners`", "`throttle_ms`",
-                   "`memory_peak_mib`", "`did not finish`", "seed 20261203", "300 seeded shuffles"):
+    for needle in (
+        "2026-12-08",
+        "7,200 s",
+        "duckdb_vss/sift1m@aa",
+        "fails on its own 3 times",
+        "`MemoryMax`",
+        "peaks are learned first",
+        "`rows_CALIBRATION.jsonl`",
+        "`ceil(1.2 x its peak)`",
+        "`container_peak_mib`",
+        "cpus 18 and 19",
+        "`host_co_runners`",
+        "`throttle_ms`",
+        "`memory_peak_mib`",
+        "`did not finish`",
+        "seed 20261203",
+        "300 seeded shuffles",
+    ):
         assert needle in TEXT, needle
     assert (schedule.RUN_CAP_S, schedule.NEEDED, schedule.CONTROL_CELL) == (7200, 5, "duckdb_vss/sift1m")
-    assert 'with no default in the code' in TEXT
+    assert "with no default in the code" in TEXT

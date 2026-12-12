@@ -7,6 +7,7 @@ decimals are doubles). A join is `FOR b IN t FILTER b.key == a.key` (served by t
 `wrong` and a server error is `error`. Each query returns one array per row, in the order of the select list. A query without GROUP BY (Q6, Q14, Q17, Q19) answers NULL when no row matched, as SQL does; the SUM of nothing is 0 in AQL, so the query says `n > 0 ? ... : null`. The parameters each translation relies on are those of the
 MongoDB translation of the same query (`table_mongo_queries.QUERIES[n][4]`), which the class checks against the text it is given.
 """
+
 REV = "l.l_extendedprice * (1 - l.l_discount)"
 CODES = '["13", "31", "23", "29", "30", "18", "17"]'
 NATION_OF_SUPPLIER = 'FOR n IN nation FILTER n.n_name == "GERMANY" FOR s IN supplier FILTER s.s_nationkey == n.n_nationkey FOR ps IN partsupp FILTER ps.ps_suppkey == s.s_suppkey'

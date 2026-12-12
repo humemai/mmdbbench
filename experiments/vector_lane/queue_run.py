@@ -4,6 +4,7 @@ One run is one cell started as `argv_for(job)` under taskset on its worker's cpu
 driver logs one record per run to `queue.jsonl`: worker, cpus, start, end, the runs that overlapped it and for how long, the share of the run in which
 all workers were busy, the foreign load outside the workers. How busy the workers were is recorded and never a validity rule (verdict.run_valid, #378).
 """
+
 import json
 import os
 import signal
@@ -13,15 +14,16 @@ import time
 
 from . import containers, covariates, verdict
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # experiments/: shared_queue.py
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # experiments/: shared_queue.py
 import memory_peak  # noqa: E402
 import shared_queue as sq  # noqa: E402
 
-STOP_WAIT_S = 120       # a stopped cell closes its engine (a container stop takes up to 5 s plus the removal); past this the group is killed
+STOP_WAIT_S = 120  # a stopped cell closes its engine (a container stop takes up to 5 s plus the removal); past this the group is killed
 
 
 def cpu_list(spec):
     from .cell import parse_cpus
+
     return sorted(parse_cpus(spec))
 
 
@@ -52,10 +54,10 @@ class _Child:
     def poll(self):
         rc = self.p.poll()
         if rc is None and self.cap_s is not None and time.time() - self.t_start > self.cap_s:
-            self.timed_out = True           # the run cap (PREREG section 12): stop the run's group; the outcome is "did not finish" and it is never data
+            self.timed_out = True  # the run cap (PREREG section 12): stop the run's group; the outcome is "did not finish" and it is never data
             self.kill()
             return self.p.poll()
-        if rc is None:                      # memory.peak only grows, so the last reading before the end is the peak (a lower bound by the last poll)
+        if rc is None:  # memory.peak only grows, so the last reading before the end is the peak (a lower bound by the last poll)
             m = self.peak_of(self.p.pid)
             if m is not None:
                 self.peak_mib = m if self.peak_mib is None else max(self.peak_mib, m)
@@ -102,9 +104,28 @@ def read_log(path):
         return [json.loads(x) for x in f if x.strip()]
 
 
-def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covariates.temperature_gate, taskset=True, cgroup=False, poll_s=0.5, cap_s=None,
-                    throttle_ms=covariates.throttle_ms, temp_now=covariates.package_temp_c, busy_required=True,
-                    read_stat=lambda: covariates._read("/proc/stat"), stop_wait_s=STOP_WAIT_S, have=None, log=print, clock=None, sleep=None):
+def run_queue_phase(
+    cfg,
+    queue,
+    peaks_mb,
+    argv_for,
+    rows,
+    log_path,
+    gate=covariates.temperature_gate,
+    taskset=True,
+    cgroup=False,
+    poll_s=0.5,
+    cap_s=None,
+    throttle_ms=covariates.throttle_ms,
+    temp_now=covariates.package_temp_c,
+    busy_required=True,
+    read_stat=lambda: covariates._read("/proc/stat"),
+    stop_wait_s=STOP_WAIT_S,
+    have=None,
+    log=print,
+    clock=None,
+    sleep=None,
+):
     """Run the queue. `argv_for(job)` is the command of a run; `rows()` returns the rows written so far (each has the `job` the child got in
     VECLANE_JOB). Returns what `shared_queue.run_queue` returns."""
     passed, temp = gate()
@@ -114,28 +135,66 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
     kw = {k: v for k, v in (("clock", clock), ("sleep", sleep)) if v is not None}
 
     def start(job, cpus, need):
-        env = dict(os.environ, VECLANE_MEM_LIMIT_MB=str(int(need)), VECLANE_JOB=job["job"], VECLANE_WORKER=str(cfg.workers.index(cpus)), VECLANE_CPUS=cpus, VECLANE_ROLE="data")
+        env = dict(
+            os.environ,
+            VECLANE_MEM_LIMIT_MB=str(int(need)),
+            VECLANE_JOB=job["job"],
+            VECLANE_WORKER=str(cfg.workers.index(cpus)),
+            VECLANE_CPUS=cpus,
+            VECLANE_ROLE="data",
+        )
         argv = argv_for(job)
         if taskset:
             argv = ["taskset", "-c", cpus] + argv
         if cgroup:
             argv = sq.cgroup_prefix(need, "vl-" + job["job"]) + argv
         stat0 = covariates.parse_cpu_busy(read_stat() or "")
-        return _Child(subprocess.Popen(argv, env=env, start_new_session=True), stat0, stop_wait_s, temp0=temp_now(), throttle0=throttle_ms(), temp_of=temp_now, cap_s=cap_s)
+        return _Child(
+            subprocess.Popen(argv, env=env, start_new_session=True),
+            stat0,
+            stop_wait_s,
+            temp0=temp_now(),
+            throttle0=throttle_ms(),
+            temp_of=temp_now,
+            cap_s=cap_s,
+        )
 
     def finish(job, child, rec):
         stat1 = covariates.parse_cpu_busy(read_stat() or "")
         foreign = covariates.busy_cores(child.stat0, stat1, [c for c in stat1 if c not in used])
-        record = {"job": job["job"], "cell": job["cell"], "rep": job["rep"], "worker": rec["worker"], "cpus": rec["cpus"],
-                  "need_mb": rec["need_mb"], "extra": rec["extra"], "block": job["block"], "start": rec["t0"], "end": rec["t1"], "rc": child.p.returncode,
-                  "overlaps": rec["overlaps"], "busy_fraction": round(rec["busy_fraction"], 4), "n_workers": cfg.n, "foreign_busy_cores": foreign,
-                  "gate_passed": passed, "gate_temp_c": temp, "host_co_runners": sorted({o["cell"] for o in rec["overlaps"]}), "cores_used": rec["cpus"],
-                  "memory_peak_mib": None if child.peak_mib is None else round(child.peak_mib, 1), "pkg_temp_start_c": child.temp0,
-                  "pkg_temp_max_c": child.temp_max, "pkg_temp_end_c": temp_now(), "throttle_ms": rec["throttle_ms"] if rec.get("throttle_ms") is not None else (None if child.throttle0 is None or throttle_ms() is None else throttle_ms() - child.throttle0),
-                  "timeout": child.timed_out, "outcome": "did not finish" if child.timed_out else None}
+        record = {
+            "job": job["job"],
+            "cell": job["cell"],
+            "rep": job["rep"],
+            "worker": rec["worker"],
+            "cpus": rec["cpus"],
+            "need_mb": rec["need_mb"],
+            "extra": rec["extra"],
+            "block": job["block"],
+            "start": rec["t0"],
+            "end": rec["t1"],
+            "rc": child.p.returncode,
+            "overlaps": rec["overlaps"],
+            "busy_fraction": round(rec["busy_fraction"], 4),
+            "n_workers": cfg.n,
+            "foreign_busy_cores": foreign,
+            "gate_passed": passed,
+            "gate_temp_c": temp,
+            "host_co_runners": sorted({o["cell"] for o in rec["overlaps"]}),
+            "cores_used": rec["cpus"],
+            "memory_peak_mib": None if child.peak_mib is None else round(child.peak_mib, 1),
+            "pkg_temp_start_c": child.temp0,
+            "pkg_temp_max_c": child.temp_max,
+            "pkg_temp_end_c": temp_now(),
+            "throttle_ms": rec["throttle_ms"]
+            if rec.get("throttle_ms") is not None
+            else (None if child.throttle0 is None or throttle_ms() is None else throttle_ms() - child.throttle0),
+            "timeout": child.timed_out,
+            "outcome": "did not finish" if child.timed_out else None,
+        }
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
-        containers.sweep_dead_owners()          # a container of a cell that ended without closing it goes here; one whose owner lives is never touched
+        containers.sweep_dead_owners()  # a container of a cell that ended without closing it goes here; one whose owner lives is never touched
         if child.timed_out:
             return f"did not finish: stopped after the cap of {cap_s} s"
         mine = [r for r in rows() if r.get("job") == job["job"]]

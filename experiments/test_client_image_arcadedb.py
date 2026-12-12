@@ -3,6 +3,7 @@ own, and the shared `dbbench:client` image is not changed. Nothing is built or s
 are read as text.
 Run with `python -m pytest test_client_image_arcadedb.py -q` from this directory.
 """
+
 import os
 import re
 import sys
@@ -29,7 +30,7 @@ def test_every_served_arcadedb_arm_runs_in_the_driver_layer_and_no_other_arm_doe
     assert "arcadedb_server" in served and "arcadedb_graph_server" in served and "arcadedb_imgdefaults_server" in served
     for name, cfg in served.items():
         if name == "arcadedb_e4":
-            assert cfg["image"] == "dbbench:arcadedb"       # the wheel image: not a driver client
+            assert cfg["image"] == "dbbench:arcadedb"  # the wheel image: not a driver client
         else:
             assert cfg["image"] == IMAGE, name
     assert [n for n, c in R.BACKENDS.items() if c.get("image") == IMAGE and n not in served] == []
@@ -41,18 +42,18 @@ def test_every_served_arcadedb_arm_runs_in_the_driver_layer_and_no_other_arm_doe
 def test_the_image_is_a_known_floating_name_and_builds_as_its_own_target():
     assert engine_pin.check_image_tag(IMAGE, "26.11.1") is None
     assert engine_pin.build_target(IMAGE) == "client-arcadedb"
-    assert engine_pin.check_image_tag("dbbench:client-pre-m303", "26.11.1")          # an unknown name is still refused
+    assert engine_pin.check_image_tag("dbbench:client-pre-m303", "26.11.1")  # an unknown name is still refused
 
 
 def test_the_build_script_pins_the_driver_at_the_harness_pin_and_leaves_the_client_line_alone():
     m = re.search(r'^ARCADEDB_DRIVER_PKGS="([^"]+)"', BUILD, re.M)
     assert m, "build_images.sh has no ARCADEDB_DRIVER_PKGS"
     specs = m.group(1).split()
-    assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*==[0-9][A-Za-z0-9_.+-]*", s) for s in specs), specs      # everything pinned with ==
+    assert all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*==[0-9][A-Za-z0-9_.+-]*", s) for s in specs), specs  # everything pinned with ==
     pins = _pins(m.group(1))
     assert pins["arcadedb-driver"] == lean_http.OFFICIAL_PIN == "0.4.0"
     for dep in ("httpx", "httpcore", "h11", "anyio", "websockets", "attrs", "typing-extensions"):
-        assert dep in pins, dep                                                                                  # the driver's own requirements, pinned
+        assert dep in pins, dep  # the driver's own requirements, pinned
     # dbbench:client's build arg must not move: its digest would change for every comparator row already measured
     client = re.search(r'^\s*\[client\]="([^"]+)"', BUILD, re.M).group(1)
     assert _pins(client)["arcadedb-driver"] == "0.2.0"
@@ -66,12 +67,13 @@ def test_the_layer_builds_from_the_unchanged_client_image_after_it():
     assert "docker build -q -t dbbench:client-arcadedb" in BUILD and "-f Dockerfile.client-arcadedb" in BUILD
     default = re.search(r"\[ \$\{#targets\[@\]\} -eq 0 \] && targets=\(([^)]*)\)", BUILD).group(1).split()
     assert default.index("client") < default.index("client-arcadedb")
-    assert sorted(["client-arcadedb", "client"]) == ["client", "client-arcadedb"]                               # the stage scripts pass a sorted list
+    assert sorted(["client-arcadedb", "client"]) == ["client", "client-arcadedb"]  # the stage scripts pass a sorted list
 
 
 def test_building_the_layer_runs_one_build_for_it_and_none_for_dbbench_client(tmp_path):
     import shutil
     import subprocess
+
     work, bindir, log = tmp_path / "w", tmp_path / "bin", tmp_path / "docker.log"
     work.mkdir()
     bindir.mkdir()

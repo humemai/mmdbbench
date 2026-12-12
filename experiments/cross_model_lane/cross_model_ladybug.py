@@ -17,6 +17,7 @@ Durability (design 3.0 and 6.6): LadybugDB syncs at every commit and has no sett
 the row reads back the engine's checkpoint settings and the thread count (`CALL current_setting(...)`). Threads are the cell's cpus and the buffer pool 80 percent of the cell's memory
 (the graph lanes' rule), read back.
 """
+
 import os
 import shutil
 import sys
@@ -52,8 +53,10 @@ class CmLadybug(tl.Engine):
     CANNOT = {}
     CLASS_SETTINGS = {tl.CLASS_BOUNDED: {"fsync": "at commit, not configurable"}, tl.CLASS_STRICT: {"fsync": "at commit, not configurable"}}
     FILE = "cross_model.lbdb"
-    BULK_PATH = ("`COPY Doc FROM <Arrow table>` and `COPY CITES FROM <Arrow table>` (the engine's bulk path), `CALL CREATE_VECTOR_INDEX(...)` (HNSW, cosine, the extension's defaults) "
-                 "after the load inside the clock")
+    BULK_PATH = (
+        "`COPY Doc FROM <Arrow table>` and `COPY CITES FROM <Arrow table>` (the engine's bulk path), `CALL CREATE_VECTOR_INDEX(...)` (HNSW, cosine, the extension's defaults) "
+        "after the load inside the clock"
+    )
     dim = 0
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=tl.CLASS_BOUNDED, **kw):
@@ -61,13 +64,17 @@ class CmLadybug(tl.Engine):
         self.db = None
 
     def index_plan(self):
-        return ["Doc: primary key on cid", "CITES: the engine's own adjacency lists (out and in)",
-                "Doc.embedding: CREATE_VECTOR_INDEX 'ix', HNSW, cosine, fp32, the extension's defaults for mu, ml and efc, built after the load; searched with efs 40",
-                "no index on year is created: the CM02 filter and the CM04 filter scan"]
+        return [
+            "Doc: primary key on cid",
+            "CITES: the engine's own adjacency lists (out and in)",
+            "Doc.embedding: CREATE_VECTOR_INDEX 'ix', HNSW, cosine, fp32, the extension's defaults for mu, ml and efc, built after the load; searched with efs 40",
+            "no index on year is created: the CM02 filter and the CM04 filter scan",
+        ]
 
     @classmethod
     def unavailable_reason(cls):
         import importlib.util
+
         for m in ("ladybug", "pyarrow"):
             if importlib.util.find_spec(m) is None:
                 return f"the {m} package is not installed in this environment"
@@ -76,6 +83,7 @@ class CmLadybug(tl.Engine):
     # -- the engine
     def _open_db(self, path, probe=False):
         import ladybug
+
         self.lb = ladybug
         self.db = ladybug.Database(path, max_num_threads=len(tl_cpus(self.cpus)), buffer_pool_size=int(self.mem_gb * (1 << 30) * 0.8))
         self.cx = ladybug.Connection(self.db)
@@ -96,6 +104,7 @@ class CmLadybug(tl.Engine):
 
     def load(self, data_dir, store):
         import pyarrow as pa
+
         os.makedirs(store, exist_ok=True)
         rec, edges, vec = CmBase.load_rows(self, data_dir)
         self.dim = len(vec[0][1])
@@ -105,15 +114,26 @@ class CmLadybug(tl.Engine):
                 os.remove(path + suffix)
         t0 = time.time()
         self._open_db(path)
-        self.cx.execute(f"CREATE NODE TABLE Doc(cid INT64, title STRING, year INT64, court STRING, cites INT64, views INT64, valid INT64, embedding FLOAT[{self.dim}], PRIMARY KEY(cid))")
+        self.cx.execute(
+            f"CREATE NODE TABLE Doc(cid INT64, title STRING, year INT64, court STRING, cites INT64, views INT64, valid INT64, embedding FLOAT[{self.dim}], PRIMARY KEY(cid))"
+        )
         self.cx.execute("CREATE REL TABLE CITES(FROM Doc TO Doc)")
         vmap = {i: v for i, v in vec}
         cols = list(zip(*[(r[0], r[1], r[2], r[3], r[4], r[5], r[6]) for r in rec]))
         flat = pa.array([float(x) for r in rec for x in vmap[r[0]]], type=pa.float32())
-        docs = pa.table({"cid": pa.array(cols[0], type=pa.int64()), "title": pa.array(cols[1], type=pa.string()), "year": pa.array(cols[2], type=pa.int64()),
-                         "court": pa.array(cols[3], type=pa.string()), "cites": pa.array(cols[4], type=pa.int64()), "views": pa.array(cols[5], type=pa.int64()),
-                         "valid": pa.array(cols[6], type=pa.int64()), "embedding": pa.FixedSizeListArray.from_arrays(flat, self.dim)})
-        self.cx.execute("COPY Doc FROM docs")      # the engine finds the Arrow table by this variable name
+        docs = pa.table(
+            {
+                "cid": pa.array(cols[0], type=pa.int64()),
+                "title": pa.array(cols[1], type=pa.string()),
+                "year": pa.array(cols[2], type=pa.int64()),
+                "court": pa.array(cols[3], type=pa.string()),
+                "cites": pa.array(cols[4], type=pa.int64()),
+                "views": pa.array(cols[5], type=pa.int64()),
+                "valid": pa.array(cols[6], type=pa.int64()),
+                "embedding": pa.FixedSizeListArray.from_arrays(flat, self.dim),
+            }
+        )
+        self.cx.execute("COPY Doc FROM docs")  # the engine finds the Arrow table by this variable name
         del docs
         rels = pa.table({"src": pa.array([a for a, _ in edges], type=pa.int64()), "dst": pa.array([b for _, b in edges], type=pa.int64())})
         self.cx.execute("COPY CITES FROM rels")
@@ -124,8 +144,15 @@ class CmLadybug(tl.Engine):
         index_s = time.time() - t1
         rows = self.counts()
         self.close()
-        return {"build_s": time.time() - t0, "load_s": t_load, "index_s": index_s, "rows": rows, "store_bytes": os.path.getsize(path), "indexes": self.index_plan(),
-                "bulk_path": self.BULK_PATH}
+        return {
+            "build_s": time.time() - t0,
+            "load_s": t_load,
+            "index_s": index_s,
+            "rows": rows,
+            "store_bytes": os.path.getsize(path),
+            "indexes": self.index_plan(),
+            "bulk_path": self.BULK_PATH,
+        }
 
     def open(self, store, run_dir, writable):
         os.makedirs(run_dir, exist_ok=True)
@@ -152,14 +179,19 @@ class CmLadybug(tl.Engine):
 
     def version(self):
         import ladybug
+
         return f"ladybug {getattr(ladybug, '__version__', '?')} + vector"
 
     def setting(self, name):
         return str(self.rows(f"CALL current_setting('{name}') RETURN *")[0][0])
 
     def settings(self):
-        return {"fsync": "at commit, not configurable", "auto_checkpoint": self.setting("auto_checkpoint"), "checkpoint_threshold": self.setting("checkpoint_threshold"),
-                "threads": self.setting("threads")}
+        return {
+            "fsync": "at commit, not configurable",
+            "auto_checkpoint": self.setting("auto_checkpoint"),
+            "checkpoint_threshold": self.setting("checkpoint_threshold"),
+            "threads": self.setting("threads"),
+        }
 
     def durability_fields(self):
         out = super().durability_fields()
@@ -176,18 +208,29 @@ class CmLadybug(tl.Engine):
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm02(self, b):
-        rows = [list(r)[:5] for r in self.rows(f"MATCH (d:Doc) WHERE d.year >= $y0 AND d.year <= $y1 RETURN {FIELDS}, array_cosine_similarity(d.embedding, $q) AS s ORDER BY s DESC, d.cid LIMIT 10",
-                                              {**self.qv(b), "y0": b["year"][0], "y1": b["year"][1]})]
+        rows = [
+            list(r)[:5]
+            for r in self.rows(
+                f"MATCH (d:Doc) WHERE d.year >= $y0 AND d.year <= $y1 RETURN {FIELDS}, array_cosine_similarity(d.embedding, $q) AS s ORDER BY s DESC, d.cid LIMIT 10",
+                {**self.qv(b), "y0": b["year"][0], "y1": b["year"][1]},
+            )
+        ]
         return {"seeds": [r[0] for r in rows], "rows": rows}
 
     def cm03(self, b):
-        rows = self.rows(f"{SEARCH} WITH node AS s OPTIONAL MATCH (s)-[:CITES]->(t:Doc) RETURN s.cid, t.cid, t.title, t.year, t.court, t.cites ORDER BY s.cid, t.cid", self.qv(b))
+        rows = self.rows(
+            f"{SEARCH} WITH node AS s OPTIONAL MATCH (s)-[:CITES]->(t:Doc) RETURN s.cid, t.cid, t.title, t.year, t.court, t.cites ORDER BY s.cid, t.cid",
+            self.qv(b),
+        )
         return {"seeds": sorted({r[0] for r in rows}), "rows": [list(r) for r in rows if r[1] is not None]}
 
     def cm04(self, b):
         seeds = [r[0] for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))]
-        rows = self.rows("MATCH (s:Doc)-[:CITES*1..2]->(d:Doc) WHERE s.cid IN $seeds AND d.year >= $ym AND NOT d.cid IN $seeds "
-                         f"RETURN DISTINCT {FIELDS} ORDER BY d.cites DESC, d.cid LIMIT 10", {"seeds": seeds, "ym": b["year_min"]})
+        rows = self.rows(
+            "MATCH (s:Doc)-[:CITES*1..2]->(d:Doc) WHERE s.cid IN $seeds AND d.year >= $ym AND NOT d.cid IN $seeds "
+            f"RETURN DISTINCT {FIELDS} ORDER BY d.cites DESC, d.cid LIMIT 10",
+            {"seeds": seeds, "ym": b["year_min"]},
+        )
         return {"seeds": seeds, "rows": [list(r) for r in rows]}
 
     # -- transactions
@@ -208,12 +251,14 @@ class CmLadybug(tl.Engine):
             refs = [x[0] for x in self.rows("MATCH (:Doc {cid: $i})-[:CITES]->(t:Doc) RETURN t.cid ORDER BY t.cid", {"i": b["id"]})]
             self.cx.execute("MATCH (d:Doc {cid: $i}) SET d.views = d.views + 1, d.valid = 1", {"i": b["id"]})
             return {"paper": list(r), "refs": refs}
+
         return self.txn(body)
 
     def cm07(self, b):
         def body():
             seeds = [r[0] for r in self.rows(f"{SEARCH} WITH node AS d, distance RETURN d.cid ORDER BY distance, d.cid", self.qv(b))]
             return self._touch(seeds)
+
         return self.txn(body)
 
     def cm07_outside(self, b):
@@ -228,11 +273,14 @@ class CmLadybug(tl.Engine):
     def cm08(self, b):
         def body():
             r = b["record"]
-            self.cx.execute("CREATE (:Doc {cid: $i, title: $t, year: $y, court: $c, cites: $n, views: $v, valid: $a, embedding: $e})",
-                            {"i": b["id"], "t": r[0], "y": r[1], "c": r[2], "n": r[3], "v": r[4], "a": r[5], "e": [float(x) for x in b["vector"]]})
+            self.cx.execute(
+                "CREATE (:Doc {cid: $i, title: $t, year: $y, court: $c, cites: $n, views: $v, valid: $a, embedding: $e})",
+                {"i": b["id"], "t": r[0], "y": r[1], "c": r[2], "n": r[3], "v": r[4], "a": r[5], "e": [float(x) for x in b["vector"]]},
+            )
             for d in b["refs"]:
                 self.cx.execute("MATCH (a:Doc {cid: $a}), (z:Doc {cid: $z}) CREATE (a)-[:CITES]->(z)", {"a": b["id"], "z": d})
             return {}
+
         return self.txn(body)
 
     def cm09(self, b):
@@ -243,10 +291,12 @@ class CmLadybug(tl.Engine):
         out = {}
         for i in ids:
             d = self.rows("MATCH (d:Doc {cid: $i}) RETURN d.title, d.year, d.court, d.cites, d.views, d.valid, d.embedding IS NOT NULL", {"i": i})
-            out[str(i)] = {"rec": list(d[0][:6]) if d else None,
-                           "out": sorted(r[0] for r in self.rows("MATCH (:Doc {cid: $i})-[:CITES]->(t:Doc) RETURN t.cid", {"i": i})),
-                           "in": sorted(r[0] for r in self.rows("MATCH (s:Doc)-[:CITES]->(:Doc {cid: $i}) RETURN s.cid", {"i": i})),
-                           "vec": bool(d and d[0][6])}
+            out[str(i)] = {
+                "rec": list(d[0][:6]) if d else None,
+                "out": sorted(r[0] for r in self.rows("MATCH (:Doc {cid: $i})-[:CITES]->(t:Doc) RETURN t.cid", {"i": i})),
+                "in": sorted(r[0] for r in self.rows("MATCH (s:Doc)-[:CITES]->(:Doc {cid: $i}) RETURN s.cid", {"i": i})),
+                "vec": bool(d and d[0][6]),
+            }
         return out
 
     def totals(self):
@@ -261,8 +311,11 @@ class CmLadybug(tl.Engine):
 
     def state_digests(self):
         out = {}
-        for m, q in (("records", "MATCH (d:Doc) RETURN d.cid, d.title, d.year, d.court, d.cites, d.views, d.valid"), ("edges", "MATCH (a:Doc)-[:CITES]->(b:Doc) RETURN a.cid, b.cid"),
-                     ("vectors", "MATCH (d:Doc) WHERE d.embedding IS NOT NULL RETURN d.cid")):
+        for m, q in (
+            ("records", "MATCH (d:Doc) RETURN d.cid, d.title, d.year, d.court, d.cites, d.views, d.valid"),
+            ("edges", "MATCH (a:Doc)-[:CITES]->(b:Doc) RETURN a.cid, b.cid"),
+            ("vectors", "MATCH (d:Doc) WHERE d.embedding IS NOT NULL RETURN d.cid"),
+        ):
             dg = data.Digest()
             for r in self.rows(q):
                 dg.add(r[0] if m == "vectors" else list(r))
@@ -278,13 +331,21 @@ class CmLadybug(tl.Engine):
             i = id0 + t
             self.begin()
             try:
-                self.cx.execute("CREATE (:Doc {cid: $i, title: 'trial', year: 2000, court: 'scotus', cites: 0, views: 0, valid: 1, embedding: $e})", {"i": i, "e": [0.0] * dim})
+                self.cx.execute(
+                    "CREATE (:Doc {cid: $i, title: 'trial', year: 2000, court: 'scotus', cites: 0, views: 0, valid: 1, embedding: $e})",
+                    {"i": i, "e": [0.0] * dim},
+                )
                 raise InjectedFailure(f"failure between the record write and the vector write, trial {t}")
             except InjectedFailure:
                 self.rollback()
             torn += 1 if self.state_of([i])[str(i)]["rec"] is not None else 0
         c = id0 + n
-        self.txn(lambda: self.cx.execute("CREATE (:Doc {cid: $i, title: 'control', year: 2000, court: 'scotus', cites: 0, views: 0, valid: 1, embedding: $e})", {"i": c, "e": [0.0] * dim}))
+        self.txn(
+            lambda: self.cx.execute(
+                "CREATE (:Doc {cid: $i, title: 'control', year: 2000, court: 'scotus', cites: 0, views: 0, valid: 1, embedding: $e})",
+                {"i": c, "e": [0.0] * dim},
+            )
+        )
         st = self.state_of([c])[str(c)]
         if st["rec"] is None or not st["vec"]:
             raise RuntimeError("the control write of the atomicity trial is not visible: the trial proves nothing")

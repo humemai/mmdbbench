@@ -4,6 +4,7 @@ The benchmark host has no numpy in its Python and the study folder is no project
 `vector_lane` package imports at module level. A phase that forgot one (the `plan` phase did, and failed with ModuleNotFoundError before it read
 any data) is caught here without data, Docker or a host.
 """
+
 import ast
 import re
 import shlex
@@ -25,8 +26,13 @@ def top_level_third_party():
     found = {}
     for f in sorted(PKG.glob("*.py")):
         for node in ast.parse(f.read_text(encoding="utf-8"), f.name).body:
-            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
-                [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else []
+            names = (
+                [a.name for a in node.names]
+                if isinstance(node, ast.Import)
+                else [node.module]
+                if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module
+                else []
+            )
             for n in names:
                 root = n.split(".")[0]
                 if root not in STDLIB and root != "vector_lane" and root not in LOCAL:
@@ -57,7 +63,7 @@ def test_no_phase_runs_vector_lane_without_dependencies():
 
 def test_smoke_deps_match_arm_deps():
     text = SCRIPT.read_text(encoding="utf-8")
-    for arm, deps in ((a, vmain.ARM_DEPS[a]) for a in engines.SCHEDULED):      # the arms of the study; the unscheduled ones are run by the adapter smoke
+    for arm, deps in ((a, vmain.ARM_DEPS[a]) for a in engines.SCHEDULED):  # the arms of the study; the unscheduled ones are run by the adapter smoke
         m = re.search(rf"^\s*{arm}\) deps=\((.*)\) ;;$", text, re.M)
         assert m, f"smoke loop has no deps line for {arm}"
         want = {re.split(r"[=<>\[{]", d)[0] for d in deps}

@@ -7,6 +7,7 @@ runtime refused the heap size ("Invalid option '-Xmx4g -Darcadedb.txWalFlush=1' 
 test_native_server_arm.py only counted the items that START with the token, which the damage never touched.
 Run with `python -I -m pytest test_native_strict_argv.py -q` from this directory.
 """
+
 import os
 import sys
 from pathlib import Path
@@ -22,9 +23,14 @@ IMAGE = "arcadedata/arcadedb:26.11.1-native"
 FLUSH = "-Darcadedb.txWalFlush="
 # Copied at import: other test modules rebuild R.BACKENDS (the gated pq arms come and go), so a name looked up later may be gone.
 CFG = {n: dict(c) for n, c in R.BACKENDS.items()}
-SERVED = sorted(n for n, c in CFG.items()
-                if "arcadedb" in n and c.get("topology") == "client_server"
-                and str(c.get("server_image", "")).startswith("arcadedata/arcadedb") and not c.get("jvm_defaults"))
+SERVED = sorted(
+    n
+    for n, c in CFG.items()
+    if "arcadedb" in n
+    and c.get("topology") == "client_server"
+    and str(c.get("server_image", "")).startswith("arcadedata/arcadedb")
+    and not c.get("jvm_defaults")
+)
 
 
 def native_argv(name, cls, heap="4g"):

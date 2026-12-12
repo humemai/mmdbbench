@@ -3,6 +3,7 @@
 A cell is (backend, lane, scale, workload, durability class). `execute` opens the engine on a stored load, runs the cell as PREREG sections 5 and
 6 say, checks the answer from the timed execution's own rows and returns one row of the results schema. It never retries and never edits.
 """
+
 import contextlib
 import glob
 import json
@@ -14,7 +15,7 @@ import threading
 import time
 
 import table_core as core
-import table_engines as engines   # puts experiments/ on sys.path
+import table_engines as engines  # puts experiments/ on sys.path
 import table_tpch as tpch
 
 import bounded_class as bc  # noqa: E402
@@ -80,23 +81,42 @@ def durability_check(backend, cpus, work, commits=300, log=print):
     {class: {...}}, or {"status": "not run", "reason"} for an engine that is not in-process."""
     import shutil
     import subprocess
+
     cls_of = engines.ENGINES[backend]
     paths = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
     out = {}
     for cls in [bc.BOUNDED] + ([bc.STRICT] if cls_of.has_check_cell() else []):
         base = os.path.join(work, "run", f"dur-{backend}-{cls}")
         shutil.rmtree(base, ignore_errors=True)
-        r = subprocess.run(["nice", "-n", "19", sys.executable, "-I", "-c", READ_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-read")], capture_output=True, text=True)
+        r = subprocess.run(
+            ["nice", "-n", "19", sys.executable, "-I", "-c", READ_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-read")],
+            capture_output=True,
+            text=True,
+        )
         lines = [ln for ln in r.stdout.splitlines() if ln.startswith("{")]
         if r.returncode or not lines:
             if "NotImplementedError" in r.stderr:
-                return {"status": "not run", "reason": f"{backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer"}
+                return {
+                    "status": "not run",
+                    "reason": f"{backend} is a served engine: its calls are counted on the server side by experiments/durability_audit, not under this tracer",
+                }
             return {"status": "not run", "reason": ("the read-back child failed: " + r.stderr[-400:]).strip()}
         got = json.loads(lines[-1])
-        counted = bc.count_sync_calls(SYNC_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-traced", n=commits), commits, base + "-trace", cpus=cpus)
+        counted = bc.count_sync_calls(
+            SYNC_CHILD.format(paths=paths, backend=backend, cls=cls, run_dir=base + "-traced", n=commits), commits, base + "-trace", cpus=cpus
+        )
         check = bc.sync_check_for(cls_of.DESIGN_ROW, cls, counted["calls"], counted["commits"]) if "calls" in counted else {"class": cls, **counted}
         out[cls] = dict(got, sync_count=counted, sync_check=check)
-        log(backend, cls, "settings read back", "ok" if got["settings_ok"] else f"DIFFER {got['differs']}", "|", check["status"], check.get("calls_per_commit", ""), check.get("reason", ""))
+        log(
+            backend,
+            cls,
+            "settings read back",
+            "ok" if got["settings_ok"] else f"DIFFER {got['differs']}",
+            "|",
+            check["status"],
+            check.get("calls_per_commit", ""),
+            check.get("reason", ""),
+        )
         for d in ("-read", "-traced", "-trace"):
             shutil.rmtree(base + d, ignore_errors=True)
     return out
@@ -117,6 +137,7 @@ def family(cell):
 
 
 # ---------------------------------------------------------------- host covariates (best effort, never fatal)
+
 
 def _cpu_busy(ids=None):
     """{cpu: busy jiffies} from /proc/stat."""
@@ -214,7 +235,7 @@ class Cov:
             cur, now = _cpu_busy(), time.time()
             dt = max(now - self.prev_t, 1e-6)
             self.foreign.append(sum(cur.get(c, 0) - self.prev.get(c, 0) for c in cur if c not in self.claim) / hz / dt)
-            if self.snap is not None:   # the second after a sample above the registered limit: who used the cpus outside the claim
+            if self.snap is not None:  # the second after a sample above the registered limit: who used the cpus outside the claim
                 t_snap, snap = self.snap
                 self.top.append(top_foreign(snap, _proc_busy(), self.claim, hz, now - t_snap))
                 self.snap = None
@@ -229,13 +250,19 @@ class Cov:
         self.stop.set()
         self.th.join(2)
         thr1, temp1 = throttle_ms(), package_temp_c()
-        return {"foreign_cores_mean": statistics.mean(self.foreign) if self.foreign else None,
-                "foreign_cores_max": max(self.foreign) if self.foreign else None,
-                "foreign_top": self.top or None, "temp_start_c": self.temp0, "temp_end_c": temp1, "temp_max_c": max(self.temps) if self.temps else temp1,
-                "throttle_ms": None if thr1 is None or self.thr0 is None else thr1 - self.thr0}
+        return {
+            "foreign_cores_mean": statistics.mean(self.foreign) if self.foreign else None,
+            "foreign_cores_max": max(self.foreign) if self.foreign else None,
+            "foreign_top": self.top or None,
+            "temp_start_c": self.temp0,
+            "temp_end_c": temp1,
+            "temp_max_c": max(self.temps) if self.temps else temp1,
+            "throttle_ms": None if thr1 is None or self.thr0 is None else thr1 - self.thr0,
+        }
 
 
 # ---------------------------------------------------------------- OLAP
+
 
 def reference(n, answers_dir, ref_dir):
     p = os.path.join(answers_dir or "", f"q{n}.out")
@@ -270,13 +297,15 @@ class Watchdog:
 def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIMED, on_cap=None):
     n = int(cell["workload"][1:])
     stmts = tpch.apply_form(queries[n]["stmts"], form)
-    eng.query_no = n      # an engine with a language of its own (table_native.py) runs its translation of query n
+    eng.query_no = n  # an engine with a language of its own (table_native.py) runs its translation of query n
+
     def one():
         with Watchdog(cap_s, lambda: on_cap and on_cap(time.perf_counter())):
             t0 = time.perf_counter()
             rows = eng.script(stmts)
             dt = time.perf_counter() - t0
         return rows, dt
+
     cold_rows, cold = one()
     row["cold_ms"] = cold * 1000
     ok, note = check_answer(cold_rows, ref)
@@ -288,20 +317,33 @@ def run_olap(eng, cell, form, queries, ref, row, cap_s=core.CAP_S, w=core.W_TIME
         times.append(dt * 1000)
         last = rows
     ok2, note2 = check_answer(last, ref)
-    row.update({"iters": len(times), "w_reduced": reps != w, "answer_digest": core.digest_rows(last), "answer_rows": len(last),
-                "answer_ok": ok2, "answer_note": note2, "answer_cold_ok": ok, "digest_stable": core.digest_rows(last) == digest,
-                "metrics": {"median_ms": statistics.median(times)}, "median_ms": statistics.median(times),
-                "min_ms": min(times), "max_ms": max(times)})
+    row.update(
+        {
+            "iters": len(times),
+            "w_reduced": reps != w,
+            "answer_digest": core.digest_rows(last),
+            "answer_rows": len(last),
+            "answer_ok": ok2,
+            "answer_note": note2,
+            "answer_cold_ok": ok,
+            "digest_stable": core.digest_rows(last) == digest,
+            "metrics": {"median_ms": statistics.median(times)},
+            "median_ms": statistics.median(times),
+            "min_ms": min(times),
+            "max_ms": max(times),
+        }
+    )
     return row
 
 
 # ---------------------------------------------------------------- OLTP
 
+
 def state(eng):
     o = eng.fetch("SELECT count(*), sum(o_orderkey), sum(o_totalprice) FROM orders")[0]
     c = eng.fetch("SELECT sum(c_acctbal) FROM customer")[0]
-    l = eng.fetch("SELECT count(*) FROM lineitem")[0]
-    return {"orders": float(o[0]), "okey_sum": float(o[1] or 0), "ototal": float(o[2] or 0), "cacct": float(c[0] or 0), "lineitem": float(l[0])}
+    ln_ = eng.fetch("SELECT count(*) FROM lineitem")[0]
+    return {"orders": float(o[0]), "okey_sum": float(o[1] or 0), "ototal": float(o[2] or 0), "cacct": float(c[0] or 0), "lineitem": float(ln_[0])}
 
 
 def _close(a, b, tol=0.01):
@@ -324,7 +366,7 @@ def transaction(eng):
         if eng.has_txn:
             try:
                 eng.rollback()
-            except Exception as e:      # the failure that is being raised stays the one to raise; `rollback_check` reads this
+            except Exception as e:  # the failure that is being raised stays the one to raise; `rollback_check` reads this
                 eng.rollback_error = f"{type(e).__name__}: {e}"[:300]
         raise
     eng.commit()
@@ -352,13 +394,15 @@ def rollback_check(eng, ws):
     real = eng.exec
     calls = []
     eng.rollback_error = None
+
     def failing(sql, params=()):
-        if sql.lstrip().upper().startswith(("BEGIN", "COMMIT", "ROLLBACK")):     # a class that sends them through `exec` (SQL engines)
+        if sql.lstrip().upper().startswith(("BEGIN", "COMMIT", "ROLLBACK")):  # a class that sends them through `exec` (SQL engines)
             return real(sql, params)
         calls.append(sql)
         if len(calls) == 2:
             raise InjectedFailure("injected between the two writes")
         return real(sql, params)
+
     eng.exec = failing
     try:
         read_modify_write(eng, x)
@@ -366,12 +410,18 @@ def rollback_check(eng, ws):
     except InjectedFailure:
         pass
     finally:
-        del eng.exec        # back to the class's own method
-    if getattr(eng, "rollback_error", None):      # the rollback request failed: the state reads below may not see the open transaction's write
+        del eng.exec  # back to the class's own method
+    if getattr(eng, "rollback_error", None):  # the rollback request failed: the state reads below may not see the open transaction's write
         return {"status": "error", "error": "the rollback request failed: " + eng.rollback_error, "writes_sent": len(calls)}
     after = state(eng)
     same = all(_close(after[k], before[k]) for k in before)
-    out = {"status": "ok" if same else "error", "error": "" if same else f"a partial write stayed after the failure: before {before}, after {after}", "writes_sent": len(calls), "before": before, "after": after}
+    out = {
+        "status": "ok" if same else "error",
+        "error": "" if same else f"a partial write stayed after the failure: before {before}, after {after}",
+        "writes_sent": len(calls),
+        "before": before,
+        "after": after,
+    }
     server = getattr(eng, "server_failure_check", None)
     if same and server:
         # a class that sends its writes in ONE request at `commit` (SurrealDB) never sends the first write when the client-side failure comes first: it also lets the SERVER fail the second write
@@ -387,7 +437,6 @@ def run_oltp(eng, cell, ws, row):
     before = state(eng)
     lat = []
     ok, note = True, ""
-    keys_all = []
     if w in ("tpch_rf1", "tpch_rf2"):
         sets = ws.get(w)
         if not sets:
@@ -414,6 +463,7 @@ def run_oltp(eng, cell, ws, row):
         row.update({"ops": len(sets), "total_s": total, "metrics": {"total_s": total}, "answer_ok": ok, "answer_note": note})
         return row
     warm, timed = ws[w]
+
     def op(x):
         if w == "point_read":
             r = eng.fetch(f"SELECT * FROM orders WHERE o_orderkey = {ph}", (x,))
@@ -427,6 +477,7 @@ def run_oltp(eng, cell, ws, row):
         elif w == "read_modify_write":
             read_modify_write(eng, x)
         return True
+
     all_ok = True
     for x in warm:
         all_ok &= bool(op(x))
@@ -438,7 +489,10 @@ def run_oltp(eng, cell, ws, row):
     wall = time.perf_counter() - t_all
     after = state(eng)
     n = len(warm) + len(timed)
-    key = lambda x: int(x[0]) if isinstance(x, (tuple, list)) else int(x)
+
+    def key(x):
+        return int(x[0]) if isinstance(x, (tuple, list)) else int(x)
+
     if w == "point_read":
         ok = all_ok
     elif w == "insert":
@@ -452,16 +506,27 @@ def run_oltp(eng, cell, ws, row):
         ok = _close(after["ototal"], before["ototal"] + n) and _close(after["cacct"], before["cacct"] - n)
     lat.sort()
     p95 = lat[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else None
-    row.update({"ops": len(timed), "warm_ops": len(warm), "median_ms": statistics.median(lat), "p95_ms": p95, "total_s": wall,
-                "ops_per_s": len(timed) / wall if wall > 0 else None, "answer_ok": bool(ok),
-                "metrics": {"median_ms": statistics.median(lat), "ops_per_s": len(timed) / wall if wall > 0 else None}})
+    row.update(
+        {
+            "ops": len(timed),
+            "warm_ops": len(warm),
+            "median_ms": statistics.median(lat),
+            "p95_ms": p95,
+            "total_s": wall,
+            "ops_per_s": len(timed) / wall if wall > 0 else None,
+            "answer_ok": bool(ok),
+            "metrics": {"median_ms": statistics.median(lat), "ops_per_s": len(timed) / wall if wall > 0 else None},
+        }
+    )
     return row
 
 
 # ---------------------------------------------------------------- one run
 
+
 def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir, claim_cpus, emit):
     """Run one table cell once. `emit(row)` receives the finished row (also called by the watchdog with an over-cap row)."""
+
     def body(row, on_cap):
         if cell["lane"] == LANE_OLAP:
             row["exec_t0"] = time.time()
@@ -478,6 +543,7 @@ def execute(cell, eng, store, run_dir, forms, queries, ws, answers_dir, ref_dir,
             row["exec_t0"] = time.time()
             row.update(run_oltp(eng, cell, ws, row))
             row["outcome"] = "answered" if row.get("answer_ok") else "wrong"
+
     return run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body)
 
 
@@ -491,11 +557,20 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
     cov.start()
     t_start = time.time()
     state_box = {}
+
     def on_cap(now):
-        row.update({"outcome": "over cap", "cap_s": core.CAP_S, "error": f"one execution passed the cap of {core.CAP_S} s; the run was stopped", "valid": True,
-                    "metrics": {}})
+        row.update(
+            {
+                "outcome": "over cap",
+                "cap_s": core.CAP_S,
+                "error": f"one execution passed the cap of {core.CAP_S} s; the run was stopped",
+                "valid": True,
+                "metrics": {},
+            }
+        )
         row.update(state_box)
         emit(row, hard=True)
+
     try:
         t0 = time.perf_counter()
         eng.open(store, run_dir, writable)
@@ -519,7 +594,7 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         except Exception:
             pass
         raise
-    except Exception as e:   # a failure is a result: the error text goes into the row
+    except Exception as e:  # a failure is a result: the error text goes into the row
         row.update({"outcome": "error", "error": f"{type(e).__name__}: {e}"[:600], "metrics": {}})
         if eng.is_syntax_error(e):
             row["outcome"] = "cannot express"
@@ -535,8 +610,15 @@ def run_envelope(cell, eng, store, run_dir, claim_cpus, emit, writable, body, ha
         row["close_error"] = str(e)[:200]
     ru = resource.getrusage(resource.RUSAGE_SELF)
     row.update(cov.end())
-    row.update({"wall_s": time.time() - t_start, "cpu_s": ru.ru_utime + ru.ru_stime, "maxrss_mib": ru.ru_maxrss / 1024.0,
-                "io_blocks": ru.ru_inblock + ru.ru_oublock, "claim_cpus": claim_cpus})
+    row.update(
+        {
+            "wall_s": time.time() - t_start,
+            "cpu_s": ru.ru_utime + ru.ru_stime,
+            "maxrss_mib": ru.ru_maxrss / 1024.0,
+            "io_blocks": ru.ru_inblock + ru.ru_oublock,
+            "claim_cpus": claim_cpus,
+        }
+    )
     row.setdefault("valid", True)
     emit(row, hard=False)
     return row

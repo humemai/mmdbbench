@@ -4,6 +4,7 @@ A cell is (backend, lane, scale, workload, durability class), the key format of 
 writes run in the one class, `bounded`, and D02 also runs once at `strict` (the check cell, solo, small size only). The logical definitions below are the design page's own words; a definition the page leaves open is marked
 `question` and listed in the pull request, not decided here.
 """
+
 import os
 import statistics
 import sys
@@ -25,32 +26,146 @@ LANE_OLTP, LANE_OLAP = "document_oltp", "document_olap"
 # id, lane, kind, name, logical definition (design page), how the answer is compared, evidence, question (None when the page is complete)
 CELLS = [
     ("D01", LANE_OLTP, "read", "read by key", "the whole work with `id` K", "one document, or empty", "code, designed", None),
-    ("D02", LANE_OLTP, "write", "insert one", "insert one new work, taken from outside the loaded subset", "state: read back by D01 equals the input", "code, designed",
-     "the source of the new works is the next ranks of the seeded pool beyond the loaded size (the page says 'a proposal')"),
-    ("D03", LANE_OLTP, "write", "insert batch", "insert 1,000 new works in one call or one transaction", "state: count of the ids and a checksum of their ids", "code", None),
-    ("D04a", LANE_OLTP, "write", "partial update, top-level and nested", "for key K set `open_access.oa_status` and `cited_by_count`, siblings unchanged",
-     "state: the whole document read back", "code", "the page has one cell D04 with two parameter sets; here each set is a cell, so each has its own verdict"),
-    ("D04b", LANE_OLTP, "write", "partial update, element of an array", "for key K set `authorships[i].is_corresponding` for one element", "state: the whole document read back", "designed",
-     "which element i (here the first) and the new value (here the flipped one) are not defined"),
-    ("D05", LANE_OLTP, "write", "array append and increment", "for key K append one element to `keywords` and add 1 to `cited_by_count` in one update",
-     "state: the whole document read back", "survey", "the shape of the appended element is not defined (here an object like the existing keywords)"),
-    ("D06", LANE_OLTP, "write", "upsert by key", "for a key that exists in half the cases, set `cited_by_count` and `type`, creating the work if absent",
-     "state: the whole document; listed fields set, others kept", "code",
-     "what 'creating the work' creates (here: `id`, `cited_by_count` and `type` only) and where the absent keys come from (here: works of the insert set)"),
-    ("D07a", LANE_OLTP, "write", "delete by filter", "delete the works matching a predicate on `publication_year`, `type` and `cited_by_count` chosen to match 10 to 30 works",
-     "matched count, then state: none of the matched works remain, others unchanged", "code",
-     "the predicate form (here: year equal, type equal, `cited_by_count` at least C) and the target count at small sizes with few combinations"),
-    ("D07b", LANE_OLTP, "write", "delete by key", "second parameter set of D07: delete by key", "state: the work is gone, others unchanged", "code", "see D04a: a cell per parameter set"),
-    ("D08", LANE_OLAP, "read", "equality filter, ranked", "works with `type` T and `publication_year` Y, by `cited_by_count` descending then id, first 20", "ordered list of ids", "code", None),
-    ("D09", LANE_OLAP, "read", "numeric range", "works with `cited_by_count` from LO (included) to HI (excluded), by id, first 100", "ordered list of ids", "code",
-     "how LO and HI are drawn (here: a window of 2 percent of the works by rank of `cited_by_count`)"),
-    ("D10", LANE_OLAP, "read", "nested filter, nested projection", "works with `open_access.oa_status` S and `publication_year` at least Y, by id, first 100; return `id`, `oa_status` and `cited_by_count`",
-     "ordered list of three-field objects", "designed", None),
-    ("D11", LANE_OLAP, "read", "array membership", "works whose `topics` contain the identifier T, by id, first 100", "ordered list of ids", "designed",
-     "`topics` or `concepts` is fixed at freeze (here `topics`)"),
-    ("D12", LANE_OLAP, "read", "group and aggregate", "per `type`: count, `sum(cited_by_count)`, `avg(cited_by_count)`, by `type`", "ordered rows; count and sum exact, average within 1e-9 relative", "survey, designed", None),
-    ("D13", LANE_OLAP, "read", "prefix or regex filter", "works whose DOI (inside `ids`) starts with a given prefix, anchored, by id, first 100", "ordered list of ids", "survey",
-     "the prefix (here: `https://doi.org/10.NNNN/`, a registrant of the loaded works)"),
+    (
+        "D02",
+        LANE_OLTP,
+        "write",
+        "insert one",
+        "insert one new work, taken from outside the loaded subset",
+        "state: read back by D01 equals the input",
+        "code, designed",
+        "the source of the new works is the next ranks of the seeded pool beyond the loaded size (the page says 'a proposal')",
+    ),
+    (
+        "D03",
+        LANE_OLTP,
+        "write",
+        "insert batch",
+        "insert 1,000 new works in one call or one transaction",
+        "state: count of the ids and a checksum of their ids",
+        "code",
+        None,
+    ),
+    (
+        "D04a",
+        LANE_OLTP,
+        "write",
+        "partial update, top-level and nested",
+        "for key K set `open_access.oa_status` and `cited_by_count`, siblings unchanged",
+        "state: the whole document read back",
+        "code",
+        "the page has one cell D04 with two parameter sets; here each set is a cell, so each has its own verdict",
+    ),
+    (
+        "D04b",
+        LANE_OLTP,
+        "write",
+        "partial update, element of an array",
+        "for key K set `authorships[i].is_corresponding` for one element",
+        "state: the whole document read back",
+        "designed",
+        "which element i (here the first) and the new value (here the flipped one) are not defined",
+    ),
+    (
+        "D05",
+        LANE_OLTP,
+        "write",
+        "array append and increment",
+        "for key K append one element to `keywords` and add 1 to `cited_by_count` in one update",
+        "state: the whole document read back",
+        "survey",
+        "the shape of the appended element is not defined (here an object like the existing keywords)",
+    ),
+    (
+        "D06",
+        LANE_OLTP,
+        "write",
+        "upsert by key",
+        "for a key that exists in half the cases, set `cited_by_count` and `type`, creating the work if absent",
+        "state: the whole document; listed fields set, others kept",
+        "code",
+        "what 'creating the work' creates (here: `id`, `cited_by_count` and `type` only) and where the absent keys come from (here: works of the insert set)",
+    ),
+    (
+        "D07a",
+        LANE_OLTP,
+        "write",
+        "delete by filter",
+        "delete the works matching a predicate on `publication_year`, `type` and `cited_by_count` chosen to match 10 to 30 works",
+        "matched count, then state: none of the matched works remain, others unchanged",
+        "code",
+        "the predicate form (here: year equal, type equal, `cited_by_count` at least C) and the target count at small sizes with few combinations",
+    ),
+    (
+        "D07b",
+        LANE_OLTP,
+        "write",
+        "delete by key",
+        "second parameter set of D07: delete by key",
+        "state: the work is gone, others unchanged",
+        "code",
+        "see D04a: a cell per parameter set",
+    ),
+    (
+        "D08",
+        LANE_OLAP,
+        "read",
+        "equality filter, ranked",
+        "works with `type` T and `publication_year` Y, by `cited_by_count` descending then id, first 20",
+        "ordered list of ids",
+        "code",
+        None,
+    ),
+    (
+        "D09",
+        LANE_OLAP,
+        "read",
+        "numeric range",
+        "works with `cited_by_count` from LO (included) to HI (excluded), by id, first 100",
+        "ordered list of ids",
+        "code",
+        "how LO and HI are drawn (here: a window of 2 percent of the works by rank of `cited_by_count`)",
+    ),
+    (
+        "D10",
+        LANE_OLAP,
+        "read",
+        "nested filter, nested projection",
+        "works with `open_access.oa_status` S and `publication_year` at least Y, by id, first 100; return `id`, `oa_status` and `cited_by_count`",
+        "ordered list of three-field objects",
+        "designed",
+        None,
+    ),
+    (
+        "D11",
+        LANE_OLAP,
+        "read",
+        "array membership",
+        "works whose `topics` contain the identifier T, by id, first 100",
+        "ordered list of ids",
+        "designed",
+        "`topics` or `concepts` is fixed at freeze (here `topics`)",
+    ),
+    (
+        "D12",
+        LANE_OLAP,
+        "read",
+        "group and aggregate",
+        "per `type`: count, `sum(cited_by_count)`, `avg(cited_by_count)`, by `type`",
+        "ordered rows; count and sum exact, average within 1e-9 relative",
+        "survey, designed",
+        None,
+    ),
+    (
+        "D13",
+        LANE_OLAP,
+        "read",
+        "prefix or regex filter",
+        "works whose DOI (inside `ids`) starts with a given prefix, anchored, by id, first 100",
+        "ordered list of ids",
+        "survey",
+        "the prefix (here: `https://doi.org/10.NNNN/`, a registrant of the loaded works)",
+    ),
 ]
 BY_ID = {c[0]: dict(zip(("id", "lane", "kind", "name", "logical", "compare", "evidence", "question"), c)) for c in CELLS}
 OLTP_READ = ["D01"]
@@ -62,12 +177,21 @@ WRITES = set(OLTP_WRITE)
 CAPABILITIES = ["replace_document", "txn_rollback", "nested_distinct", "join_like", "time_to_live", "text_search"]
 
 ARGS = {
-    "D01": lambda o: (o,), "D02": lambda o: (o,), "D03": lambda o: (o,),
-    "D08": lambda o: (o["type"], o["year"]), "D09": lambda o: (o["lo"], o["hi"]), "D10": lambda o: (o["status"], o["year"]),
-    "D11": lambda o: (o["topic"],), "D12": lambda o: (), "D13": lambda o: (o["prefix"],),
-    "D04a": lambda o: (o["key"], o["status"], o["cited_by_count"]), "D04b": lambda o: (o["key"], o["i"], o["value"]),
-    "D05": lambda o: (o["key"], o["keyword"]), "D06": lambda o: (o["key"], o["cited_by_count"], o["type"]),
-    "D07a": lambda o: (o["year"], o["type"], o["cbc_min"]), "D07b": lambda o: (o["key"],),
+    "D01": lambda o: (o,),
+    "D02": lambda o: (o,),
+    "D03": lambda o: (o,),
+    "D08": lambda o: (o["type"], o["year"]),
+    "D09": lambda o: (o["lo"], o["hi"]),
+    "D10": lambda o: (o["status"], o["year"]),
+    "D11": lambda o: (o["topic"],),
+    "D12": lambda o: (),
+    "D13": lambda o: (o["prefix"],),
+    "D04a": lambda o: (o["key"], o["status"], o["cited_by_count"]),
+    "D04b": lambda o: (o["key"], o["i"], o["value"]),
+    "D05": lambda o: (o["key"], o["keyword"]),
+    "D06": lambda o: (o["key"], o["cited_by_count"], o["type"]),
+    "D07a": lambda o: (o["year"], o["type"], o["cbc_min"]),
+    "D07b": lambda o: (o["key"],),
 }
 
 
@@ -79,6 +203,7 @@ def has_check_cell(backend, scale):
     """The check cell is small size only, for an engine class of this lane that has a relaxed setting to compare with. The class is asked here, not in the table
     lanes' registry: an engine that is not a table-lane engine (ArangoDB) has no class there. A stub has no check cell."""
     import document_engines as de
+
     cls = de.ENGINES.get(backend)
     return cls.has_check_cell() and not scale.endswith("_large") if cls is not None else tcells.has_check_cell(backend, scale)
 
@@ -122,6 +247,7 @@ def insert_docs(files, n):
 
 # ---------------------------------------------------------------- what one run does
 
+
 def ops_of(wl, params, profile, insert_files):
     """(warm ops, timed ops) of an OLTP cell. Keys are disjoint inside a cell, warm first."""
     p, n = data.PROFILES[profile], data.sizes(profile)
@@ -132,13 +258,13 @@ def ops_of(wl, params, profile, insert_files):
     elif wl == "D03":
         docs = insert_docs(insert_files, n["inserts"])
         b = p["batch"]
-        ops, k = [docs[i * b:(i + 1) * b] for i in range(p["batches"] + data.warm_of(p["batches"]))], p["batches"]
+        ops, k = [docs[i * b : (i + 1) * b] for i in range(p["batches"] + data.warm_of(p["batches"]))], p["batches"]
     elif wl == "D07a":
         ops, k = params["D07a"], p["d07a_ops"]
     else:
         ops, k = params[wl]["ops"], p["ops"]
     w = data.warm_of(k)
-    return ops[:w], ops[w:w + k]
+    return ops[:w], ops[w : w + k]
 
 
 def check_state(eng, wl, params, golden, ops, before, counts):
@@ -193,9 +319,19 @@ def run_oltp(eng, cell, form, params, golden, insert_files, profile, row):
         ok, note = check_state(eng, wl, params, golden, warm + timed, before, got_all)
     lat_sorted = sorted(lat)
     p95 = lat_sorted[min(len(lat) - 1, int(0.95 * len(lat)))] if lat else None
-    row.update({"ops": len(timed), "warm_ops": len(warm), "median_ms": statistics.median(lat), "p95_ms": p95, "total_s": wall,
-                "ops_per_s": len(timed) / wall if wall > 0 else None, "answer_ok": bool(ok), "answer_note": note,
-                "metrics": {"median_ms": statistics.median(lat), "ops_per_s": len(timed) / wall if wall > 0 else None}})
+    row.update(
+        {
+            "ops": len(timed),
+            "warm_ops": len(warm),
+            "median_ms": statistics.median(lat),
+            "p95_ms": p95,
+            "total_s": wall,
+            "ops_per_s": len(timed) / wall if wall > 0 else None,
+            "answer_ok": bool(ok),
+            "answer_note": note,
+            "metrics": {"median_ms": statistics.median(lat), "ops_per_s": len(timed) / wall if wall > 0 else None},
+        }
+    )
     if wl == "D03":
         row["docs_per_s"] = len(timed) * data.PROFILES[profile]["batch"] / wall if wall > 0 else None
     return row
@@ -225,9 +361,20 @@ def run_olap(eng, cell, form, params, row, on_cap, cap_s=core.CAP_S, w=core.W_TI
             times.append(dt * 1000)
             res.append(r)
         ok_last = all(data.equal(r, e) for r, e in zip(res, exp))
-    row.update({"iters": len(times), "bindings": len(binds), "w_reduced": reps != w, "cold_ms": statistics.median(cold) * 1000, "answer_ok": bool(ok_last),
-                "answer_cold_ok": bool(ok_cold), "metrics": {"median_ms": statistics.median(times)}, "median_ms": statistics.median(times),
-                "min_ms": min(times), "max_ms": max(times)})
+    row.update(
+        {
+            "iters": len(times),
+            "bindings": len(binds),
+            "w_reduced": reps != w,
+            "cold_ms": statistics.median(cold) * 1000,
+            "answer_ok": bool(ok_last),
+            "answer_cold_ok": bool(ok_cold),
+            "metrics": {"median_ms": statistics.median(times)},
+            "median_ms": statistics.median(times),
+            "min_ms": min(times),
+            "max_ms": max(times),
+        }
+    )
     return row
 
 
@@ -247,12 +394,13 @@ def execute(cell, eng, store, run_dir, forms, params, golden, insert_files, prof
             run_olap(eng, cell, f["form"], params, row, on_cap)
         else:
             run_oltp(eng, cell, f["form"], params, golden, insert_files, profile, row)
-        row["outcome"] = (f["outcome"] if row["answer_ok"] else "wrong")
+        row["outcome"] = f["outcome"] if row["answer_ok"] else "wrong"
 
     return tcells.run_envelope(cell, eng, store, run_dir, claim_cpus, emit, is_write(cell), body, harness=HARNESS)
 
 
 # ---------------------------------------------------------------- qualify: pick the form of each cell, untimed
+
 
 def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
     """Try the engine's forms of one workload in order on ops outside the timed set; the first with a right answer wins.
@@ -274,8 +422,14 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                 want = params["expected_d07a"][min(k, len(params["D07a"]) - 1)]
                 # The copy also holds the works that D02 and D03 inserted before, and any of them can match the predicate: the answer is the oracle's works
                 # plus at most those, and none of the oracle's works remains. The timed cell's check is exact (check_state).
-                extra = sum(1 for d in insert_docs(insert_files, data.sizes(profile)["insert_set"])
-                            if d.get("type") == pred["type"] and d.get("publication_year") == pred["year"] and d.get("cited_by_count") is not None and d["cited_by_count"] >= pred["cbc_min"])
+                extra = sum(
+                    1
+                    for d in insert_docs(insert_files, data.sizes(profile)["insert_set"])
+                    if d.get("type") == pred["type"]
+                    and d.get("publication_year") == pred["year"]
+                    and d.get("cited_by_count") is not None
+                    and d["cited_by_count"] >= pred["cbc_min"]
+                )
                 ok, note = len(want) <= n <= len(want) + extra and not eng.present_ids(want), f"matched {n}"
             else:
                 warm, timed = ops_of(wl, params, profile, insert_files)
@@ -292,8 +446,7 @@ def qualify_cell(eng, wl, params, golden, insert_files, profile, classify):
                     ids = [d["id"] for d in op]
                     ok, note = len(eng.present_ids(ids)) == len(ids), ""
                 else:
-                    want = (data.new_work_for_d06(op) if wl == "D06" and not op["exists"] else
-                            data.apply_op(wl, op, pre) if pre is not None else None)
+                    want = data.new_work_for_d06(op) if wl == "D06" and not op["exists"] else data.apply_op(wl, op, pre) if pre is not None else None
                     ok, note = data.equal(eng.d01(op["key"]), want), ""
             tried.append({"form": form, "status": "ok" if ok else "wrong", "note": note})
             if ok:

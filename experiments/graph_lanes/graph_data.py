@@ -17,6 +17,7 @@ and the LSQB files of `datasets/manifest.json` (humemai/mmdbbench#340): the load
 THE ORACLE. Every expected answer is computed here, in Python, from the files (`Graph`): breadth-first search and counting on dictionaries, never SQL and
 never an engine. An engine's answer is right when it equals this one (`equal`). All values are integers, so the comparison is exact.
 """
+
 import csv
 import hashlib
 import json
@@ -24,7 +25,7 @@ import os
 import random
 
 LOAD = "load"
-TABLES = {                      # table -> columns (all integers except person.first_name)
+TABLES = {  # table -> columns (all integers except person.first_name)
     "person": ("id", "first_name", "city"),
     "knows": ("src", "dst", "since"),
     "message": ("id", "creator"),
@@ -34,7 +35,7 @@ TABLES = {                      # table -> columns (all integers except person.f
 GEN_SEED = 20261207
 PARAM_SEED = 20261208
 FIRST_NAMES = ["Ada", "Bao", "Chen", "Dara", "Eli", "Femi", "Gus", "Hana", "Ivo", "Jun"]
-MAX_DEPTH = 8                   # the path-length cap of the shortest-path cell: every engine searches to this depth, an answer beyond it is -1
+MAX_DEPTH = 8  # the path-length cap of the shortest-path cell: every engine searches to this depth, an answer beyond it is -1
 PROFILES = {
     "small": {"persons": 2000, "avg_friends": 8, "messages_per_person": 4, "tags": 40, "cities": 20, "K": 3},
     "smoke": {"persons": 300, "avg_friends": 6, "messages_per_person": 3, "tags": 25, "cities": 10, "K": 2},
@@ -44,9 +45,11 @@ PROFILES = {
 
 # ---------------------------------------------------------------- the stand-in
 
+
 def generate(root, profile="smoke", seed=GEN_SEED):
     """Write the five files and the manifest of a stand-in data root. Deterministic for (profile, seed)."""
-    from table_core import make_manifest      # the manifest format of every lane (bytes and SHA-256 per file)
+    from table_core import make_manifest  # the manifest format of every lane (bytes and SHA-256 per file)
+
     p = PROFILES[profile]
     rnd = random.Random(seed)
     n = p["persons"]
@@ -74,8 +77,13 @@ def generate(root, profile="smoke", seed=GEN_SEED):
             w.writerow(TABLES[t])
             w.writerows(rs)
     man = make_manifest(root, [f"{LOAD}/{t}.csv" for t in TABLES])
-    man["generator"] = {"kind": "standin", "name": "graph_data.generate", "seed": seed, "profile": profile,
-                        "note": "a social graph of the shape of the lane's tables; not LDBC data and never the data of a published figure"}
+    man["generator"] = {
+        "kind": "standin",
+        "name": "graph_data.generate",
+        "seed": seed,
+        "profile": profile,
+        "note": "a social graph of the shape of the lane's tables; not LDBC data and never the data of a published figure",
+    }
     man["tables"] = {t: {"rows": len(rs)} for t, rs in rows.items()}
     with open(os.path.join(root, "inputs.json"), "w") as fh:
         json.dump(man, fh, indent=1, sort_keys=True)
@@ -98,6 +106,7 @@ def files_of(root):
 
 
 # ---------------------------------------------------------------- the oracle
+
 
 class Graph:
     """The graph of a data root in dictionaries, and the answer of every cell computed from it."""
@@ -167,7 +176,7 @@ class Graph:
         for m, ts in self.tags_of.items():
             ts = sorted(set(ts))
             for i, a in enumerate(ts):
-                for b in ts[i + 1:]:
+                for b in ts[i + 1 :]:
                     cnt[(a, b)] = cnt.get((a, b), 0) + 1
         return [(a, b, c) for (a, b), c in sorted(cnt.items(), key=lambda kv: (-kv[1], kv[0]))[:10]]
 
@@ -181,9 +190,11 @@ class Graph:
 
 # ---------------------------------------------------------------- bindings and answers
 
+
 def draw_params(tables, profile):
     """(params, golden): K seeded bindings per parameterised cell and the expected answer of every binding. A whole-graph cell has one empty binding."""
     from graph_cells import QUERIES, BY_ID
+
     g = Graph(tables)
     rnd = random.Random(PARAM_SEED)
     k = PROFILES[profile]["K"]

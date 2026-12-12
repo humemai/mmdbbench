@@ -6,6 +6,7 @@ of a pinned package, makes the guide wrong; these tests fail in the same pull re
 
 No docker, no data, no network, no engine runs here: the tests read the guide and the sources.
 """
+
 import os
 import re
 import shlex
@@ -180,7 +181,7 @@ def test_the_served_cell_runs_the_release_image_of_the_wheel_version():
                 if m:
                     wheels.add(m.group(1))
     images = set()
-    starts = ("e2-served-start", "e4-start", "l6-start")      # the three blocks that start the release image: one pin for all of them
+    starts = ("e2-served-start", "e4-start", "l6-start")  # the three blocks that start the release image: one pin for all of them
     for name, _lang, code in BLOCKS:
         if name in starts:
             got = set(re.findall(r"BENCH_SERVER_IMAGE=(\S+)", code))
@@ -208,6 +209,7 @@ def test_the_cost_table_is_the_one_the_rows_give():
     """#121: the time and memory per small cell are generated from runs_paper.csv by tools/small_cell_cost.py, never typed."""
     pytest.importorskip("pandas")
     import small_cell_cost
+
     table = small_cell_cost.render(small_cell_cost.table())
     assert table in GUIDE_TEXT, "paste this table into docs/reproduce.md (python tools/small_cell_cost.py):\n" + table
 

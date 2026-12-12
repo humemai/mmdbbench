@@ -5,6 +5,7 @@ manifest, and runs the twelve consistency conditions of Clause 3.3.2 on the gene
 
     uv run --no-project python -I experiments/tools/check_tpcc_data.py --out DIR [--id tpcc-large]
 """
+
 import argparse
 import json
 import os
@@ -20,7 +21,9 @@ import tpcc_data  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--id", choices=["tpcc-small", "tpcc-large"], default="tpcc-small", help="the manifest entry: 10 warehouses or the large size, 100 warehouses")
+    ap.add_argument(
+        "--id", choices=["tpcc-small", "tpcc-large"], default="tpcc-small", help="the manifest entry: 10 warehouses or the large size, 100 warehouses"
+    )
     a = ap.parse_args()
     d = [x for x in json.load(open(os.path.join(REPO, "datasets", "manifest.json"), encoding="utf-8"))["datasets"] if x["id"] == a.id][0]
     m = re.search(r"--warehouses (\d+) --seed (\S+) --out", d["files"][0]["command"])

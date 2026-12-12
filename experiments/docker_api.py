@@ -10,6 +10,7 @@ Standard library only (http.client over an AF_UNIX socket): the client image
 carries no Docker SDK, and adding one to every image for three calls would put a
 new dependency on every lane.
 """
+
 import http.client
 import json
 import socket
@@ -57,8 +58,7 @@ def stop(name, grace_s):
     """Stop the container the way `docker stop` does: the image's STOPSIGNAL
     (SIGTERM when it declares none), then SIGKILL after `grace_s`. Returns when
     the container has exited. The caller times it."""
-    call("POST", f"/containers/{urllib.parse.quote(name)}/stop?t={int(grace_s)}",
-         timeout=grace_s + 120)
+    call("POST", f"/containers/{urllib.parse.quote(name)}/stop?t={int(grace_s)}", timeout=grace_s + 120)
 
 
 def start(name):
@@ -85,8 +85,8 @@ def logs(name):
         return json.dumps(raw)
     out, i = [], 0
     while i + 8 <= len(raw):
-        n = int.from_bytes(raw[i + 4:i + 8], "big")
-        out.append(raw[i + 8:i + 8 + n])
+        n = int.from_bytes(raw[i + 4 : i + 8], "big")
+        out.append(raw[i + 8 : i + 8 + n])
         i += 8 + n
     return b"".join(out).decode("utf-8", "replace")
 

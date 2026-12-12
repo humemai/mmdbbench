@@ -14,6 +14,7 @@ Layout of a data root:
 
 The logical operations and what is checked are in cross_model_cells.py. Everything here is pure Python (no numpy) so that the adapter smoke needs no package.
 """
+
 import gzip
 import hashlib
 import json
@@ -21,11 +22,11 @@ import math
 import os
 import random
 
-SEED = 20261207            # the lane's seed: bindings and the order of runs
+SEED = 20261207  # the lane's seed: bindings and the order of runs
 GEN_SEED = 123
 STANDIN_VERSION = "cross_model_lane-standin/1"
-K = 10                     # the vector top-k of every operation (design 3.10)
-RECALL_FLOOR = 0.95        # recall@10 against the exact top-10 (design 3.10, answers table)
+K = 10  # the vector top-k of every operation (design 3.10)
+RECALL_FLOOR = 0.95  # recall@10 against the exact top-10 (design 3.10, answers table)
 COURTS = ["scotus", "ca1", "ca2", "ca3", "ca4", "ca5", "ca6", "ca7", "ca8", "ca9", "ca10", "cadc"]
 YEAR0, YEARS = 1950, 75
 PROFILES = {
@@ -40,6 +41,7 @@ RECORD_FIELDS = ["id", "title", "year", "court", "cites", "views", "valid"]
 
 
 # ---------------------------------------------------------------- generation
+
 
 def _unit(v):
     n = math.sqrt(sum(x * x for x in v)) or 1.0
@@ -66,14 +68,24 @@ def standin(n, dim, seed=GEN_SEED):
     indeg = [0] * n
     for _, d in edges:
         indeg[d] += 1
-    records = [[i, f"case {i}", YEAR0 + (i * YEARS) // n + rng.randrange(0, 3), COURTS[cluster[i] * 2 + rng.randrange(2)], indeg[i], rng.randrange(0, 50), 1 if rng.random() < 0.9 else 0]
-               for i in range(n)]
+    records = [
+        [
+            i,
+            f"case {i}",
+            YEAR0 + (i * YEARS) // n + rng.randrange(0, 3),
+            COURTS[cluster[i] * 2 + rng.randrange(2)],
+            indeg[i],
+            rng.randrange(0, 50),
+            1 if rng.random() < 0.9 else 0,
+        ]
+        for i in range(n)
+    ]
     return records, sorted(edges), [[i, vectors[i]] for i in range(n)]
 
 
 def write_gz(path, rows):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with gzip.GzipFile(path, "wb", mtime=0) as fh:        # no time in the header: the same data is the same bytes
+    with gzip.GzipFile(path, "wb", mtime=0) as fh:  # no time in the header: the same data is the same bytes
         for r in rows:
             fh.write((json.dumps(r, separators=(",", ":")) + "\n").encode())
 
@@ -128,22 +140,28 @@ def generate(root, profile="smoke", seed=GEN_SEED, standin_flag=True):
     """Write the stand-in data root of a profile. The real join is not built (datasets/manifest.json, `caselaw-courtlistener-join` has no files), so any other call refuses."""
     pr = PROFILES[profile]
     if not standin_flag or pr["real_only"]:
-        raise SystemExit(f"profile {profile!r} needs the Caselaw and CourtListener join, which is not built yet (datasets/manifest.json: caselaw-courtlistener-join has no files); "
-                         "only the stand-in profiles smoke and micro can be generated (docs: PREREG-cross-model-lane.md, section 2)")
+        raise SystemExit(
+            f"profile {profile!r} needs the Caselaw and CourtListener join, which is not built yet (datasets/manifest.json: caselaw-courtlistener-join has no files); "
+            "only the stand-in profiles smoke and micro can be generated (docs: PREREG-cross-model-lane.md, section 2)"
+        )
     rec, edges, vec = standin(pr["n"], pr["dim"], seed)
     paths = files_of(root)
     write_gz(paths["records"], rec)
     write_gz(paths["edges"], edges)
     write_gz(paths["vectors"], vec)
     rels = [os.path.relpath(p, root) for p in paths.values()]
-    man = {"files": {r: {"bytes": os.path.getsize(os.path.join(root, r)), "sha256": sha256_file(os.path.join(root, r))} for r in sorted(rels)},
-           "generator": {"kind": "standin", "name": STANDIN_VERSION, "seed": seed, "n": pr["n"], "dim": pr["dim"]},
-           "profile": profile, "tables": table_digests(paths)}
+    man = {
+        "files": {r: {"bytes": os.path.getsize(os.path.join(root, r)), "sha256": sha256_file(os.path.join(root, r))} for r in sorted(rels)},
+        "generator": {"kind": "standin", "name": STANDIN_VERSION, "seed": seed, "n": pr["n"], "dim": pr["dim"]},
+        "profile": profile,
+        "tables": table_digests(paths),
+    }
     json.dump(man, open(os.path.join(root, "inputs.json"), "w"), indent=1, sort_keys=True)
     return man
 
 
 # ---------------------------------------------------------------- the oracle
+
 
 def ip(a, b):
     return sum(x * y for x, y in zip(a, b))
@@ -154,7 +172,7 @@ class Corpus:
 
     def __init__(self, root):
         p = files_of(root)
-        self.rec = {r[0]: tuple(r[1:]) for r in read_gz(p["records"])}        # id -> (title, year, court, cites, views, valid)
+        self.rec = {r[0]: tuple(r[1:]) for r in read_gz(p["records"])}  # id -> (title, year, court, cites, views, valid)
         self.out, self.inn = {}, {}
         for s, d in read_gz(p["edges"]):
             self.out.setdefault(s, []).append(d)
@@ -164,7 +182,13 @@ class Corpus:
 
     def copy(self):
         c = object.__new__(Corpus)
-        c.rec, c.out, c.inn, c.vec, c.dim = dict(self.rec), {k: list(v) for k, v in self.out.items()}, {k: list(v) for k, v in self.inn.items()}, dict(self.vec), self.dim
+        c.rec, c.out, c.inn, c.vec, c.dim = (
+            dict(self.rec),
+            {k: list(v) for k, v in self.out.items()},
+            {k: list(v) for k, v in self.inn.items()},
+            dict(self.vec),
+            self.dim,
+        )
         return c
 
     def topk(self, q, k=K, year=None, court=None):
@@ -225,14 +249,28 @@ class Corpus:
         self.vec.pop(i, None)
 
     def state_of(self, ids):
-        return {str(i): {"rec": list(self.rec[i]) if i in self.rec else None, "out": sorted(self.out.get(i, [])), "in": sorted(self.inn.get(i, [])), "vec": i in self.vec} for i in sorted(ids)}
+        return {
+            str(i): {
+                "rec": list(self.rec[i]) if i in self.rec else None,
+                "out": sorted(self.out.get(i, [])),
+                "in": sorted(self.inn.get(i, [])),
+                "vec": i in self.vec,
+            }
+            for i in sorted(ids)
+        }
 
     def totals(self):
-        return {"records": len(self.rec), "edges": sum(len(v) for v in self.out.values()), "vectors": len(self.vec),
-                "views_sum": sum(r[4] for r in self.rec.values()), "valid_sum": sum(r[5] for r in self.rec.values())}
+        return {
+            "records": len(self.rec),
+            "edges": sum(len(v) for v in self.out.values()),
+            "vectors": len(self.vec),
+            "views_sum": sum(r[4] for r in self.rec.values()),
+            "valid_sum": sum(r[5] for r in self.rec.values()),
+        }
 
 
 # ---------------------------------------------------------------- bindings
+
 
 def _query(rng, corpus, noise=0.3):
     base = corpus.vec[rng.choice(sorted(corpus.vec))]
@@ -265,7 +303,9 @@ def draw_params(root, profile, seed=SEED):
     for j in range(k):
         refs = sorted(rng.sample(ids, min(5, len(ids))))
         base = corpus.vec[rng.choice(ids)]
-        params["CM08"].append({"id": new0 + j, "record": [f"case {new0 + j}", YEAR0 + YEARS, COURTS[rng.randrange(len(COURTS))], 0, 0, 1], "vector": _unit(base), "refs": refs})
+        params["CM08"].append(
+            {"id": new0 + j, "record": [f"case {new0 + j}", YEAR0 + YEARS, COURTS[rng.randrange(len(COURTS))], 0, 0, 1], "vector": _unit(base), "refs": refs}
+        )
     params["CM10"] = {"trials": 40, "id0": new0 + k + 1000}
     for op in ("CM01", "CM02", "CM03", "CM04", "CM07"):
         golden[op] = [{"exact": corpus.topk(b["q"], K, b.get("year"), b.get("court"))} for b in params[op]]

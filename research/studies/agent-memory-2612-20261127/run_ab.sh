@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Agent-memory vector workload at the larger unit on the release pair (humemai/mmdbbench#105); PREREG.md has the question, the arms, and the rules.
 # The mini's Worker starts this in the study folder as `bash ./run_ab.sh` with OUT=<label> in the environment. Labels (one per package):
-#   smoke-native, smoke-jvm   solo lane. Fetch the wheel, build the databases, one run of every arm at the real size, projected hours. Never a result.
-#   native, jvm               solo lane. The study of one package. Needs the passed smoke of that package.
-#   native-r2, jvm-r2         solo lane. The one rerun of a package that was INVALID or WEAK.
+#   smoke-native, smoke-jvm   timed claim (cpu 12, cpus 0-11). Fetch the wheel, build the databases, one run of every arm at the real size, projected hours. Never a result.
+#   native, jvm               timed claim (cpu 12, cpus 0-11). The study of one package. Needs the passed smoke of that package.
+#   native-r2, jvm-r2         timed claim (cpu 12, cpus 0-11). The one rerun of a package that was INVALID or WEAK.
 # Everything is written below ./$OUT, $OUT/analysis.txt last. A restarted job skips the runs it finished.
-# Exit: 0 read (smoke: SMOKE OK), 2 usage, sums, a pin or an input is wrong, or INVALID, 3 WEAK, 4 the smoke failed, 5 not confined to the lane's
-# cores, 124 time limit, other: it broke.
+# Exit: 0 read (smoke: SMOKE OK), 2 usage, sums, a pin or an input is wrong, or INVALID, 3 WEAK, 4 the smoke failed, 5 not confined to the claim's
+# cpus (HUMEM_HOST_CPUS), 124 time limit, other: it broke.
 # AM_DRYRUN=1 (with AM_OUT_ROOT) runs the same files with the stand-in package of standin/ and made-up data: it tests the kit and measures nothing.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -40,7 +40,6 @@ if [ -e "$O/FINAL" ]; then
 fi
 expand() { local part a b; for part in ${1//,/ }; do a=${part%-*}; b=${part#*-}; seq "$a" "$b"; done | tr '\n' ' '; }
 allowed="$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)"
-lane="${HUMEM_HOST_LANE:-}"
 cpus="${HUMEM_HOST_CPUS:-}"
 mkdir -p "$O"
 kit_id="$(sha256sum <SHA256SUMS | cut -d' ' -f1)"
@@ -52,9 +51,9 @@ else
         echo "pins are still PENDING: run fill.py first" >&2
         exit 2
     fi
-    if [ -z "$cpus" ] || [ "$(expand "$allowed")" != "$(expand "$cpus")" ] || [ "$(nproc)" != "$AM_NPROC" ] || [ "$lane" != "$AM_LANE" ]; then
-        printf 'refused: Cpus_allowed_list=%s HUMEM_HOST_CPUS=%s HUMEM_HOST_LANE=%s nproc=%s; %s needs lane %s with %s cpus\n' \
-            "$allowed" "$cpus" "$lane" "$(nproc)" "$OUT" "$AM_LANE" "$AM_NPROC" | tee "$O/REFUSED.txt" >&2
+    if [ -z "$cpus" ] || [ "$(expand "$allowed")" != "$(expand "$cpus")" ] || [ "$(nproc)" != "$AM_NPROC" ]; then
+        printf 'refused: Cpus_allowed_list=%s HUMEM_HOST_CPUS=%s nproc=%s; %s needs a claim with its own %s cpus\n' \
+            "$allowed" "$cpus" "$(nproc)" "$OUT" "$AM_NPROC" | tee "$O/REFUSED.txt" >&2
         exit 5
     fi
     [ "$(cat /sys/devices/system/cpu/intel_pstate/no_turbo)" = 1 ] || { echo "turbo is on: the registration says turbo off" >&2; exit 2; }
@@ -88,7 +87,7 @@ if [ "$PHASE" = smoke ]; then
 fi
 {
     printf 'started %s\nhost %s\nkernel %s\nlabel %s\nphase %s\npackage %s\ndry %s\n' "$(date -Is)" "$(hostname)" "$(uname -srm)" "$OUT" "$PHASE" "$PKG" "$DRY"
-    printf 'nproc %s\nCpus_allowed_list %s\nHUMEM_HOST_LANE=%s HUMEM_HOST_CPUS=%s HUMEM_HOST_MEMORY_GB=%s\n' "$(nproc)" "$allowed" "$lane" "$cpus" "${HUMEM_HOST_MEMORY_GB:-}"
+    printf 'nproc %s\nCpus_allowed_list %s\nHUMEM_HOST_CPU=%s HUMEM_HOST_CPUS=%s HUMEM_HOST_MEMORY_GB=%s\n' "$(nproc)" "$allowed" "${HUMEM_HOST_CPU:-}" "$cpus" "${HUMEM_HOST_MEMORY_GB:-}"
     printf 'version %s engine_build %s wheel %s arms %s\n' "$AM_VERSION" "$AM_ENGINE_BUILD" "$AM_WHEELFILE" "$AM_ARMS"
     printf 'governor %s\nno_turbo %s\nuv %s\nkit sums:\n' "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo unknown)" \
         "$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || echo unknown)" "$(uv --version)"

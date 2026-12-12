@@ -15,7 +15,7 @@ The seed bug of 2026-11-09 is fixed: the `SEEDED` line was glued to an untermina
 
 ## Plan of the claims
 
-Host `mini`, lane `solo` (cpus 0-11), no cell class, no resource lock, issue `humemai/mmdbbench#107`, study `vector-crash-concurrency-2612-20261127` (`claims.tsv`). Temurin 21.0.12+8 and 25.0.5+8 are on the host (`~/build-scratch/study-106-20261123/jdk21` and `jdk25`, read 2026-11-27). Hours are estimates: A and B are the design figures of 2026-11-07 for six laptop cores, A with the added control runs.
+Host `mini`, pool claims (amendment A7), no cell class, no resource lock, issue `humemai/mmdbbench#107`, study `vector-crash-concurrency-2612-20261127` (`claims.tsv`). Temurin 21.0.12+8 and 25.0.5+8 are on the host (`~/build-scratch/study-106-20261123/jdk21` and `jdk25`, read 2026-11-27). Hours are estimates: A and B are the design figures of 2026-11-07 for six laptop cores, A with the added control runs.
 
 | order | out | memory GB | estimated h | cap h | what |
 | ---: | --- | ---: | ---: | ---: | --- |
@@ -24,12 +24,13 @@ Host `mini`, lane `solo` (cpus 0-11), no cell class, no resource lock, issue `hu
 | 3 | `b` | 5 | 3.0 | 4.5 | study B |
 | - | `a-r2`, `b-r2` | as above | as above | as above | one rerun each, only after a harness fault, declared, rules unchanged |
 
-Claim 2 is queued only after the smoke's analysis was read. Decided on the issue on 2026-11-27: this study runs only if the current benchmark host is free after 2026-12-20, so no claim is queued before then.
+Claim 2 is queued only after the smoke's analysis was read.
 
 ## Amendments to the rules of 2026-11-07 (all written before any run of this pin)
 
 - A1, engine: the 26.12.1 release jars from the `arcadedb-jvm` wheel on PyPI (was 26.11.1, `a3a5d12457`). The build number is `buildNumber` in `com/arcadedb/arcadedb.properties` of the engine jar.
-- A2, host: the benchmark host's solo lane instead of laptop cores 8-13. The engine sees 12 logical cpus. Rule 10 keeps `min(M, 6 cores)`.
+- A2, host: the benchmark host's P cores 0-11 instead of laptop cores 8-13 (see A7). The engine sees 12 logical cpus. Rule 10 keeps `min(M, 6 cores)`.
+- A7, pool claims (2026-12-12, humem-ops#971 replaced the lanes by whole-machine admission; no run of this pin has happened): the claims are `smoke` and `a` untimed (`cpu` 6, no `cpus`), `b` timed (`cpu` 12, `cpus` 0-11, the P cores of the mini, so the engine sees 12 logical cpus as A2 says). `run_ab.sh` no longer reads a lane: it refuses (exit 5) only `b` and `b-r2` when the process is not confined to its claim's `cpus` or `nproc` is not 12. Other jobs of the host run beside and are recorded neighbours; only load outside every job, throttling, an out-of-memory kill, a crash or a wrong answer voids a run. The wait of the earlier plan (a free host after 2026-12-20) is dropped: it was set by us, not by anyone else. No rule, kill point, cell or threshold changed. The four `OPEN` pins were filled the same day by `fill.py pypi` from the 26.12.1 wheel on PyPI (engine build `c55540759ba455cde88f8232567779a6142e9984`).
 - A3, `null_rows`: a search result row without an `id` is counted and the thread goes on. **Any `null_rows` is a FAIL**, in A and in B. The verdict is the same as before (the harness raised a `NullPointerException`, counted in `exceptions`), but a reader no longer dies. This happened in the 2026-11-11 smoke: in the heavy cell at 1,000 rows all four readers died that way in `Common.ids`. Whether it is an engine fault (for example a row deleted between the search and the record load) is not established; it needs a reproduction on the engine API before anything goes upstream.
 - A4, judge: a kill point or cell that is missing is `INCOMPLETE` (before, it was left out and the study could pass); a violation is `FAIL` even when the unit is also short; the last line is `STUDY <A|B> VERDICT: PASS|FAIL|INCOMPLETE`; exit 0 judged, 3 incomplete.
 - A5, rules 2 and 3 (graph misses and recall against the controls) are replaced, because they were confounded with the length of a run: recall falls as the table grows, and the controls stopped early (300 to 1,500 ms), so in the 2026-11-11 smoke four kill points would have failed with no violation (table below). Now there are **40 valid control runs per JDK** (attempt cap 80), each stopped after a time drawn uniformly from 300 ms to `2 x D + 2,000` ms (D: the calibrated rebuild duration of that JDK; the child's time limit is that stop time). A killed run is compared only with the usable controls of the same JDK whose row count (table rows after reopen) is within 15 percent of its own (`|control - run| <= 0.15 x run`). With fewer than 3 such controls the run is **not comparable**. A kill point in which more than half of the valid runs are not comparable is `INCOMPLETE`. The margins are unchanged: recall at least the matched minimum minus 0.02; graph misses at most the matched maximum.

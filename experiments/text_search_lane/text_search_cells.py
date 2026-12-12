@@ -341,9 +341,12 @@ def run_query(eng, cell, form, ds, row, on_cap, run_dir=None, runs_dir=None, cap
 
     prepare = getattr(eng, "before_timed", None)
     if prepare:
-        prepare(
-            binds
-        )  # untimed: whatever the engine must learn about itself before a query is timed (the fresh engine of `run-one` has no qualification state)
+        with tcells.Watchdog(
+            cap_s, lambda: on_cap and on_cap(time.perf_counter())
+        ):  # a stalled hook ends in the over-cap row like a stalled query
+            prepare(
+                binds
+            )  # untimed: whatever the engine must learn about itself before a query is timed (the fresh engine of `run-one` has no qualification state)
     cold = []
     for b in binds:
         cold.append(one(b)[1])

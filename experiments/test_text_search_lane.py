@@ -1755,6 +1755,26 @@ def test_the_phrase_probe_runs_before_the_first_timer_of_a_cell_and_never_inside
     assert len(probes) == 1  # the verdict is kept
 
 
+def test_a_stalled_before_timed_hook_ends_in_the_over_cap_path(monkeypatch):
+    """The hook runs under the cell watchdog: a stalled probe gives the over-cap row, not a hang with no row (CodeRabbit on #654)."""
+    import threading
+
+    fired = threading.Event()
+
+    class Stalls:
+        def before_timed(self, binds):
+            assert fired.wait(5)  # the watchdog must fire while the hook is still stalled
+
+        def q_term(self, b):
+            return {"ids": [], "total": None}
+
+    monkeypatch.setattr(tc, "check_sets", lambda *a, **k: (True, "", {}))
+    binds = [{"op": "or", "terms": ["a"], "k": 10, "qid": "q"}]
+    ds = {"bindings": {"T01": binds}, "expected": {}, "profile_params": {"sample": 1}}
+    tc.run_query(Stalls(), {"workload": "T01.aligned"}, "q_term", ds, {}, lambda t: fired.set(), cap_s=0.05, w=1)
+    assert fired.is_set()
+
+
 def test_arcadedb_server_text_class_is_the_served_arm_of_the_same_statements():
     c = te.ENGINES["arcadedb_server"]
     assert (

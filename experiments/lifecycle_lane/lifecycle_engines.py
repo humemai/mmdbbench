@@ -3512,6 +3512,13 @@ CHROMA_DOCS = "https://docs.trychroma.com/"
 CHROMA_PIN = "1.5.9"  # the pin of COMPARATORS.md (`dbbench:dense`) and of the durability audit
 
 
+def index_answer_ok(not_live):
+    """INV7 on the HNSW index of Chroma: no answer may be an id that is not live (an integrity fault). The number of answers and the recall are recorded in the detail but not judged here:
+    an HNSW query is approximate and may leave out a live id even when asked for as many answers as there are rows (98 of 99 in #634) while the records, ids and filters agree;
+    that is the recall of the index, which INV6 judges against its floor."""
+    return not_live == 0
+
+
 class ChromaLife(LifeEngine):
     """Chroma (chromadb 1.5.9, a `PersistentClient` in the worker process): SQLite (`chroma.sqlite3`) for the records and the write-ahead queue, an HNSW index per collection on disk.
     The class is the engine as it ships: Chroma has no setting that relaxes the sync at commit, so both classes are the same code and the engine is flagged `stricter than the class` (it runs the
@@ -3716,14 +3723,16 @@ class ChromaLife(LifeEngine):
             "court_type": len(self.cases.get(where={"court_type": {"$in": types}}, include=[])["ids"]) if types else 0,
             "date_num": len(self.cases.get(where={"date_num": {"$gte": 0}}, include=[])["ids"]) if n else 0,
         }
-        top = 0
+        top, phantom = 0, 0
         if n:
             k = min(n, 100)
             try:
                 probe = self.cases.get(ids=ids[:1], include=["embeddings"])["embeddings"][0]
-                top = len(
-                    set(self.cases.query(query_embeddings=[probe], n_results=k, include=[])["ids"][0]) & set(ids)
-                )  # the answers are live ids
+                got = set(self.cases.query(query_embeddings=[probe], n_results=k, include=[])["ids"][0])
+                top, phantom = (
+                    len(got & set(ids)),
+                    len(got - set(ids)),
+                )  # live answers, and answers that are not live ids
             except (
                 Exception
             ) as e:  # a failed index query is a failed integrity result with the engine's error, so the kill rows stay
@@ -3733,13 +3742,20 @@ class ChromaLife(LifeEngine):
                     "detail": {"rows": n, "index_error": f"{type(e).__name__}: {e}"},
                 }
         want_top = min(n, 100)
-        ok = len(set(ids)) == n and len(ids) == n and all(v == n for v in through.values()) and top == want_top
+        ok = len(set(ids)) == n and len(ids) == n and all(v == n for v in through.values()) and index_answer_ok(phantom)
         return {
             "status": "ok" if ok else "fail",
             "form": self.FORMS["integrity"],
-            "detail": None
-            if ok
-            else {"rows": n, "ids": len(set(ids)), "through": through, "index_top": [top, want_top]},
+            "detail": {
+                "rows": n,
+                "ids": len(set(ids)),
+                "through": through,
+                "index_top": [
+                    top,
+                    want_top,
+                ],  # live answers of the probe query against the answers asked for: recall, judged by INV6 and not here
+                "index_not_live": phantom,
+            },
         }
 
     def close(self):

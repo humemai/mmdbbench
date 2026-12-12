@@ -140,7 +140,7 @@ def split_by_peak(cells, peaks_mb, cfg):
 
 def cgroup_prefix(limit_mb, name):
     """The command prefix that puts a run in its own cgroup scope with a hard memory limit (user scope, no swap)."""
-    return ["systemd-run", "--user", "--scope", "--quiet", f"--unit={name}", "-p", f"MemoryMax={int(limit_mb)}M", "-p", "MemorySwapMax=0"]
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={name}", "-p", f"MemoryMax={int(limit_mb)}M", "-p", "MemorySwapMax=0"]
 
 
 # ---------------------------------------------------------------- the queue

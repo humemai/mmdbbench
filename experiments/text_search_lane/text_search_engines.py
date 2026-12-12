@@ -837,6 +837,8 @@ class TextElasticsearch(TextMixin, tl.Engine):
             es = self._start(self.golden_vol)
             settings, mappings = self._index_body(refresh=False)
             es.indices.create(index=ES_INDEX, settings=settings, mappings=mappings)
+            if self.durability != bc.BOUNDED:      # the index is created at the load's class; a fresh engine of another class (the durability step) is set to its own and read back
+                es.indices.put_settings(index=ES_INDEX, settings=dict(self.CLASS_SETTINGS[self.durability]))
             return
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_es_run_{tl.uuid.uuid4().hex[:10]}"
@@ -1068,6 +1070,8 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
                 self.cur.execute("CREATE ANALYZER aligned (TOKENIZER aligned_tok WITH (type = 'pattern', pattern = '[^\\p{L}\\p{N}]+'), TOKEN_FILTERS (lowercase))")
             self.cur.execute(self._ddl())
             self._wait_green()
+            if self.durability != bc.BOUNDED:      # the table is created at the load's class; a fresh engine of another class (the durability step) is set to its own
+                self._set_class()
             return
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_crate_run_{tl.uuid.uuid4().hex[:10]}"
@@ -1078,6 +1082,9 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
         self._start(self.run_vol)
         self._wait_green()
+        self._set_class()
+
+    def _set_class(self):
         want = self.CLASS_SETTINGS[self.durability]
         sync = f", \"translog.sync_interval\" = '{want['translog.sync_interval_ms']}ms'" if "translog.sync_interval_ms" in want else ""
         self.cur.execute(f"ALTER TABLE docs SET (\"translog.durability\" = '{want['translog.durability']}'{sync})")      # the class, set explicitly and read back by `settings()`

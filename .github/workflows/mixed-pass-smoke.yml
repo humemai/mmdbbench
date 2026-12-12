@@ -1,0 +1,71 @@
+# The mixed parallel pass on the real lane CLIs at the smallest scale (humemai/mmdbbench#648, pass of #588): the graph, time series and vector lanes in one shared queue
+# on stand-in data and in-process engines (SQLite and DuckDB; DuckDB VSS and sqlite-vec), through experiments/mixed_pass_smoke.sh. The test of the pass in test-experiments.yml
+# uses stub children; this one starts the lanes' own children, so a change to a lane's CLI, its rows or the pass itself that breaks the join shows here. It checks that every
+# modality has scored rows with the pass id, that each lane's A/A copy got its valid runs, and that no cell ended short or broken. Nothing is timed and no result is written.
+#
+# Pull request or push to main that touches the pass, the three lanes, the shared table harness or this file (the paths below), and by hand. It is not on every pull request:
+# its run time is measured in the pull request that added it (#648), and a run that is slower than the 10 to 15 minutes of the fast checks stays off the pull-request list.
+name: Mixed Pass Smoke
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'experiments/mixed_pass*'
+      - 'experiments/shared_queue.py'
+      - 'experiments/table_lanes/table_*.py'
+      - 'experiments/graph_lanes/**'
+      - 'experiments/time_series_lane/**'
+      - 'experiments/vector_lane/**'
+      - '.github/workflows/mixed-pass-smoke.yml'
+  pull_request:
+    paths:
+      - 'experiments/mixed_pass*'
+      - 'experiments/shared_queue.py'
+      - 'experiments/table_lanes/table_*.py'
+      - 'experiments/graph_lanes/**'
+      - 'experiments/time_series_lane/**'
+      - 'experiments/vector_lane/**'
+      - '.github/workflows/mixed-pass-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mixed-pass:
+    name: mixed pass / graph, time series and vector (real lane CLIs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup UV package manager
+        run: |
+          installer="$(mktemp)"
+          curl -LsSf --retry 5 --retry-all-errors --retry-delay 5 -o "$installer" https://astral.sh/uv/0.13.4/install.sh
+          sh "$installer"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Mixed pass over the real lane CLIs
+        run: |
+          set -euo pipefail
+          bash experiments/mixed_pass_smoke.sh "$RUNNER_TEMP/mixed-pass-smoke" 2>&1 | tee "$RUNNER_TEMP/mixed-pass-smoke.log"
+          grep -q '^mixed pass smoke: ok$' "$RUNNER_TEMP/mixed-pass-smoke.log"
+
+      - name: Keep the queue and the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mixed-pass-smoke
+          path: |
+            ${{ runner.temp }}/mixed-pass-smoke.log
+            ${{ runner.temp }}/mixed-pass-smoke/mixed/*.json
+          if-no-files-found: ignore
+          retention-days: 7

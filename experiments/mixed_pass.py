@@ -16,8 +16,9 @@ pass (the lanes' own phases); the lanes' `plan` writes `schedule.json` in each w
         --lane "table=experiments/table_lanes/table_cli.py parallel --data-root ... --work ... --run-name 26.12 ..."
 
 A `--lane` is `NAME=PATH-TO-LANE-CLI` and then the lane's own arguments, the ones its `run_ab.sh` gives `parallel`. The lanes that run through the table
-driver are supported (table, document, key-value, lifecycle, time series, text search, cross model); the vector and graph lanes have their own queue
-runners and keep their own `par` phase. `plan` builds the merged queue and writes it without running anything; `parallel` calibrates, builds and runs it.
+driver are supported (table, document, key-value, lifecycle, time series, text search, cross model, graph). The vector lane has its own harness and joins as
+`vector=experiments/vector_lane/__main__.py run-plan --phase queue ...` (`VectorLane`). `plan` builds the merged queue and writes it without running anything;
+`parallel` calibrates, builds and runs it.
 """
 
 import argparse
@@ -38,6 +39,9 @@ import table_core as core  # noqa: E402
 import table_driver as driver  # noqa: E402
 
 SEP = "|"
+VECTOR_DEPS = [
+    "numpy"
+]  # what the vector lane's own process imports; each cell child brings the packages of its arm (`vector_lane.__main__.ARM_DEPS`)
 
 
 def key(lane, cid):
@@ -66,8 +70,136 @@ class Lane:
         if aa and aa["cell"] in self.cbid:
             self.cbid[aa["copy"]] = self.cbid[aa["cell"]]  # the A/A copy of this lane's control cell
 
+    @property
+    def seed(self):
+        return self.schedule["seed"]
+
+    @property
+    def run_name(self):
+        return self.ctx.get("run_name")
+
     def peaks(self, learned):
         return driver.timed_needs(self.schedule, learned)
+
+    def read_peaks(self):
+        return driver.read_peaks(self.ctx)
+
+    def calibrate(self, cfg, log):
+        """The lane's calibration block (its own, as `driver.parallel_pass` runs it): returns the learned peaks {cell: MiB}."""
+        self.setup()
+        return driver.calibrate(self.ctx, cfg, self.schedule, self.cbid, log)
+
+    def items(self, learned, cfg):
+        """(items, solo_only): the cells this lane puts in the queue, each {needed, wall, cls, peak, aa} (`aa`: it is the lane's A/A copy; `wall` is the solo wall time the queue predicts overlaps
+        from, None when the lane has none; `peak` the memory need in MiB before the margin), and the cells that stay out with their reasons."""
+        lp = self.peaks(learned)
+        queued, solo = sq.split_by_peak([c for c in self.schedule["needed"] if c in self.cbid], lp, cfg)
+        out = {
+            c: dict(
+                needed=self.schedule["needed"][c],
+                wall=self.schedule["cells"][c]["wall"],
+                cls=self.schedule["classes"][c],
+                peak=lp[c],
+                aa=c.endswith(core.AA_SUFFIX),
+            )
+            for c in queued
+        }
+        return out, dict(self.schedule.get("solo_only", {}), **solo)
+
+    def hooks(self, cfg, pass_id, learned, log):
+        """The `start` and `finish` of `shared_queue.run_queue` for this lane's runs (their job `cell` is the lane's own cell id)."""
+        ctx = dict(self.ctx, claim_cpus=",".join(cfg.workers))
+        return driver.lane_hooks(
+            ctx,
+            cfg,
+            self.schedule,
+            self.cbid,
+            self.peaks(learned),
+            row_extra={"modality": self.name, "mixed_pass": pass_id},
+            log=log,
+        )
+
+    def have(self, cells, pass_id):
+        """Valid parallel runs of this pass already on disk, per cell (a restart does not repeat them)."""
+        return driver.have_valid(self.ctx, set(cells), mixed_pass=pass_id)
+
+
+class VectorLane:
+    """The vector lane in a mixed pass. It has its own harness, not the table driver's (`vector_lane`: its schedule, its cells that are `arm/dataset`, its
+    child `python -m vector_lane cell`, its rows and its `verdict`), so this adapter gives the pass the same methods as `Lane`: calibration block, queue
+    items, hooks and the valid runs of a restart. The lane's own code does the work (`vector_lane.__main__` and `queue_run.queue_hooks`), as in its
+    `run-plan --phase queue`; the vector lane has no solo pass, so no wall time is predicted for its cells (the queue's default, as in its own queue)."""
+
+    def __init__(self, name, a, vm):
+        if SEP in name or not name:
+            raise sq.QueueError(f"bad lane name {name!r}")
+        if a.cmd != "run-plan" or a.phase != "queue" or a.dry_run:
+            raise sq.QueueError("the vector lane joins with `run-plan --phase queue` (no --dry-run)")
+        self.name, self.a, self.vm = name, a, vm
+        self.sched = json.load(open(a.schedule, encoding="utf-8"))
+        self.ctx = {"work": a.out_dir, "run_name": a.run_name}
+        self.deps = list(VECTOR_DEPS)
+        self.spec = f"=={a.arcadedb}" if a.arcadedb else ""
+        self.peaks_path = a.peaks or os.path.join(a.out_dir, "peaks.json")
+        self.rows_path = os.path.join(a.out_dir, "rows.jsonl")
+        self.log_path = os.path.join(a.out_dir, "queue.jsonl")
+        os.makedirs(a.out_dir, exist_ok=True)
+        verdict_args = vm.parser().parse_args(["verdict", "--out-dir", a.out_dir, "--schedule", a.schedule])
+        self.analyze = lambda: vm.cmd_verdict(verdict_args)
+
+    @property
+    def seed(self):
+        return self.sched["seed"]
+
+    @property
+    def run_name(self):
+        return self.a.run_name
+
+    def setup(self):
+        pass
+
+    def read_peaks(self):
+        return json.load(open(self.peaks_path, encoding="utf-8")) if os.path.exists(self.peaks_path) else {}
+
+    def calibrate(self, cfg, log):
+        peaks = self.read_peaks()
+        missing = [c for c in self.sched["cells"] if c not in peaks]
+        if missing:  # a cell with no learned peak is calibrated once, never as data (PREREG-vector-lane.md section 12)
+            self.vm.run_block(self.a, self.sched, cfg, self.spec, missing, peaks, self.peaks_path, calibration=True)
+        return self.read_peaks()
+
+    def items(self, learned, cfg):
+        cells = self.vm.schedule.queue_cells(self.sched)
+        try:
+            needs = self.vm.block_needs(self.a, cells, learned, cfg, False)
+        except SystemExit as e:  # the lane's own refusal: a cell above the whole budget stops the start
+            raise sq.QueueError(str(e))
+        return {
+            c: dict(
+                needed=self.sched["needed"],
+                wall=None,
+                cls="vector",
+                peak=needs[c],
+                aa=c.endswith(self.vm.schedule.CONTROL_SUFFIX),
+            )
+            for c in cells
+        }, {}
+
+    def hooks(self, cfg, pass_id, learned, log):
+        a = self.a
+        argv_for = self.vm.timed_argv_for(a, self.spec, self.vm.common_cell_args(a, a.out_dir), calibration=False)
+        return self.vm.queue_run.queue_hooks(
+            cfg,
+            argv_for,
+            lambda: self.vm.read_rows(self.rows_path),
+            self.log_path,
+            cgroup=not a.no_cgroup,
+            cap_s=self.sched["run_cap_s"],
+            env_extra={"VECLANE_MODALITY": self.name, "VECLANE_MIXED_PASS": pass_id},
+        )
+
+    def have(self, cells, pass_id):
+        return self.vm.valid_have(self.rows_path, self.log_path, calibration=False, mixed_pass=pass_id)
 
 
 def load_lane(spec):
@@ -77,15 +209,24 @@ def load_lane(spec):
     if not eq:
         raise sq.QueueError(f"--lane wants NAME=PATH-TO-LANE-CLI [args], got {spec!r}")
     path = os.path.abspath(path)
-    sp = importlib.util.spec_from_file_location("mixed_lane_" + name.replace("-", "_"), path)
-    mod = importlib.util.module_from_spec(sp)
-    sp.loader.exec_module(mod)
-    if not hasattr(mod, "parallel_lane"):
+    if (
+        os.path.basename(os.path.dirname(path)) == "vector_lane"
+    ):  # a package with relative imports: imported by name, as `python -m vector_lane` does
+        mod = importlib.import_module("vector_lane.__main__")
+    else:
+        sp = importlib.util.spec_from_file_location("mixed_lane_" + name.replace("-", "_"), path)
+        mod = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(mod)
+    if not hasattr(mod, "parallel_lane") and not hasattr(mod, "timed_argv_for"):
         raise sq.QueueError(f"{path} has no parallel_lane: its lane does not run through the table driver")
+    argv = shlex.split(rest)
+    if (
+        os.path.basename(os.path.dirname(path)) == "vector_lane"
+    ):  # the vector lane: its own harness, not the table driver's
+        return VectorLane(name, mod.parser().parse_args(argv), mod)
     setup = getattr(mod, "setup", None)
     if setup:
         setup()
-    argv = shlex.split(rest)
     a = mod.parser().parse_args(argv)
     ctx, sched, cells = mod.parallel_lane(a)
     an = mod.parser().parse_args(["analyze"] + argv[1:]) if argv[:1] == ["parallel"] else None
@@ -95,6 +236,8 @@ def load_lane(spec):
 def wrapper_deps(cli_path):
     """The `--with` packages of the lane's `run_ab.sh` (its `cli()` line, next to the lane CLI): what the lane's children import. [] when it has no wrapper."""
     sh = os.path.join(os.path.dirname(os.path.abspath(cli_path)), "run_ab.sh")
+    if os.path.basename(os.path.dirname(sh)) == "vector_lane":
+        return list(VECTOR_DEPS)
     if not os.path.exists(sh):
         return []
     out = []
@@ -153,35 +296,36 @@ def check_env(lanes):
 def merge(lanes, cfg, learned=None, seed=None, tries=sq.TRIES):
     """The one queue of all lanes. `learned` is {lane: {cell: peak}} (the lane's peaks.json). Returns (queue, solo_only): the queue over `<lane>|<cell>`
     keys, with every lane's A/A copy and its own `needed`; `solo_only` is {key: reason} of the cells that stay out (no measured peak, or above the budget)."""
-    seeds = {ln.schedule["seed"] for ln in lanes}
+    seeds = {ln.seed for ln in lanes}
     if seed is None:
         if len(seeds) != 1:
             raise sq.QueueError(f"the lanes' schedules have different seeds {sorted(seeds)}; pass --seed")
         seed = seeds.pop()
     if len({ln.name for ln in lanes}) != len(lanes):
         raise sq.QueueError("two lanes have one name")
-    cells, needed, durations, classes, modalities, peaks, solo_only = [], {}, {}, {}, {}, {}, {}
+    cells, needed, durations, classes, modalities, peaks, solo_only, aa_cells = [], {}, {}, {}, {}, {}, {}, []
     for ln in lanes:
-        lp = ln.peaks((learned or {}).get(ln.name, {}))
-        queued, solo = sq.split_by_peak([c for c in ln.schedule["needed"] if c in ln.cbid], lp, cfg)
-        for c, why in dict(ln.schedule.get("solo_only", {}), **solo).items():
+        items, solo = ln.items((learned or {}).get(ln.name, {}), cfg)
+        for c, why in solo.items():
             solo_only[key(ln.name, c)] = why
-        for c in queued:
+        for c, it in items.items():
             k = key(ln.name, c)
             cells.append(k)
-            needed[k] = ln.schedule["needed"][c]
-            durations[k] = ln.schedule["cells"][c]["wall"]
-            classes[k] = key(
-                ln.name, ln.schedule["classes"][c]
-            )  # a class name of one lane never meets the same name of another
+            needed[k] = it["needed"]
+            if it["wall"] is not None:
+                durations[k] = it["wall"]
+            classes[k] = key(ln.name, it["cls"])  # a class name of one lane never meets the same name of another
             modalities[k] = ln.name
-            peaks[k] = lp[c]
+            peaks[k] = it["peak"]
+            if it["aa"]:
+                aa_cells.append(k)
     if not cells:
         raise sq.QueueError("no cell is queued in any lane")
     queue = sq.build_queue(
         cells, cfg.n, needed=needed, seed=seed, tries=tries, durations=durations, classes=classes, modalities=modalities
     )
     queue["peaks_mb"] = peaks
+    queue["aa_cells"] = sorted(aa_cells)
     return queue, solo_only
 
 
@@ -194,7 +338,7 @@ def summary(queue, solo_only):
         per.setdefault(m, {"cells": set(), "runs": 0, "aa_runs": 0})
         per[m]["cells"].add(j["cell"])
         per[m]["runs"] += 1
-        per[m]["aa_runs"] += split_key(j["cell"])[1].endswith(core.AA_SUFFIX)
+        per[m]["aa_runs"] += j["cell"] in queue["aa_cells"]
     lines = [
         f"queue: {len(queue['jobs'])} runs of {len(queue['needed'])} cells in {len(per)} modalities, {queue['n_workers']} workers, "
         f"score {queue['score']} (conflicts {queue['conflicts']}, variant {queue['variant']} of {queue['tries']}), {len(solo_only)} cells stay solo"
@@ -222,9 +366,7 @@ def write_queue(work, queue, cfg, solo_only, lanes):
 
 def default_pass_id(lanes):
     """The identity of a mixed pass: its (lane, run name) pairs. A restart of the same pass has the same id; a per-lane pass has none."""
-    pairs = sorted(
-        (ln.name, str(ln.ctx.get("run_name"))) for ln in lanes
-    )  # the pairing of lane and run name, in no lane order
+    pairs = sorted((ln.name, str(ln.run_name)) for ln in lanes)  # the pairing of lane and run name, in no lane order
     return "mixed-" + json.dumps(pairs, separators=(",", ":"))
 
 
@@ -235,8 +377,7 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     check_env(lanes)
     learned = {}
     for ln in lanes:
-        ln.setup()
-        learned[ln.name] = driver.calibrate(ln.ctx, cfg, ln.schedule, ln.cbid, log)
+        learned[ln.name] = ln.calibrate(cfg, log)
     queue, solo_only = merge(lanes, cfg, learned, seed)
     queue["pass_id"] = pass_id
     path, probs = write_queue(work, queue, cfg, solo_only, lanes)
@@ -248,13 +389,9 @@ def mixed_pass(lanes, cfg, work, seed=None, log=print, pass_id=None):
     by_name = {ln.name: ln for ln in lanes}
     hooks, have = {}, {}
     for ln in lanes:
-        ctx = dict(ln.ctx, claim_cpus=",".join(cfg.workers))
-        lp = ln.peaks(learned[ln.name])
-        hooks[ln.name] = driver.lane_hooks(
-            ctx, cfg, ln.schedule, ln.cbid, lp, row_extra={"modality": ln.name, "mixed_pass": pass_id}, log=log
-        )
+        hooks[ln.name] = ln.hooks(cfg, pass_id, learned[ln.name], log)
         queued = [split_key(k)[1] for k in queue["needed"] if split_key(k)[0] == ln.name]
-        for c, n in driver.have_valid(ctx, set(queued), mixed_pass=pass_id).items():
+        for c, n in ln.have(queued, pass_id).items():
             have[key(ln.name, c)] = n
 
     def start(job, cpus, need):
@@ -336,7 +473,7 @@ def main(argv=None):
         if a.cmd == "parallel":
             mixed_pass(lanes, cfg, a.work, a.seed, pass_id=a.pass_id)
             return 0
-        learned = {ln.name: driver.read_peaks(ln.ctx) for ln in lanes}
+        learned = {ln.name: ln.read_peaks() for ln in lanes}
         queue, solo_only = merge(lanes, cfg, learned, a.seed)
     except sq.QueueError as e:
         raise SystemExit(f"QUEUE_CONFIG: {e}")

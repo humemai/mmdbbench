@@ -389,3 +389,44 @@ def test_the_pass_id_keeps_which_run_name_each_lane_had_and_ignores_lane_order(t
         assert analyze.verdicts(rows)["cells"][cid]["n_valid"] == 2
     finally:
         analyze.PASS_ID = None
+
+
+def make_vector_lane(tmp_path, name="vector", extra=()):
+    import vector_lane.__main__ as vm
+    from vector_lane import schedule as vs
+
+    (tmp_path / "vs.json").write_text(json.dumps(vs.build_schedule(["duckdb_vss/sift1m", "sqlite_vec/sift1m"])))
+    argv = ["run-plan", "--data-root", str(tmp_path), "--schedule", str(tmp_path / "vs.json")]
+    argv += ["--out-dir", str(tmp_path / "vout"), "--phase", "queue", "--run-name", "t", *extra]
+    return mp.VectorLane(name, vm.parser().parse_args(argv), vm)
+
+
+def test_the_vector_lane_joins_with_its_own_cells_peaks_and_copy(tmp_path):
+    a, _ = make_lane(tmp_path, "table", "sqlite", "b", 6, 300.0)
+    v = make_vector_lane(tmp_path)
+    learned = {"vector": {"duckdb_vss/sift1m": 1000.0, "sqlite_vec/sift1m": 2000.0}}
+    queue, solo = mp.merge([a, v], cfg(), learned)
+    assert not solo
+    vec = {mp.split_key(k)[1]: k for k in queue["needed"] if mp.split_key(k)[0] == "vector"}
+    assert set(vec) == {
+        "duckdb_vss/sift1m",
+        "duckdb_vss/sift1m@aa",
+        "sqlite_vec/sift1m",
+    }  # the lane's cells and its A/A copy
+    assert all(queue["needed"][k] == 5 and queue["modalities"][k] == "vector" for k in vec.values())
+    assert queue["aa_cells"] == sorted([vec["duckdb_vss/sift1m@aa"], mp.key("table", a.schedule["aa"]["copy"])])
+    assert queue["peaks_mb"][vec["duckdb_vss/sift1m"]] == queue["peaks_mb"][vec["duckdb_vss/sift1m@aa"]] == 1200
+    assert queue["peaks_mb"][vec["sqlite_vec/sift1m"]] == 2400  # 1.2 times the learned peak, as the lane's own queue
+    assert {mp.split_key(j["cell"])[0] for j in queue["jobs"][:12]} == {"table", "vector"}
+    assert mp.default_pass_id([a, v]) == 'mixed-[["table","t"],["vector","t"]]'
+
+
+def test_a_vector_cell_without_a_learned_peak_needs_the_lane_cap(tmp_path):
+    v = make_vector_lane(tmp_path)
+    items, solo = v.items({}, cfg())
+    assert not solo and {it["peak"] for it in items.values()} == {24 * 1024}
+
+
+def test_the_vector_lane_refuses_a_dry_run(tmp_path):
+    with pytest.raises(sq.QueueError, match="run-plan --phase queue"):
+        make_vector_lane(tmp_path, extra=["--dry-run"])

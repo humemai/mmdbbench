@@ -101,9 +101,28 @@ def cmd_check_data(a):
     return 0
 
 
+def smoke_files(data_root, spec):
+    """(smoke base, smoke query) part files of a dataset in the layout `make-smoke-data` writes, or None where the full published file is there or the
+    dataset is not in Big-ANN binary format (then a prefix of the real file is read)."""
+    if spec.fmt != "bigann":
+        return None, None
+    base = os.path.join(data_root, spec.base)
+    qfile = os.path.join(data_root, spec.queries)
+    return (
+        None if os.path.exists(base) else os.path.join(data_root, os.path.dirname(spec.base), "parts_base", "part000")
+    ), (
+        None
+        if os.path.exists(qfile)
+        else os.path.join(data_root, os.path.dirname(spec.queries), "parts_query", "part000")
+    )
+
+
 def cmd_cell(a):
     containers.install_term_handlers()  # the driver ends a `repeat` run with SIGTERM: the engine must still be closed (containers.py)
     cpus = cellmod.parse_cpus(a.cpus or os.environ.get("VECLANE_CPUS", "")) or None
+    smoke_base, smoke_query = a.smoke_base, None
+    if a.smoke_data:
+        smoke_base, smoke_query = smoke_files(a.data_root, datasets.SPECS[a.dataset])
     row = cellmod.run_cell(
         a.arm,
         a.dataset,
@@ -117,7 +136,8 @@ def cmd_cell(a):
         calibrate=a.calibrate,
         oppoints_path=a.oppoints,
         calibrate_if_missing=a.calibrate_if_missing,
-        smoke_base=a.smoke_base,
+        smoke_base=smoke_base,
+        smoke_query=smoke_query,
         n_base=a.n_base,
         n_queries=a.n_queries,
         verify_sha=a.verify_sha,
@@ -303,6 +323,45 @@ def block_needs(a, cells, peaks, cfg, calibration):
     return need
 
 
+def timed_argv_for(a, spec, base, calibration):
+    """`argv_for(job)` of a block: the command of one run of the job's cell (`base` is `common_cell_args`). `--smoke` runs every cell on the first
+    `SMOKE_ROWS` vectors of the stand-in files `make-smoke-data` writes (the smoke of the mixed pass, humemai/mmdbbench#648); never a study."""
+
+    def argv_for(job):
+        arm, ds = schedule.split_cell(job["cell"])
+        mode = (
+            ["--mode", "calibration", "--calibrate"]
+            if calibration
+            else ["--mode", "parallel", "--calibrate-if-missing"]
+        )
+        smoke = (
+            ["--smoke-data", "--n-base", str(SMOKE_ROWS), "--n-queries", str(SMOKE_QUERIES)]
+            if getattr(a, "smoke", False)
+            else []
+        )
+        return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + smoke + store_args(a, arm), spec)
+
+    return argv_for
+
+
+def valid_have(rows_path, log_path, calibration, mixed_pass=None):
+    """Valid runs of a restart per cell: read from the logged records (they have the cell), never from the first queue: top-up jobs (`t1-000`) are not in
+    it. Only the rows of this pass count: a mixed pass (`mixed_pass` = its id) counts the rows with its id, a per-lane pass the rows with none."""
+    have = {}
+    by_job = {x["job"]: x for x in queue_run.read_log(log_path)}
+    for r in read_rows(rows_path):
+        rec = by_job.get(r.get("job"))
+        if (
+            rec is not None
+            and r.get("mode") == ("calibration" if calibration else "parallel")
+            and r.get("mixed_pass") == mixed_pass
+        ):
+            ok, _ = verdict.run_valid(r, None if calibration else rec, rec["foreign_busy_cores"])
+            if ok:
+                have[rec["cell"]] = have.get(rec["cell"], 0) + 1
+    return have
+
+
 def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
     """One block of the queue: the calibration block (each missing cell once, never data) or the timed queue (every cell until 5 valid runs)."""
     tag = "_CALIBRATION" if calibration else ""
@@ -348,24 +407,8 @@ def run_block(a, s, cfg, spec, cells, peaks, peaks_path, calibration):
         base = base[: base.index("--out")] + ["--out", rows_path]
     log_path = os.path.join(a.out_dir, f"queue{tag}.jsonl")
 
-    def argv_for(job):
-        arm, ds = schedule.split_cell(job["cell"])
-        mode = (
-            ["--mode", "calibration", "--calibrate"]
-            if calibration
-            else ["--mode", "parallel", "--calibrate-if-missing"]
-        )
-        return cell_argv(arm, ds, base + ["--rep", str(job["rep"])] + mode + store_args(a, arm), spec)
-
-    have = {}  # valid runs of a restart: read from the logged records (they have the cell), never from the first queue: top-up jobs (`t1-000`) are not in it
-    qlog = queue_run.read_log(log_path)
-    by_job = {x["job"]: x for x in qlog}
-    for r in read_rows(rows_path):
-        rec = by_job.get(r.get("job"))
-        if rec is not None and r.get("mode") == ("calibration" if calibration else "parallel"):
-            ok, _ = verdict.run_valid(r, None if calibration else rec, rec["foreign_busy_cores"])
-            if ok:
-                have[rec["cell"]] = have.get(rec["cell"], 0) + 1
+    argv_for = timed_argv_for(a, spec, base, calibration)
+    have = valid_have(rows_path, log_path, calibration)
     res = queue_run.run_queue_phase(
         cfg,
         q,
@@ -462,7 +505,9 @@ def cmd_verdict(a):
     """The mixed-load figure of every cell and the A/A control, from rows.jsonl and queue.jsonl (PREREG section 12). A cell with more valid runs than
     needed is read by its first 5 in queue order; a copy of the control cell is read by the job's queue cell, not by its arm and dataset."""
     rows = read_rows(os.path.join(a.out_dir, "rows.jsonl"))
-    qjson = json.load(open(os.path.join(a.out_dir, "queue.json"), encoding="utf-8"))
+    ctl = json.load(open(getattr(a, "schedule", None) or os.path.join(a.out_dir, "queue.json"), encoding="utf-8"))[
+        "control"
+    ]
     by_job = {r["job"]: r for r in queue_run.read_log(os.path.join(a.out_dir, "queue.jsonl"))}
     cell_of = {
         j: r["cell"] for j, r in by_job.items()
@@ -490,7 +535,6 @@ def cmd_verdict(a):
         fig["did_not_finish"] = dnf.get(cid, 0)
         fig["outcomes"] = sorted({r.get("outcome") for r in runs})
         cells[cid] = fig
-    ctl = qjson["control"]
     rpath = os.path.join(a.out_dir, "result.json")
     pass_result = json.load(open(rpath, encoding="utf-8")) if os.path.exists(rpath) else {}
     result = {
@@ -543,18 +587,7 @@ def cmd_smoke(a):
     for arm in a.arms or engines.SCHEDULED:
         for ds_id in a.datasets:
             spec = datasets.SPECS[ds_id]
-            base = os.path.join(a.data_root, spec.base)
-            smoke_base = (
-                None
-                if os.path.exists(base)
-                else os.path.join(a.data_root, os.path.dirname(spec.base), "parts_base", "part000")
-            )
-            qfile = os.path.join(a.data_root, spec.queries)
-            smoke_query = (
-                None
-                if os.path.exists(qfile)
-                else os.path.join(a.data_root, os.path.dirname(spec.queries), "parts_query", "part000")
-            )
+            smoke_base, smoke_query = smoke_files(a.data_root, spec)
             if spec.engine_metric not in engines.ENGINES[arm].metrics:
                 print(f"{arm}/{ds_id}: cannot express ({spec.engine_metric})")
             row = cellmod.run_cell(
@@ -569,8 +602,8 @@ def cmd_smoke(a):
                 heap=a.heap,
                 calibrate=True,
                 oppoints_path=os.path.join(a.out_dir, "oppoints.json"),
-                smoke_base=smoke_base if spec.fmt == "bigann" else None,
-                smoke_query=smoke_query if spec.fmt == "bigann" else None,
+                smoke_base=smoke_base,
+                smoke_query=smoke_query,
                 n_base=a.n_base,
                 n_queries=a.n_queries,
                 durability=a.durability,
@@ -601,7 +634,7 @@ def cmd_smoke(a):
     return int(rc)
 
 
-def main(argv=None):
+def parser():
     p = argparse.ArgumentParser(prog="vector_lane")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("plan")
@@ -634,6 +667,9 @@ def main(argv=None):
     s.add_argument("--oppoints")
     s.add_argument("--out")
     s.add_argument("--smoke-base")
+    s.add_argument(
+        "--smoke-data", action="store_true", help="read the stand-in files of `make-smoke-data` (see `smoke_files`)"
+    )
     s.add_argument("--n-base", type=int)
     s.add_argument("--n-queries", type=int)
     s.add_argument("--verify-sha", action="store_true")
@@ -687,6 +723,12 @@ def main(argv=None):
         help="queue: JSON {cell: learned peak in MiB}, read and written by the calibration block (default: <out-dir>/peaks.json); a cell in it is not calibrated again",
     )
     s.add_argument("--no-cgroup", action="store_true", help="queue: no cgroup memory limit per run (smoke only)")
+    s.add_argument(
+        "--smoke",
+        action="store_true",
+        help="queue: every cell on the stand-in files of `make-smoke-data` (a smoke of the pass, never a study)",
+    )
+    s.add_argument("--run-name", default="unnamed", help="the name of the run in a mixed pass (mixed_pass.py)")
     s.add_argument("--arcadedb", default="", help="version of the ArcadeDB wheels, for example 26.12.1")
     s.add_argument(
         "--store-root",
@@ -695,6 +737,9 @@ def main(argv=None):
     s.set_defaults(f=cmd_run_plan)
     s = sub.add_parser("verdict")
     s.add_argument("--out-dir", required=True)
+    s.add_argument(
+        "--schedule", help="the schedule whose control is read (default: the `control` of <out-dir>/queue.json)"
+    )
     s.set_defaults(f=cmd_verdict)
     s = sub.add_parser("smoke")
     cellopts(s)
@@ -710,7 +755,11 @@ def main(argv=None):
     s.add_argument("--data-root", required=True)
     s.add_argument("--datasets", nargs="+", default=["wiki768", "caselaw1536"])
     s.set_defaults(f=cmd_make_smoke_data)
-    a = p.parse_args(argv)
+    return p
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
     return a.f(a)
 
 

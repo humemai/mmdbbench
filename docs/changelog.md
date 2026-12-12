@@ -4,6 +4,8 @@ Changes to the protocol, newest first. Engine versions are not listed here; they
 
 ## Next run (design only)
 
+Mixed parallel pass, vector and graph, 2026-12-13 ([#648](https://github.com/humemai/mmdbbench/issues/648)): the vector and graph lanes join the mixed pass, and a smoke runs the pass over their real CLIs and the time series lane's (`Mixed Pass Smoke`). The graph lane's `parallel` takes the shared queue's `--workers`, `--budget-gb` and `--margin-mb` like the other table-driver lanes (the two-slot `--slot-a`, `--slot-b` and `--rounds` are gone). Vector containers also carry the table lanes' study label, so a table run beside a vector container is not voided as foreign.
+
 Mixed parallel pass, 2026-12-13 ([#588](https://github.com/humemai/mmdbbench/issues/588)): one shared queue can span the cells of several lanes (one permutation over all cells, the modality as one more balance term of the neighbour score, one memory budget, an A/A copy in every modality). Rows and analysis stay per lane; only within-modality comparisons are published. The per-lane `par` phase is unchanged.
 
 Cross-model durability, 2026-12-08 ([#335](https://github.com/humemai/mmdbbench/issues/335)): CM06 to CM09 run in the `bounded` class and CM06 runs once more at `strict` as the lane's check cell; the sentence of design 3.10 that said `strict` for all four is corrected to match 3.0. The reason is in [Decisions](decisions.md).

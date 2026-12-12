@@ -10,14 +10,15 @@ CONTROL_CELL = "duckdb_vss/sift1m"  # the A/A control: this cell and its copy `C
 CONTROL_SUFFIX = "@aa"
 
 
-def build_schedule(cells, seed=SEED):
-    """The cells of the study and the control. The order of the runs is built from this by `run-plan --phase queue` (seed, cells, workers config)."""
+def build_schedule(cells, seed=SEED, control=CONTROL_CELL):
+    """The cells of the study and the control. The order of the runs is built from this by `run-plan --phase queue` (seed, cells, workers config).
+    `control` is the registered one; another is for the smoke of the mixed pass on stand-in data (humemai/mmdbbench#648), never a study."""
     cells = sorted(cells)
-    assert CONTROL_CELL in cells, f"the control cell {CONTROL_CELL} is not among the cells"
+    assert control in cells, f"the control cell {control} is not among the cells"
     return {
         "seed": seed,
         "cells": cells,
-        "control": {"cell": CONTROL_CELL, "copy": CONTROL_CELL + CONTROL_SUFFIX},
+        "control": {"cell": control, "copy": control + CONTROL_SUFFIX},
         "needed": NEEDED,
         "run_cap_s": RUN_CAP_S,
     }

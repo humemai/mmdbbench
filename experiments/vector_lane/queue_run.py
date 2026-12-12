@@ -116,35 +116,28 @@ def read_log(path):
         return [json.loads(x) for x in f if x.strip()]
 
 
-def run_queue_phase(
+def queue_hooks(
     cfg,
-    queue,
-    peaks_mb,
     argv_for,
     rows,
     log_path,
     gate=covariates.temperature_gate,
     taskset=True,
     cgroup=False,
-    poll_s=0.5,
     cap_s=None,
     throttle_ms=covariates.throttle_ms,
     temp_now=covariates.package_temp_c,
-    busy_required=True,
     read_stat=lambda: covariates._read("/proc/stat"),
     stop_wait_s=STOP_WAIT_S,
-    have=None,
-    log=print,
-    clock=None,
-    sleep=None,
+    env_extra=None,
 ):
-    """Run the queue. `argv_for(job)` is the command of a run; `rows()` returns the rows written so far (each has the `job` the child got in
-    VECLANE_JOB). Returns what `shared_queue.run_queue` returns."""
+    """The `start` and `finish` of `shared_queue.run_queue` over the runs of this lane. `argv_for(job)` is the command of a run (the job's `cell` is this
+    lane's own cell id); `rows()` returns the rows written so far (each has the `job` the child got in VECLANE_JOB). `env_extra` is added to the
+    environment of every child (a mixed pass names its modality and id there, humemai/mmdbbench#648)."""
     passed, temp = gate()
     used = set()
     for w in cfg.workers:
         used |= set(cpu_list(w))
-    kw = {k: v for k, v in (("clock", clock), ("sleep", sleep)) if v is not None}
 
     def start(job, cpus, need):
         env = dict(
@@ -154,6 +147,7 @@ def run_queue_phase(
             VECLANE_WORKER=str(cfg.workers.index(cpus)),
             VECLANE_CPUS=cpus,
             VECLANE_ROLE="data",
+            **(env_extra or {}),
         )
         argv = argv_for(job)
         if taskset:
@@ -215,6 +209,28 @@ def run_queue_phase(
         ok, why = verdict.run_valid(mine[-1], record, foreign)
         return None if ok else why
 
+    return start, finish
+
+
+def run_queue_phase(
+    cfg,
+    queue,
+    peaks_mb,
+    argv_for,
+    rows,
+    log_path,
+    poll_s=0.5,
+    busy_required=True,
+    have=None,
+    log=print,
+    clock=None,
+    sleep=None,
+    throttle_ms=covariates.throttle_ms,
+    **hook_kw,
+):
+    """Run the queue. `queue_hooks` makes the runs; the rest is `shared_queue.run_queue`, whose result this returns."""
+    kw = {k: v for k, v in (("clock", clock), ("sleep", sleep)) if v is not None}
+    start, finish = queue_hooks(cfg, argv_for, rows, log_path, throttle_ms=throttle_ms, **hook_kw)
     return sq.run_queue(
         cfg, queue, peaks_mb, start, finish, poll_s=poll_s, log=log, have=have, throttle_read=throttle_ms, **kw
     )

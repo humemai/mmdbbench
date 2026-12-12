@@ -59,3 +59,22 @@ def _no_cap_rule_data(request, monkeypatch):
     import cap_rule
 
     monkeypatch.setitem(cap_rule._CACHE, cap_rule.RULE_JSON, None)
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "real_throttle_counter: the test reads the host's real package throttle counter (opts out of the stub)",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_host_throttle_counter(request, monkeypatch):
+    """A test that runs the shared queue on a fake clock must not read the host's real package throttle counter (#650): a few real
+    milliseconds of throttling over a fake 0.4 s run void the pass, so the test failed on a busy machine and passed alone. The stub
+    reads as "no counter". A test that needs the real one is marked `@pytest.mark.real_throttle_counter`."""
+    if request.node.get_closest_marker("real_throttle_counter"):
+        return
+    import shared_queue
+
+    monkeypatch.setattr(shared_queue, "sysfs_throttle_ms", lambda *args, **kwargs: None)

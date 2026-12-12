@@ -456,6 +456,10 @@ def test_inv5_window_rule_a_delete_lost_inside_the_window_is_inv2_not_inv5(mdl):
     inv = r["invariants"]
     assert inv["INV5"]["status"] == "pass" and gone not in inv["INV5"]["ids"]
     assert inv["INV2"]["lost_deletes_in_window"] == 1 and gone in inv["INV2"]["lost_delete_ids"]
+    _, orig = _inv5(mdl, oracle.INV5_RULE_ORIGINAL, ("time", 1000), 10.0)
+    assert (
+        inv["INV2"]["lost_writes"] == orig["invariants"]["INV2"]["lost_writes"] + 1
+    )  # counted where the published sums read
 
 
 def test_inv5_window_rule_a_delete_older_than_the_window_that_is_present_is_inv5(mdl):
@@ -465,7 +469,9 @@ def test_inv5_window_rule_a_delete_older_than_the_window_that_is_present_is_inv5
     assert r["invariants"]["INV5"]["status"] == "fail" and gone in r["invariants"]["INV5"]["ids"]
     # a window that cannot be checked, and the strict class, excuse nothing
     assert _inv5(mdl, oracle.INV5_RULE_WINDOW, ("unverified", None), 10.0)[1]["invariants"]["INV5"]["status"] == "fail"
-    assert _inv5(mdl, oracle.INV5_RULE_WINDOW, ("time", 1000), 10.0, "strict")[1]["invariants"]["INV5"]["status"] == "fail"
+    assert (
+        _inv5(mdl, oracle.INV5_RULE_WINDOW, ("time", 1000), 10.0, "strict")[1]["invariants"]["INV5"]["status"] == "fail"
+    )
 
 
 def test_inv5_original_rule_is_unchanged_and_the_default(mdl):

@@ -106,7 +106,8 @@ def diagnose(model, state, acked, issued):
 WINDOW_SLACK_MS = 100.0  # the engine's flush clock starts at its commit and the harness's at the acknowledgement it reads afterwards: a lost operation may be this much older than the window
 
 
-INV5_RULE_ORIGINAL = "original"  # INV5 as registered: a row of a deleted id that is present counts, whatever the age of its delete
+# INV5 as registered: a row of a deleted id that is present counts, whatever the age of its delete
+INV5_RULE_ORIGINAL = "original"
 INV5_RULE_WINDOW = "2026-12-12"  # amendment of 2026-12-12 (#660): a delete acknowledged inside the class window is a lost write (INV2), not a returned row
 INV5_RULES = (INV5_RULE_ORIGINAL, INV5_RULE_WINDOW)
 
@@ -233,12 +234,16 @@ def check_invariants(
         back = sorted(i for i in gone if i not in ref_a and i not in ref_i)
     if inv5_rule not in INV5_RULES:
         raise ValueError(f"INV5 has no rule {inv5_rule!r}")
-    lost_deletes = deletes_in_window(model, back, acked, klass, window, ack_ages_ms) if inv5_rule == INV5_RULE_WINDOW else []
+    lost_deletes = (
+        deletes_in_window(model, back, acked, klass, window, ack_ages_ms) if inv5_rule == INV5_RULE_WINDOW else []
+    )
     back = [i for i in back if i not in set(lost_deletes)]
     r["INV5"] = {"status": "pass" if not back else "fail", "returned": len(back), "ids": back[:5]}
     if inv5_rule == INV5_RULE_WINDOW:
         r["INV5"]["rule"] = inv5_rule
         r["INV2"]["lost_deletes_in_window"] = len(lost_deletes)
+        # the published loss sums read `lost_writes`; only a `bounded` class has a window, where INV2 already fails on a state that is not a prefix
+        r["INV2"]["lost_writes"] += len(lost_deletes)
         r["INV2"]["lost_delete_ids"] = lost_deletes[:5]
     if vector is None:
         r["INV6"] = {"status": "does not apply", "note": "no vector model"}

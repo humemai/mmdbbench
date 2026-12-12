@@ -963,6 +963,49 @@ def test_elasticsearch_text_class_is_real_and_not_a_stub():
     assert "sha256:" in te.ES_IMAGE and ":latest" not in te.ES_IMAGE
 
 
+def test_a_fresh_elasticsearch_index_of_the_strict_class_is_set_strict(tmp_path, monkeypatch):
+    """The durability step opens a fresh index at each class: the strict one must carry `request`, not the load's `async` (mini text-qualify at 671c0f44)."""
+    puts = []
+
+    class Indices:
+        def create(self, **kw):
+            puts.append(("create", kw["settings"]["index.translog.durability"]))
+
+        def put_settings(self, index, settings):
+            puts.append(("put", settings["index.translog.durability"]))
+
+    class Es:
+        indices = Indices()
+
+    monkeypatch.setattr(te.tl, "_sh", lambda *a, **k: None)
+    for cls, want in (("bounded", [("create", "async")]), ("strict", [("create", "async"), ("put", "request")])):
+        puts.clear()
+        e = te.TextElasticsearch(durability=cls)
+        e.fresh = True
+        monkeypatch.setattr(e, "_start", lambda vol: Es())
+        e.open(None, str(tmp_path / cls), True)
+        assert puts == want
+
+
+def test_a_fresh_cratedb_table_of_the_strict_class_is_set_strict(tmp_path, monkeypatch):
+    sql = []
+
+    class Cur:
+        def execute(self, q, *a):
+            sql.append(q)
+
+    monkeypatch.setattr(te.tl, "_sh", lambda *a, **k: None)
+    for cls in ("bounded", "strict"):
+        sql.clear()
+        e = te.TextCrateDB(durability=cls)
+        e.fresh, e.cur = True, Cur()
+        monkeypatch.setattr(e, "_start", lambda vol: None)
+        monkeypatch.setattr(e, "_wait_green", lambda: None)
+        e.open(None, str(tmp_path / cls), True)
+        alters = [q for q in sql if q.startswith("ALTER TABLE docs SET")]
+        assert alters == ([] if cls == "bounded" else [alters[0]]) and (cls == "bounded" or "'REQUEST'" in alters[0])
+
+
 def test_elasticsearch_text_class_settings_and_requests():
     b, s = te.TextElasticsearch(durability="bounded"), te.TextElasticsearch(durability="strict")
     assert b.expected_settings() == {"index.translog.durability": "async", "index.translog.sync_interval": "1s"} and s.expected_settings() == {"index.translog.durability": "request"}

@@ -78,21 +78,25 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
             r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("docker run failed: " + r.stderr.strip()[:300])
-        self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
-        import pymongo
-        deadline = time.time() + 180
-        while True:
-            try:
-                cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000)
-                cl.admin.command("ping")
-                break
-            except pymongo.errors.PyMongoError:
-                if time.time() > deadline:
-                    raise RuntimeError("mongod did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
-                time.sleep(0.5)
-        self._initiate(cl, cname)
-        self.cl = cl
-        self.db = cl[DBNAME]
+        try:   # a refusal after `docker run` removes the container with its anonymous volumes, so a caller that never reaches `close` leaves nothing running (humemai/mmdbbench#607)
+            self.port = int(tl._sh("docker", "port", cname, "27017/tcp").stdout.split()[0].split(":")[-1])
+            import pymongo
+            deadline = time.time() + 180
+            while True:
+                try:
+                    cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=3000)
+                    cl.admin.command("ping")
+                    break
+                except pymongo.errors.PyMongoError:
+                    if time.time() > deadline:
+                        raise RuntimeError("mongod did not start: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+                    time.sleep(0.5)
+            cl = self._initiate(cl, cname)
+            self.cl = cl
+            self.db = cl[DBNAME]
+        except BaseException:
+            self._stop()
+            raise
 
     def _initiate(self, cl, cname):
         """A one-member replica set (the vendor's documentation, "Deploy a Replica Set": `rs.initiate()` on the first start; a store that was loaded this way already has its configuration)."""
@@ -106,6 +110,16 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
         while not cl.admin.command("hello").get("isWritablePrimary"):
             if time.time() > deadline:
                 raise RuntimeError("the replica set has no primary: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
+            time.sleep(0.2)
+        # the driver learns that the member supports sessions from its next heartbeat, which can be seconds away: a transaction opened before it fails with "Sessions are not supported by this MongoDB deployment" (humemai/mmdbbench#593). A fresh client reads it on its first connection.
+        cl.close()
+        cl = pymongo.MongoClient(f"mongodb://127.0.0.1:{self.port}/?directConnection=true", serverSelectionTimeoutMS=60000)
+        while True:
+            cl.admin.command("ping")
+            if cl.topology_description.logical_session_timeout_minutes is not None:
+                return cl
+            if time.time() > deadline:
+                raise RuntimeError("the replica set member does not report session support: " + tl._sh("docker", "logs", "--tail", "5", cname, check=False).stderr[-300:])
             time.sleep(0.2)
 
     def _stop(self):
@@ -175,7 +189,11 @@ class MongoEngine(nat.NativeMixin, tl.Engine):
                             MONGO_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
-        self._start(self.run_vol)
+        try:
+            self._start(self.run_vol)
+        except BaseException:
+            self.close()      # also drops the cloned run volume
+            raise
         wc = WriteConcern(w=1, j=(self.durability == tl.CLASS_STRICT))
         self.handles = {t: self.db.get_collection(t, write_concern=wc) for t in tpch.LOAD_ORDER}
 

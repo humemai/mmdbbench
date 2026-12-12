@@ -17,7 +17,7 @@ CPUS=${HUMEM_HOST_CPUS:-0-11}
 PROFILE=${LL_PROFILE:-small}
 BACKENDS=${LL_BACKENDS:-sqlite,duckdb,arangodb,arcadedb,chroma,cratedb,ladybugdb,lancedb,memgraph,mongodb,neo4j,postgresql,qdrant,redis,surrealdb_embedded,surrealdb_served}
 REAL=${LL_REAL:-sqlite,duckdb}
-cli() { uv run --no-project --with numpy --with duckdb==2.0.1 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with numpy --with duckdb==2.0.1 --with python-arango==8.3.8 --with chromadb==1.5.9 --with crate==2.4.0 --with ladybug==0.23.1 --with lancedb==0.39.0 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.9' --with pyarrow --with pymongo==4.20.2 --with qdrant-client==1.20.0 --with redis==8.2.0 --with requests --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$LL_DATA" --work "$LL_WORK" --mem-gb "${LL_MEM_GB:-24}" --cpus "$CPUS" --kills "${LL_KILLS:-10}" --settle-s "${LL_SETTLE_S:-0}")
 STUDY=(--backends "$BACKENDS" --scale "$PROFILE" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$LL_RUN")
 cell() { cli cell "${COMMON[@]}" --cell-json "{\"backend\": \"$1\", \"lane\": \"lifecycle\", \"scale\": \"$PROFILE\", \"workload\": \"$2\", \"durability_class\": \"$3\"}"; }

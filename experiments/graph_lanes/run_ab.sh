@@ -17,7 +17,7 @@ CPUS=${HUMEM_HOST_CPUS:-0-11}
 A=${CPUS%%-*}; Z=${CPUS##*-}; MID=$(( (A + Z) / 2 ))
 BACKENDS=${GL_BACKENDS:-sqlite,duckdb,arangodb,arcadedb_embedded,arcadedb_server,duckdb_duckpgq,ladybugdb,memgraph,mongodb,neo4j,postgresql_age,surrealdb_embedded,surrealdb_server}
 REAL=${GL_REAL:-sqlite,duckdb}
-cli() { uv run --no-project --with duckdb==2.0.1 python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with python-arango==8.3.8 --with ladybug==0.23.1 --with neo4j==6.4.1 --with 'psycopg[binary]==3.3.9' --with pymongo==4.20.2 --with requests --with 'surrealdb[embedded]==3.0.0' --with arcadedb-jvm==26.11.1.post4 --with numpy python -I "$CLI" "$@"; }
 COMMON=(--data-root "$GL_DATA" --work "$GL_WORK" --mem-gb "${GL_MEM_GB:-24}" --cpus "$CPUS" --profile "${GL_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" --slot-a "$A-$MID" --slot-b "$((MID + 1))-$Z" --run-name "$GL_RUN")
 mkdir -p "$GL_WORK"

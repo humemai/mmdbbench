@@ -904,3 +904,22 @@ def test_chroma_forms_that_the_pinned_client_has_no_call_for_are_cannot_express_
     eng.cl = type("C", (), {"vacuum": lambda s: None})()
     eng._probe("maintain", ("vacuum",), "x")
     assert eng.FORMS["maintain"].startswith("candidates found by name: client.vacuum")
+
+
+def test_a_served_container_carries_the_driver_run_owner_label_that_cleanup_run_matches(
+    tmp_path, fake_docker, monkeypatch
+):
+    import table_driver
+    import table_engines as tl
+
+    s = data.generate(data.kill_life(data.params_of("smoke")))
+    life(tmp_path, points(s, [("update", 3, 0.5)]), s)
+    run = [c for c in fake_docker() if c[0] == "run"][0]
+    labels = [run[i + 1] for i, x in enumerate(run) if x == "--label"]
+    assert (
+        tl.RUN_LABEL in labels and served.LABEL in labels
+    )  # the run owner (what the driver sweeps by) and the study label
+    seen = []
+    monkeypatch.setattr(table_driver, "_docker", lambda *a: seen.append(a) or [])
+    table_driver.cleanup_run(tl.RUN_LABEL.split("=", 1)[1])
+    assert any("label=" + tl.RUN_LABEL in a for a in seen)  # the filter of `cleanup_run` is the label of the container

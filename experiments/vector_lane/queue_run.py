@@ -131,7 +131,7 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
                   "overlaps": rec["overlaps"], "busy_fraction": round(rec["busy_fraction"], 4), "n_workers": cfg.n, "foreign_busy_cores": foreign,
                   "gate_passed": passed, "gate_temp_c": temp, "host_co_runners": sorted({o["cell"] for o in rec["overlaps"]}), "cores_used": rec["cpus"],
                   "memory_peak_mib": None if child.peak_mib is None else round(child.peak_mib, 1), "pkg_temp_start_c": child.temp0,
-                  "pkg_temp_max_c": child.temp_max, "pkg_temp_end_c": temp_now(), "throttle_ms": None if child.throttle0 is None or throttle_ms() is None else throttle_ms() - child.throttle0,
+                  "pkg_temp_max_c": child.temp_max, "pkg_temp_end_c": temp_now(), "throttle_ms": rec["throttle_ms"] if rec.get("throttle_ms") is not None else (None if child.throttle0 is None or throttle_ms() is None else throttle_ms() - child.throttle0),
                   "timeout": child.timed_out, "outcome": "did not finish" if child.timed_out else None}
         with open(log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(record) + "\n")
@@ -141,7 +141,7 @@ def run_queue_phase(cfg, queue, peaks_mb, argv_for, rows, log_path, gate=covaria
         mine = [r for r in rows() if r.get("job") == job["job"]]
         if not mine:
             return "no row"
-        ok, why = verdict.run_valid(mine[-1], record if busy_required else None, foreign)
+        ok, why = verdict.run_valid(mine[-1], record, foreign)
         return None if ok else why
 
-    return sq.run_queue(cfg, queue, peaks_mb, start, finish, poll_s=poll_s, log=log, have=have, **kw)
+    return sq.run_queue(cfg, queue, peaks_mb, start, finish, poll_s=poll_s, log=log, have=have, throttle_read=throttle_ms, **kw)

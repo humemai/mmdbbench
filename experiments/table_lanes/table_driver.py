@@ -282,14 +282,14 @@ def queue_pass(ctx, cfg, queue, schedule, cells_by_id, log=print, calibration=Fa
             ov, busy = rec["window"](row["exec_t0"], row["exec_t1"])
         row.update({"worker": rec["worker"], "extra_run": rec["extra"], "overlaps": ov, "busy_fraction": round(busy, 4),
                     "n_workers": cfg.n, "cgroup_limit_mb": proc.run.limit_mb})
-        reason = judge(row, ctx)
+        reason = judge(row, ctx) or rec.get("throttle_reason")      # the throttle bound is decided before the row is persisted (#596)
         if calibration:
             row["calibration_peak_mib"] = run_peak_mib(row)
         record(ctx, row, reason)
         return reason
 
     have = {} if calibration else have_valid(ctx, set(queue["needed"]))      # the jobs are read from the logged records, never the first queue: top-up jobs (`t1-000`) are not in it
-    return sq.run_queue(cfg, queue, peaks, start, finish, clock=time.time, sleep=time.sleep, poll_s=QUEUE_POLL_S, log=log, have=have)
+    return sq.run_queue(cfg, queue, peaks, start, finish, clock=time.time, sleep=time.sleep, poll_s=QUEUE_POLL_S, log=log, have=have, throttle_read=sq.sysfs_throttle_ms)
 
 
 PEAK_FACTOR = 1.2       # the need of a cell in the timed queue is 1.2 times its learned peak, never above the cap (PREREG-vector-lane.md section 12)

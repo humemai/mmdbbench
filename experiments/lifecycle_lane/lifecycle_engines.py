@@ -2492,12 +2492,17 @@ class CrateLife(ServedLife):
         return self.cur.fetchall() if self.cur.description else []
 
     def _wait_green(self, wait_s=180):
+        # After a restart the server answers before it has recovered its cluster state: `sys.health` is then empty, and "no table is not green" held at once
+        # (humemai/mmdbbench#657: `Relation 'cases' unknown` at the first query after a kill). Both tables must be listed, and green.
         end = time.monotonic() + wait_s
         while time.monotonic() < end:
-            if self._q("SELECT count(*) FROM sys.health WHERE health <> 'GREEN'")[0][0] == 0:
+            seen, bad = self._q(
+                "SELECT count(*), count(*) FILTER (WHERE health <> 'GREEN') FROM sys.health WHERE table_schema = 'doc' AND table_name IN ('cases', 'ledger')"
+            )[0]
+            if seen == 2 and bad == 0:
                 return
             time.sleep(0.3)
-        raise RuntimeError(f"cratedb tables did not become green in {wait_s} s")
+        raise RuntimeError(f"cratedb tables did not become visible and green in {wait_s} s")
 
     def _probe(self, key, text):
         try:

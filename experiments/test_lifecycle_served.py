@@ -634,6 +634,17 @@ def test_cratedb_a_rejected_row_of_an_insert_is_an_error_not_a_silent_loss():
         eng.apply({"k": "insert"}, [(1, 0, "a", "b", "c", "d", None), (2, 0, "a", "b", "c", "d", None)])
 
 
+def test_cratedb_wait_green_waits_for_both_tables_to_be_listed_not_only_for_no_red_table(monkeypatch):
+    """humemai/mmdbbench#657: after a restart `sys.health` is empty until the cluster state is recovered, and "no table is not green" held at once."""
+    answers = iter([(0, 0), (1, 0), (2, 1), (2, 0)])
+    eng = le.ENGINES["cratedb"].__new__(le.ENGINES["cratedb"])
+    asked = []
+    eng._q = lambda text, args=None: asked.append(text) or [next(answers)]
+    monkeypatch.setattr(le.time, "sleep", lambda s: None)
+    eng._wait_green(wait_s=60)
+    assert len(asked) == 4 and "'cases', 'ledger'" in asked[0]
+
+
 # ---------------------------------------------------------------- the ArcadeDB class
 
 

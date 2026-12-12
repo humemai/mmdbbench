@@ -4448,8 +4448,11 @@ def run_cell(job, rep, scale, cpuset, tier, net_name):
 
 
 # EVERY CONTAINER A RUNNER STARTS CARRIES `dbbench=1` AND THE PID OF THE RUNNER THAT STARTED IT, so a
-# sweep can tell a crashed runner's orphan from a live runner's cell (re-pin rehearsal defect 2).
-RUNNER_LABELS = ("--label", "dbbench=1", "--label", f"dbbench.runner={os.getpid()}")
+# sweep can tell a crashed runner's orphan from a live runner's cell (re-pin rehearsal defect 2). Under a host job it also
+# carries `humemops.job`, the name of the job's unit: the host's Worker counts a container's load as the job's own only by that
+# label (humem-ops#971); without it the runner's own containers read as foreign load and void the run.
+RUNNER_LABELS = ("--label", "dbbench=1", "--label", f"dbbench.runner={os.getpid()}",
+                 *(("--label", f"humemops.job={os.environ['HUMEMOPS_JOB']}") if os.environ.get("HUMEMOPS_JOB") else ()))
 
 
 def lock_paths():

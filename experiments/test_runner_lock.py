@@ -159,8 +159,21 @@ def test_sweep_removes_only_the_orphans(monkeypatch, tmp_path, capsys):
 
 
 def test_every_container_the_runner_starts_names_its_runner():
-    assert RN.RUNNER_LABELS == ("--label", "dbbench=1", "--label", f"dbbench.runner={os.getpid()}")
+    job = os.environ.get("HUMEMOPS_JOB")
+    tail = ("--label", f"humemops.job={job}") if job else ()
+    assert RN.RUNNER_LABELS == ("--label", "dbbench=1", "--label", f"dbbench.runner={os.getpid()}", *tail)
     src = (HERE / "runner.py").read_text()
     assert src.count("*RUNNER_LABELS") == 3                       # the Milvus sidecars (etcd, MinIO), the server and the client container
     assert '"--label", "dbbench=1"' not in src.replace('RUNNER_LABELS = ("--label", "dbbench=1"', "")
     assert '{{.Label "dbbench.runner"}}' in src                  # the sweep reads it
+
+
+def test_under_a_host_job_every_container_names_the_job():
+    # humem-ops#971: the Worker counts a container's load as the job's own only by `humemops.job`; a fresh interpreter, because the labels are fixed at import
+    code = "import sys; sys.path.insert(0, sys.argv[1]); import runner; print(repr(runner.RUNNER_LABELS))"
+    env = {**os.environ, "HUMEMOPS_JOB": "humemops-job-x.service"}
+    out = subprocess.run([sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True).stdout
+    assert out.strip().endswith("'--label', 'humemops.job=humemops-job-x.service')")
+    env.pop("HUMEMOPS_JOB")
+    out = subprocess.run([sys.executable, "-c", code, str(HERE)], env=env, capture_output=True, text=True, check=True).stdout
+    assert "humemops.job" not in out

@@ -669,10 +669,15 @@ def remove_lifecycle_containers():
         subprocess.run(["docker", "rm", "-f", "-v", *ids], capture_output=True)
 
 
-# The invariants a registered INV3 finding of an engine with no multi-statement transaction (PREREG, CrateDB row: an insert batch partly present after a kill) may carry in its row.
-# At `bounded` the cut inside an acknowledged batch matches no whole-operation prefix, so INV2 (`window_fits` false because there is no prefix) and INV5 (a delete lost inside the
-# window read as a row that came back) fail with it (#657); both are collateral of the same cut. At `strict` nothing may accompany it. Any other failed invariant is a problem.
-INV3_FINDING_FAILURES = {"bounded": {"INV2", "INV3", "INV5"}}
+def inv3_finding_failures(klass, inv5_rule):
+    """The invariants a registered INV3 finding of an engine with no multi-statement transaction (PREREG, CrateDB row: an insert batch partly present after a kill) may carry in its row.
+    At `bounded` a cut inside an acknowledged batch matches no whole-operation prefix, so INV2 fails with it (`window_fits` false only because there is no prefix). Under the original
+    INV5 rule (a row with no `inv5_rule`, #657) a delete lost inside the window was also read as a row that came back, so INV5 is collateral of the same cut; under the rule of
+    2026-12-12 (#660) such a delete is counted in INV2 and an INV5 failure is a row that came back outside the window, which the finding does not explain. At `strict` nothing may
+    accompany INV3. Any other failed invariant is a problem."""
+    if klass != "bounded":
+        return {"INV3"}
+    return {"INV2", "INV3"} | ({"INV5"} if not inv5_rule else set())
 
 
 def judge_lifecycle(rows, backends, classes_of):
@@ -698,7 +703,7 @@ def judge_lifecycle(rows, backends, classes_of):
                 r.get("transaction")
                 and r.get("outcome") == "wrong"
                 and "INV3" in (r.get("failures") or [])
-                and set(r.get("failures")) <= INV3_FINDING_FAILURES.get(k, {"INV3"})
+                and set(r.get("failures")) <= inv3_finding_failures(k, r.get("inv5_rule"))
                 and not r.get("completed")
                 and r.get("settings_ok") is True
             ):

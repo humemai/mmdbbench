@@ -291,6 +291,38 @@
       "reason": "the 26.12.1 small-pass rows are measured at 8.12.0 (redis_dense l3d small, 3 rows; redis_tpc l1tpc tpch1, 9 rows; run cmp-small-2612-s-20261130-b5, 2026-11-30 to 2026-12-02), and a row does not land next to another pin of its engine. 8.12.1 (notes read 2026-12-07) is one fix, for clients that hang in the TLS handshake once a TLS-enabled server has more than 1024 connections; the harness starts the server with no TLS, so no measured path changes, and moving the pin would only mean measuring those 12 cells again",
       "date": "2026-12-07",
       "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured"
+    },
+    {
+      "backend": "Neo4j server (neo4j_graph, composed_qdrant_neo4j; the Neo4j image of dbbench:composed)",
+      "pinned": "2026.10.2",
+      "latest_release": "2026.11.0 (as read 2026-12-13)",
+      "reason": "the 26.12.1 small-pass rows are measured at 2026.10.2 (neo4j_graph, composed_qdrant_neo4j; run cmp-small-2612-s-20261130-b5), and a row does not land next to another pin of its engine. The notes of 2026.11.0 (read 2026-12-13) change defaults of a measured engine: the Block store format becomes the default for new databases and the page cache prefetcher is on by default (`dbms.memory.pagecache.prefetch_enabled`), so build, load and cold-read cells can move; the rest is new Cypher 25 functions and GenAI plugin functions the harness does not call. A move needs the Neo4j and composed cells measured again",
+      "date": "2026-12-13",
+      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
+    },
+    {
+      "backend": "MongoDB server with mongot (mongodb, mongodb_graph, mongodb_dense, mongodb_e2)",
+      "pinned": "mongo 9.0.8, mongodb-community-search 1.79.1",
+      "latest_release": "mongo 9.0.9, mongodb-community-search 1.80.0 (as read 2026-12-13)",
+      "reason": "the 26.12.1 small-pass rows are measured at mongod 9.0.8 with mongot 1.79.1 (run cmp-small-2612-s-20261130-b5), and a row does not land next to another pin of its engine. mongod 9.0.9 (changelog read 2026-12-13) lists dozens of ticket titles: two security fixes, a memory leak in exhaust command readers, WiredTiger compaction and reconciliation fixes, and a $merge fix; none is a documented default change, but WiredTiger fixes can touch the measured load and scan cells. The release notes of mongot 1.80.0 were not found (the Atlas search changelog does not map to community versions; the self-managed notes page was not read), so that half has no reading yet. A move needs the MongoDB cells measured again",
+      "date": "2026-12-13",
+      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
+    },
+    {
+      "backend": "Memgraph server (memgraph_graph, memgraph_dense, memgraph_e2)",
+      "pinned": "3.14.0",
+      "latest_release": "3.15.0 (as read 2026-12-13)",
+      "reason": "the landed rows of the page carry memgraph 3.14.0 (12 rows in runs/26.12/page.json), and a row does not land next to another pin of its engine. 3.15.0 (notes read 2026-12-13, first 100000 characters of the page) is a minor with breaking changes: a database other than `memgraph` is read-only without a license, `*KSHORTEST` with one lambda changes meaning, a pattern naming a bound variable and edge-property comparisons changed semantics in 3.14.0 already and 3.15.0 changes TTL, runtime settings persistence and text search term handling; its vector-index items are fixes only. A move needs the Memgraph graph, dense and cross-model cells measured again and the lane smoke",
+      "date": "2026-12-13",
+      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
+    },
+    {
+      "backend": "psycopg, qdrant-client, elasticsearch (clients on the dbbench:client line)",
+      "pinned": "psycopg[binary]==3.3.9, qdrant-client==1.20.0, elasticsearch==9.5.1",
+      "latest_release": "3.3.10, 1.20.1, 9.6.1 (as read 2026-12-13)",
+      "reason": "all three sit on the `[client]` line of build_images.sh, the build arg of `dbbench:client`, the image every measured comparator row ran on: any edit rebuilds it under a new digest, and the measured rows record psycopg's version (`driver_version`). psycopg 3.3.10 (notes read 2026-12-13) fixes binary COPY of nested empty lists, makes out-of-range numbers raise DataError in binary dumps, fixes json loading under a non-UTF-8 encoding, a segfault, a prepared-statement leak on the server when a query fails, and reduces GIL contention for concurrent connections, which can touch the PostgreSQL-wire cells. qdrant-client 1.20.1 (notes read 2026-12-13) stops decoding REST responses with orjson and removes the `orjson` extra (the harness installs no extra) and tightens local storage loading; Qdrant rows are measured with the 1.20.0 client. elasticsearch 9.6.1 raises the minimum elastic-transport to 9.6.0, which removes the default 10 s read timeout, and the server pin is 9.5.4 (client 9.6 against server 9.5 is a pair the harness has not run); Elasticsearch has no 26.12.1 small-pass rows. They move together with the next deliberate rebuild of `dbbench:client`",
+      "date": "2026-12-13",
+      "decided_by": "the proposal of humemai/mmdbbench#175 (2026-12-07): no pin moves under rows already measured; applied to the behind pins in humemai/mmdbbench#637"
     }
   ]
 }

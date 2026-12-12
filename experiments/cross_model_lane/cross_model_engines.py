@@ -405,7 +405,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         import subprocess
         import uuid
         cname = f"cm-pg-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "--shm-size", "1g", "-e", "POSTGRES_PASSWORD=bench", "-v", f"{volume}:/var/lib/postgresql", "-p", "127.0.0.1::5432", self.IMAGE, "postgres",
                 *self.memory_flags(), *flags]
         self.cname = cname
@@ -489,7 +489,7 @@ class CmPostgres(CmBase, tl.PostgresEngine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"cm_pg_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -585,7 +585,7 @@ class CmArango(DocArango):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"cm_arango_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             ARANGO_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -838,7 +838,7 @@ class CmSurreal(DocSurreal):
                     tl._sh("docker", "rm", "-f", self.cname, check=False)
                     self.cname = None
                 tl._sh("docker", "volume", "rm", "-f", vol, check=False)
-        du = tl._sh("docker", "run", "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        du = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": SURREAL_IMAGE}, fh)
         return {"build_s": time.time() - t0, "load_s": t_load, "index_s": index_s, "rows": rows, "volume": vol, "store_bytes": int(du[0]) if du else None, "indexes": self.index_plan(),

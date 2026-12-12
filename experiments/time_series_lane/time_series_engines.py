@@ -455,7 +455,7 @@ class TsTimescale(TsPostgres):
         import subprocess
         import uuid
         cname = f"ts-tsdb-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "--shm-size", "1g", "-e", "POSTGRES_PASSWORD=bench", "-v", f"{volume}:/var/lib/postgresql", "-p", "127.0.0.1::5432", self.IMAGE, "postgres",
                 *self.memory_flags(), "-c", "timescaledb.telemetry_level=off", *flags]
         self.cname = cname          # recorded before the container exists, so close() removes it however `docker run -d` ends
@@ -559,7 +559,7 @@ class TsQuestDB(TsPostgres):
         import uuid
         import psycopg
         cname = f"ts-qdb-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-e", f"QDB_CAIRO_COMMIT_MODE={self.COMMIT_MODE[self.durability]}", "-e", "QDB_TELEMETRY_ENABLED=false",
                 "-v", f"{volume}:/var/lib/questdb", "-p", "127.0.0.1::8812", "-p", "127.0.0.1::9000", self.IMAGE]
         self.cname = cname          # recorded before the container exists, so close() removes it however `docker run -d` ends
@@ -596,7 +596,7 @@ class TsQuestDB(TsPostgres):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"ts_qdb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = __import__("subprocess").run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
+        r = __import__("subprocess").run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
                                           "-v", f"{self.run_vol}:/to", self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -860,7 +860,7 @@ class TsCrateDB(TsBase, tc.CrateEngine):
             self._wait_green()
             return
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -1372,7 +1372,7 @@ class TsArangoDB(TsBase, tar.ArangoEngine):
             self.db.create_collection(self.PROBE, sync=self._sync())
             return
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -1716,7 +1716,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
         import uuid
         import requests
         cname = f"ts-adb-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-e", f"JAVA_OPTS={self.java_opts()}", "-e", "ARCADEDB_OPTS_GC=", "-v", f"{volume}:/home/arcadedb/databases", "-p", "127.0.0.1::2480", self.IMAGE]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -1825,7 +1825,7 @@ class TsArcadeServer(ArcadeTsSql, TsBase, tl.Engine):
             self.server_command(f"create database {ARCADE_DB}")
             return
         meta = json.load(open(os.path.join(store, "store.json")))
-        r = subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{meta['volume']}:/from:ro",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{meta['volume']}:/from:ro",
                             "-v", f"{self.run_vol}:/to", self.IMAGE, "-c", "cp -a /from/. /to/ && chown --reference=/from /to"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

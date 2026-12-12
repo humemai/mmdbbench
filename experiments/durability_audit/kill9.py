@@ -21,6 +21,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))   # experiments/, for hostjob
+from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 SECONDS = 3.0
 SQLITE_CHILD = r'''
 import sqlite3, sys, time
@@ -82,7 +84,7 @@ def served(kind, scratch):
                 time.sleep(0.5)
         raise SystemExit("no connection")
 
-    sh("docker", "run", "-d", "--name", name, *args, img, *cmd)
+    sh("docker", "run", *JOB_LABEL, "-d", "--name", name, *args, img, *cmd)
     try:
         c = connect()
         if kind == "postgresql":
@@ -114,7 +116,7 @@ def served(kind, scratch):
         return {"engine": kind, "version": version, "image": img, "setting": setting, "acked": last, "survived_max_id": m, "survived_rows": n}
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True)
-        subprocess.run(["docker", "run", "--rm", "-v", f"{scratch}:/x", "--entrypoint", "sh", img if kind else "postgres:18.7", "-c", "rm -rf /x/* /x/.[!.]*"], capture_output=True)
+        subprocess.run(["docker", "run", "--rm", *JOB_LABEL, "-v", f"{scratch}:/x", "--entrypoint", "sh", img if kind else "postgres:18.7", "-c", "rm -rf /x/* /x/.[!.]*"], capture_output=True)
 
 
 def main():

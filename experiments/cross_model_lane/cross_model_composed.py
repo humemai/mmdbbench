@@ -579,7 +579,7 @@ class CmComposedServed(CmComposed):
         name = f"cm-composed-{uuid.uuid4().hex[:10]}"
         self.cname = name
         with tl.term_deferred():
-            _docker("run", "-d", "--name", name, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+            _docker("run", *tl.JOB_LABEL, "-d", "--name", name, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                     "-e", f"NEO4J_AUTH=neo4j/{NEO4J_PASSWORD}", "-e", f"NEO4J_server_memory_heap_initial__size={heap}", "-e", f"NEO4J_server_memory_heap_max__size={heap}",
                     "-e", f"NEO4J_server_memory_pagecache_size={cache}", "-v", f"{vols[0]}:/data", "-v", f"{vols[1]}:/qdrant/storage",
                     "-p", "127.0.0.1::7687", "-p", "127.0.0.1::6333", "-p", "127.0.0.1::6334", self.LOCAL_IMAGE)
@@ -600,7 +600,7 @@ class CmComposedServed(CmComposed):
         from graph_engine_bolt import _docker
         if _docker("volume", "inspect", volume, check=False).returncode:      # a volume that is gone would be created empty by `docker run -v`, and its size read as a number
             return None
-        r = _docker("run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--user", "0", "--entrypoint", "du", "-v", f"{volume}:/v:ro", self.LOCAL_IMAGE, "-sb", "/v", check=False)
+        r = _docker("run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--user", "0", "--entrypoint", "du", "-v", f"{volume}:/v:ro", self.LOCAL_IMAGE, "-sb", "/v", check=False)
         try:
             return int(r.stdout.split()[0]) if r.returncode == 0 else None
         except (ValueError, IndexError):
@@ -648,7 +648,7 @@ class CmComposedServed(CmComposed):
         self.run_vols = [f"cm_comp_run{i}_{uuid.uuid4().hex[:10]}" for i in range(2)]
         for g, r in zip(golden, self.run_vols):
             _docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, r)
-            _docker("run", "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{g}:/from:ro", "-v", f"{r}:/to", self.LOCAL_IMAGE, "-a", "/from/.", "/to/")
+            _docker("run", *tl.JOB_LABEL, "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{g}:/from:ro", "-v", f"{r}:/to", self.LOCAL_IMAGE, "-a", "/from/.", "/to/")
         self.rec = Records(dst, self.sync_pragma())
         self._container(self.run_vols)
         self._wire()

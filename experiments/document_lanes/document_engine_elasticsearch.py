@@ -177,7 +177,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
     def _start(self, volume):
         cname = f"tl-es-{uuid.uuid4().hex[:10]}"
         heap = self.heap()
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
                 "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
                 "-e", "ingest.geoip.downloader.enabled=false", "-e", f"ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}", "-v", f"{volume}:{DATA_PATH}", "-p", "127.0.0.1::9200", ES_IMAGE]
         r = subprocess.run(args, capture_output=True, text=True)
@@ -257,7 +257,7 @@ class DocElasticsearch(de.DocBase, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_es_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
                             "-v", f"{self.run_vol}:/to", ES_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

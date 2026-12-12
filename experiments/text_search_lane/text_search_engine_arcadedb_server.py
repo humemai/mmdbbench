@@ -137,7 +137,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
         self._loaded = True
 
     def store_bytes(self):
-        r = tl._sh("docker", "run", "--rm", "--user", "root", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", self.IMAGE, "-sb", "/d")
+        r = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", self.IMAGE, "-sb", "/d")
         return int(r.stdout.split()[0])
 
     def count(self):

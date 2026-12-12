@@ -336,7 +336,7 @@ class GraphSurrealServer(SurrealGraphMixin, graph_base.GraphBase, tl.Engine):
                 self.cname = None
             tl._sh("docker", "volume", "rm", "-f", vol, check=False)
             raise
-        du = tl._sh("docker", "run", "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
+        du = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--entrypoint", "du", "-v", f"{vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d", check=False).stdout.split()
         with open(os.path.join(store, "store.json"), "w") as fh:
             json.dump({"volume": vol, "image": ds.IMAGE}, fh)
         return {"build_s": time.time() - t0, "rows": counts, "volume": vol, "store_bytes": int(du[0]) if du else None, "bulk_path": self.BULK_PATH, "indexes": self.index_plan(),

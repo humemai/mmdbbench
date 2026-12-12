@@ -54,6 +54,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))   # experiments/, for hostjob
+from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 RESULTS = HERE / "results"
 SCRATCH = Path(os.environ.get("DURABILITY_AUDIT_SCRATCH", str(Path.home() / "build-scratch" / "durability-audit")))
 
@@ -285,7 +287,7 @@ def ensure_rootfs(base, image):
     if rootfs.exists():
         raise SystemExit(f"{rootfs} exists for another image; remove it by hand")
     rootfs.mkdir(parents=True)
-    cid = subprocess.run(["docker", "create", image], capture_output=True, text=True, check=True).stdout.strip()
+    cid = subprocess.run(["docker", "create", *JOB_LABEL, image], capture_output=True, text=True, check=True).stdout.strip()
     try:
         exp = subprocess.Popen(["docker", "export", cid], stdout=subprocess.PIPE)
         subprocess.run(["tar", "-x", "-C", str(rootfs), "--no-same-owner"], stdin=exp.stdout, check=False)

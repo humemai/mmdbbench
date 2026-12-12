@@ -42,6 +42,8 @@ import subprocess  # nosec B404
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 CODE_FILES = ["runner.py", "build_images.sh", "Dockerfile.pgage", "Dockerfile.mongosearch", "Dockerfile.composed"]
 DOC = "COMPARATORS.md"
 _DIGEST = re.compile(r"sha256:([0-9a-f]{8,64})")
@@ -126,7 +128,7 @@ def _installed(target, dists):
              "for p in %r:\n"
              "    try: print(p, m.version(p))\n"
              "    except Exception: print(p, 'ABSENT')\n" % (sorted(dists),))
-    out, err = _docker(["run", "--rm", "--entrypoint", "python3",
+    out, err = _docker(["run", "--rm", *JOB_LABEL, "--entrypoint", "python3",
                         f"dbbench:{target}", "-c", probe])
     if out is None:
         return None, err
@@ -182,7 +184,7 @@ def check_runtime(code):
     dockerfile = code.get("Dockerfile.pgage", "")
     want_major = _PG_MAJOR.search(dockerfile)
     if want_major and "pg-age" in present:
-        out, err = _docker(["run", "--rm", "--entrypoint", "sh", "dbbench:pg-age",
+        out, err = _docker(["run", "--rm", *JOB_LABEL, "--entrypoint", "sh", "dbbench:pg-age",
                             "-c", "postgres --version; dpkg-query -W -f='${Package}\n' "
                                   "'postgresql-*-age' 2>/dev/null"])
         if out is None:

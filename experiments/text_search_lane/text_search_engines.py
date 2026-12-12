@@ -788,7 +788,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
         import vendor_memory
         cname = f"tl-es-{tl.uuid.uuid4().hex[:10]}"
         heap = vendor_memory.elasticsearch_heap(f"{int(self.mem_gb * 1024) // 2}m", f"{self.mem_gb}g")
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus,
                 "--memory", tl.docker_memory(self.mem_gb), "--memory-swap", tl.docker_memory(self.mem_gb), "-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false",
                 "-e", "ingest.geoip.downloader.enabled=false", "-e", f"ES_JAVA_OPTS=-Xms{heap} -Xmx{heap}", "-v", f"{volume}:{ES_DATA}", "-p", "127.0.0.1::9200", ES_IMAGE]
         r = tl.subprocess.run(args, capture_output=True, text=True)
@@ -822,7 +822,7 @@ class TextElasticsearch(TextMixin, tl.Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_es_run_{tl.uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
+        r = tl.subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro",
                                "-v", f"{self.run_vol}:/to", ES_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -1053,7 +1053,7 @@ class TextCrateDB(TextMixin, tc.CrateEngine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_crate_run_{tl.uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = tl.subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                                tc.CRATE_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -1334,7 +1334,7 @@ class TextSurreal(TextMixin, ts.SurrealEngine):
         self._loaded = True
 
     def store_bytes(self):
-        r = tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
+        r = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
         return int(r.stdout.split()[0])
 
     def settle(self):
@@ -1767,7 +1767,7 @@ class TextNeo4j(TextMixin, tl.Engine):
         self.volume = f"tx_neo4j_run_{tl.uuid.uuid4().hex[:10]}"
         self.own_volume = True
         gb._docker("volume", "create", "--label", tl.LABEL, "--label", tl.RUN_LABEL, self.volume)
-        gb._docker("run", "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{golden}:/from:ro", "-v", f"{self.volume}:/to", self.IMAGE, "-a", "/from/.", "/to/")
+        gb._docker("run", *tl.JOB_LABEL, "--rm", "--user", "0", "--entrypoint", "cp", "-v", f"{golden}:/from:ro", "-v", f"{self.volume}:/to", self.IMAGE, "-a", "/from/.", "/to/")
         self._start(self.volume)
 
     def close(self):
@@ -1836,7 +1836,7 @@ class TextNeo4j(TextMixin, tl.Engine):
         self._loaded = True
 
     def store_bytes(self):
-        r = tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.volume}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
+        r = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.volume}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
         return int(r.stdout.split()[0])
 
     def count(self):
@@ -2049,7 +2049,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_arango_text_run_{tl.uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = tl.subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = tl.subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                                self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -2120,7 +2120,7 @@ class TextArango(TextMixin, tar.ArangoEngine):
         self._loaded = True
 
     def store_bytes(self):
-        r = tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
+        r = tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "du", "-v", f"{self.golden_vol}:/d:ro", tl.PG_IMAGE, "-sb", "/d")
         return int(r.stdout.split()[0])
 
     def settle(self):

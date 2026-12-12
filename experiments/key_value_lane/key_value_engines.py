@@ -382,7 +382,7 @@ def docker_start(prefix, image, cpus, mem_gb, container_port, run_args=()):
     """Start one server container of this run: the harness labels, the run's cpuset and memory, a private loopback port. Returns `(name, host_port)`."""
     import uuid
     cname = f"{prefix}-{uuid.uuid4().hex[:10]}"
-    args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", cpus, "--memory", tl.docker_memory(mem_gb),
+    args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", cpus, "--memory", tl.docker_memory(mem_gb),
             *run_args, "-p", f"127.0.0.1::{container_port}", image]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
@@ -1090,7 +1090,7 @@ class KVArcadeServer(KVMixin, tl.Engine):
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_adb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{vol}:/from:ro",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--user", "root", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "sh", "-v", f"{vol}:/from:ro",
                             "-v", f"{self.run_vol}:/to", self.IMAGE, "-c", "cp -a /from/. /to/ && chown --reference=/from /to"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -1362,7 +1362,7 @@ class KVMongoDB(KVMixin, tl.Engine):
     def _start(self, volume):
         import uuid
         cname = f"kv-mongo-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/data/db", "--tmpfs", "/data/configdb", "-p", "127.0.0.1::27017", self.IMAGE, "mongod", "--bind_ip_all", "--nounixsocket",
                 "--wiredTigerCacheSizeGB", str(self.cache_gb()), "--journalCommitInterval", str(MONGO_JOURNAL_MS)]
         r = subprocess.run(args, capture_output=True, text=True)
@@ -1432,7 +1432,7 @@ class KVMongoDB(KVMixin, tl.Engine):
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_mongo_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -1628,7 +1628,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
         import uuid
         cname = f"kv-sdb-{uuid.uuid4().hex[:10]}"
         path = f"rocksdb:/store/db?sync={SURREAL_SYNC[self.durability]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-v", f"{volume}:/store", "-p", "127.0.0.1::8000", self.IMAGE, "start", "--user", "root", "--pass", "root", "--log", "info", "--no-banner", path]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
@@ -1649,7 +1649,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
     def _prepare_volume(self, vol):
         """A new volume is owned by root and the server runs as `nonroot`: give it to that user (the PostgreSQL image of the harness supplies `chown` and `cp`)."""
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, vol)
-        tl._sh("docker", "run", "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, SURREAL_NONROOT, "/d")
+        tl._sh("docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.RUN_LABEL, "--entrypoint", "chown", "-v", f"{vol}:/d", tl.PG_IMAGE, SURREAL_NONROOT, "/d")
 
     def load(self, data_dir, store):
         import uuid
@@ -1698,7 +1698,7 @@ class KVSurrealDB(KVMixin, tl.Engine):
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_sdb_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             tl.PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -1884,7 +1884,7 @@ class KVArangoDB(KVMixin, tl.Engine):
         import uuid
         from arango import ArangoClient
         cname = f"kv-arango-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
+        args = ["docker", "run", *tl.JOB_LABEL, "-d", "--name", cname, "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", tl.docker_memory(self.mem_gb),
                 "-e", f"ARANGO_ROOT_PASSWORD={ARANGO_PASSWORD}", "-e", f"ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY={int(self.mem_gb) * 1024 ** 3}",
                 "-e", f"ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES={arango_cpu_count(self.cpus)}", "-v", f"{volume}:/var/lib/arangodb3", "-p", "127.0.0.1::8529",
                 self.IMAGE, "arangod", "--server.options-api", "admin"]
@@ -1967,7 +1967,7 @@ class KVArangoDB(KVMixin, tl.Engine):
             vol = json.load(fh)["volume"]
         self.run_vol = f"kv_arango_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])
@@ -2203,7 +2203,7 @@ class KVCrateDB(KVMixin, tce.CrateEngine):
         self.layout = rec
         self.run_vol = f"kv_crate_run_{uuid.uuid4().hex[:10]}"
         tl._sh("docker", "volume", "create", "--label", tl.RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{rec['volume']}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *tl.JOB_LABEL, "--rm", "--label", tl.LABEL, "--label", tl.RUN_LABEL, "--entrypoint", "cp", "-v", f"{rec['volume']}:/from:ro", "-v", f"{self.run_vol}:/to",
                             self.IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

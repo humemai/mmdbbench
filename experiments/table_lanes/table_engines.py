@@ -27,6 +27,7 @@ if EXPERIMENTS not in sys.path:
 
 import bounded_class as bc  # noqa: E402
 import memory_peak  # noqa: E402
+from hostjob import JOB_LABEL  # noqa: E402  the label of a host job's containers (humem-ops#971)
 
 # postgres:18.7 by digest: the tag can move, the digest cannot.
 PG_IMAGE = os.environ.get("TABLELANES_PG_IMAGE", "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328")
@@ -444,7 +445,7 @@ class PostgresEngine(Engine):
 
     def _start(self, volume, data_dir=None, flags=()):
         cname = f"tl-pg-{uuid.uuid4().hex[:10]}"
-        args = ["docker", "run", "-d", "--name", cname, "--label", LABEL, "--label", RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", docker_memory(self.mem_gb),
+        args = ["docker", "run", *JOB_LABEL, "-d", "--name", cname, "--label", LABEL, "--label", RUN_LABEL, "--cpuset-cpus", self.cpus, "--memory", docker_memory(self.mem_gb),
                 "--shm-size", "1g", "-e", "POSTGRES_PASSWORD=bench", "-v", f"{volume}:/var/lib/postgresql", "-p", "127.0.0.1::5432"]
         if data_dir:
             args += ["-v", f"{data_dir}:/data:ro"]
@@ -503,7 +504,7 @@ class PostgresEngine(Engine):
         vol = json.load(open(os.path.join(store, "store.json")))["volume"]
         self.run_vol = f"tl_pg_run_{uuid.uuid4().hex[:10]}"
         _sh("docker", "volume", "create", "--label", RUN_LABEL, self.run_vol)
-        r = subprocess.run(["docker", "run", "--rm", "--label", LABEL, "--label", RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
+        r = subprocess.run(["docker", "run", *JOB_LABEL, "--rm", "--label", LABEL, "--label", RUN_LABEL, "--entrypoint", "cp", "-v", f"{vol}:/from:ro", "-v", f"{self.run_vol}:/to",
                             PG_IMAGE, "-a", "/from/.", "/to/"], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError("clone failed: " + r.stderr.strip()[:300])

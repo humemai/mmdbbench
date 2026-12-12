@@ -671,6 +671,7 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
             self.cx.execute("SELECT pg_stat_force_next_flush()")
             return int(self.cx.execute(q).fetchone()[0])
 
+        self.cx.execute("SET statement_timeout = '60s'")      # a stalled server ends the probe with an error instead of holding the phase (the traced path had its 900 s limit)
         before = read()
         for d in docs:
             self.commit_probe(d)

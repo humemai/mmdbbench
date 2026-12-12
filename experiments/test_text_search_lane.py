@@ -897,7 +897,7 @@ def test_postgres_counts_the_server_fsyncs_from_its_own_counter(monkeypatch):
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     got = e.server_sync_count([{"id": "w%d" % i} for i in range(300)])
     assert got["calls"] == 300 and got["commits"] == 300 and "pg_stat_io" in got["tracer"]
-    assert calls[0] == "SELECT pg_stat_force_next_flush()" and "object = 'wal'" in calls[1] and calls.count("commit") == 300
+    assert calls[0] == "SET statement_timeout = '60s'" and calls[1] == "SELECT pg_stat_force_next_flush()" and "object = 'wal'" in calls[2] and calls.count("commit") == 300
     assert bc.sync_check_for("postgresql", "strict", got["calls"], got["commits"])["status"] == "ok"
 
 

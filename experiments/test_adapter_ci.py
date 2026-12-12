@@ -368,10 +368,17 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
         return row("cratedb", "kill", "bounded", **{**base, **kw})
 
     cr = [row("cratedb", "growth", "bounded")]
-    for fails in (["INV3"], ["INV2", "INV3"], ["INV2", "INV3", "INV5"]):  # rows of the original INV5 rule carry no `inv5_rule`
+    for fails in (
+        ["INV3"],
+        ["INV2", "INV3"],
+        ["INV2", "INV3", "INV5"],
+    ):  # rows of the original INV5 rule carry no `inv5_rule`
         problems, declared = ci.judge_lifecycle([*cr, finding(failures=fails)], ["cratedb"], only_bounded)
         assert problems == [] and len(declared) == 1 and declared[0][1].startswith("finding: ")
-    for fails in (["INV3"], ["INV2", "INV3"]):  # under the rule of 2026-12-12 the in-window deletes are in INV2, never in INV5
+    for fails in (
+        ["INV3"],
+        ["INV2", "INV3"],
+    ):  # under the rule of 2026-12-12 the in-window deletes are in INV2, never in INV5
         problems, declared = ci.judge_lifecycle(
             [*cr, finding(failures=fails, inv5_rule="2026-12-12")], ["cratedb"], only_bounded
         )
@@ -382,7 +389,10 @@ def test_judge_lifecycle_passes_answered_cells_and_names_every_other_outcome():
         {"failures": ["INV3", "INV4"]},
         {"failures": ["INV2"]},
         {"failures": ["INV2", "INV5"]},
-        {"failures": ["INV2", "INV3", "INV5"], "inv5_rule": "2026-12-12"},  # an INV5 the new rule leaves is a row that came back
+        {
+            "failures": ["INV2", "INV3", "INV5"],
+            "inv5_rule": "2026-12-12",
+        },  # an INV5 the new rule leaves is a row that came back
         {"failures": ["INV3"], "transaction": None},
         {"failures": ["INV3"], "settings_ok": False},
     ):

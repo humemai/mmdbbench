@@ -312,6 +312,24 @@ def test_the_driver_does_not_call_a_lifecycle_container_foreign(monkeypatch):
     assert driver.foreign_containers() == ["other"]
 
 
+def test_a_wrapper_package_variable_replaces_its_default_in_deps_and_the_start_check(tmp_path, monkeypatch):
+    (tmp_path / "run_ab.sh").write_text(
+        'cli() { uv run --with duckdb==2.0.1 --with "${KV_PKG_655:-no-such-default-655==1}" python "$CLI" "$@"; }\n'
+    )
+    cli = str(tmp_path / "x_cli.py")
+    monkeypatch.delenv("KV_PKG_655", raising=False)
+    assert mp.wrapper_deps(cli) == ["duckdb==2.0.1", "no-such-default-655==1"]
+    monkeypatch.setenv("KV_PKG_655", "")  # set but empty: the default stays
+    assert mp.wrapper_deps(cli) == ["duckdb==2.0.1", "no-such-default-655==1"]
+    monkeypatch.setenv("KV_PKG_655", "pytest==9")
+    assert mp.wrapper_deps(cli) == ["duckdb==2.0.1", "pytest==9"]
+    lane = mp.Lane("x", {}, {"seed": 1, "needed": {}, "cells": {}}, [], deps=mp.wrapper_deps(cli)[1:])
+    mp.check_env([lane])  # the override is installed here, the default is not: no refusal
+    monkeypatch.delenv("KV_PKG_655")
+    with pytest.raises(sq.QueueError, match="no-such-default-655"):
+        mp.check_env([mp.Lane("x", {}, {"seed": 1, "needed": {}, "cells": {}}, [], deps=mp.wrapper_deps(cli)[1:])])
+
+
 def test_the_environment_is_derived_from_the_lane_wrappers_and_checked_before_the_pass(tmp_path):
     import shared_queue
 
@@ -346,12 +364,6 @@ def test_the_environment_is_derived_from_the_lane_wrappers_and_checked_before_th
             )
         ]
     )
-
-
-@pytest.fixture(autouse=True)
-def _no_host_throttle_counter(monkeypatch):
-    """The fake clock has no relation to the host's real throttle counter: a few real milliseconds over a fake 0.4 s run would void it."""
-    monkeypatch.setattr(sq, "sysfs_throttle_ms", lambda *a, **k: None)
 
 
 def test_the_pass_id_keeps_which_run_name_each_lane_had_and_ignores_lane_order(tmp_path):

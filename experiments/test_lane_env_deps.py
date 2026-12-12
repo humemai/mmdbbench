@@ -23,15 +23,7 @@ LOCAL = {f.stem for f in HERE.rglob("*.py")} | {d.name for d in HERE.iterdir() i
 DIST = {"arango": "python-arango", "qdrant_client": "qdrant-client"}      # import name -> package, where they differ
 IMPLIED = {"python-arango": {"requests"}}      # a package that installs another one the engines import
 
-# Lanes whose default engine list names engines whose clients the `cli()` line does not declare yet. A claim of such a lane that runs one of them (REAL=...) fails the way the text lane did.
-# The set per lane can only shrink: the test fails when an entry is no longer missing, so declare the package in run_ab.sh and delete it here.
-PENDING = {
-    "key_value": {"arango", "crate", "psycopg", "pymongo"},
-    "time_series": {"arango", "crate", "numpy", "pymongo", "redis", "requests", "surrealdb"},
-    "cross_model": {"arango", "ladybug", "neo4j", "psycopg", "pyarrow", "pymongo", "requests", "surrealdb"},
-    "graph": {"arango", "ladybug", "neo4j", "psycopg", "pymongo", "requests", "surrealdb"},
-    "lifecycle": {"arango", "chromadb", "crate", "ladybug", "lancedb", "neo4j", "psycopg", "pyarrow", "pymongo", "qdrant_client", "redis", "requests", "surrealdb"},
-}
+# A class is read with its base classes only: a module that the class calls into is not followed, so a client that only a helper module imports (`surrealdb` in `table_engine_surrealdb`) is declared by hand.
 
 
 def lane_ids():
@@ -73,4 +65,4 @@ def missing(lane):
 
 @pytest.mark.parametrize("lane", lane_ids())
 def test_run_ab_declares_the_clients_of_its_default_engines(lane):
-    assert missing(lane) == PENDING.get(lane, set()), f"{lane}: run_ab.sh cli() lacks --with for these modules (or PENDING lists one that is declared now)"
+    assert not missing(lane), f"{lane}: run_ab.sh cli() lacks --with for {sorted(missing(lane))}"

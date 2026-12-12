@@ -18,7 +18,7 @@ TS_RUN=${TS_RUN:?TS_RUN is the run name, YY.MM}
 CPUS=${HUMEM_HOST_CPUS:-0-11}
 BACKENDS=${TS_BACKENDS:-sqlite,duckdb,postgresql,arangodb,arcadedb_embedded,arcadedb_server,cratedb,mongodb,questdb,redis,surrealdb_embedded,surrealdb_server,timescaledb}
 REAL=${TS_REAL:-sqlite,duckdb}
-cli() { uv run --no-project --with duckdb==2.0.1 --with 'psycopg[binary]==3.3.9' python -I "$CLI" "$@"; }
+cli() { uv run --no-project --with duckdb==2.0.1 --with 'psycopg[binary]==3.3.9' --with python-arango==8.3.8 --with crate==2.4.0 --with numpy --with pymongo==4.20.2 --with redis==8.2.0 --with requests --with 'surrealdb[embedded]==3.0.0' python -I "$CLI" "$@"; }
 COMMON=(--data-root "$TS_DATA" --work "$TS_WORK" --mem-gb "${TS_MEM_GB:-24}" --cpus "$CPUS" --profile "${TS_PROFILE:-small}")
 STUDY=(--backends "$BACKENDS" --solo-cpus "$CPUS" ${QUEUE_WORKERS:+--workers "$QUEUE_WORKERS"} ${QUEUE_BUDGET_GB:+--budget-gb "$QUEUE_BUDGET_GB"} ${QUEUE_MARGIN_MB:+--margin-mb "$QUEUE_MARGIN_MB"} --run-name "$TS_RUN")
 mkdir -p "$TS_WORK"

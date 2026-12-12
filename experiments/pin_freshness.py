@@ -68,6 +68,7 @@ LANE_JUDGED = ("arcadedb", "arcadedb-jvm")
 LANE_IMAGE_FILES = ("*_lane/*engine*.py", "*_lanes/*engine*.py")
 
 IMAGE_RE = re.compile(r"(?P<name>[a-z0-9][a-z0-9._/-]*)(?::[A-Za-z0-9._-]+)?@sha256:(?P<digest>[0-9a-f]{64})")
+SHELL_DEFAULT_RE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^}]*)\}")  # ${VAR:-default}: the default is the pin
 PACKAGE_RE = re.compile(
     r"(?<![\w$.-])(?P<name>[A-Za-z][A-Za-z0-9_.-]*)(?:\[[a-z0-9_,-]+\])?==(?P<version>[0-9][0-9A-Za-z.]*)"
 )
@@ -92,12 +93,17 @@ class Pin:
     files: tuple
 
 
+def code_of(line: str) -> str:
+    """A line without its comment, and with each shell default `${VAR:-x}` read as `x` (the pin sits after `-`, which `PACKAGE_RE` rejects)."""
+    return SHELL_DEFAULT_RE.sub(r"\1", re.split(r"(?:^|\s)#", line, maxsplit=1)[0])
+
+
 def collect_pins(root: Path = HERE) -> list:
     """Every pin the files carry, once, with the files that carry it. Comments are not pins."""
     found = {}
     for name in PIN_FILES:
         for line in (root / name).read_text(encoding="utf-8").splitlines():
-            code = re.split(r"(?:^|\s)#", line, maxsplit=1)[0]
+            code = code_of(line)
             hits = [("image", m["name"], None, m["digest"]) for m in IMAGE_RE.finditer(code)]
             if name != "runner.py":  # in Python source `==` is a comparison
                 hits += [("pypi", m["name"].lower(), m["version"], None) for m in PACKAGE_RE.finditer(code)]
@@ -172,7 +178,7 @@ def lane_pins(root: Path = HERE) -> dict:
     for pattern in LANE_FILES:
         for path in sorted(root.glob(pattern)):
             text = path.read_text(encoding="utf-8")
-            codes = [re.split(r"(?:^|\s)#", line, maxsplit=1)[0] for line in text.splitlines()]
+            codes = [code_of(line) for line in text.splitlines()]
             if path.suffix == ".py":
                 codes += _resolved_requirements(text)
             for code in codes:

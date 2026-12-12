@@ -419,6 +419,17 @@ def test_a_requirement_built_from_a_module_constant_is_a_pin(tmp_path):
     assert P.lane_pins(root)["arcadedb-jvm"].keys() == {"26.12.1"}
 
 
+def test_a_pin_in_a_shell_default_is_read_like_a_plain_one(tmp_path):
+    root = tmp_path
+    _lane(root, "a_lane/run_ab.sh", 'cli() { uv run --with "${KV_ARCADE_PACKAGE:-arcadedb==26.12.1}" python x; }\n')
+    _lane(root, "b_lane/run_ab.sh", "cli() { uv run --with arcadedb==26.11.1 --with ${X:-numpy==2.5.3} python x; }\n")
+    _lane(root, "c_lane/run_ab.sh", "# ${KV_ARCADE_PACKAGE:-arcadedb==25.1.1}\n")
+    pins = P.lane_pins(root)
+    assert pins["arcadedb"] == {"26.12.1": ["a_lane/run_ab.sh"], "26.11.1": ["b_lane/run_ab.sh"]}
+    assert pins["numpy"] == {"2.5.3": ["b_lane/run_ab.sh"]}
+    assert P.code_of("a ${V:-x==1} b # ${W:-y==2}").strip() == "a x==1 b"
+
+
 def test_the_report_reads_the_image_digests_of_the_sources_it_is_given(tmp_path):
     root = _root(tmp_path, {})
     _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")

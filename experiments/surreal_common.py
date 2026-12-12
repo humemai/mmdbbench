@@ -281,11 +281,11 @@ class ReconnectingClient:
         # the reply wait of a running verify_timeout() scope, and the SDK scope that carries it on the
         # replacement connection after a reconnect (None outside a scope)
         self._verify_s = None
-        self._verify_cm = None
+        self._verify_cms = []
 
     def _end_verify(self):
-        cm, self._verify_cm, self._verify_s = self._verify_cm, None, None
-        if cm is not None:
+        cms, self._verify_cms, self._verify_s = self._verify_cms, [], None
+        for cm in reversed(cms):
             cm.__exit__(None, None, None)
 
     # Reconnecting to close is a reconnect that exists only to be thrown away,
@@ -348,8 +348,9 @@ class ReconnectingClient:
                     raise
                 _time.sleep(self.RECONNECT_SLEEP_S)
         if self._verify_s is not None and callable(getattr(self._c, "timeout", None)):
-            self._verify_cm = self._c.timeout(self._verify_s)
-            self._verify_cm.__enter__()
+            cm = self._c.timeout(self._verify_s)
+            cm.__enter__()
+            self._verify_cms.append(cm)
         self.reconnects += 1
         self.reconnect_epoch += 1
         self.last_reconnect_error = None if last is None else f"{last.__class__.__name__}: {last}"
@@ -416,12 +417,14 @@ def verify_timeout(client, seconds=VERIFY_TIMEOUT_S):
             return
         if isinstance(client, ReconnectingClient):
             client._verify_s = seconds
-        try:
-            with client.timeout(seconds):
+        with client.timeout(seconds):
+            try:
                 yield
-        finally:
-            if isinstance(client, ReconnectingClient):
-                client._end_verify()
+            finally:
+                # replacement connections' scopes end first, in reverse order of entry (the SDK resets a
+                # shared ContextVar token on each exit), then the original's when this `with` closes
+                if isinstance(client, ReconnectingClient):
+                    client._end_verify()
 
     return scope()
 

@@ -304,8 +304,17 @@ def test_a_reconnect_inside_the_verification_wait_keeps_the_wait_on_the_new_conn
     cx = surreal_common.ReconnectingClient(lambda: next(conns))
     with surreal_common.verify_timeout(cx, 900):
         cx.query("SELECT count() AS n FROM works GROUP ALL").execute()
-    assert log == [(0, "enter", 900), (1, "enter", 900), (1, "query"), (0, "exit", 900), (1, "exit", 900)]
-    assert cx._verify_s is None and cx._verify_cm is None
+    assert log == [(0, "enter", 900), (1, "enter", 900), (1, "query"), (1, "exit", 900), (0, "exit", 900)]
+    assert cx._verify_s is None and cx._verify_cms == []
+    # two reconnects: the scopes end in reverse order of entry and none is left behind
+    log.clear()
+    conns = iter([Conn(0, False), Conn(1, False), Conn(2, False)])
+    cx = surreal_common.ReconnectingClient(lambda: next(conns))
+    with surreal_common.verify_timeout(cx, 900):
+        cx.reconnect()
+        cx.reconnect()
+    assert log == [(0, "enter", 900), (1, "enter", 900), (2, "enter", 900), (2, "exit", 900), (1, "exit", 900), (0, "exit", 900)]
+    assert cx._verify_s is None and cx._verify_cms == []
 
 
 def test_index_plan_names_the_indexes_of_the_registered_predicates():

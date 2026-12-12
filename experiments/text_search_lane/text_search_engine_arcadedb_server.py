@@ -195,19 +195,7 @@ class TextArcadeServer(te.ArcadeTextSql, te.TextMixin, tas.ArcadeServerEngine):
     # T04 --------------------------------------------------------------
     def _probe_phrase(self):
         """Run the phrase form on two scratch documents on the pinned image: the answer of this server, not a copy of the documented behaviour. A dict with the ids the form returned."""
-        self._cmd("CREATE DOCUMENT TYPE phraseprobe")
-        self._cmd("CREATE PROPERTY phraseprobe.t STRING")
-        self._cmd("CREATE PROPERTY phraseprobe.n STRING")
-        self._cmd(
-            f'CREATE INDEX ON phraseprobe (t) FULL_TEXT METADATA {{"analyzer": "{self.WS}", "similarity": "BM25", "bm25_k1": 1.2, "bm25_b": 0.75}}'
-        )
-        self._cmd("INSERT INTO phraseprobe SET n = 'ab', t = 'a b'")
-        self._cmd("INSERT INTO phraseprobe SET n = 'ba', t = 'b a'")
-        got = sorted(
-            r["n"]
-            for r in self._rows("SELECT n FROM phraseprobe WHERE SEARCH_INDEX('phraseprobe[t]', ?) = true", '"a b"')
-        )
-        return {"form": "SEARCH_INDEX(index, '\"a b\"')", "returned": got, "in_order_only": got == ["ab"]}
+        return self._run_phrase_probe(self._cmd, self._rows)
 
     def phrase_guard(self, b):
         if self._phrase is None:

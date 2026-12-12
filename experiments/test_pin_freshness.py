@@ -381,3 +381,57 @@ def test_a_server_image_of_another_release_than_the_wheel_is_a_split(tmp_path):
     }
     _lane(root, "b_lane/b_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"c" * 64}"\n')  # a digest no source names
     assert "digest cccccccccccc" in P.split_pins(root, digests)[0]["versions"]
+
+
+def test_a_requirement_built_from_a_module_constant_is_a_pin(tmp_path):
+    root = _root(tmp_path, {})
+    _lane(
+        root,
+        "g_lanes/g_engine_arcadedb.py",
+        'JAR_PIN = "==26.11.1"\nDEPS = [f"arcadedb-jvm{JAR_PIN}", "numpy" + "==2.5.3"]\n',
+    )
+    _lane(
+        root,
+        "adapter_ci.py",
+        'ARCADEDB_SPEC = "==26.11.1"\nARMS = {"native": [f"arcadedb{ARCADEDB_SPEC}"], "jvm": ["arcadedb-jvm" + ARCADEDB_SPEC]}\n',
+    )
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")
+    pins = P.lane_pins(root)
+    assert pins["arcadedb-jvm"] == {
+        "26.11.1": ["g_lanes/g_engine_arcadedb.py", "adapter_ci.py"],
+        "26.12.1": ["a_lane/run_ab.sh"],
+    }
+    assert pins["arcadedb"] == {"26.11.1": ["adapter_ci.py"]} and pins["numpy"] == {
+        "2.5.3": ["g_lanes/g_engine_arcadedb.py"]
+    }
+    assert [s["name"] for s in P.split_pins(root)] == ["arcadedb-jvm", "arcadedb release (wheel and server image)"]
+    row = next(
+        r
+        for r in P.report(fetch=_fetcher({"pypi.org": _pypi("26.11.1", "26.12.1")}), root=root, today="2026-02-03")[
+            "pins"
+        ]
+        if r["name"] == "arcadedb" and r["pinned"] == "26.11.1"
+    )
+    assert row["status"] == "behind" and row["files"] == ["adapter_ci.py"]
+    _lane(root, "g_lanes/g_engine_arcadedb.py", 'JAR_PIN = "==26.12.1"\nDEPS = [f"arcadedb-jvm{JAR_PIN}"]\n')
+    _lane(root, "adapter_ci.py", 'ARCADEDB_SPEC = "==26.12.1"\nARMS = [f"arcadedb{ARCADEDB_SPEC}"]\n')
+    assert [s["name"] for s in P.split_pins(root, {})] == []
+    assert P.lane_pins(root)["arcadedb-jvm"].keys() == {"26.12.1"}
+
+
+def test_the_report_reads_the_image_digests_of_the_sources_it_is_given(tmp_path):
+    root = _root(tmp_path, {})
+    _lane(root, "a_lane/run_ab.sh", "cli() { uv run --with arcadedb-jvm==26.12.1 python x; }\n")
+    _lane(root, "a_lane/a_engines.py", f'IMAGE = "arcadedata/arcadedb@sha256:{"d" * 64}"\n')
+    sources = {"images": {"arcadedata/arcadedb": {"own": "x", "digests": {"d" * 64: "26.12.1"}}}, "packages": {}}
+    constraints = {"exceptions": []}
+    fetch = _fetcher({"pypi.org": _pypi("26.12.1")})
+    assert (
+        P.report(fetch=fetch, root=root, sources=sources, constraints=constraints, today="2026-02-03")["split_pins"]
+        == []
+    )
+    sources["images"]["arcadedata/arcadedb"]["digests"] = {}
+    [split] = P.report(fetch=fetch, root=root, sources=sources, constraints=constraints, today="2026-02-03")[
+        "split_pins"
+    ]
+    assert "digest dddddddddddd" in split["versions"]

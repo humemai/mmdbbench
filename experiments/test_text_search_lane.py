@@ -1723,8 +1723,12 @@ def test_arcadedb_text_class_statements_and_phrase_form():
     assert "EnglishAnalyzer" in v._meta() and v._where({"op": "or", "terms": ["a"]})[0].startswith(
         "SEARCH_FIELDS(['title', 'text']"
     )
+    e._phrase = {"form": "F", "returned": ["ab", "ba"], "in_order_only": False}  # the verdict is the probe's (below)
     with pytest.raises(NotImplementedError, match="26.12.1"):
         e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
+    e._phrase = {"form": "F", "returned": ["ab"], "in_order_only": True}
+    e._rows = lambda sql, *p: [{"id": "7"}]
+    assert e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10}) == {"ids": ["7"], "total": None}
     assert e._doc_row({"id": "1", "share": 3, "title": "Foo_bar", "text": "it's"}) == (
         "1",
         3,
@@ -1781,9 +1785,11 @@ def test_arcadedb_server_phrase_is_decided_by_the_probe_on_the_pinned_image():
     assert e.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10}) == {"ids": ["7"], "total": None} and seen[0][
         1
     ] == ('"a b"',)
-    # the embedded class keeps its own verdict, the documented one before v26.12.1
-    with pytest.raises(NotImplementedError, match="26.12.1"):
-        te.TextArcadeDB(cpus="0", mem_gb=1).q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
+    # the embedded class decides the same way, by a probe in a scratch database of the pinned release
+    m = te.TextArcadeDB(cpus="0", mem_gb=1)
+    m._probe_phrase = lambda: {"form": "F", "returned": ["ab", "ba"], "in_order_only": False}
+    with pytest.raises(NotImplementedError, match="26.12.1.*ab.*ba"):
+        m.q_phrase({"op": "phrase", "terms": ["a", "b"], "k": 10})
 
 
 def test_humemdb_text_class_uses_the_public_api_and_fts5_forms():

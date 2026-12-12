@@ -2019,6 +2019,23 @@ class ArcadeTextSql:
     and the capability probes. A class supplies `_rows(sql, *params)` (the rows of a query as dicts) and `_cmd(sql, *params)` (one command). The description of each arm is in its own class."""
 
     DOC_URL = "https://docs.arcadedb.com/arcadedb/how-to/data-modeling/full-text-index"
+
+    def _run_phrase_probe(self, cmd, rows):
+        """The phrase form on two scratch documents `a b` and `b a` in a scratch type: what the pinned release answers, not a copy of the documented behaviour.
+        `cmd(sql)` runs one command and `rows(sql, *params)` returns a query's rows as dicts. A dict with the ids the form returned."""
+        cmd("CREATE DOCUMENT TYPE phraseprobe")
+        cmd("CREATE PROPERTY phraseprobe.t STRING")
+        cmd("CREATE PROPERTY phraseprobe.n STRING")
+        cmd(
+            f'CREATE INDEX ON phraseprobe (t) FULL_TEXT METADATA {{"analyzer": "{self.WS}", "similarity": "BM25", "bm25_k1": 1.2, "bm25_b": 0.75}}'
+        )
+        cmd("INSERT INTO phraseprobe SET n = 'ab', t = 'a b'")
+        cmd("INSERT INTO phraseprobe SET n = 'ba', t = 'b a'")
+        got = sorted(
+            r["n"] for r in rows("SELECT n FROM phraseprobe WHERE SEARCH_INDEX('phraseprobe[t]', ?) = true", '"a b"')
+        )
+        return {"form": "SEARCH_INDEX(index, '\"a b\"')", "returned": got, "in_order_only": got == ["ab"]}
+
     ANALYZER = {
         "aligned": {
             "analyzer": "rewrite: the client writes the lane's tokens (lowercase runs of letters and digits) into a property `tokens` joined by spaces, indexed with Lucene `WhitespaceAnalyzer`; "
@@ -2164,10 +2181,31 @@ class TextArcadeDB(ArcadeTextSql, TextMixin, tl.ArcadeEngine):
     JAVA = "21"
     DESIGN_ROW = "arcadedb"
 
+    _phrase = None
+
+    def _probe_phrase(self):
+        """The probe runs in a scratch database of its own, so the measured database gets no probe type."""
+        import tempfile
+
+        scratch = tempfile.mkdtemp(prefix="phraseprobe-")
+        db = self._lib().create_database(os.path.join(scratch, "db"), **self._kw())
+        try:
+            return self._run_phrase_probe(
+                lambda sql: db.command("sql", sql), lambda sql, *p: db.query("sql", sql, *p).to_list()
+            )
+        finally:
+            db.close()
+            shutil.rmtree(scratch, ignore_errors=True)
+
     def phrase_guard(self, b):
-        raise NotImplementedError(
-            f"a phrase query matches every record that holds all its terms, in any order, before v26.12.1 (the pinned release is 26.11.1): no phrase form ({self.DOC_URL})"
-        )
+        """Before v26.12.1 a phrase query matched every record that held all its terms, in any order; whether the pinned release (26.12.1) orders them is read from the engine."""
+        if self._phrase is None:
+            self._phrase = self._probe_phrase()
+        if not self._phrase["in_order_only"]:
+            raise NotImplementedError(
+                f"tried on the pinned release (arcadedb-jvm 26.12.1): the form {self._phrase['form']} on the documents `a b` and `b a` returned {self._phrase['returned']}, "
+                f"so a phrase matches the terms in any order and is no phrase form ({self.DOC_URL})"
+            )
 
     def __init__(self, cpus="0-5", mem_gb=6, durability=bc.DEFAULT_CLASS, config="aligned", dataset="nq"):
         super().__init__(cpus, mem_gb, durability)

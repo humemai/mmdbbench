@@ -2,6 +2,10 @@
 
 Written 2026-11-27, before any run of this kit. Nothing queued, nothing copied to the host. The values under "Open points" are recommendations that the kit carries as defaults; they are not settled until someone says so, and the registration is posted only after that and after the pins are filled.
 
+## Amendment A1, 2026-12-12 (pool claims; no run of this kit has happened)
+
+humem-ops#971 replaced the lanes by whole-machine admission. Each claim of this study now declares `cpu` 12, `cpus` 0-11 (the six P cores with their threads, the same cores the solo lane had, so `nproc` is 12, the default build threads are 11 and `cap6` is the six physical cores), `memory_gb` 12 and `est_hours`. `run_ab.sh` no longer reads a lane: it refuses (exit 5) when the process is not confined to its claim's `cpus` or `nproc` is not `AM_NPROC` (12); `AM_LANE` is removed from `config.env`. Other jobs of the host run on the cores outside the claim (and beside it) and are recorded neighbours; only load outside every job, throttling over the 1 percent bound, an out-of-memory kill, a crash or a wrong answer voids a run. The throttle bound, the A/A bands, the arms, the rounds and the workload are unchanged. The six `PENDING` pins were filled the same day by `fill.py pypi 26.12.1 c55540759ba455cde88f8232567779a6142e9984` (the build of the 26.12.1 engine jar).
+
 ## What is left of the issue
 
 | acceptance box | state on 2026-11-27 | host time |
@@ -29,7 +33,7 @@ For an agent that writes one memory per turn and reads right after, at 100,000 p
 | `default` | nothing | A |
 | `defaa` | nothing | A/A control (timed study standard, rule 1) |
 | `cap2` | `graphBuildParallelism` 2 | capped build threads |
-| `cap6` | `graphBuildParallelism` 6 (the physical cores of the lane) | capped build threads |
+| `cap6` | `graphBuildParallelism` 6 (the physical cores of the claim's cpus) | capped build threads |
 | `ratio-low` | `rebuildGraphRatio` 0.05 (threshold 5,000) | another rebuild threshold |
 | `explicit` | no automatic trigger; `build_graph_now()` every 10,000 turns | explicit build at idle |
 
@@ -39,7 +43,7 @@ Each setting is read back in the run; the run fails when it is not in force. Dro
 
 - Gating: `q_p50_ms`, `q_p99_ms`. Reported, never decide: `q_p95_ms`, `out_q_p99_ms`, `rb_q_p99_ms`, `turn_p99_ms`, `ins_p99_ms`, `loop_wall_s`, `cpu_s`. Per arm: read-your-writes misses, short reads, recall@10 against the exact top 10 of the live set, rebuild count.
 - A round runs every arm once, in an order that rotates by `round // 2` and reverses on odd rounds. Round 0 is dropped. A pair is the A and B run of one round, both with `CHECK ok` and both clean.
-- Clean run: core throttle time of every lane cpu and package throttle time each at most 1 percent of the run's wall time, and readable. Start gate: package at most 70 C, waiting at most 600 s. Turbo off, governor powersave.
+- Clean run: core throttle time of every cpu of the claim and package throttle time each at most 1 percent of the run's wall time, and readable. Start gate: package at most 70 C, waiting at most 600 s. Turbo off, governor powersave.
 - Ratio B/A: median over the clean pairs, with a bootstrap 95 percent interval (10,000 resamples, fixed seed). "B lower" or "B higher" only with at least 10 pairs and an interval that excludes 1.00; otherwise "no detectable difference". No equivalence is claimed.
 - A win supports a recommendation only when reads are complete in B (no read-your-writes miss, no short read) and B's median recall@10 is not more than 0.01 below A's.
 - INVALID: the A/A median ratio of `q_p50_ms` outside [0.95, 1.05] or of `q_p99_ms` outside [0.90, 1.10] (with at least 10 pairs).
@@ -49,13 +53,13 @@ Each setting is read back in the run; the run fails when it is not in force. Dro
 
 ## Claims this study may support
 
-On the named package 26.12.1, on the solo lane of the benchmark host, 768-d cosine, 100,000 preloaded vectors, one insert and four k = 10 queries per turn at `efSearch` 100: setting X changes p50 or p99 query latency over the first 24,000 turns by ratio r (interval, pairs), reads complete or not, recall@10, rebuild count. Not claimed: native against JVM, other sizes or dimensions, concurrency, server mode, deletes and updates.
+On the named package 26.12.1, on the P cores 0-11 of the benchmark host (a pool claim, A1 below), 768-d cosine, 100,000 preloaded vectors, one insert and four k = 10 queries per turn at `efSearch` 100: setting X changes p50 or p99 query latency over the first 24,000 turns by ratio r (interval, pairs), reads complete or not, recall@10, rebuild count. Not claimed: native against JVM, other sizes or dimensions, concurrency, server mode, deletes and updates.
 
 ## Open points: settle before the registration is posted
 
 | # | open | recommendation (the kit's default) |
 | ---: | --- | --- |
-| O1 | Lane. The 2026-10-28 design ran on 2 cpus, where the default is already 1 build thread and no cap below it exists. | `solo` (12 cpus, default 11 build threads), because the issue asks for capped threads. `compare1` (2 cpus) keeps the old core count but makes the cap arms meaningless. |
+| O1 | Lane. The 2026-10-28 design ran on 2 cpus, where the default is already 1 build thread and no cap below it exists. | 12 cpus, the P cores 0-11 (default 11 build threads), because the issue asks for capped threads. `compare1` (2 cpus) keeps the old core count but makes the cap arms meaningless. |
 | O2 | Arms at this unit on this host: which caps, and whether a higher threshold stays. | The six above. |
 | O3 | A/A band. The 2026-10-28 rule had no A/A arm. | p50 [0.95, 1.05] (as in the host's other study of 2026-11-27 on inserts), p99 [0.90, 1.10]. |
 | O4 | Hours. The December re-plan has about 12 h for the issue. Rounds 0 to 12 of 6 arms at an assumed 13 minutes a run are about 17 h for one package and 27 h at the cap; both packages twice that. No run at this size was ever measured. | Keep the rounds (10 pairs need at least rounds 0 to 10). `native` first (the default install), `jvm` only if its smoke's projection fits the host's spare hours. Queue a main claim only after reading the projection. |
@@ -64,7 +68,7 @@ On the named package 26.12.1, on the solo lane of the benchmark host, 768-d cosi
 
 ## Claims, in order
 
-`claims.tsv`. All on `mini`, lane `solo`, no cell class, 12 GB, no resource lock. Estimates: smoke 1.5 h (limit 4 h), main 17 h (limit 30 h). Labels `native-r2` and `jvm-r2` only after INVALID or WEAK.
+`claims.tsv`. All on `mini`, pool claims `cpu` 12 and `cpus` 0-11 (A1 below), no cell class, 12 GB, no resource lock. Estimates: smoke 1.5 h (limit 4 h), main 17 h (limit 30 h). Labels `native-r2` and `jvm-r2` only after INVALID or WEAK.
 
 ## Before the first claim (none of this was done)
 

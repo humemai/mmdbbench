@@ -41,7 +41,7 @@ rc=0
 VC_DRYRUN=1 VC_OUT_ROOT="$S/runs/a-pass" OUT=a bash "$S/kit/run_ab.sh" >"$S/runs/twice.log" 2>&1 || rc=$?
 check "a label runs once" "$rc" 2 "$S/runs/twice.log" 'holds a run already'
 rc=0
-HUMEM_HOST_LANE= OUT=a VC_OUT_ROOT="$S/runs/refuse" bash "$S/kit/run_ab.sh" >"$S/runs/refuse.log" 2>&1 || rc=$?
-check "refused outside the lane" "$rc" 5 "$S/runs/refuse.log" 'refused'
+HUMEM_HOST_CPUS= OUT=b VC_OUT_ROOT="$S/runs/refuse" bash "$S/kit/run_ab.sh" >"$S/runs/refuse.log" 2>&1 || rc=$?
+check "b refused without its own cpus" "$rc" 5 "$S/runs/refuse.log" 'refused'
 echo "dry run: $fails failures"
 exit $((fails > 0))

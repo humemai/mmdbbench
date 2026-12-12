@@ -3512,13 +3512,11 @@ CHROMA_DOCS = "https://docs.trychroma.com/"
 CHROMA_PIN = "1.5.9"  # the pin of COMPARATORS.md (`dbbench:dense`) and of the durability audit
 
 
-def index_answer_ok(live_returned, wanted, not_live):
-    """INV7 on the HNSW index of Chroma: no answer may be an id that is not live, and the answer must hold at least the recall floor of INV6 of the `wanted` ids.
-    An HNSW query is approximate: it may leave out an id even when it is asked for as many answers as there are rows (a live id the graph does not reach, 98 of 99 in #634), while the
-    records, the ids and the filters all agree; that is a recall of the index, which INV6 judges against the floor, and not a record or an index entry that is damaged."""
-    import lifecycle_oracle
-
-    return not_live == 0 and live_returned >= lifecycle_oracle.INV6_RECALL_FLOOR * wanted
+def index_answer_ok(not_live):
+    """INV7 on the HNSW index of Chroma: no answer may be an id that is not live (an integrity fault). The number of answers and the recall are recorded in the detail but not judged here:
+    an HNSW query is approximate and may leave out a live id even when asked for as many answers as there are rows (98 of 99 in #634) while the records, ids and filters agree;
+    that is the recall of the index, which INV6 judges against its floor."""
+    return not_live == 0
 
 
 class ChromaLife(LifeEngine):
@@ -3744,22 +3742,18 @@ class ChromaLife(LifeEngine):
                     "detail": {"rows": n, "index_error": f"{type(e).__name__}: {e}"},
                 }
         want_top = min(n, 100)
-        ok = (
-            len(set(ids)) == n
-            and len(ids) == n
-            and all(v == n for v in through.values())
-            and index_answer_ok(top, want_top, phantom)
-        )
+        ok = len(set(ids)) == n and len(ids) == n and all(v == n for v in through.values()) and index_answer_ok(phantom)
         return {
             "status": "ok" if ok else "fail",
             "form": self.FORMS["integrity"],
-            "detail": None
-            if ok
-            else {
+            "detail": {
                 "rows": n,
                 "ids": len(set(ids)),
                 "through": through,
-                "index_top": [top, want_top],
+                "index_top": [
+                    top,
+                    want_top,
+                ],  # live answers of the probe query against the answers asked for: recall, judged by INV6 and not here
                 "index_not_live": phantom,
             },
         }

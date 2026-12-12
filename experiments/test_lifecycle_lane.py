@@ -1190,13 +1190,10 @@ def test_no_pass_logic_is_copied():
     )
 
 
-def test_chroma_index_answer_is_judged_on_recall_not_exactness():
-    """#634: an approximate HNSW query that leaves out one live id (98 of 99) is a recall below 1, not a damaged index; an id that is not live, or a recall under the INV6 floor, fails."""
-    assert le.index_answer_ok(99, 99, 0)
-    assert le.index_answer_ok(98, 99, 0)
-    assert not le.index_answer_ok(98, 99, 1)
-    assert not le.index_answer_ok(80, 99, 0)
-    assert le.index_answer_ok(0, 0, 0)
+def test_chroma_index_answer_fails_inv7_only_on_a_not_live_id():
+    """#634: an approximate HNSW query that leaves out a live id (98 of 99) or has a low recall is INV6's to judge, not an integrity fault; an answer id that is not live fails INV7."""
+    assert le.index_answer_ok(0)
+    assert not le.index_answer_ok(1)
 
 
 def test_schedule_and_verdicts_over_lifecycle_cells(lanes):

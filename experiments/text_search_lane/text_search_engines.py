@@ -547,9 +547,11 @@ class TextDuckDB(TextMixin, tl.DuckDBEngine):
         self.cx.execute(f"INSERT INTO docs VALUES ({', '.join('?' * len(self._doc_row(doc)))})", list(self._doc_row(doc)))      # autocommit; the index is not touched
 
     def cap_bm25_params(self):
-        stmt = "match_bm25(id, 'q', fields := 'contents', k := 0.9, b := 0.4)"
-        if self.config == "aligned":
-            self.cx.execute(f"SELECT {stmt} FROM docs LIMIT 1").fetchall()
+        """The macro lives in the schema of the index, `fts_main_docs` (DuckDB fts documentation): an unqualified call is a catalog error in either configuration, so the
+        probe calls it qualified, with the fields the configuration indexed, and runs in both."""
+        fields = "contents" if self.config == "aligned" else "title,text"
+        stmt = f"fts_main_docs.match_bm25(id, 'q', fields := '{fields}', k := 0.9, b := 0.4)"
+        self.cx.execute(f"SELECT {stmt} FROM docs LIMIT 1").fetchall()
         return stmt
 
     def cap_analyzer_choice(self):
@@ -658,6 +660,23 @@ class TextPostgres(TextMixin, tl.PostgresEngine):
     def durability_readback(self):
         s = self.settings()
         return {k: s[k] for k in ("synchronous_commit", "fsync", "wal_writer_delay")}
+
+    def server_sync_count(self, docs):
+        """The durability calls of the server for `len(docs)` single-statement commits, from the server's own counter: `fsyncs` of `pg_stat_io` for the object `wal`
+        (PostgreSQL 18). The server runs in a container, so a tracer on the client process sees none of its calls. Statistics are flushed by the sessions that wrote
+        them, so each end of the window forces its own flush first. A count, never a timing."""
+        q = "SELECT coalesce(sum(fsyncs), 0) FROM pg_stat_io WHERE object = 'wal'"
+
+        def read():
+            self.cx.execute("SELECT pg_stat_force_next_flush()")
+            return int(self.cx.execute(q).fetchone()[0])
+
+        self.cx.execute("SET statement_timeout = '60s'")      # a stalled server ends the probe with an error instead of holding the phase (the traced path had its 900 s limit)
+        before = read()
+        for d in docs:
+            self.commit_probe(d)
+        time.sleep(1.5)      # the wal writer's own fsyncs of the window (the class `bounded`) reach the shared statistics within a second
+        return {"calls": read() - before, "commits": len(docs), "tracer": "pg_stat_io fsyncs of object wal (the server's own counter; the client tracer cannot see a container)"}
 
     def run_stats(self):
         return {**tl.PostgresEngine.run_stats(self), **TextMixin.run_stats(self)}

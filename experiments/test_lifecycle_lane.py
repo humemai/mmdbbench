@@ -417,6 +417,69 @@ def test_a_deleted_id_that_comes_back_fails_l5(mdl):
     assert r["invariants"]["INV5"]["status"] == "fail" and gone in r["invariants"]["INV5"]["ids"]
 
 
+def _delete_case(mdl):
+    """An acknowledged delete at j whose id is still present in a state that has the operations after it (not a prefix of the issued order)."""
+    for j in range(41, len(mdl.ops) - 4):
+        op = mdl.ops[j]
+        if op["k"] == "delete" and op["id"] in mdl.after(j) and op["id"] not in mdl.after(j + 3):
+            gone, version = op["id"], mdl.after(j)[op["id"]]
+            state = dict(mdl.after(j + 3))
+            state[gone] = version
+            return j, j + 3, state, gone
+    raise AssertionError("the schedule has no delete to build the case from")
+
+
+def _inv5(mdl, rule, window, age_of_delete, klass="bounded"):
+    j, acked, state, gone = _delete_case(mdl)
+    a = mdl.ledger_a(acked)
+    ages = {k: 5.0 for k in range(acked)}
+    ages[j] = age_of_delete
+    return gone, oracle.check_invariants(
+        mdl,
+        state,
+        [],
+        (a, data.LEDGER_TOTAL - a),
+        acked,
+        acked,
+        klass,
+        {"ok": True, "s": 0.01},
+        window=window,
+        ack_ages_ms=ages,
+        inv5_rule=rule,
+    )
+
+
+def test_inv5_window_rule_a_delete_lost_inside_the_window_is_inv2_not_inv5(mdl):
+    j, acked, state, gone = _delete_case(mdl)
+    assert oracle.diagnose(mdl, state, acked, acked)["prefix"] is None
+    gone, r = _inv5(mdl, oracle.INV5_RULE_WINDOW, ("time", 1000), 10.0)
+    inv = r["invariants"]
+    assert inv["INV5"]["status"] == "pass" and gone not in inv["INV5"]["ids"]
+    assert inv["INV2"]["lost_deletes_in_window"] == 1 and gone in inv["INV2"]["lost_delete_ids"]
+
+
+def test_inv5_window_rule_a_delete_older_than_the_window_that_is_present_is_inv5(mdl):
+    j, acked, state, gone = _delete_case(mdl)
+    assert oracle.diagnose(mdl, state, acked, acked)["prefix"] is None
+    gone, r = _inv5(mdl, oracle.INV5_RULE_WINDOW, ("time", 1000), 5000.0)
+    assert r["invariants"]["INV5"]["status"] == "fail" and gone in r["invariants"]["INV5"]["ids"]
+    # a window that cannot be checked, and the strict class, excuse nothing
+    assert _inv5(mdl, oracle.INV5_RULE_WINDOW, ("unverified", None), 10.0)[1]["invariants"]["INV5"]["status"] == "fail"
+    assert _inv5(mdl, oracle.INV5_RULE_WINDOW, ("time", 1000), 10.0, "strict")[1]["invariants"]["INV5"]["status"] == "fail"
+
+
+def test_inv5_original_rule_is_unchanged_and_the_default(mdl):
+    j, acked, state, gone = _delete_case(mdl)
+    assert oracle.diagnose(mdl, state, acked, acked)["prefix"] is None
+    gone, r = _inv5(mdl, oracle.INV5_RULE_ORIGINAL, ("time", 1000), 10.0)
+    assert r["invariants"]["INV5"]["status"] == "fail" and gone in r["invariants"]["INV5"]["ids"]
+    assert "lost_deletes_in_window" not in r["invariants"]["INV2"] and "rule" not in r["invariants"]["INV5"]
+    with pytest.raises(ValueError, match="no rule"):
+        _inv5(mdl, "nope", ("time", 1000), 10.0)
+    assert oracle.check_invariants.__defaults__[-1] == oracle.INV5_RULE_ORIGINAL
+    assert lc.INV5_RULE == oracle.INV5_RULE_WINDOW  # the next run is built with the amendment
+
+
 def test_l1_l7_and_l8_rules(mdl):
     k = 20
     r = oracle.check_invariants(

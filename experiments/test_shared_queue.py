@@ -682,3 +682,16 @@ def test_throttled_runs_never_break_a_cell_and_no_counter_voids_nothing():
         log=lambda *_: None,
     )
     assert all(r["valid"] and r["throttle_ms"] is None for r in out2["records"])
+
+
+def test_the_host_throttle_counter_is_stubbed_unless_a_test_asks_for_it():
+    """conftest.py stubs shared_queue.sysfs_throttle_ms for every test, so a fake clock never meets the host's real counter (#650)."""
+    assert sq.sysfs_throttle_ms() is None
+
+
+@pytest.mark.real_throttle_counter
+def test_a_test_can_opt_out_of_the_throttle_counter_stub(tmp_path):
+    cpu = tmp_path / "cpu0" / "thermal_throttle"
+    cpu.mkdir(parents=True)
+    (cpu / "package_throttle_total_time_ms").write_text("126544")
+    assert sq.sysfs_throttle_ms.__name__ == "sysfs_throttle_ms" and sq.sysfs_throttle_ms(str(tmp_path)) == 126544

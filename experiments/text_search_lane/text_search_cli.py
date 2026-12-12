@@ -247,12 +247,14 @@ def cmd_durability(a):
         eng = make_engine(a.backend, a, cls)
         eng.fresh = True
         eng.open(None, run_dir, True)
-        ok, bad = eng.settings_ok()
-        fields = eng.durability_fields()
-        counted = None
-        if hasattr(eng, "server_sync_count"):        # a served engine that exposes its own counter
-            counted = eng.server_sync_count([{"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i} for i in range(a.commits)])
-        eng.close()
+        try:
+            ok, bad = eng.settings_ok()
+            fields = eng.durability_fields()
+            counted = None
+            if hasattr(eng, "server_sync_count"):        # a served engine that exposes its own counter
+                counted = eng.server_sync_count([{"id": "w%d" % i, "share": 0, "title": "t", "text": "w%d" % i, "marker": "w%d" % i} for i in range(a.commits)])
+        finally:
+            eng.close()      # a probe that raises (the statement timeout) still stops the server it started; its run directory stays as evidence
         shutil.rmtree(run_dir, ignore_errors=True)
         if counted is not None:
             pass

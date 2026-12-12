@@ -344,6 +344,22 @@ def test_a_cell_needing_two_runs_is_not_stalled_by_blocks_while_its_first_run_is
     assert out["short"] == {} and out["valid"]["s"] == 2 and out["stopped"] == {}
 
 
+def test_alternating_completions_of_two_failing_cells_still_end_the_pass():
+    # two cells whose every run is invalid for a foreign reason, completing at staggered times: the pass must still stop after MAX_STALL evaluated blocks (CodeRabbit on #608)
+    q = {"seed": 1, "n_workers": 2, "needed": {"a": 1, "b": 1}, "jobs": [{"job": "q0", "cell": "a", "rep": 1, "block": 1}, {"job": "q1", "cell": "b", "rep": 1, "block": 1}]}
+    clk = Clock()
+    n = {"b": 0}
+
+    def start(j, cpus, need):
+        if j["cell"] == "b":
+            n["b"] += 1
+            return FakeProc(clk, 1.5 if n["b"] == 1 else 1.0)
+        return FakeProc(clk, 1.0)
+
+    out = sq.run_queue(cfg(2), q, {"a": 10, "b": 10}, start, lambda *_: "foreign CPU 0.55 cores", clock=clk.now, sleep=clk.sleep, poll_s=0.5, log=lambda *_: None)
+    assert set(out["stopped"]) == {"a", "b"} and out["short"] == {"a": 1, "b": 1}
+
+
 def test_a_job_above_the_budget_is_refused_before_anything_starts():
     q = {"n_workers": 2, "needed": {"a": 1}, "jobs": [{"job": "q0", "cell": "a", "rep": 1, "block": 1}]}
     with pytest.raises(sq.QueueError, match="stays solo"):

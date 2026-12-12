@@ -370,7 +370,9 @@ def run_queue(cfg, queue, peaks_mb, start, finish, clock=time.time, sleep=time.s
         # a block counts as a stall only after every run of it has ended (#595): the jobs of a block leave `pending` when they start, so an empty `pending` says nothing about whether they finished
         last = 2 + state["blocks"]
         block_open = any(j["block"] == last for j, _, _ in running.values()) or any(j["block"] == last for j in pending)
-        if short_cells and state["valid_at_block"] is not None and not block_open and state["evaluated"] != state["blocks"]:
+        if block_open:
+            return      # the newest block still has runs: evaluate it, then append, once it has ended (else completions that alternate could keep a block open forever and the stop never runs)
+        if short_cells and state["valid_at_block"] is not None and state["evaluated"] != state["blocks"]:
             state["evaluated"] = state["blocks"]
             state["stall"] = state["stall"] + 1 if total_valid == state["valid_at_block"] else 0
         if state["stall"] >= MAX_STALL:

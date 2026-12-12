@@ -65,9 +65,9 @@ def _used_helpers(module, scope, seen):
     out = set()
     for n in module.body:
         if isinstance(n, ast.Import):
-            wanted = {(a.name.split(".")[0], a.asname or a.name.split(".")[0], attrs.get(a.asname or a.name.split(".")[0])) for a in n.names}
+            wanted = [(a.name.split(".")[0], a.asname or a.name.split(".")[0], attrs.get(a.asname or a.name.split(".")[0])) for a in n.names]
         elif isinstance(n, ast.ImportFrom) and not n.level:
-            wanted = {((n.module or "").split(".")[0], a.asname or a.name, {a.name}) for a in n.names if (a.asname or a.name) in used}
+            wanted = [((n.module or "").split(".")[0], a.asname or a.name, {a.name}) for a in n.names if (a.asname or a.name) in used]
         else:
             continue
         for root, local, taken in wanted:
@@ -101,14 +101,14 @@ def imported(cls):
     for c in cls.__mro__:
         if c is object:
             continue
-        try:
+        try:    # only a class without Python source (built in, or made at run time) is skipped: an error in the scan itself fails the test
             scope = ast.parse(textwrap.dedent(inspect.getsource(c)))
             module = ast.parse(inspect.getsource(sys.modules[c.__module__]))
-            for t in [scope, *_same_module(module, scope)]:
-                found |= _names(t)
-            found |= _used_helpers(module, scope, seen)
         except (OSError, TypeError, KeyError):
             continue
+        for t in [scope, *_same_module(module, scope)]:
+            found |= _names(t)
+        found |= _used_helpers(module, scope, seen)
     return {m for m in found if m not in STDLIB and m not in LOCAL}
 
 
@@ -125,3 +125,18 @@ def missing(lane):
 @pytest.mark.parametrize("lane", lane_ids())
 def test_run_ab_declares_the_clients_of_its_default_engines(lane):
     assert not missing(lane), f"{lane}: run_ab.sh cli() lacks --with for {sorted(missing(lane))}"
+
+
+def missing_extra(lane):
+    """The `EXTRA_DEPS` packages (an in-process engine's own wheel, such as `arcadedb-jvm`) of the lane's default engines that the `cli()` line does not declare: the load and qualify phases
+    open these engines in that environment, and an import made inside a method (`import _arcadedb_import`) is out of reach of the source scan above."""
+    script = (HERE / adapter_ci.LANES[lane]["dir"] / "run_ab.sh").read_text(encoding="utf-8")
+    have = declared(script)
+    backends = re.search(r"^BACKENDS=\$\{\w+:-([^}]+)\}", script, re.M).group(1).split(",")
+    engines = adapter_ci.registry(lane)
+    return {d for b in backends if b in engines for d in getattr(engines[b], "EXTRA_DEPS", []) if re.split(r"[=<>\[]", d)[0].lower().replace("_", "-") not in have}
+
+
+@pytest.mark.parametrize("lane", lane_ids())
+def test_run_ab_declares_the_extra_deps_of_its_default_engines(lane):
+    assert not missing_extra(lane), f"{lane}: run_ab.sh cli() lacks --with for {sorted(missing_extra(lane))}"

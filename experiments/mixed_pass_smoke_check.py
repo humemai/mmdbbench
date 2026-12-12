@@ -18,7 +18,7 @@ def main(w):
     res = json.load(open(os.path.join(w, "mixed", "queue_mixed_result.json"), encoding="utf-8"))
     queue = json.load(open(os.path.join(w, "mixed", "queue_mixed.json"), encoding="utf-8"))
     problems = []
-    for what in ("short", "broken", "stopped", "dropped"):
+    for what in ("short", "broken", "stopped"):  # `dropped` is the spare runs the queue did not need
         if res.get(what):
             problems.append(f"the pass ended with {what}: {res[what]}")
     if queue["problems"]:
